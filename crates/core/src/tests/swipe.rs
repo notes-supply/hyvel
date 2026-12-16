@@ -6,7 +6,7 @@ use crate::dataset::{Body, EditOp, Envelope, MotionAction, Outcome, RawSample, V
 use crate::effect::Effect;
 use crate::predict::LangMode;
 use crate::predict::personal::Personal;
-use crate::session::{EditorKind, EditorProfile};
+use crate::session::{EditorKind, EditorProfile, EnterAction};
 use crate::snapshot::snapshot;
 use crate::typing::swipe::SwipeQuery;
 use crate::typing::{KeyGrid, KeyPoint, UserWords};
@@ -759,7 +759,7 @@ fn passwords_and_disabled_swipe_never_swipe() {
         let profile = EditorProfile {
             kind,
             multiline: false,
-            enter_action: true,
+            enter_action: EnterAction::Standard,
             private: kind == EditorKind::Password,
             search: false,
         };

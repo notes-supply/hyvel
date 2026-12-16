@@ -278,6 +278,7 @@ public final class KeyboardService extends InputMethodService
         Diagnostics.record(DiagnosticLog.Event.EDITOR_FLAGS, info.inputType, info.imeOptions,
                 kind, privateMode ? 1 : 0);
         session("start_input", "kind", kind, "multiline", multiline, "enter_action", enterAction,
+                "custom_action", EditorPolicy.customAction(info),
                 "private", privateMode, "search", search, "sel_start", lastSelStart, "sel_end", lastSelEnd,
                 "before", before, "after", after, "restarting", restarting);
     }

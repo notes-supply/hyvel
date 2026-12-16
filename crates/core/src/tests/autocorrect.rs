@@ -15,12 +15,12 @@ use super::contextual::{E, commits};
 use super::swipe::Noise;
 use crate::config::Config;
 use crate::effect::Effect;
-use crate::session::{EditorKind, EditorProfile};
+use crate::session::{EditorKind, EditorProfile, EnterAction};
 
 const SEARCH: EditorProfile = EditorProfile {
     kind: EditorKind::Text,
     multiline: false,
-    enter_action: true,
+    enter_action: EnterAction::Standard,
     private: false,
     search: false,
 };

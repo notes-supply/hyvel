@@ -10,14 +10,17 @@ final class EditorPolicy {
     /** The command assigned to Enter, or null when the editor wants a return key. */
     static Integer enterAction(EditorInfo info) {
         if (info == null || (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return null;
-        if (info.actionLabel != null && info.actionLabel.length() > 0) return info.actionId;
+        if (customAction(info)) return info.actionId;
         int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
         return action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED ? null : action;
     }
 
     static boolean search(EditorInfo info) {
-        return (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH
-                && (info.actionLabel == null || info.actionLabel.length() == 0);
+        return (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH;
+    }
+
+    static boolean customAction(EditorInfo info) {
+        return info.actionLabel != null && info.actionLabel.length() > 0;
     }
 
     static int kind(EditorInfo info) {

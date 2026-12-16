@@ -13,6 +13,7 @@ public class EditorPolicyTest {
         info.imeOptions = EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_FULLSCREEN;
         assertEquals(Integer.valueOf(EditorInfo.IME_ACTION_SEARCH), EditorPolicy.enterAction(info));
         assertTrue(EditorPolicy.search(info));
+        assertFalse(EditorPolicy.customAction(info));
         info.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION;
         assertNull(EditorPolicy.enterAction(info));
         info.imeOptions = EditorInfo.IME_ACTION_NONE;
@@ -23,9 +24,11 @@ public class EditorPolicyTest {
         info.actionLabel = "Publish";
         info.actionId = 381;
         assertEquals(Integer.valueOf(381), EditorPolicy.enterAction(info));
-        assertFalse(EditorPolicy.search(info));
+        assertTrue(EditorPolicy.search(info));
+        assertTrue(EditorPolicy.customAction(info));
         info.actionId = EditorInfo.IME_ACTION_SEARCH;
-        assertFalse(EditorPolicy.search(info));
+        assertTrue(EditorPolicy.search(info));
+        assertTrue(EditorPolicy.customAction(info));
         info.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION;
         assertNull(EditorPolicy.enterAction(info));
     }

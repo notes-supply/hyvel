@@ -39,7 +39,7 @@ use crate::config::Config;
 use crate::dataset::{MotionAction, MotionInput, PointerTrack, RawSample};
 use crate::effect::Effect;
 use crate::layout::Bounds;
-use crate::session::{EditorKind, EditorProfile, Session};
+use crate::session::{EditorKind, EditorProfile, EnterAction, Session};
 use crate::snapshot::snapshot;
 use crate::text::Utf16;
 
@@ -82,7 +82,7 @@ pub(crate) fn motion(
 pub(crate) const TEXT: EditorProfile = EditorProfile {
     kind: EditorKind::Text,
     multiline: true,
-    enter_action: false,
+    enter_action: EnterAction::None,
     private: false,
     search: false,
 };

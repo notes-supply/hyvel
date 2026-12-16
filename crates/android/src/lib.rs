@@ -40,7 +40,9 @@ use hyvel_core::emoji::{EmojiCatalog, merge_recent};
 use hyvel_core::layout::{Bounds, Screen};
 use hyvel_core::predict::Prediction;
 use hyvel_core::predict::personal::{MAX_JSON_BYTES, VocabOp};
-use hyvel_core::session::{EditorKind, EditorProfile, Observed, Origin, Session, VoiceOutcome};
+use hyvel_core::session::{
+    EditorKind, EditorProfile, EnterAction, Observed, Origin, Session, VoiceOutcome,
+};
 use hyvel_core::snapshot::snapshot;
 use hyvel_core::text::Utf16;
 use hyvel_core::voice_api;
@@ -308,6 +310,8 @@ enum Command {
         kind: i32,
         multiline: bool,
         enter_action: bool,
+        #[serde(default)]
+        custom_action: bool,
         private: bool,
         search: bool,
         sel_start: i32,
@@ -504,6 +508,7 @@ impl Command {
                 kind,
                 multiline,
                 enter_action,
+                custom_action,
                 private,
                 search,
                 sel_start,
@@ -515,7 +520,13 @@ impl Command {
                 let profile = EditorProfile {
                     kind: EditorKind::from_code(kind),
                     multiline,
-                    enter_action,
+                    enter_action: if !enter_action {
+                        EnterAction::None
+                    } else if custom_action {
+                        EnterAction::Custom
+                    } else {
+                        EnterAction::Standard
+                    },
                     private,
                     search,
                 };
@@ -1569,7 +1580,7 @@ mod tests {
     const TEXT: EditorProfile = EditorProfile {
         kind: EditorKind::Text,
         multiline: true,
-        enter_action: false,
+        enter_action: EnterAction::None,
         private: false,
         search: false,
     };

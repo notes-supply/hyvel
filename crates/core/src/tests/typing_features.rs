@@ -5,7 +5,7 @@
 
 use crate::config::Config;
 use crate::effect::Effect;
-use crate::session::{EditorKind, EditorProfile, Origin, Session, VoiceOutcome};
+use crate::session::{EditorKind, EditorProfile, EnterAction, Origin, Session, VoiceOutcome};
 use crate::text::Utf16;
 
 use super::TEXT;
@@ -288,7 +288,7 @@ fn passwords_are_never_read_and_private_mode_survives_a_session_reset() {
     let pw = EditorProfile {
         kind: EditorKind::Password,
         multiline: false,
-        enter_action: true,
+        enter_action: EnterAction::Standard,
         private: true,
         search: false,
     };

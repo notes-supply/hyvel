@@ -1151,10 +1151,11 @@ impl Session {
         };
         // A field may wrap and still request an Enter action. Android has
         // already excluded actions marked NO_ENTER_ACTION.
-        if ed.profile.enter_action && meta == 0 {
+        if ed.profile.enter_action != super::EnterAction::None && meta == 0 {
             fx.push(Effect::EditorAction);
             self.ds_edit(crate::dataset::EditOp::EditorAction);
             self.after_key(false);
+            self.push_status(fx);
         } else if !ed.profile.multiline
             || ed.profile.kind == EditorKind::Raw
             || meta != 0

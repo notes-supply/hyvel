@@ -5,7 +5,7 @@ use crate::action::Modifier;
 use crate::config::Config;
 use crate::effect::Effect;
 use crate::layout::Bounds;
-use crate::session::{EditorKind, EditorProfile, Session};
+use crate::session::{EditorKind, EditorProfile, EnterAction, Session};
 use crate::snapshot::snapshot;
 use crate::text::Utf16;
 
@@ -141,7 +141,15 @@ fn enter_follows_the_field_even_while_composing_or_after_moving_the_cursor() {
         (
             EditorProfile {
                 search: true,
-                enter_action: true,
+                enter_action: EnterAction::Standard,
+                ..TEXT
+            },
+            Effect::EditorAction,
+        ),
+        (
+            EditorProfile {
+                search: true,
+                enter_action: EnterAction::Custom,
                 ..TEXT
             },
             Effect::EditorAction,
@@ -156,7 +164,11 @@ fn enter_follows_the_field_even_while_composing_or_after_moving_the_cursor() {
         (TEXT, commit("\n")),
     ] {
         let mut h = H::with(Config::default_config(), profile);
-        let label = if profile.search { "Search" } else { "Enter" };
+        let label = if profile.search && profile.enter_action == EnterAction::Standard {
+            "Search"
+        } else {
+            "Enter"
+        };
         h.tap("a");
         assert_eq!(
             edits(&h.tap(label)),
@@ -174,7 +186,7 @@ fn raw_and_password_editors_never_compose() {
     let raw = EditorProfile {
         kind: EditorKind::Raw,
         multiline: false,
-        enter_action: false,
+        enter_action: EnterAction::None,
         private: false,
         search: false,
     };
@@ -185,7 +197,7 @@ fn raw_and_password_editors_never_compose() {
     let password = EditorProfile {
         kind: EditorKind::Password,
         multiline: false,
-        enter_action: true,
+        enter_action: EnterAction::Standard,
         private: true,
         ..TEXT
     };

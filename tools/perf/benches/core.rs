@@ -21,7 +21,7 @@ fn session() -> Session {
         EditorProfile {
             kind: EditorKind::Text,
             multiline: true,
-            enter_action: false,
+            enter_action: Default::default(),
             private: false,
             search: false,
         },

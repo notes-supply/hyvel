@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use hyvel_core::config::Config;
 use hyvel_core::layout::Bounds;
-use hyvel_core::session::{EditorKind, EditorProfile, Session};
+use hyvel_core::session::{EditorKind, EditorProfile, EnterAction, Session};
 use hyvel_core::snapshot::snapshot;
 use hyvel_core::text::Utf16;
 
@@ -20,7 +20,7 @@ fn main() -> Result<(), serde_json::Error> {
     let profile = EditorProfile {
         kind: EditorKind::Text,
         multiline: true,
-        enter_action: false,
+        enter_action: EnterAction::None,
         private: false,
         search: false,
     };

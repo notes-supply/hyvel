@@ -85,12 +85,20 @@ impl EditorKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EnterAction {
+    #[default]
+    None,
+    Standard,
+    Custom,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EditorProfile {
     pub kind: EditorKind,
     pub multiline: bool,
-    /// Enter should perform the field's IME action (search, send, …).
-    pub enter_action: bool,
+    /// What Enter does, independent of how the field handles suggestions.
+    pub enter_action: EnterAction,
     /// App asked for no personalised learning (incognito).
     pub private: bool,
     /// The field's action is a search (`IME_ACTION_SEARCH`): words are
@@ -623,7 +631,7 @@ impl Session {
     pub(crate) fn enter_searches(&self) -> bool {
         self.editor
             .as_ref()
-            .is_some_and(|ed| ed.profile.search && ed.profile.enter_action)
+            .is_some_and(|ed| ed.profile.search && ed.profile.enter_action == EnterAction::Standard)
             && self.meta() == 0
     }
 

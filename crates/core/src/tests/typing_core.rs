@@ -12,7 +12,7 @@ use crate::action::Modifier;
 use crate::config::Config;
 use crate::effect::Effect;
 use crate::predict::personal::VocabOp;
-use crate::session::{EditorKind, EditorProfile};
+use crate::session::{EditorKind, EditorProfile, EnterAction};
 
 /// A text field the session types into.
 struct Field {
@@ -211,6 +211,25 @@ fn a_closing_mark_corrects_and_enter_never_does() {
 }
 
 #[test]
+fn submitting_a_word_retires_undo_even_if_the_field_stays_open() {
+    let mut f = Field::new(
+        "en",
+        EditorProfile {
+            enter_action: EnterAction::Standard,
+            ..TEXT
+        },
+    );
+    f.type_keys("teh");
+    let fx = f.e.key("Enter");
+    assert!(fx.contains(&Effect::EditorAction));
+    let undo = fx.iter().rev().find_map(|e| match e {
+        Effect::Status { status } => Some(status.toolbar.can_undo),
+        _ => None,
+    });
+    assert_eq!(undo, Some(false));
+}
+
+#[test]
 fn search_address_url_and_password_fields_never_correct() {
     let search = EditorProfile {
         search: true,
@@ -236,7 +255,11 @@ fn search_address_url_and_password_fields_never_correct() {
         f.type_keys("teh");
         assert!(f.e.strip().len() > 1, "{:?} still suggests", profile.kind);
     }
-    for profile in [search, address, url, password] {
+    let custom_search = EditorProfile {
+        enter_action: EnterAction::Custom,
+        ..search
+    };
+    for profile in [search, custom_search, address, url, password] {
         let mut f = Field::new("en", profile);
         f.type_keys("teh its fine helloworld ");
         assert_eq!(f.text(), "teh its fine helloworld ", "{:?}", profile.kind);

@@ -172,7 +172,7 @@ impl Session {
             field: ed.map_or(0, |e| e.instance),
             editor_kind: "text".into(),
             multiline: ed.is_some_and(|e| e.profile.multiline),
-            enter_action: ed.is_some_and(|e| e.profile.enter_action),
+            enter_action: ed.is_some_and(|e| e.profile.enter_action != super::EnterAction::None),
             language: self.lang_mode().name().into(),
             content_profile: self.content_profile().into(),
             window_profile: self.window_profile().into(),
