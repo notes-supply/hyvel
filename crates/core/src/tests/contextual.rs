@@ -38,6 +38,63 @@ pub(super) fn typing() -> Arc<Languages> {
 static EVIDENCE: LazyLock<Arc<LanguageEvidence>> =
     LazyLock::new(|| Arc::new(LanguageEvidence::new(&typing())));
 
+#[test]
+fn vocabulary_packs_are_optional_manual_completions() {
+    let cfg = Config::parse(r#"{"word_packs":["agi","underclass","agi","gone"]}"#).unwrap();
+    assert_eq!(cfg.word_packs, ["agi", "underclass"]);
+    let mut e = E::with(cfg, TEXT);
+    for (typed, word) in [
+        ("t3c", "T3 Code"),
+        ("grokb", "Grok Build"),
+        ("wag", "WAGMI"),
+        ("ngmi", "NGMI"),
+        ("jipp", "jippity"),
+        ("gptas", "GPT Astra"),
+        ("myth", "Mythos"),
+        ("claudeop", "Claude Opus"),
+    ] {
+        e.new_field();
+        e.type_text(typed);
+        assert_eq!(e.strip()[0], typed);
+        assert_eq!(edits(&e.pick(word)), [commit(&format!("{word} "))]);
+    }
+    e.new_field();
+    e.type_text("ngmi");
+    assert_eq!(edits(&e.key("space")), [commit("ngmi ")]);
+    e.new_field();
+    e.type_text("claude op");
+    assert!(e.strip().contains(&"Opus".into()), "{:?}", e.strip());
+    e.new_field();
+    e.type_text("grokb");
+    assert!(e.strip().contains(&"Grok Bot".into()));
+    let fx = e.s.set_config(Config::default());
+    e.pump(fx);
+    assert!(!e.strip().contains(&"Grok Bot".into()));
+    assert!(!e.p.personal.is_known("Grok Bot"));
+}
+
+#[test]
+fn packs_respect_suppression_and_preferred_spelling() {
+    use crate::predict::personal::VocabOp;
+    let mut e = E::cfg(|c| c.word_packs = vec!["agi".into()]);
+    e.p.personal
+        .apply(&VocabOp::Suppress {
+            word: "Grok".into(),
+        })
+        .unwrap();
+    e.type_text("grokb");
+    assert!(!e.strip().iter().any(|s| s.starts_with("Grok ")));
+    e.new_field();
+    e.p.personal
+        .apply(&VocabOp::Prefer {
+            word: "jippity".into(),
+            form: "Jippity".into(),
+        })
+        .unwrap();
+    e.type_text("jipp");
+    assert!(e.strip().contains(&"Jippity".into()));
+}
+
 pub(super) struct E {
     pub(super) s: Session,
     pub(super) p: Predictor,

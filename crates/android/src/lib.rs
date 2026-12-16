@@ -788,6 +788,7 @@ enum Query {
     Settings {
         settings: String,
     },
+    WordPacks,
     CustomKeys {
         settings: String,
         layer: String,
@@ -903,6 +904,7 @@ impl Query {
                 link.map_or_else(|| json!({}), |link| json!(link))
             }
             Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
+            WordPacks => json!({"packs": hyvel_core::packs::PACKS}),
             CustomKeys { settings, layer } => ok_json(
                 "rows",
                 parsed(&settings).map(|c| hyvel_core::layouts::editable(&c, &layer)),

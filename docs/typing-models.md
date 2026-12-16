@@ -14,6 +14,18 @@ Fresh installs use the phone's language plus English. If the phone uses
 English or an unsupported language, Hyvel starts with English alone.
 Upgrades preserve the existing language pair and starting mode.
 
+## Add vocabulary
+
+Open **Typing → Vocabulary packs** to preview a pack or switch it on.
+All five are optional and work offline. The AI and startup packs include
+names like Claude Sonnet and shortcuts like WAGMI. The other three cover
+development, infrastructure and databases.
+
+Start typing a term, then tap it in the suggestions. You can omit spaces
+in a phrase, so `t3c` offers **T3 Code**. Pressing Space keeps the spelling
+of a complete pack term. Turning off a pack drops its suggestions without
+changing your saved words or your languages.
+
 ## How Hyvel loads the models
 
 The APK includes all eight packs in `android/app/src/main/assets/typing/`.

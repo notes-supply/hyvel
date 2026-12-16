@@ -50,7 +50,7 @@ public final class SettingsActivity extends Activity {
     private static final String[] SIZES = {"Extra short", "Short", "Mid-short", "Normal", "Mid-tall", "Tall", "Extra tall"};
 
     private enum Page {
-        HOME("Hyvel"), TYPING("Typing"), LAYOUT("Layout"), FEEL("Key feel"), VOICE("Dictation"),
+        HOME("Hyvel"), TYPING("Typing"), PACKS("Vocabulary packs"), LAYOUT("Layout"), FEEL("Key feel"), VOICE("Dictation"),
         CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"), THEME("Theme"), EDIT("Customize theme"), KEYS("Symbol shortcuts");
         final String title;
         Page(String title) { this.title = title; }
@@ -119,6 +119,7 @@ public final class SettingsActivity extends Activity {
         return switch (page) {
             case HOME -> null;
             case EDIT -> Page.THEME;
+            case PACKS -> Page.TYPING;
             case KEYS, THEME -> Page.LAYOUT;
             default -> wide ? null : Page.HOME;
         };
@@ -239,6 +240,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout c = card(content);
         switch (page) {
             case TYPING -> typing(c);
+            case PACKS -> packs(c);
             case LAYOUT -> layout(c);
             case KEYS -> shortcuts(c);
             case FEEL -> feedback(c);
@@ -324,7 +326,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void highlight(Page section, boolean selected) {
-        View row = menu.findViewWithTag(section == Page.THEME ? Page.LAYOUT : section);
+        View row = menu.findViewWithTag(section == Page.THEME ? Page.LAYOUT : section == Page.PACKS ? Page.TYPING : section);
         if (row == null) return;
         row.setSelected(selected);
         row.setBackground(selected ? Ui.rounded(theme.cardStroke, 0, Ui.dp(this, 12), 0) : null);
@@ -441,11 +443,45 @@ public final class SettingsActivity extends Activity {
                 first, languageName(first), second, languageName(second));
         toggle(c, "autocorrect", "Auto-correct", "Press backspace to undo a correction");
         toggle(c, "swipe", "Swipe typing", "Slide across the letters to type a word");
+        int count = settings.packs().size();
+        link(c, Page.PACKS, "book", count == 0 ? "AI, developer tools, databases and more" : count + " enabled");
         content.addView(Ui.section(this, theme, "Learning on this phone"));
         c = card(content);
         toggle(c, "learn_touch", "Learn from my typing", "Adapt to where you tap each key");
         toggle(c, "fast_taps", "Forgive fast taps", "Allow more drift at speed. Learn from corrections you pick or undo.");
         toggle(c, "learn_words", "Learn new words", "Remember words you keep after undoing a correction");
+    }
+
+    private void packs(LinearLayout card) {
+        JSONArray packs = NativeCore.ask("word_packs").optJSONArray("packs");
+        if (packs == null) { status("Could not load vocabulary packs"); return; }
+        content.addView(Ui.body(this, theme, "Tap a suggestion to use it. Packs work offline and stay separate from your saved words."), 0);
+        java.util.Set<String> active = settings.packs();
+        for (int i = 0; i < packs.length(); i++) {
+            JSONObject pack = packs.optJSONObject(i);
+            String id = pack.optString("id"), name = pack.optString("name");
+            JSONArray words = pack.optJSONArray("entries");
+            if (i > 0) card = card(content);
+            ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = Ui.dp(this, 12);
+            Ui.switchRow(this, theme, card, name, pack.optString("description"), active.contains(id), on -> {
+                String err = settings.setPack(id, on);
+                if (err != null) { status("Not saved: " + err); rebuild(); }
+            });
+            String sample = words.optString(0) + "  ·  " + words.optString(1) + "  ·  " + words.optString(2);
+            LinearLayout preview = Ui.row(this);
+            TextView terms = Ui.text(this, theme, sample, 14, false);
+            terms.setPadding(Ui.dp(this, 16), 0, 0, 0);
+            preview.addView(terms, new LinearLayout.LayoutParams(0, -2, 1));
+            preview.addView(Ui.action(this, "View all " + words.length(), 14, theme.control,
+                    "View all " + words.length() + " terms in " + name, v -> {
+                String[] entries = new String[words.length()];
+                for (int j = 0; j < entries.length; j++) entries[j] = words.optString(j);
+                java.util.Arrays.sort(entries, String.CASE_INSENSITIVE_ORDER);
+                new AlertDialog.Builder(this).setTitle(name).setItems(entries, null)
+                        .setPositiveButton("Done", null).show();
+            }));
+            card.addView(preview);
+        }
     }
 
     private void clipboard(LinearLayout c) {

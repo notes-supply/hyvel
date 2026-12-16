@@ -42,6 +42,8 @@ and storage.
   Hold **Paste** to use the current link again.
 - [Edit your personal vocabulary](docs/vocabulary-format.md) or export it
   to another device.
+- In **Typing → Vocabulary packs**, turn on **AGI Starter Pack**. Type
+  `t3c` and tap **T3 Code** or type `grokb` and pick **Grok Build**.
 
 ## What leaves your phone?
 

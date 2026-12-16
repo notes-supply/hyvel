@@ -131,30 +131,37 @@ impl Predictor {
         models: Option<&crate::typing::Languages>,
         q: &crate::session::SuggestQuery,
     ) -> Prediction {
-        let Some(models) = models else {
-            return Prediction::typed_only(&q.typed);
-        };
         let c = &q.extra;
-        crate::typing::query::read(
-            models,
-            self.typing_user_words(),
-            &self.personal,
-            &crate::typing::query::Request {
-                typed: &q.typed,
-                before: c.before.as_deref().unwrap_or(""),
-                touches: &c.touches,
-                fast: c.fast,
-                grid: c.grid.as_deref(),
-                personal: c.personal.clone(),
-                mode: q.mode,
-                second_bias: q.second_bias,
-                correct: q.allow_autocorrect,
-                rejected: &q.rejected,
-                previous: c.previous.as_deref(),
-                capitalize: c.capitalize,
-                max_candidates: 5,
+        let before = c.before.as_deref().unwrap_or("");
+        let mut result = models.map_or_else(
+            || Prediction::typed_only(&q.typed),
+            |models| {
+                crate::typing::query::read(
+                    models,
+                    self.typing_user_words(),
+                    &self.personal,
+                    &crate::typing::query::Request {
+                        typed: &q.typed,
+                        before,
+                        touches: &c.touches,
+                        fast: c.fast,
+                        grid: c.grid.as_deref(),
+                        personal: c.personal.clone(),
+                        mode: q.mode,
+                        second_bias: q.second_bias,
+                        correct: q.allow_autocorrect,
+                        rejected: &q.rejected,
+                        previous: c.previous.as_deref(),
+                        capitalize: c.capitalize,
+                        max_candidates: 5,
+                    },
+                )
             },
-        )
+        );
+        if !q.word_packs.is_empty() && !q.typed.is_empty() {
+            crate::packs::offer(&mut result, &q.word_packs, before, &self.personal);
+        }
+        result
     }
 
     /// [`Predictor::user_words`] for the typing core (taps and swipes),

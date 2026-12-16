@@ -171,6 +171,7 @@ impl EditState {
 pub struct SuggestQuery {
     /// The composing word; empty: next-word predictions.
     pub typed: String,
+    pub word_packs: Vec<String>,
     pub mode: LangMode,
     pub second_bias: f32,
     pub allow_autocorrect: bool,
@@ -1636,6 +1637,7 @@ impl Session {
         let (r, typed) = self.edit.pending_suggest.as_ref()?;
         (*r == request).then(|| SuggestQuery {
             typed: typed.clone(),
+            word_packs: self.cfg.word_packs.clone(),
             mode: self.lang_mode(),
             second_bias: self.edit.second_bias,
             allow_autocorrect: self.cfg.autocorrect

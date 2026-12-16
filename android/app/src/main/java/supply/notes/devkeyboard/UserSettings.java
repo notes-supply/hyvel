@@ -1,6 +1,7 @@
 package supply.notes.devkeyboard;
 
 import org.json.JSONException;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -60,6 +61,20 @@ final class UserSettings {
 
     int integer(String key) { return section(key).optInt(field(key)); }
 
+    java.util.Set<String> packs() {
+        JSONArray saved = values.optJSONArray("word_packs");
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        if (saved != null) for (int i = 0; i < saved.length(); i++) ids.add(saved.optString(i));
+        return ids;
+    }
+
+    String setPack(String id, boolean enabled) {
+        reloadIfChanged();
+        java.util.Set<String> ids = packs();
+        if (enabled) ids.add(id); else ids.remove(id);
+        return set("word_packs", new JSONArray(ids));
+    }
+
     /** A copy of object `key` (empty when missing). */
     JSONObject object(String key) {
         JSONObject o = section(key).optJSONObject(field(key));
@@ -73,7 +88,7 @@ final class UserSettings {
     /** Every setting, as the native core reads them. */
     String json() { return values.toString(); }
 
-    /** Null when stored, else the reason (nothing changed). `value`: a String, Boolean or Integer. */
+    /** Null when stored, else the reason (nothing changed). */
     String set(String key, Object value) {
         return set(key, value, null);
     }

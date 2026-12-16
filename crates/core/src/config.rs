@@ -40,6 +40,9 @@ pub struct Config {
     pub primary: String,
     pub secondary: String,
     pub arrangement: String,
+    /// Optional, on-device completions. No pack entries enter the personal dictionary.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub word_packs: Vec<String>,
     /// First hold by letter, or tap by original symbol on each symbol page.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub shortcuts: std::collections::BTreeMap<String, String>,
@@ -120,6 +123,7 @@ impl Default for Config {
             language: "auto".into(),
             primary: "en".into(),
             arrangement: "qwerty".into(),
+            word_packs: Vec::new(),
             shortcuts: Default::default(),
             secondary: "sv".into(),
             autocorrect: true,
@@ -324,6 +328,10 @@ impl Config {
         );
         self.shortcuts
             .retain(|key, text| crate::layouts::valid_shortcut(key, text));
+        self.word_packs
+            .retain(|id| crate::packs::PACKS.iter().any(|p| p.id == id));
+        self.word_packs.sort_unstable();
+        self.word_packs.dedup();
         keep(&mut self.primary, &crate::typing::LANGUAGES, "en");
         keep(&mut self.secondary, &crate::typing::LANGUAGES, "");
         if self.secondary == self.primary {
