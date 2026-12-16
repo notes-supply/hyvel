@@ -17,8 +17,7 @@ final class EditorPolicy {
 
     static boolean search(EditorInfo info) {
         return (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH
-                && (info.actionLabel == null || info.actionLabel.length() == 0
-                    || info.actionId == EditorInfo.IME_ACTION_SEARCH);
+                && (info.actionLabel == null || info.actionLabel.length() == 0);
     }
 
     static int kind(EditorInfo info) {

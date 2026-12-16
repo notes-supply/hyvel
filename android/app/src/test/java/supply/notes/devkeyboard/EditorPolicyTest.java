@@ -24,6 +24,8 @@ public class EditorPolicyTest {
         info.actionId = 381;
         assertEquals(Integer.valueOf(381), EditorPolicy.enterAction(info));
         assertFalse(EditorPolicy.search(info));
+        info.actionId = EditorInfo.IME_ACTION_SEARCH;
+        assertFalse(EditorPolicy.search(info));
         info.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION;
         assertNull(EditorPolicy.enterAction(info));
     }

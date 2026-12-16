@@ -372,6 +372,8 @@ fn a_tiny_path_or_a_layer_without_letters_decodes_nothing() {
 fn a_swipe_can_start_on_either_copy_of_a_split_letter() {
     for (word, right) in [
         ("good", true),
+        ("game", true),
+        ("bag", true),
         ("very", true),
         ("great", false),
         ("vast", false),
@@ -389,6 +391,11 @@ fn a_swipe_can_start_on_either_copy_of_a_split_letter() {
         let mut keys = s.letters();
         if right {
             keys.reverse();
+        }
+        if matches!(word, "game" | "bag") {
+            // The stroke to/from A passes closer to the other G.
+            let g = keys.iter_mut().find(|k| k.ch == 'g').expect("split G");
+            g.y += g.h * 0.21;
         }
         let path = synth_swipe(&keys, word, 0.0, &mut s.noise);
         s.slide(0, &path);
