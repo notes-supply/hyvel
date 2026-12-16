@@ -35,7 +35,7 @@ pub const PACKS: &[Pack] = &[
         name: "AGI Starter Pack",
         description: "AI models, coding assistants, labs and machine learning terms.",
         entries: &[
-            "Claude", "Claude Code", "Codex", "ChatGPT", "GPT", "jippity", "Greptile",
+            "Claude", "Codex", "ChatGPT", "GPT", "Claude Code", "jippity", "Greptile",
             "Cursor", "Grok", "Grok Bot", "Grok Build", "agy", "Antigravity", "T3 Code",
             "Gemini", "DeepSeek", "Kimi", "MiniMax", "Qwen", "OpenAI", "Anthropic", "xAI",
             "Google DeepMind", "Google AI Studio", "Gemini CLI", "NotebookLM", "Gemma",
@@ -190,25 +190,32 @@ pub(crate) fn offer(
         .is_some_and(|s| s.eq_ignore_ascii_case(&p.typed))
     {
         p.typed_known = true;
-        p.fix = None;
-        p.autocorrect = None;
-    }
-    // After "Claude " suggest "Opus", without inserting "Claude" twice.
-    if let Some(prev) = before
-        .strip_suffix(' ')
-        .and_then(|v| v.split_whitespace().next_back())
-        && prev.is_ascii()
-        && prev.len() <= 32
-    {
-        for phrase in matches(enabled, &format!("{prev} {}", p.typed))
-            .into_iter()
-            .rev()
+        // A two-word edit may correct only the preceding word ("its where").
+        if p.fix
+            .as_ref()
+            .is_none_or(|f| f.replacement.split(' ').next_back() != Some(&p.typed))
         {
-            if let Some((head, tail)) = phrase.split_once(' ')
-                && head.eq_ignore_ascii_case(prev)
-                && !personal.is_suppressed(phrase)
+            p.fix = None;
+            p.autocorrect = None;
+        }
+    }
+    // The longest phrases have three words. Match their already committed
+    // prefix, offering only "Protocol" after "model context ".
+    if let Some(prev) = before.strip_suffix(' ') {
+        let mut prefix = String::new();
+        for word in prev.split_whitespace().rev().take(2) {
+            if !word.is_ascii() || word.len() > 32 || personal.is_suppressed(word) {
+                break;
+            }
+            prefix.insert(0, ' ');
+            prefix.insert_str(0, word);
+            for phrase in matches(enabled, &format!("{prefix}{}", p.typed))
+                .into_iter()
+                .rev()
             {
-                terms.insert(0, tail);
+                if phrase[..prefix.len()].eq_ignore_ascii_case(&prefix) {
+                    terms.insert(0, &phrase[prefix.len()..]);
+                }
             }
         }
     }
@@ -217,12 +224,14 @@ pub(crate) fn offer(
         if at >= 4 || at > p.candidates.len() {
             break;
         }
-        if personal.is_suppressed(term)
-            || term.split_whitespace().any(|w| personal.is_suppressed(w))
-        {
+        if term.split(' ').any(|w| personal.is_suppressed(w)) {
             continue;
         }
-        let text = personal.display(term).unwrap_or_else(|| term.to_string());
+        let text = term
+            .split(' ')
+            .map(|w| personal.display(w).unwrap_or_else(|| w.to_owned()))
+            .collect::<Vec<_>>()
+            .join(" ");
         if p.candidates[..at].iter().any(|c| {
             c.text == text || (c.kind != Kind::Typed && c.text.eq_ignore_ascii_case(&text))
         }) {

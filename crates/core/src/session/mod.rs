@@ -522,11 +522,14 @@ impl Session {
 
     /// Suppressed under either apostrophe: entries keep the apostrophe
     /// they were saved with (`don’t`), the engine offers `don't`.
-    pub(super) fn is_suppressed(&self, word: &str) -> bool {
-        let w = word.to_lowercase();
-        self.suppressed.contains(&w)
-            || self.suppressed.contains(&w.replace('’', "'"))
-            || self.suppressed.contains(&w.replace('\'', "’"))
+    pub(super) fn is_suppressed(&self, text: &str) -> bool {
+        !self.suppressed.is_empty()
+            && text.split(' ').any(|word| {
+                let w = word.to_lowercase();
+                self.suppressed.contains(&w)
+                    || self.suppressed.contains(&w.replace('’', "'"))
+                    || self.suppressed.contains(&w.replace('\'', "’"))
+            })
     }
 
     pub fn take_vocab_ops(&mut self) -> Vec<VocabOp> {

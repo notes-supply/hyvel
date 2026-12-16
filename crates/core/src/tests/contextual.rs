@@ -65,12 +65,45 @@ fn vocabulary_packs_are_optional_manual_completions() {
     e.type_text("claude op");
     assert!(e.strip().contains(&"Opus".into()), "{:?}", e.strip());
     e.new_field();
+    e.type_text("model context pr");
+    assert_eq!(edits(&e.pick("Protocol")), [commit("Protocol ")]);
+    e.new_field();
     e.type_text("grokb");
     assert!(e.strip().contains(&"Grok Bot".into()));
     let fx = e.s.set_config(Config::default());
     e.pump(fx);
     assert!(!e.strip().contains(&"Grok Bot".into()));
-    assert!(!e.p.personal.is_known("Grok Bot"));
+    assert!(!e.p.personal.is_known("Mythos"));
+}
+
+#[test]
+fn a_pack_term_preserves_corrections_to_prior_words() {
+    let mut e = E::cfg(|c| {
+        c.language = "en".into();
+        c.word_packs = vec!["db".into()];
+    });
+    assert!(e.type_text("its where ").contains(&Effect::ReplaceBefore {
+        expect: "its where ".into(),
+        text: "it's where ".into(),
+    }));
+}
+
+#[test]
+fn pack_phrases_use_personal_words_and_retire_when_blocked() {
+    use crate::predict::personal::VocabOp;
+    let mut e = E::cfg(|c| c.word_packs = vec!["agi".into()]);
+    e.p.personal
+        .apply(&VocabOp::Prefer {
+            word: "grok".into(),
+            form: "gRoK".into(),
+        })
+        .unwrap();
+    e.type_text("grokb");
+    assert!(e.strip().contains(&"gRoK Bot".into()), "{:?}", e.strip());
+    e.worker = false;
+    let fx = e.s.apply_suppression_snapshot(["grok".into()], 1);
+    e.pump(fx);
+    assert!(!e.strip().iter().any(|s| s.starts_with("gRoK ")));
 }
 
 #[test]
