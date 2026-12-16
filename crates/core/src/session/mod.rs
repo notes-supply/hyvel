@@ -1109,15 +1109,21 @@ impl Session {
         Vec::new()
     }
 
-    /// The emoji search header edits the local query even when the keys are hidden.
+    /// Picker buttons delete in their target session without inheriting a
+    /// keyboard chord. Alt+Backspace can delete an entire line in an app.
     pub fn toolbar_action(&mut self, name: &str, now_ms: u64) -> Vec<Effect> {
         let mut fx = Vec::new();
         self.dataset.set_clock(now_ms);
         match Action::parse(name) {
-            Ok(Action::Backspace) if self.emoji_search() => self.backspace(0, &mut fx),
             Ok(a) => {
                 self.ds_toolbar(&a);
-                self.perform(&a, now_ms, &mut fx);
+                if a == Action::Backspace {
+                    self.copied_passed(&mut fx);
+                    self.backspace(0, &mut fx);
+                    self.consume_modifiers(&mut fx);
+                } else {
+                    self.perform(&a, now_ms, &mut fx);
+                }
                 self.dataset.end_cause();
             }
             Err(e) => fx.push(Effect::Notice { text: e }),

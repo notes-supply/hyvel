@@ -189,6 +189,23 @@ fn emoji_keys_delete_in_the_app_and_only_the_header_edits_the_query() {
 }
 
 #[test]
+fn emoji_picker_backspace_ignores_the_app_keyboards_modifiers() {
+    for modifier in ["Alt", "Control"] {
+        let mut h = H::new();
+        super::open(&mut h.s, TEXT, "keep ");
+        h.s.toolbar_action("text-edit", h.t);
+        h.tap(modifier);
+        h.tap("Emoji");
+        h.s.insert_text("🐈", crate::session::Origin::Emoji);
+        assert_eq!(
+            edits(&h.s.toolbar_action("backspace", h.t)),
+            [Effect::DeleteBefore { utf16: Utf16(2) }],
+            "{modifier} must not turn a picker tap into a delete-line or delete-word shortcut"
+        );
+    }
+}
+
+#[test]
 fn enter_follows_the_field_even_while_composing_or_after_moving_the_cursor() {
     for (profile, expected) in [
         (

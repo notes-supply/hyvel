@@ -44,6 +44,8 @@ state, cached until process restart.
   it to repeat. A physical Backspace has the same destination. The query
   and results stay in place. The private session sends only a request to
   delete, with no text or selection. The app session handles the edit.
+  A modifier left on in the editing layer cannot turn a picker tap into
+  an Alt or Control shortcut that removes a line or word.
 - The smaller Backspace by the search field edits just the query, even
   with the keys hidden. It returns from variants before changing results
   and disables itself on an empty query. The clear icon empties the query.
