@@ -31,7 +31,6 @@ final class EmojiPicker extends LinearLayout {
     private enum Page { BROWSE, SEARCH, CATEGORIES, VARIANTS }
     private static final String RECENT = "Recent";
     private static final int MATCH = LayoutParams.MATCH_PARENT;
-    private static final KeyEvent BACKSPACE = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
     private final KeyboardService host;
     private final Theme theme;
     private final boolean swedish;
@@ -67,9 +66,12 @@ final class EmojiPicker extends LinearLayout {
         header.addView(search, new LayoutParams(0, dp(48), 1));
         clear = control("", "Clear emoji search", "close", v -> input.clear());
         header.addView(clear, new LayoutParams(dp(48), dp(48)));
-        // Delete edits the query exactly as a hardware Delete does; otherwise the app's text.
         delete = control("", "Delete previous character in app", "backspace", v -> {
-            if (!hardwareKey(BACKSPACE)) host.toolbar("backspace");
+            if (disposed) return;
+            if (queryOwnsInput()) {
+                if (page == Page.VARIANTS) closeVariants();
+                input.backspace();
+            } else host.toolbar("backspace");
         });
         header.addView(delete, new LayoutParams(dp(48), dp(48)));
         addView(header, new LayoutParams(MATCH, dp(48)));
@@ -205,9 +207,10 @@ final class EmojiPicker extends LinearLayout {
         if (input == null) {
             // One session per picker lifetime. Showing results never destroys/reparses it.
             input = new LocalKeyboard(getContext(), theme, host.emojiSearchConfig(), host.liftToType(),
-                    new LocalKeyboard.Listener() {
+                    new LocalKeyboard.EmojiListener() {
                         @Override public void changed(String text) { changeQuery(text); }
                         @Override public void done() { setTyping(false); }
+                        @Override public void deleteInApp() { host.toolbar("backspace"); }
                     });
             addView(input.view(), new LayoutParams(MATCH, 0, 1));
         }
@@ -246,6 +249,8 @@ final class EmojiPicker extends LinearLayout {
         clear.setEnabled(!query.isEmpty());
         clear.setAlpha(query.isEmpty() ? 0.4f : 1f);
         delete.setContentDescription(queryOwnsInput() ? "Delete from emoji search" : "Delete previous character in app");
+        delete.setEnabled(!queryOwnsInput() || !query.isEmpty());
+        delete.setAlpha(delete.isEnabled() ? 1f : 0.4f);
         grid.setVisibility(categories ? GONE : VISIBLE);
         categoryMenu.setVisibility(categories ? VISIBLE : GONE);
         if (page == Page.SEARCH) {
@@ -370,10 +375,13 @@ final class EmojiPicker extends LinearLayout {
     boolean hardwareKey(KeyEvent event) {
         if (!queryOwnsInput()) return false;
         if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
-        if (page == Page.VARIANTS) closeVariants();
         int key = event.getKeyCode();
-        if (key == KeyEvent.KEYCODE_DEL) input.backspace();
-        else if (key == KeyEvent.KEYCODE_ENTER) setTyping(false);
+        if (key == KeyEvent.KEYCODE_DEL) {
+            host.toolbar("backspace");
+            return true;
+        }
+        if (page == Page.VARIANTS) closeVariants();
+        if (key == KeyEvent.KEYCODE_ENTER) setTyping(false);
         else if (key == KeyEvent.KEYCODE_ESCAPE) back();
         else {
             int codepoint = event.getUnicodeChar();

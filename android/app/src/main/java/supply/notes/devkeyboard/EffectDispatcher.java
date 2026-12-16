@@ -33,7 +33,7 @@ final class EffectDispatcher {
     /** Everything else a host handles. */
     static final Set<String> HOST_OPS = Set.of(
             "read_context", "schedule_timer", "cancel_timer", "redraw", "haptic", "candidates", "suggest", "swipe",
-            "swipe_trail", "persist_vocab", "notice", "open_settings", "switch_ime", "paste", "save_clips",
+            "swipe_trail", "persist_vocab", "notice", "open_settings", "switch_ime", "paste", "app_backspace", "save_clips",
             "show_panel", "dictation", "status", "voice_record", "voice_pause", "voice_transcribe", "voice_clean", "voice_save",
             "voice_cancel", "voice_insert", "voice_insert_check", "copy_transcript", "session_reset");
 
@@ -77,6 +77,7 @@ final class EffectDispatcher {
         default void notice(String text) {}
         default void openSettings(String page) {}
         default void switchIme() {}
+        default void appBackspace() {}
         /** Paste into a raw editor, which has no paste of its own. */
         default void paste() {}
         /** Keep the pinned clips (the core's JSON list; "[]": delete them). */
@@ -232,6 +233,7 @@ final class EffectDispatcher {
                             break;
                         }
                         case "paste": actions.add(t::paste); break;
+                        case "app_backspace": actions.add(t::appBackspace); break;
 
                         case "session_reset": reset = true; t.sessionReset(); break;
                         default: t.unknown(op);

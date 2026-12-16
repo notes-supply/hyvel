@@ -35,17 +35,20 @@ state, cached until process restart.
   the same keys and query. **Browse** clears the local query and returns to the
   chosen category. These controls are labelled; Back stays in place throughout.
 - Query typing uses a separate private, direct-text native session, the
-  existing `KeyboardView` and `EffectDispatcher`, and `EmojiSearchInput` as its
+  existing `KeyboardView` and `EffectDispatcher`, and `LocalInput` as its
   entire editor. No EditText, system keyboard request or app InputConnection
   is involved. Custom actions cannot access clipboard, voice, learning,
   apps or settings from that session. Queries are bounded to 96
   UTF-16 units; an overlong insertion is rejected whole.
-- The separate clear icon clears only the query. Delete edits the local query
-  throughout search, including full results and an empty query. From search
-  variants it first returns to the results before deleting locally, so the new
-  query cannot leave stale restored results. In browse, Delete uses the existing
-  app-editor backspace path. Physical text/Delete/Enter keys are consumed locally
-  during search; custom editor chords and forward-delete are ignored there.
+- The main Backspace removes the last emoji or character in the app. Hold
+  it to repeat. A physical Backspace has the same destination. The query
+  and results stay in place. The private session sends only a request to
+  delete, with no text or selection. The app session handles the edit.
+- The smaller Backspace by the search field edits just the query, even
+  with the keys hidden. It returns from variants before changing results
+  and disables itself on an empty query. The clear icon empties the query.
+  In browse, the header Backspace edits the app. Physical text and Enter
+  stay local to search.
 - A cell tap passes its complete sequence to the normal `Origin::Emoji`
   insertion path once. The app's composition, undo and grapheme deletion stay
   with the existing core/editor pipeline. No codepoint-based app deletion was
@@ -142,8 +145,10 @@ Checked by hand on the phone:
 
 1. Open emoji with one recent saved: see a populated category, no unrelated
    prediction row, and an obvious Back arrow; visit Recent and the category palette.
-2. Search `kaffe` and `karlek`, toggle Results/Show keys repeatedly, clear and
-   delete locally. Confirm the app contains no query; compare repeat responsiveness.
+2. Search `cat`, insert 🐈 and press the main Backspace. Check that the cat
+   disappears from the app and `cat` stays in search. Tap the header Backspace
+   to get `ca`, switch to Results and delete down to an empty query. Check
+   that the app text stays put. Repeat with Show keys and a held Backspace.
 3. Hold thumbs up, pick a tone, delete the inserted sequence in browse. From
    browse, typing, results and variants, visible Back/Android Back each return to letters.
 4. Repeat in a private editor and the user's split/one-handed layout; confirm

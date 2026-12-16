@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped whenever the effect or snapshot JSON shape changes; the adapter
 /// refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 33;
+pub const PROTOCOL_VERSION: u32 = 34;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -226,6 +226,8 @@ pub enum Effect {
         page: String,
     },
     SwitchIme,
+    /// Ask the owner of the emoji picker to delete in the original editor.
+    AppBackspace,
     /// emoji | clipboard | none
     ShowPanel {
         panel: String,
@@ -444,6 +446,7 @@ impl Effect {
                 page: "voice".into(),
             },
             Effect::SwitchIme,
+            Effect::AppBackspace,
             s.clipboard_view(3000),
             review,
             status,

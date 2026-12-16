@@ -9,6 +9,9 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
         void done();
         default void selected(int at) {}
     }
+    interface EmojiListener extends Listener {
+        void deleteInApp();
+    }
 
     private final EffectDispatcher.Timers timers = new EffectDispatcher.Timers(token -> {
         if (this.handle != 0 && !this.paused) session("timer", "token", token);
@@ -106,10 +109,10 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
 
     private void restart() {
         if (handle == 0) return;
-        // URI is the core's direct-text editor: real surrounding context and
-        // grapheme deletion, without composing, auto-correction or prediction.
-        // Explicit private mode also prevents learning regardless of settings.
-        session("start_input", "kind", 3, "multiline", false, "enter_action", true, "private", true,
+        // Only the emoji picker gives its main Backspace an app destination.
+        // Previews and transcript edits use the ordinary local text editor.
+        int kind = listener instanceof EmojiListener ? 8 : 3;
+        session("start_input", "kind", kind, "multiline", false, "enter_action", true, "private", true,
                 "search", false, "sel_start", input.selectionStart(), "sel_end", input.selectionEnd(),
                 "before", input.beforeCursor(), "after", input.afterCursor(), "restarting", false);
     }
@@ -169,6 +172,10 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
     }
 
     @Override public EffectDispatcher.Editor editor() { return input.editor(); }
+
+    @Override public void appBackspace() {
+        if (handle != 0 && !paused && listener instanceof EmojiListener emoji) emoji.deleteInApp();
+    }
 
     @Override public void scheduleTimer(long token, long delayMs) {
         if (handle != 0 && !paused) timers.schedule(token, delayMs);

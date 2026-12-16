@@ -919,7 +919,12 @@ impl Session {
         } else {
             ((left - DELETE_START_DP * d) / (DELETE_STEP_DP * d)) as usize + 1
         };
-        if words.is_none() && want > 0 && !repeated && self.delete_slide_start(fx) {
+        if words.is_none()
+            && want > 0
+            && !repeated
+            && !self.emoji_search()
+            && self.delete_slide_start(fx)
+        {
             self.dataset.touch_phase(p.id, "delete_slide");
             words = Some(0);
         }
@@ -968,6 +973,7 @@ impl Session {
         if !by_word {
             let switch = self.cfg.word_delete_ms;
             let eligible = switch != 0
+                && !self.emoji_search()
                 && now_ms.saturating_sub(p.down_ms) >= u64::from(switch)
                 && self.ends_in_word();
             self.ds_cause(p.id, &Action::Backspace, Via::Repeat);

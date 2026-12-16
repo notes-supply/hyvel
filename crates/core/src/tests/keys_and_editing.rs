@@ -136,6 +136,59 @@ fn backspace_edits_composition_then_deletes_graphemes() {
 }
 
 #[test]
+fn emoji_keys_delete_in_the_app_and_only_the_header_edits_the_query() {
+    let profile = EditorProfile {
+        kind: EditorKind::from_code(8),
+        private: true,
+        ..TEXT
+    };
+    let mut h = H::with(Config::default(), profile);
+    super::open(&mut h.s, profile, "cat👩🏽‍💻");
+    let tap = h.tap("Backspace");
+    assert!(tap.contains(&Effect::AppBackspace) && edits(&tap).is_empty());
+    let id = snapshot(&h.s)
+        .keys
+        .into_iter()
+        .find(|k| k.a11y == "Backspace, delete in app")
+        .expect("app Backspace")
+        .id;
+    assert!(h.s.activate_key(id, h.t).contains(&Effect::AppBackspace));
+    assert_eq!(
+        edits(&h.s.toolbar_action("backspace", h.t)),
+        vec![Effect::DeleteBefore {
+            utf16: Utf16::of("👩🏽‍💻")
+        }]
+    );
+    let (pid, down) = h.down("Backspace");
+    h.t += 3000;
+    let repeat = h.fire_timers(&down);
+    assert!(repeat.contains(&Effect::AppBackspace) && edits(&repeat).is_empty());
+    assert!(!h.up(pid).contains(&Effect::AppBackspace));
+    let (pid, _) = h.down("Backspace");
+    assert!(edits(&h.s.pointer_move(pid, 10.0, 0.0)).is_empty());
+    assert!(edits(&h.up(pid)).is_empty());
+    super::open(&mut h.s, profile, "");
+    assert!(
+        !h.s.toolbar_action("backspace", h.t)
+            .contains(&Effect::AppBackspace)
+    );
+    assert!(h.tap("Backspace").contains(&Effect::AppBackspace));
+    // The local preview and transcript editor keep their own Backspace.
+    super::open(
+        &mut h.s,
+        EditorProfile {
+            kind: EditorKind::Uri,
+            ..profile
+        },
+        "cat",
+    );
+    assert_eq!(
+        edits(&h.tap("Backspace")),
+        vec![Effect::DeleteBefore { utf16: Utf16(1) }]
+    );
+}
+
+#[test]
 fn enter_follows_the_field_even_while_composing_or_after_moving_the_cursor() {
     for (profile, expected) in [
         (

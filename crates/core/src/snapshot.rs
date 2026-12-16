@@ -116,6 +116,7 @@ pub fn snapshot(s: &Session) -> Snapshot {
             };
             let mut a11y = match (&key.label, &key.tap) {
                 (_, Action::Enter) if icon == Some("search") => "Search".into(),
+                (_, Action::Backspace) if s.emoji_search() => "Backspace, delete in app".into(),
                 (_, Action::Text(_)) => label.clone(),
                 (_, tap) => tap.spoken(),
             };
