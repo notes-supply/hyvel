@@ -404,6 +404,7 @@ impl Session {
         }
         let correction_changed = self.cfg.arrangement != cfg.arrangement
             || languages_changed
+            || cfg.word_packs != self.cfg.word_packs
             || cfg.autocorrect != self.cfg.autocorrect
             || cfg.fast_taps != self.cfg.fast_taps;
         if correction_changed {
