@@ -239,23 +239,29 @@ public final class KeyboardService extends InputMethodService
         if (panels != null) panels.fieldChanged();
         emojiKeys.clear();
         retireInputActions();
+        boolean reused = restarting && info == currentEditor;
         currentEditor = info;
-        reportEditor(info, restarting, null);
+        reportEditor(info, restarting, reused);
         dictation.restore();
     }
 
-    /** Tell the core about `info` (also after a session reset). `now`: the editor as it is now (a replaced session); null: as the field opened. */
-    private void reportEditor(EditorInfo info, boolean restarting, EditorObservation now) {
+    private void reportEditor(EditorInfo info, boolean restarting, boolean current) {
         if (info == null) return;
         int kind = EditorPolicy.kind(info);
         boolean multiline = (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
-        int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
         boolean enterAction = EditorPolicy.enterAction(info) != null;
         boolean privateMode = EditorPolicy.privateMode(info);
-        boolean search = action == EditorInfo.IME_ACTION_SEARCH;
+        boolean search = EditorPolicy.search(info);
         editorKind = kind;
-        boolean current = now != null;
-        if (!current) {
+        EditorObservation now;
+        if (current) {
+            // Android can replay the original EditorInfo on a fold. The app
+            // still owns a composing span that the new session won't know.
+            InputConnection ic = getCurrentInputConnection();
+            if (ic != null) ic.finishComposingText();
+            now = EditorObservation.current(textEditor(), textEditor() ? readSurrounding() : null,
+                    lastSelStart, lastSelEnd);
+        } else {
             // Never mirror password text; raw editors have no text model.
             boolean read = textEditor() && info.initialSelStart >= 0;
             CharSequence b = read ? info.getInitialTextBeforeCursor(CONTEXT_CHARS, 0) : null;
@@ -390,7 +396,6 @@ public final class KeyboardService extends InputMethodService
         if (panels != null) panels.fieldChanged();
         configVersion = v;
         settingsJson = settings(store.read());
-        emojiToml = null;
         readSettings(settingsJson);
         session("set_config", "settings", settingsJson);
         if (keyboard != null) keyboard.requestLayout();
@@ -534,15 +539,7 @@ public final class KeyboardService extends InputMethodService
         main.post(() -> {
             if (handle == 0) return;
             if (keyboard != null) keyboard.overlayChanged();
-            if (currentEditor != null) {
-                // The replaced session's composition is gone: settle the
-                // editor's, then adopt the editor as it is now (not the
-                // selection/text it had when the field opened).
-                InputConnection ic = getCurrentInputConnection();
-                if (ic != null) ic.finishComposingText();
-                reportEditor(currentEditor, false, EditorObservation.current(textEditor(),
-                        textEditor() ? readSurrounding() : null, lastSelStart, lastSelEnd));
-            }
+            if (currentEditor != null) reportEditor(currentEditor, false, true);
         });
     }
 

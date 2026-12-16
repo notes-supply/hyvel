@@ -323,14 +323,22 @@ struct Keys {
 }
 
 impl Keys {
-    fn new(model: &TypingModel, grid: &KeyGrid) -> Keys {
+    fn new(model: &TypingModel, grid: &KeyGrid, gesture: &Gesture) -> Keys {
         let mut letters: Vec<(char, f64, f64)> = grid
             .centres
             .iter()
             .filter(|(c, _)| *c != '\'')
             .map(|&(c, p)| (c, p.x / grid.pitch_x, p.y / grid.pitch_y))
             .collect();
-        letters.sort_by_key(|l| l.0);
+        // A split letter has two centres. Use the one the finger passed
+        // closest to, without moving the path across the hinge.
+        let distance = |&(_, x, y): &(char, f64, f64)| {
+            distance_to_polyline(x, y, &gesture.raw_x, &gesture.raw_y)
+        };
+        letters.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| distance(a).total_cmp(&distance(b)))
+        });
         letters.dedup_by_key(|l| l.0);
         let index = |c: char| letters.iter().position(|l| l.0 == c);
         let alphabet = model.alphabet();
@@ -471,14 +479,14 @@ fn read_model(
     if grid.pitch_x <= 0.0 || grid.pitch_y <= 0.0 || path.len() < 2 || limit == 0 {
         return Vec::new();
     }
-    let keys = Keys::new(model, grid);
-    if keys.len() < 2 || keys.len() > 64 {
-        return Vec::new();
-    }
     let Some(g) = Gesture::of(path, times, grid.pitch_x, grid.pitch_y) else {
         return Vec::new();
     };
     if g.length < P.minimum_length {
+        return Vec::new();
+    }
+    let keys = Keys::new(model, grid, &g);
+    if keys.len() < 2 || keys.len() > 64 {
         return Vec::new();
     }
     let n_raw = g.raw_x.len();

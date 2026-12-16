@@ -15,6 +15,12 @@ final class EditorPolicy {
         return action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED ? null : action;
     }
 
+    static boolean search(EditorInfo info) {
+        return (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH
+                && (info.actionLabel == null || info.actionLabel.length() == 0
+                    || info.actionId == EditorInfo.IME_ACTION_SEARCH);
+    }
+
     static int kind(EditorInfo info) {
         return omalauncherRawBridge(info) ? 2 : kind(info.inputType);
     }

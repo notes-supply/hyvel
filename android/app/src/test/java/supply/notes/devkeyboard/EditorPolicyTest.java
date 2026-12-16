@@ -12,15 +12,18 @@ public class EditorPolicyTest {
         info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
         info.imeOptions = EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_FULLSCREEN;
         assertEquals(Integer.valueOf(EditorInfo.IME_ACTION_SEARCH), EditorPolicy.enterAction(info));
+        assertTrue(EditorPolicy.search(info));
         info.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION;
         assertNull(EditorPolicy.enterAction(info));
         info.imeOptions = EditorInfo.IME_ACTION_NONE;
         assertNull(EditorPolicy.enterAction(info));
         info.imeOptions = EditorInfo.IME_ACTION_UNSPECIFIED;
         assertNull(EditorPolicy.enterAction(info));
-        info.actionLabel = "Find";
+        info.imeOptions = EditorInfo.IME_ACTION_SEARCH;
+        info.actionLabel = "Publish";
         info.actionId = 381;
         assertEquals(Integer.valueOf(381), EditorPolicy.enterAction(info));
+        assertFalse(EditorPolicy.search(info));
         info.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION;
         assertNull(EditorPolicy.enterAction(info));
     }

@@ -107,8 +107,8 @@ fn capitalised(w: &str) -> String {
 }
 
 impl Session {
-    /// The letter keys of the shown layer (the first key of each letter,
-    /// lowercase), or `None` when it has fewer than two rows of letters
+    /// The letter keys of the shown layer, including both copies on a
+    /// split layer, or `None` when it has fewer than two rows of letters
     /// (symbols, numbers).
     fn swipe_grid(&mut self) -> Option<Arc<KeyGrid>> {
         if let Some((g, l, k)) = &self.swipe.grid

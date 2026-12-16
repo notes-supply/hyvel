@@ -124,7 +124,7 @@ impl KeyGrid {
             let Some(c) = u32::try_from(k.code).ok().and_then(char::from_u32) else {
                 continue;
             };
-            if c.is_alphabetic() && !centres.iter().any(|(d, _)| *d == c) {
+            if c.is_alphabetic() {
                 centres.push((c, centre(k)));
             }
         }

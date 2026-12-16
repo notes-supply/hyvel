@@ -368,6 +368,34 @@ fn a_tiny_path_or_a_layer_without_letters_decodes_nothing() {
     assert!(decode(&q, 3).is_empty());
 }
 
+#[test]
+fn a_swipe_can_start_on_either_copy_of_a_split_letter() {
+    for (word, right) in [
+        ("good", true),
+        ("very", true),
+        ("great", false),
+        ("vast", false),
+    ] {
+        let mut s = S::with(Config {
+            secondary: String::new(),
+            ..Config::default()
+        });
+        let fx = s.h.s.set_bounds(crate::layout::Bounds {
+            width_px: 2250,
+            height_px: 660,
+            density: 2.5,
+        });
+        s.host(fx);
+        let mut keys = s.letters();
+        if right {
+            keys.reverse();
+        }
+        let path = synth_swipe(&keys, word, 0.0, &mut s.noise);
+        s.slide(0, &path);
+        assert_eq!(s.text(), word, "right copy: {right}");
+    }
+}
+
 /// The words before a swipe choose between words whose paths are alike.
 #[test]
 fn the_word_before_chooses_between_alike_paths() {
