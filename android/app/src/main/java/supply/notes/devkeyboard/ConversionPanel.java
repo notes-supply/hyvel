@@ -14,15 +14,19 @@ import org.json.JSONObject;
 
 /** Expanded kana and Pinyin choices. Their order and strip identity belong to the core. */
 final class ConversionPanel extends LinearLayout {
-    static boolean convertible(String kind) {
-        return kind.equals("conversion") || kind.equals("segment");
+    static String label(String word, String kind) {
+        return switch (kind) {
+            case "typed" -> "“" + word + "”";
+            case "segment" -> word + "…";
+            default -> word;
+        };
     }
 
     static boolean hasChoices(JSONArray items) {
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             String kind = item == null ? "" : item.optString("kind");
-            if (convertible(kind) || kind.equals("script")) return true;
+            if (kind.equals("conversion") || kind.equals("segment") || kind.equals("script")) return true;
         }
         return false;
     }
@@ -62,13 +66,13 @@ final class ConversionPanel extends LinearLayout {
             String kind = item.optString("kind");
             boolean literal = kind.equals("typed");
             if (literal) reading.setText(value);
-            TextView word = Ui.text(host, theme, literal ? "“" + value + "”" : value, 19, false);
+            TextView word = Ui.text(host, theme, label(value, kind), 19, false);
             word.setTextColor(theme.stripText);
             word.setGravity(Gravity.CENTER);
             word.setMinWidth(target);
             word.setMinHeight(target);
             word.setPadding(pad, pad / 2, pad, pad / 2);
-            if (i == 0 && convertible(kind)) word.setBackground(Ui.rounded(theme.chip, 0, target / 3f, 0));
+            if (i == 0) word.setBackground(Ui.rounded(theme.chip, 0, target / 3f, 0));
             word.setContentDescription((literal ? "Keep as typed " : kind.equals("segment")
                     ? "Convert first part to " : "Convert to ") + value);
             Ui.ripple(host, word);

@@ -92,7 +92,12 @@ impl Kana {
 
     /// Keep a small beam at each boundary. Identical spellings with different
     /// grammatical classes can lead to different costs for the next word.
-    pub fn candidates(&self, hiragana: &str, limit: usize) -> Vec<String> {
+    pub fn choices(
+        &self,
+        hiragana: &str,
+        limit: usize,
+        boundaries: &[usize],
+    ) -> Vec<(String, usize)> {
         let codes: Vec<_> = hiragana
             .chars()
             .take(65)
@@ -108,6 +113,7 @@ impl Kana {
             .as_chunks::<4>()
             .0;
         let mut paths: Vec<Vec<Path>> = (0..=codes.len()).map(|_| Vec::new()).collect();
+        let mut partials = Vec::new();
         paths[0].push(Path::default());
         for (i, (byte, ch)) in hiragana.char_indices().enumerate() {
             let prefixes = std::mem::take(&mut paths[i]);
@@ -142,11 +148,34 @@ impl Kana {
                     rest = next;
                 }
             }
+            // Reuse the already computed beam. Don't rerun conversion on
+            // every possible prefix or split a syllable such as kyo.
+            if i > 0 && codes[i - 1] != 0 && boundaries.binary_search(&byte).is_ok() {
+                partials.push((byte, self.best(prefixes, 4)));
+            }
         }
+        let mut choices: Vec<_> = self
+            .best(std::mem::take(&mut paths[codes.len()]), limit)
+            .into_iter()
+            .map(|word| (word, hiragana.len()))
+            .collect();
+        for (byte, words) in partials.into_iter().rev() {
+            for word in words {
+                if choices.len() == limit {
+                    return choices;
+                }
+                if !choices.iter().any(|(s, _)| *s == word) {
+                    choices.push((word, byte));
+                }
+            }
+        }
+        choices
+    }
+
+    fn best(&self, mut last: Vec<Path>, limit: usize) -> Vec<String> {
         let mut result = Vec::new();
         // The literal fallback always reaches the final boundary. Drop
         // implausible splits more than about one common word behind the best path.
-        let mut last = std::mem::take(&mut paths[codes.len()]);
         // The end boundary matters just as the start does. A natural kana
         // spelling can legitimately win (こんにちは, ありがとう).
         for path in &mut last {
@@ -166,6 +195,14 @@ impl Kana {
             }
         }
         result
+    }
+
+    #[cfg(test)]
+    fn candidates(&self, hiragana: &str, limit: usize) -> Vec<String> {
+        self.choices(hiragana, limit, &[])
+            .into_iter()
+            .map(|(s, _)| s)
+            .collect()
     }
 
     fn extend(&self, prefixes: &[Path], beam: &mut Vec<Path>, w: &Word<'_>) {

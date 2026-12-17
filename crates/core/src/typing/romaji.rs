@@ -1,6 +1,28 @@
 //! Incremental Japanese input. Render from the raw key sequence so that
 //! deleting a final vowel naturally reopens a digraph or geminate.
 pub fn hiragana(raw: &str) -> String {
+    render(raw, |_, _| {})
+}
+
+/// A split inside きょ would leave a suffix that can't be replayed from
+/// the original keys. Record only the syllable boundaries the renderer used.
+pub fn boundaries(raw: &str) -> Vec<usize> {
+    let mut breaks = Vec::new();
+    render(raw, |byte, _| breaks.push(byte));
+    breaks
+}
+
+pub fn suffix(raw: &str, consumed: usize) -> Option<&str> {
+    let mut suffix = None;
+    render(raw, |byte, keys| {
+        if byte == consumed {
+            suffix = raw.get(keys..);
+        }
+    });
+    suffix
+}
+
+fn render(raw: &str, mut boundary: impl FnMut(usize, usize)) -> String {
     let lower = raw.to_ascii_lowercase();
     let mut keys = lower.as_str();
     let mut out = String::with_capacity(raw.len() * 2);
@@ -25,6 +47,7 @@ pub fn hiragana(raw: &str) -> String {
             out.push(if c == '-' { 'ー' } else { c });
             keys = rest;
         }
+        boundary(out.len(), raw.len() - keys.len());
     }
     out
 }
@@ -103,6 +126,25 @@ fn syllable(keys: &str) -> Option<(&'static str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_split_where_the_remaining_keys_replay_the_displayed_suffix() {
+        assert_eq!(boundaries("kanjikyo"), [3, 6, 9, 15]);
+        assert_eq!(suffix("kanjikyo", 12), None);
+        assert_eq!(suffix("kanjikyo", 9), Some("kyo"));
+        for raw in [
+            "kan'ikyo",
+            "kyougakkou",
+            "konnyaha",
+            "しんじゅく",
+            "matcha",
+            "ko-hi-",
+        ] {
+            for byte in boundaries(raw) {
+                assert_eq!(hiragana(suffix(raw, byte).unwrap()), &hiragana(raw)[byte..]);
+            }
+        }
+    }
+
     #[test]
     fn roman_input_consumes_syllables_and_keeps_unfinished_keys() {
         for (roman, kana) in [

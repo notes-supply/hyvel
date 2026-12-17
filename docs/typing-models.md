@@ -45,12 +45,15 @@ Choose **Japanese · 日本語** or **Chinese (Simplified) · 简体中文**.
 Type the reading on the letter keys. Tap a choice or press **Space**
 to accept the highlighted one. Hyvel leaves the cursor next to the last
 character so you can keep typing. The list button opens more choices.
-Tap the back arrow to return without choosing.
+An ellipsis means the rest of the reading stays editable. Tap the back
+arrow to return without choosing.
 
 - **Japanese** shows hiragana as you type. Try `nihongo` for にほんご
   and choose 日本語, ニホンゴ or the original romaji. For a long vowel,
   type `-`, as in `ko-hi-` for コーヒー. Hold that key for the apostrophe
   in `kan'i` (かんい). Try `watashihagakuseidesu` for 私は学生です.
+  In `kanjikyo`, choosing **漢字…** leaves きょ underlined. Backspace
+  takes it back to `ky`.
 - **Chinese** accepts Pinyin without tones. Type `v` for ü and an
   apostrophe to separate syllables, as in `xi'an` for 西安. Initials
   also work, such as `nh` for 你好 or `wsm` for 为什么. Pick 你好 from
@@ -58,7 +61,7 @@ Tap the back arrow to return without choosing.
 - **Backspace** undoes a keystroke. **Enter** keeps the displayed
   reading. Press it again for a line break or the app's action.
   To insert a space between words, accept a choice and tap Space.
-  Email and URL fields keep Latin input.
+  Numbers and underscores end the reading. Email and URL fields keep Latin input.
 
 Conversion runs offline, including in private mode. The dictionaries
 rank common readings and phrases. Homophones can need a manual choice,

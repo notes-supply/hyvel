@@ -304,6 +304,59 @@ fn japanese_keeps_the_reading_editable_and_commits_without_spaces() {
 }
 
 #[test]
+fn japanese_prefix_keeps_the_raw_keys_of_the_remaining_syllables() {
+    for (tail, kana, after_delete) in [
+        ("kyo", "きょ", "ky"),
+        ("ko-hi-", "こーひー", "こーひ"),
+        ("kan'i", "かんい", "かん"),
+        ("nyu", "にゅ", "ny"),
+    ] {
+        let mut e = converting("ja");
+        e.type_text("kanji");
+        for key in tail.chars() {
+            if key == '\'' {
+                e.alt("-", "'");
+            } else {
+                e.key(&key.to_string());
+            }
+        }
+        assert!(e.strip().contains(&"漢字".into()), "{:?}", e.strip());
+        assert_eq!(
+            edits(&e.pick("漢字")),
+            [commit("漢字"), Effect::SetComposing { text: kana.into() }]
+        );
+        assert!(e.key("backspace").contains(&Effect::SetComposing {
+            text: after_delete.into()
+        }));
+    }
+}
+
+#[test]
+fn conversion_keeps_numbers_and_underscores_literal() {
+    for lang in ["zh", "ja"] {
+        let mut e = converting(lang);
+        assert_eq!(
+            edits(&e.type_text("123")),
+            [commit("1"), commit("2"), commit("3")]
+        );
+        assert_eq!(edits(&e.key("space")), [commit(" ")]);
+        e.key("1");
+        assert_eq!(edits(&e.key("enter")), [commit("\n")]);
+        e.key("?123");
+        assert_eq!(edits(&e.key("_")), [commit("_")]);
+        e.key("ABC");
+        assert_eq!(edits(&e.key("space")), [commit(" ")]);
+        e.type_text("nihao1");
+        assert!(e.strip().is_empty());
+        e.type_text("shi");
+        assert!(
+            e.strip()
+                .contains(&if lang == "ja" { "し" } else { "是" }.into())
+        );
+    }
+}
+
+#[test]
 fn pinyin_lets_a_pick_leave_the_rest_composing() {
     let mut e = converting("zh");
     e.type_text("nihaozh");

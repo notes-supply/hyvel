@@ -482,6 +482,8 @@ public final class KeyboardService extends InputMethodService
 
     void expandConversions(long shownStrip) {
         if (panels != null && !panelOpen() && candidateStrip == shownStrip && ConversionPanel.hasChoices(lastCandidates)) {
+            // The hidden keyboard won't receive the release of a held key.
+            session("cancel_all");
             panels.show("conversions", null);
         }
     }

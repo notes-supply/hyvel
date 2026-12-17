@@ -7,6 +7,14 @@ use std::{path::Path, sync::Arc};
 
 pub const LIMIT: usize = 128;
 
+pub fn suffix<'a>(code: &str, raw: &'a str, consumed: usize) -> Option<&'a str> {
+    match code {
+        "ja" => romaji::suffix(raw, consumed),
+        "zh" => raw.get(consumed..),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Input {
     pub raw: String,
@@ -48,12 +56,11 @@ impl Dictionaries {
                 .pinyin
                 .as_ref()
                 .map(|d| d.choices(typed, input.preceding, LIMIT)),
-            "ja" => self.kana.as_ref().map(|d| {
-                d.candidates(typed, 16)
-                    .into_iter()
-                    .map(|w| (w, typed.len()))
-                    .collect()
-            }),
+            "ja" => self
+                .kana
+                .as_ref()
+                // Leave room for katakana and the original keys.
+                .map(|d| d.choices(typed, LIMIT - 2, &romaji::boundaries(&input.raw))),
             _ => None,
         };
         let mut choices = Vec::new();
@@ -75,6 +82,16 @@ impl Dictionaries {
             let katakana = romaji::katakana(typed);
             if !choices.iter().any(|c| c.text == katakana) {
                 choices.insert(position + 1, candidate(katakana, Kind::Script));
+            }
+            // Make the first couple of prefix picks reachable on the strip
+            // even when a longer reading has many full-length homophones.
+            if let Some(first) = choices.iter().position(|c| {
+                matches!(c.kind,
+                Kind::Conversion(n) if n < typed.len())
+            }) && first > 4
+            {
+                let end = choices.len().min(first + 2);
+                choices[4..end].rotate_right(end - first);
             }
             if !input.raw.is_empty() && !choices.iter().any(|c| c.text == input.raw) {
                 choices.push(candidate(input.raw.clone(), Kind::Script));

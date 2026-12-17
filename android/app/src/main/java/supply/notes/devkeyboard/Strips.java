@@ -488,13 +488,14 @@ final class Strips {
             String word = c.optString("text");
             String kind = c.optString("kind");
             // hex's strip: what was typed in quotes, Space's correction in a filled chip.
-            Word w = new Word(ctx, kind.equals("typed") ? "“" + word + "”" : word);
+            Word w = new Word(ctx, ConversionPanel.label(word, kind));
             w.setTextColor(theme.stripText);
-            boolean firstChoice = i == 0 && ConversionPanel.convertible(kind);
+            boolean firstChoice = i == 0 && converting;
             if (i == autocorrect || firstChoice) w.setBackground(Ui.rounded(theme.chip, 0, dp(15), 0));
             FrameLayout slot = new FrameLayout(ctx);
             slot.addView(w, new FrameLayout.LayoutParams(WRAP, dp(30), Gravity.CENTER));
-            slot.setContentDescription((firstChoice ? "Space converts to " : i == autocorrect ? "Auto-correction "
+            slot.setContentDescription((kind.equals("segment") ? "Convert first part to "
+                    : firstChoice ? "Space accepts " : i == autocorrect ? "Auto-correction "
                     : kind.equals("prediction") ? "Next word " : "Suggestion ") + word
                     + (n > 3 ? ", " + (i + 1) + " of " + n : ""));
             slot.setForeground(ctx.getDrawable(Ui.themeRes(ctx, android.R.attr.selectableItemBackground)));

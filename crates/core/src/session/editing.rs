@@ -468,18 +468,23 @@ impl Session {
                 .as_ref()
                 .and_then(|c| c.text.chars().last())
                 .is_some_and(char::is_alphabetic);
-        if composes
-            && (text::is_word_text(t)
+        // Digits and underscores compose inside ordinary identifiers, but
+        // are literal separators for kana and Pinyin. A partial pick can
+        // also replay several raw keys, including syllable separators.
+        let word = if conversion {
+            let allow_separator = inner_apostrophe || !t.starts_with(['\'', '’']);
+            !t.is_empty()
+                && t.chars().all(|c| {
+                    c.is_alphabetic()
+                        || (code == "ja" && c == '-')
+                        || (allow_separator && matches!(c, '\'' | '’'))
+                })
+        } else {
+            text::is_word_text(t)
                 || inner_apostrophe
                 || (compose_keys && crate::typing::orthography::accepts(code, t))
-                || (conversion
-                    && code == "zh"
-                    && t.len() > 1
-                    && t.starts_with(char::is_alphabetic)
-                    && t.chars()
-                        .all(|c| c.is_alphabetic() || matches!(c, '\'' | '’'))))
-            && (ed.sel_start == ed.sel_end || compose_keys)
-        {
+        };
+        if composes && word && (ed.sel_start == ed.sel_end || compose_keys) {
             let replaced = ed.sel_start != ed.sel_end;
             if replaced {
                 self.edit.clear_history();
@@ -2009,7 +2014,7 @@ impl Session {
         let converting = self.converting();
         let space = if text_kind && !converting { " " } else { "" };
         let text = format!("{}{space}", c.text);
-        let suffix = if c.kind == "segment" {
+        let (consumed, suffix) = if c.kind == "segment" {
             // Conversion cells have unique spellings. Only the exact active
             // prediction can grant permission to commit a partial reading.
             let Some(p) = self.edit.prediction.as_ref().filter(|_| converting) else {
@@ -2023,12 +2028,22 @@ impl Session {
             else {
                 return fx;
             };
-            let Some(tail) = p.typed.get(n..) else {
+            let Some(comp) = self
+                .editor
+                .as_ref()
+                .and_then(|e| e.composing.as_ref())
+                .filter(|comp| comp.text == p.typed && comp.text.is_char_boundary(n))
+            else {
                 return fx;
             };
-            tail.to_owned()
+            let Some(tail) = comp.raw.as_deref().and_then(|raw| {
+                crate::typing::conversion::suffix(self.lang_mode().layout(), raw, n)
+            }) else {
+                return fx;
+            };
+            (Some(n), tail.to_owned())
         } else {
-            String::new()
+            (None, String::new())
         };
         let protected = self
             .editor
@@ -2061,7 +2076,7 @@ impl Session {
         let restore = if c.kind == "typed" {
             comp.original.unwrap_or_default()
         } else {
-            typed.strip_suffix(&suffix).unwrap_or(&typed).to_owned()
+            typed[..consumed.unwrap_or(typed.len())].to_owned()
         };
         self.record(Txn {
             typed: Some(typed.clone()),
