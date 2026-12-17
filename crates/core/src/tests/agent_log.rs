@@ -460,6 +460,82 @@ fn partial_picks_keep_only_the_recorded_reading_through_undo_and_redo() {
 }
 
 #[test]
+fn space_releases_the_pinyin_pick_and_its_touch_before_a_pause() {
+    let mut e = super::languages::converting("zh");
+    e.s.dataset_configure(Some("conversion".into()));
+    e.type_text("nihaozh ");
+    e.s.dataset_hold(true, e.t);
+    let lines = reading(&e.s.take_dataset_records());
+    let rows = passages(&lines);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["text"], "你好");
+    assert!(rows[0]["unfinished"].is_null());
+    let pick = lines
+        .iter()
+        .filter_map(|l| l["steps"].as_array())
+        .flatten()
+        .find(|s| s["do"] == "pick_suggestion")
+        .unwrap();
+    assert!(pick["finger"].is_object(), "{pick}");
+}
+
+#[test]
+fn a_rolled_space_releases_only_after_lift_and_keeps_later_keys_private() {
+    for lift in [false, true] {
+        let mut e = super::languages::converting("zh");
+        e.s.dataset_configure(Some("conversion".into()));
+        e.type_text("nihaozh");
+        let (x, y, w, h) = super::key_rect(&e.s, "space");
+        let (x, y) = (x + w * 0.5, y + h * 0.5);
+        let generation = e.s.bounds_generation();
+        e.s.pointer_down(1, x, y, generation, e.t + 1);
+        e.key("o"); // commits 你好 while Space is down, then adds o to zh
+        if lift {
+            e.s.pointer_up(1, x, y, e.t + 1);
+        }
+        e.s.dataset_hold(true, e.t + 2);
+        let lines = reading(&e.s.take_dataset_records());
+        let rows = passages(&lines);
+        if lift {
+            assert_eq!(rows[0]["text"], "你好");
+            assert!(rows[0]["unfinished"].is_null());
+            assert_eq!(rows[0]["words"].as_array().unwrap().len(), 1);
+        } else {
+            assert!(rows.is_empty());
+        }
+    }
+}
+
+#[test]
+fn erasing_after_conversion_replay_targets_the_picked_word() {
+    for (lang, keys, pick, tail, left) in [
+        ("ja", "kanjikyo", "漢字", 3, "漢"),
+        ("zh", "nihaozh", "你好", 2, "你"),
+    ] {
+        let mut e = super::languages::converting(lang);
+        e.s.dataset_configure(Some("conversion".into()));
+        e.type_text(keys);
+        e.pick(pick);
+        e.key_toolbar("undo");
+        e.key_toolbar("redo");
+        for _ in 0..=tail {
+            e.key("backspace");
+        }
+        e.s.dataset_configure(None);
+        let lines = reading(&e.s.take_dataset_records());
+        let row = passages(&lines)[0];
+        assert_eq!(row["text"], left);
+        let words = row["words"].as_array().unwrap();
+        let erased: Vec<_> = words
+            .iter()
+            .filter(|w| w["erased_after_commit"] == 1)
+            .collect();
+        assert_eq!(erased.len(), 1, "{words:?}");
+        assert_eq!(erased[0]["result"], pick, "{words:?}");
+    }
+}
+
+#[test]
 fn pausing_after_a_partial_conversion_keeps_only_the_committed_prefix() {
     for (lang, keys, pick, suffix) in [
         ("ja", "kanjikyo", "漢字", "きょ"),

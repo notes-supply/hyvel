@@ -527,6 +527,8 @@ impl Session {
     /// its span. The transaction that follows records the user's action.
     pub(super) fn ds_release_reading(&mut self, text: &str) {
         self.ds_commit(text, text, text, "", (false, true, true), None, None);
+        // Replay immediately replaces this span. It cannot be resumed.
+        self.dataset.note_commit(None, None);
     }
 
     pub(super) fn ds_pick(

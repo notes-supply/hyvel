@@ -195,6 +195,9 @@ struct Active {
     cause: Option<u64>,
     word: Option<Word>,
     staged: Vec<Envelope>,
+    /// A partial conversion may start the next word before the touch
+    /// that picked its prefix has lifted. Keep the two batches distinct.
+    conversion: Option<(usize, Vec<u64>)>,
     /// Estimated size of `staged` ([`super::weight`]).
     staged_weight: usize,
     released: Vec<Envelope>,
@@ -263,6 +266,7 @@ impl Active {
     }
 
     fn release_staged(&mut self) {
+        self.conversion = None;
         self.staged_weight = 0;
         for e in std::mem::take(&mut self.staged) {
             self.release(e);
@@ -283,6 +287,7 @@ impl Active {
     /// discarded instead (counted, without content), and the word goes on
     /// redacted: none of its text so far is known to the records.
     fn overflow(&mut self) {
+        self.conversion = None;
         let mut lost = Loss {
             stage: "staging".into(),
             ..Loss::default()
@@ -310,16 +315,29 @@ impl Active {
     /// yet (a finger merely resting, e.g. a held Shift, does not hold back
     /// the words typed meanwhile).
     fn release_if_idle(&mut self) {
-        if self.word.is_none()
-            && self.open.iter().all(|o| o.g.actions.is_empty())
-            && !self.staged.is_empty()
-        {
+        if self.staged.is_empty() || self.open.iter().any(|o| !o.g.actions.is_empty()) {
+            return;
+        }
+        if self.word.is_none() {
             self.release_staged();
+        } else if let Some((cut, gestures)) = self.conversion.take() {
+            // Held contacts can lift after the conversion. Only their
+            // completed gestures travel with the prefix. Everything
+            // describing the new, unfinished word stays private.
+            let mut tail = self.staged.split_off(cut);
+            self.staged.extend(tail.extract_if(
+                ..,
+                |e| matches!(&e.body, Body::Gesture(g) if gestures.contains(&g.gesture)),
+            ));
+            self.release_staged();
+            self.staged_weight = tail.iter().map(super::weight).sum();
+            self.staged = tail;
         }
     }
 
     /// Fail closed: nothing staged or in progress survives.
     fn discard(&mut self) {
+        self.conversion = None;
         self.staged.clear();
         self.staged_weight = 0;
         self.open.clear();
@@ -957,6 +975,17 @@ impl Recorder {
         let Some(a) = self.a.as_mut().filter(|a| a.allowed) else {
             return;
         };
+        if matches!(&op, EditOp::Compose { appended: Some(s), .. } if s.is_empty())
+            && !a.staged.is_empty()
+        {
+            let gestures = a
+                .open
+                .iter()
+                .filter(|o| !o.g.actions.is_empty())
+                .map(|o| o.g.gesture)
+                .collect();
+            a.conversion = Some((a.staged.len(), gestures));
+        }
         a.own_apply(&op);
         let body = Body::Edit(Edit {
             cause: a.cause,

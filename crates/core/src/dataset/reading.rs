@@ -189,6 +189,9 @@ struct WordView {
     #[serde(skip_serializing_if = "is_false")]
     redone: bool,
     gestures: Vec<u64>,
+    /// Undoing a segment pick restores the preceding committed word.
+    #[serde(skip)]
+    before_pick: Option<u64>,
     /// Begun by a swipe (its keys came from the decoder).
     #[serde(skip)]
     swiped: bool,
@@ -930,7 +933,9 @@ impl Reading {
                 p.insert(text);
                 p.composing = None;
                 if let Some(w) = ed.word {
+                    let previous = p.last_committed;
                     let wv = p.word(w);
+                    wv.before_pick = previous;
                     wv.typed = typed.clone().or(wv.typed.take());
                     wv.result = picked.clone();
                     wv.how = format!("picked_{kind}");
@@ -1056,6 +1061,16 @@ impl Reading {
                     p.insert(inserted);
                 }
                 if let Some(w) = target_word {
+                    // A replay can remove a temporarily finalized reading.
+                    // Erasing past the remaining keys belongs to the prefix
+                    // now present, never to the reading that just left.
+                    if origin == "candidate" && p.word_index.contains_key(w) {
+                        p.last_committed = if redo {
+                            Some(*w)
+                        } else {
+                            p.word(*w).before_pick
+                        };
+                    }
                     let wv = p.word(*w);
                     if redo {
                         wv.redone = true;
