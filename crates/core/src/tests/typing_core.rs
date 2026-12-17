@@ -245,13 +245,16 @@ fn writing_style_keeps_abbreviations_and_suggestions_in_sync() {
 #[test]
 fn writing_style_distinguishes_a_title_from_milliseconds() {
     let mut f = styled("sentences", TEXT);
-    f.type_keys("ms. ");
+    f.type_keys("interview 2\nms. ");
     assert!(f.e.strip().contains(&"the".into()));
     f.e.key("Shift");
     f.type_keys("smith. the request took 250 ms. ");
     assert!(f.e.strip().contains(&"The".into()));
     f.type_keys("try again");
-    assert_eq!(f.text(), "Ms. Smith. The request took 250 ms. Try again");
+    assert_eq!(
+        f.text(),
+        "Interview 2\nMs. Smith. The request took 250 ms. Try again"
+    );
 }
 
 #[test]

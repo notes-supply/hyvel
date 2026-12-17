@@ -1206,10 +1206,13 @@ pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode
             .next()
             .unwrap_or("")
             .trim_start_matches(|c: char| !c.is_alphabetic());
-        // The "ms" in 250 ms or 250ms denotes milliseconds.
+        // Only a number on this line makes "ms" a duration (250 ms or 250ms).
         if word.eq_ignore_ascii_case("ms")
             && prefix[..prefix.len() - word.len()]
-                .trim_end()
+                .trim_end_matches(|c: char| {
+                    c.is_whitespace()
+                        && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+                })
                 .ends_with(char::is_numeric)
         {
             return true;
