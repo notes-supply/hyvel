@@ -19,14 +19,23 @@ import org.junit.Test;
 public class KeyboardDrawTest {
     @Test
     public void shortLandscapeSharesWidthBetweenEmojiResultsAndKeys() {
-        assertEquals(840, EmojiPicker.sideWidth(2100, 522, 117, 390));
-        assertEquals(288, EmojiPicker.sideWidth(576, 240, 48, 390));
-        assertEquals(287, EmojiPicker.sideWidth(575, 240, 48, 390));
-        assertEquals(685, EmojiPicker.sideWidth(1370, 424, 117, 390));
-        assertEquals(240, EmojiPicker.sideWidth(480, 190, 48, 390));
-        assertEquals(0, EmojiPicker.sideWidth(860, 336, 48, 390));
-        assertEquals(0, EmojiPicker.sideWidth(2152, 607, 117, 852));
-        assertEquals(0, EmojiPicker.sideWidth(1024, 288, 48, 600));
+        assertEquals(840, EmojiPicker.fit(2100, 522, 117, 390, true).sideWidth());
+        assertEquals(288, EmojiPicker.fit(576, 240, 48, 390, true).sideWidth());
+        assertEquals(287, EmojiPicker.fit(575, 240, 48, 390, true).sideWidth());
+        assertEquals(685, EmojiPicker.fit(1370, 424, 117, 390, true).sideWidth());
+        assertEquals(240, EmojiPicker.fit(480, 190, 48, 390, true).sideWidth());
+        assertEquals(180, EmojiPicker.fit(360, 144, 48, 320, true).sideWidth());
+        assertEquals(EmojiPicker.SearchLayout.STACKED, EmojiPicker.fit(860, 336, 48, 390, true));
+    }
+
+    @Test
+    public void extraShortPrivateSearchStillHasKeysOnTheUnfoldedKeyboard() {
+        assertEquals(EmojiPicker.SearchLayout.INLINE, EmojiPicker.fit(2152, 315, 117, 852, true));
+        assertEquals(EmojiPicker.SearchLayout.INLINE, EmojiPicker.fit(2152, 607, 117, 852, true));
+        assertEquals(EmojiPicker.SearchLayout.INLINE, EmojiPicker.fit(1024, 288, 48, 600, true));
+        assertEquals(EmojiPicker.SearchLayout.INLINE, EmojiPicker.fit(852, 161, 48, 852, false));
+        assertEquals(EmojiPicker.SearchLayout.STACKED, EmojiPicker.fit(852, 267, 48, 852, false));
+        assertEquals(180, EmojiPicker.fit(360, 157, 48, 360, false).sideWidth());
     }
 
     @Test
