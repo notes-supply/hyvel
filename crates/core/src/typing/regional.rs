@@ -107,6 +107,12 @@ pub(super) fn localize(
     personal: &crate::predict::personal::Personal,
 ) {
     use crate::predict::{Candidate, Kind};
+    // Mixed tap results have already been ranked across both languages.
+    // Avoid changing a French "organise" or protecting Swedish "humor"
+    // from an accent correction. A swipe still knows its source model.
+    if matches!(r.mode, LangMode::Auto(..)) {
+        return;
+    }
     let Some(english) = English::for_mode(r.mode) else {
         return;
     };
@@ -125,10 +131,7 @@ pub(super) fn localize(
 
     let regional = |word: &str| {
         let local = english.form(word)?;
-        if personal.is_known(word)
-            || personal.never_corrects(word)
-            || personal.is_suppressed(&local)
-        {
+        if personal.is_known(word) || personal.is_suppressed(&local) {
             return None;
         }
         Some(personal.display(&local).unwrap_or(local))
@@ -151,7 +154,6 @@ pub(super) fn localize(
         && !personal.is_suppressed(&local)
         && !personal.is_suppressed(r.typed)
         && !personal.is_known(r.typed)
-        && !personal.never_corrects(r.typed)
         && !result.candidates.is_empty()
     {
         result.candidates.insert(

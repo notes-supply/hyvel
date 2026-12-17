@@ -329,8 +329,9 @@ impl Session {
     /// Cancellation (`ACTION_CANCEL`, hide, resize, editor change): the
     /// swipe types nothing.
     pub(super) fn swipe_cancel(&mut self, fx: &mut Vec<Effect>) {
+        // The finger may already be up while a final decode is pending.
+        self.swipe.pending = None;
         if self.swipe.track.take().is_some() {
-            self.swipe.pending = None;
             fx.push(Effect::SwipeTrail {
                 active: false,
                 preview: None,

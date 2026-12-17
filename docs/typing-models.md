@@ -22,9 +22,11 @@ other pairs it switches directly between them.
 such as German QWERTZ with Ü, Ö and Ä. Other Latin arrangements are
 available. Greek, Korean, Arabic and Cyrillic always use their own keys.
 
-- English shares one model across both regions. Suggestions and swipe
-  results use common local spellings such as *colour* and *color*. A
-  complete spelling from either region stays as typed on Space.
+- English shares one model across both regions. In English mode, tap
+  suggestions and swipes use common local spellings such as *colour*
+  and *color*. A complete spelling from either region stays as typed
+  on Space. Automatic bilingual mode keeps the models' original tap
+  suggestions so English spelling rules cannot change other languages.
 - For Greek, tap ´ after a vowel for tonos. A final sigma changes back
   to σ when you continue a word. Czech and Slovak also have ˇ.
 - Korean uses 두벌식. Use Shift for double consonants and ㅒ or ㅖ.

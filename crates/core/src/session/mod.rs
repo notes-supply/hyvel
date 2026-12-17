@@ -239,7 +239,7 @@ pub struct Session {
     editor: Option<Editor>,
     instances: u64,
     // Session overrides (not persisted).
-    lang_override: Option<LangMode>,
+    language: LangMode,
     private_override: bool,
     /// Set by `reset_from`: the host re-reports its editor after a reset,
     /// which must not end private mode the user switched on (erring
@@ -316,7 +316,8 @@ fn apply_suppression(set: &mut std::collections::HashSet<String>, op: &VocabOp) 
 impl Session {
     pub fn new(cfg: Config) -> Session {
         // Before any bounds: compact.
-        let layers = crate::layouts::configured(&cfg, false);
+        let language = Self::initial_language(&cfg);
+        let layers = crate::layouts::configured_for(&cfg, false, language.layout());
         Session {
             cfg,
             layers,
@@ -336,7 +337,7 @@ impl Session {
             next_token: 1,
             editor: None,
             instances: 0,
-            lang_override: None,
+            language,
             private_override: false,
             keep_private_once: false,
             edit: editing::EditState::default(),
@@ -401,7 +402,7 @@ impl Session {
             || cfg.secondary != self.cfg.secondary;
         if languages_changed {
             self.finalize_composition(&mut fx);
-            self.lang_override = None;
+            self.language = Self::initial_language(&cfg);
             self.edit.second_bias = 0.0;
             self.edit.invalidate_prediction();
         }
@@ -421,15 +422,7 @@ impl Session {
             || self.cfg.number_row != cfg.number_row
             || self.cfg.shortcuts != cfg.shortcuts
         {
-            let code = if languages_changed {
-                if cfg.language == "auto" {
-                    &cfg.primary
-                } else {
-                    &cfg.language
-                }
-            } else {
-                self.lang_mode().layout()
-            };
+            let code = self.language.layout();
             self.layers =
                 crate::layouts::configured_for(&cfg, self.layers_mode == Mode::Split, code);
             self.latched_layer = 0;
@@ -559,19 +552,22 @@ impl Session {
         )
     }
 
+    fn initial_language(cfg: &Config) -> LangMode {
+        let first = crate::typing::language(&cfg.primary).unwrap_or("en");
+        let Some(second) = crate::typing::language(&cfg.secondary) else {
+            return LangMode::Single(first);
+        };
+        if let Some(code) = crate::typing::language(&cfg.language) {
+            LangMode::Single(code)
+        } else if crate::typing::profiles::can_mix(first, second) {
+            LangMode::Auto(first, second)
+        } else {
+            LangMode::Single(first)
+        }
+    }
+
     pub fn lang_mode(&self) -> LangMode {
-        self.lang_override.unwrap_or_else(|| {
-            let (a, b) = self.language_pair();
-            if b.is_empty() {
-                LangMode::Single(a)
-            } else if let Some(code) = crate::typing::language(&self.cfg.language) {
-                LangMode::Single(code)
-            } else if crate::typing::profiles::can_mix(a, b) {
-                LangMode::Auto(a, b)
-            } else {
-                LangMode::Single(a)
-            }
-        })
+        self.language
     }
 
     /// Private: manual mode, app incognito request, or a password field.
@@ -1331,9 +1327,9 @@ impl Session {
                     _ if crate::typing::profiles::can_mix(a, b) => LangMode::Auto(a, b),
                     _ => LangMode::Single(a),
                 };
+                fx.extend(self.cancel_all());
                 if previous != next.layout() {
                     self.finalize_composition(fx);
-                    fx.extend(self.cancel_all());
                     self.bounds_gen = self.bounds_gen.wrapping_add(1);
                     self.layers = crate::layouts::configured_for(
                         &self.cfg,
@@ -1342,7 +1338,7 @@ impl Session {
                     );
                     self.relayout(fx);
                 }
-                self.lang_override = Some(next);
+                self.language = next;
                 self.edit.invalidate_prediction();
                 self.edit.second_bias = 0.0;
                 self.refresh_suggestions(fx);

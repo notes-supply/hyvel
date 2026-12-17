@@ -200,3 +200,66 @@ fn english_variants_offer_local_spelling_and_keep_the_literal() {
         assert_eq!(edits(&e.key("space")), [commit(&format!("{typed} "))]);
     }
 }
+
+#[test]
+fn a_new_script_replaces_only_the_selection_and_composes_from_the_first_key() {
+    use crate::text::Utf16;
+    for (a, b) in [(3, 6), (6, 3)] {
+        let mut e = keys("ko");
+        let fx = e.s.start_input(
+            TEXT,
+            Utf16(a),
+            Utf16(b),
+            Some("Hi ".into()),
+            Some("!".into()),
+            false,
+        );
+        e.pump(fx);
+        assert!(
+            e.type_text("ㅎㅏㄴ")
+                .contains(&Effect::SetComposing { text: "한".into() })
+        );
+        assert!(
+            e.key("backspace")
+                .contains(&Effect::SetComposing { text: "하".into() })
+        );
+    }
+}
+
+#[test]
+fn changing_script_does_not_readopt_the_just_finalized_word() {
+    use crate::text::Utf16;
+    let mut e = E::with(config("ko", "en"), TEXT);
+    e.type_text("ㅎㅏㄴ");
+    let fx = e.s.toolbar_action("language", e.t + 1);
+    e.pump(fx);
+    let at = Utf16(1);
+    let fx =
+        e.s.provide_context(at, at, Some("한".into()), Some("".into()));
+    assert!(
+        !fx.iter()
+            .any(|e| matches!(e, Effect::ResumeComposing { .. }))
+    );
+    e.pump(fx);
+    assert!(
+        e.key("a")
+            .contains(&Effect::SetComposing { text: "a".into() })
+    );
+}
+
+#[test]
+fn automatic_french_keeps_its_own_model_spelling() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../android/app/src/main/assets/typing");
+    let models = crate::typing::load_selected(&dir, ["fr", "en"]).unwrap();
+    let mut e = E::with(config("fr", "en"), TEXT);
+    e.worker = false;
+    e.type_text("elle organis");
+    let q = e.s.suggestion_query(*e.queued.last().unwrap()).unwrap();
+    let result = e.p.suggest(Some(&models), &q);
+    assert!(
+        result.candidates.iter().any(|c| c.text == "organise"),
+        "{:?}",
+        result.candidates
+    );
+}

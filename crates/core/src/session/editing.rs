@@ -416,8 +416,14 @@ impl Session {
             && (text::is_word_text(t)
                 || inner_apostrophe
                 || crate::typing::orthography::accepts(code, t))
-            && ed.sel_start == ed.sel_end
+            && (ed.sel_start == ed.sel_end || compose_keys)
         {
+            let replaced = ed.sel_start != ed.sel_end;
+            if replaced {
+                self.edit.clear_history();
+                ed.tail.clear();
+                ed.sel_start = ed.sel_start.min(ed.sel_end);
+            }
             let comp = ed.composing.get_or_insert_with(|| Composing {
                 raw: compose_keys.then(String::new),
                 text: String::new(),
@@ -464,6 +470,9 @@ impl Session {
             });
             self.ds_compose(t, &comp_text, touch, adopted, None);
             self.request_suggestions(&comp_text, fx);
+            if replaced {
+                self.push_status(fx);
+            }
         } else if self.editor.as_ref().is_some_and(|e| e.composing.is_some()) {
             // A separator ends the word: auto-correct may apply here.
             self.commit_composed(t, true, fx);
@@ -1472,8 +1481,13 @@ impl Session {
             .find(|(_, c)| !(c.is_alphabetic() || matches!(c, '\'' | '’')))
             .map_or(0, |(i, c)| i + c.len_utf8());
         let word = &before[start..];
+        // The predictive layouts use Latin letters. When switching from
+        // another script, never reopen that just-finished word as Latin.
         if word.is_empty()
             || word.chars().count() > 48
+            || word
+                .chars()
+                .any(|c| c.is_alphabetic() && c > 'ɏ' && !('Ḁ'..='ỿ').contains(&c))
             || !word.chars().next().is_some_and(char::is_alphabetic)
             || !word.chars().last().is_some_and(char::is_alphabetic)
             || (start == 0 && self.before_is_cut())

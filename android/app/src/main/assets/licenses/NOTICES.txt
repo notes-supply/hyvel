@@ -36,6 +36,10 @@ Layouts and symbol shortcuts
   The QWERTZ, AZERTY and Spanish arrangements use Hex's KeyboardLetters.kt
   at 6019293e (MIT). Workman by OJ Bucao uses the US Workman alphabet order
   in xkeyboard-config 2.49 (symbols/us, X.Org, https://www.freedesktop.org/wiki/Software/XKeyboardConfig/).
+  Additional letter rows and alternatives, and the Hangul, Greek, Czech
+  and Slovak composition rules come from Hex at b8c538f8 (KeyboardLetters.kt,
+  KeyboardLanguage.swift, HangulComposer.swift, GreekTyping.swift and
+  CzechTyping.swift). Copyright (c) 2026 Christopher Langton, MIT (below).
   Hyvel arranges the letters inside its own compact and split frames.
 
 Copyright 1996 by Joseph Moss

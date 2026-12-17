@@ -903,3 +903,19 @@ fn a_swipe_word_that_arrives_after_a_recording_pause_names_no_gesture() {
         }
     }
 }
+
+#[test]
+fn the_globe_retires_a_released_swipe_before_its_answer() {
+    for second in ["ko", "sv"] {
+        let cfg = Config::parse(&format!(r#"{{"primary":"en","secondary":"{second}"}}"#)).unwrap();
+        let mut s = S::with(cfg);
+        let id = s.unanswered("hello");
+        let read = s.h.decode(&s.h.s.swipe_query(id).unwrap());
+        let fx = s.h.s.toolbar_action("language", s.t + 1);
+        s.host(fx);
+        let fx = s.h.s.swipe_result(id, read);
+        s.host(fx);
+        assert_eq!(s.text(), "");
+        assert!(s.h.s.swipe_query(id).is_none());
+    }
+}
