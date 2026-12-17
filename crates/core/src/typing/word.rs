@@ -1206,6 +1206,14 @@ pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode
             .next()
             .unwrap_or("")
             .trim_start_matches(|c: char| !c.is_alphabetic());
+        // The "ms" in 250 ms or 250ms denotes milliseconds.
+        if word.eq_ignore_ascii_case("ms")
+            && prefix[..prefix.len() - word.len()]
+                .trim_end()
+                .ends_with(char::is_numeric)
+        {
+            return true;
+        }
         // Only abbreviations that introduce what comes next. The broader
         // spelling protection list also includes sentence endings like etc.
         const CONTINUES: &[&str] = &[

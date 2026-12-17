@@ -665,11 +665,18 @@ fn writing_style_distinguishes_continuations_from_sentence_endings_on_swipe() {
         ("etc.", "Hello"),
         ("mr.", "hello"),
         ("mrs.", "hello"),
+        ("ms.", "hello"),
+        ("250 ms.", "Hello"),
+        ("250ms.", "Hello"),
     ] {
         let mut s =
             S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
         for key in keys.chars() {
-            s.key(&key.to_string());
+            if key == ' ' {
+                s.key("space");
+            } else {
+                s.key(&key.to_string());
+            }
         }
         s.swipe("hello");
         assert!(s.text().ends_with(initial), "{}", s.text());
