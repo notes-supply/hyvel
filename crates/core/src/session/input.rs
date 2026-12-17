@@ -1248,7 +1248,9 @@ impl Session {
                 .is_some_and(|t| now_ms.saturating_sub(t) <= double_tap);
             st.latch = match st.prior {
                 Latch::Off if sentence == SentenceShift::Ready => Latch::Off,
-                Latch::Off if quick && sentence == SentenceShift::Dismissed => Latch::Locked,
+                Latch::Off if quick && matches!(sentence, SentenceShift::Dismissed(_)) => {
+                    Latch::Locked
+                }
                 Latch::Off => Latch::OneShot,
                 Latch::OneShot if quick => Latch::Locked,
                 Latch::OneShot | Latch::Locked => Latch::Off,
@@ -1257,8 +1259,14 @@ impl Session {
         }
         st.used_while_held = false;
         if tapped_shift && self.cfg.writing_style != crate::config::WritingStyle::Standard {
-            if sentence != SentenceShift::Off && st.latch == Latch::Off {
-                self.edit.sentence_shift = SentenceShift::Dismissed;
+            if sentence != SentenceShift::Off
+                && st.latch == Latch::Off
+                && let Some(at) = self
+                    .editor
+                    .as_ref()
+                    .and_then(super::Editor::sentence_anchor)
+            {
+                self.edit.sentence_shift = SentenceShift::Dismissed(at);
             }
             if self.editor.as_ref().is_some_and(|ed| {
                 ed.composing.is_none()

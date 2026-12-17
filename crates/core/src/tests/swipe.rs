@@ -660,7 +660,12 @@ fn writing_style_counts_the_space_inserted_before_a_swipe() {
 
 #[test]
 fn writing_style_distinguishes_continuations_from_sentence_endings_on_swipe() {
-    for (keys, initial) in [("vs.", "hello"), ("etc.", "Hello")] {
+    for (keys, initial) in [
+        ("vs.", "hello"),
+        ("etc.", "Hello"),
+        ("mr.", "hello"),
+        ("mrs.", "hello"),
+    ] {
         let mut s =
             S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
         for key in keys.chars() {

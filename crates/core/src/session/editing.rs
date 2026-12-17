@@ -103,8 +103,8 @@ pub(super) enum SentenceShift {
     /// Only a swipe supplies a space here. Taps still type example.com.
     AfterMark,
     Ready,
-    /// Shift was tapped to start this sentence in lowercase.
-    Dismissed,
+    /// Shift was tapped to start the sentence at this offset in lowercase.
+    Dismissed(Utf16),
 }
 
 #[derive(Default)]
@@ -253,6 +253,21 @@ pub(super) fn trim_front(s: &mut String) {
 const MAX_TAIL_CHARS: usize = 256;
 
 impl super::Editor {
+    /// Opening quotes and spaces can change without moving the sentence
+    /// boundary. A newline, including one removed by Backspace, moves it.
+    pub(super) fn sentence_anchor(&self) -> Option<Utf16> {
+        if self.sel_start != self.sel_end || self.composing.is_some() {
+            return None;
+        }
+        let before = self.before.as_deref()?;
+        let base = before
+            .trim_end_matches(|c: char| OPENERS.contains(&c) || (c.is_whitespace() && c != '\n'));
+        Some(
+            self.sel_start
+                .saturating_sub(Utf16::of(&before[base.len()..])),
+        )
+    }
+
     /// `t` went in at the cursor: the mirrored text before it, or the tail.
     pub(super) fn append(&mut self, t: &str) {
         match &mut self.before {
@@ -408,12 +423,8 @@ impl Session {
         while ed.expected.len() > MAX_EXPECTED {
             ed.expected.pop_front();
         }
-        // Spaces and opening marks still precede the same first letter.
-        if self.edit.sentence_shift == SentenceShift::Dismissed
-            && ed
-                .before
-                .as_deref()
-                .is_some_and(|s| s.ends_with(OPENERS) || s.ends_with([' ', '\t', '\u{a0}']))
+        if let SentenceShift::Dismissed(at) = self.edit.sentence_shift
+            && ed.sentence_anchor() == Some(at)
         {
             return;
         }

@@ -215,6 +215,11 @@ fn writing_style_respects_an_overridden_initial_across_opening_quotes() {
     f.e.key("Shift");
     f.type_keys(" world\nagain");
     assert_eq!(f.text(), "Hello. \"world. Next.  world\nAgain");
+    f.type_keys(". \n");
+    f.e.key("Shift");
+    f.backspace();
+    f.type_keys("world");
+    assert_eq!(f.text(), "Hello. \"world. Next.  world\nAgain. World");
 }
 
 #[test]
@@ -229,6 +234,12 @@ fn writing_style_keeps_abbreviations_and_suggestions_in_sync() {
         f.text(),
         "Cats vs. dogs. No. Thanks. Bring pens, paper, etc. Please"
     );
+    f.type_keys(". mr. and ");
+    f.e.key("Shift");
+    f.type_keys("mrs. ");
+    f.e.key("Shift");
+    f.type_keys("smith");
+    assert!(f.text().ends_with("Mr. and Mrs. Smith"), "{}", f.text());
 }
 
 #[test]

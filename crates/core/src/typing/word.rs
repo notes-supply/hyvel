@@ -1209,7 +1209,8 @@ pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode
         // Only abbreviations that introduce what comes next. The broader
         // spelling protection list also includes sentence endings like etc.
         const CONTINUES: &[&str] = &[
-            "vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol",
+            "vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol", "mr", "mrs", "ms",
+            "mx", "dr", "prof", "rev", "hon", "sgt", "capt", "lt", "col", "gen",
         ];
         if CONTINUES.iter().any(|a| word.eq_ignore_ascii_case(a)) {
             return false;

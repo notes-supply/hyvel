@@ -54,8 +54,9 @@ on a new line and after a period, question mark or exclamation mark
 followed by a space. Tap Shift once to start in lowercase or twice for
 Caps Lock. The number row still types digits. A swipe can supply the
 space itself. Turning Shift off before the swipe keeps it lowercase.
-In English, `vs.` and `e.g.` continue the sentence. After `etc.` Hyvel
-starts a new one. Search boxes, passwords, addresses and Japanese,
+In English, common titles like `Mr.` and `Dr.` and abbreviations like
+`vs.` and `e.g.` keep the next word in the same sentence. After `etc.`
+Hyvel starts a new one. Search boxes, passwords, addresses and Japanese,
 Chinese, Korean and Arabic keys keep manual Shift.
 
 Every style keeps punctuation you type yourself. With English auto-correct
