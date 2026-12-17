@@ -194,7 +194,9 @@ final class Dictation {
      */
     boolean mayStart() {
         boolean idle = svc.lastStatus == null || svc.lastStatus.optString("voice", "idle").equals("idle");
-        if (!idle) return true;
+        if (retryDiscard) reload();
+        // When voice is off this button opens Settings, even during recovery.
+        if (!svc.voiceEnabled || !idle) return true;
         if (loaded && !unreadable) {
             SpeechModel model = svc.localModel;
             if (model == null || model.usable(svc.getNoBackupFilesDir())) return true;
@@ -202,7 +204,6 @@ final class Dictation {
             svc.openSettings("voice");
             return false;
         }
-        if (retryDiscard) reload();
         if (!loaded) svc.notice("Loading unfinished dictation; try again in a moment");
         else if (svc.panels != null) svc.panels.showUnreadable();
         return false;
