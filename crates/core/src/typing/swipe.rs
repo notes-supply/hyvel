@@ -1061,6 +1061,7 @@ fn evidence_cost(kx: &[f64], ky: &[f64], g: &Gesture) -> f64 {
 /// What the swipe worker reads: the session's snapshot at the request.
 #[derive(Clone, Debug)]
 pub struct SwipeQuery {
+    pub dictionary: Option<std::sync::Arc<crate::predict::dictionary::Dictionary>>,
     /// The finger's path, pixels of `grid`.
     pub path: Vec<(f32, f32)>,
     /// When each point was reached (milliseconds, one clock); empty when
@@ -1156,6 +1157,7 @@ pub fn read_scored(
             let cost = c.cost + P.lm_weight * penalty + if name { NAME_COST } else { 0.0 };
             let mut display = cased(model, user, &c.text);
             if model.language() == "en"
+                && !user.owns(&display)
                 && !personal.is_known(&display)
                 && !personal.is_suppressed(&display)
                 && let Some(local) =

@@ -29,7 +29,7 @@ final class WordActions {
 
     List<Action> actions() {
         List<Action> result = new ArrayList<>();
-        if (!saved) result.add(new Action("Add to personal dictionary", "accept"));
+        if (!saved) result.add(new Action("Save in Hyvel", "accept"));
         if (saved || learned || observations > 0)
             result.add(new Action(saved ? "Remove saved word" : "Forget learned familiarity", "forget"));
         if (preferred != null) result.add(new Action("Clear preferred spelling", "clear_preferred"));

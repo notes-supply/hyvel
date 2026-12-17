@@ -65,6 +65,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct Handle {
     session: Mutex<Session>,
+    dictionary: Mutex<Option<Arc<hyvel_core::predict::dictionary::Dictionary>>>,
     /// Worker results parked for the main thread's `ready` command.
     suggestions: Mutex<HashMap<u64, Prediction>>,
     swipes: Mutex<HashMap<u64, hyvel_core::typing::swipe::Read>>,
@@ -161,6 +162,7 @@ fn create_session(cfg: Config) -> jlong {
         }),
         suggestions: Mutex::default(),
         swipes: Mutex::default(),
+        dictionary: Mutex::default(),
         suppressed_gen: AtomicU64::new(0),
         reset_pending: AtomicBool::new(false),
     })
@@ -259,6 +261,7 @@ fn session_call_json(h: jlong, f: impl FnOnce(&mut Session) -> Vec<Effect>) -> S
         let snap = vocab::suppressed();
         if hd.suppressed_gen.swap(snap.generation, SeqCst) != snap.generation {
             // Retires shown/pending candidates the new set excludes, before `f` acts.
+            fx.extend(s.set_never_correct(snap.never_correct));
             fx.extend(s.apply_suppression_snapshot(snap.words.iter().cloned(), snap.applied_seq));
         }
         fx.extend(f(&mut s));
@@ -368,6 +371,8 @@ enum Command {
         origin: String,
     },
     GuardedEditRejected,
+    DictionaryReady,
+    DictionaryClear,
     /// A worker's parked result (`compute`): the suggestions or a swipe's words.
     Ready {
         swipe: bool,
@@ -580,7 +585,8 @@ impl Command {
                 s.insert_text(&text, origin)
             }
             GuardedEditRejected => s.guarded_edit_rejected(),
-            Ready { .. } => Vec::new(), // answered by `ready`, before the session call
+            Ready { .. } | DictionaryReady => Vec::new(), // delivered before the session call
+            DictionaryClear => s.set_dictionary(None),
             PickCandidate { index, strip, time } => {
                 s.dataset_clock(time);
                 s.pick_shown(index, strip)
@@ -669,6 +675,13 @@ fn command(h: jlong, json: &str) -> String {
         return "[]".into();
     };
     match cmd {
+        Command::DictionaryReady => {
+            // Keep the worker's reference until its next update. Swapping
+            // thousands of spellings out of the session must not free them
+            // all on the keyboard thread.
+            let d = SESSIONS.get(h).and_then(|hd| lock(&hd.dictionary).clone());
+            session_call_json(h, |s| s.set_dictionary(d))
+        }
         Command::Ready { swipe, request } => ready(h, swipe, request),
         cmd => session_call_json(h, |s| cmd.apply(s)),
     }
@@ -718,7 +731,7 @@ fn compute(h: jlong, swipe: bool, request: u64, between: impl FnOnce()) -> bool 
                     let p = vocab::predictor_read();
                     hyvel_core::typing::swipe::read_scored(
                         &models,
-                        &p.typing_user_words(),
+                        &p.typing_user_words(&q.mode, q.dictionary.as_deref()),
                         &p.personal,
                         &q,
                         SWIPE_CHOICES,
@@ -765,7 +778,8 @@ fn word_action(s: &mut Session, index: usize, strip: u64, word: &str, action: &s
         }];
     }
     let snap = vocab::suppressed();
-    let mut fx = s.word_action_applied(snap.words.iter().cloned(), snap.applied_seq);
+    let mut fx = s.set_never_correct(snap.never_correct);
+    fx.extend(s.word_action_applied(snap.words.iter().cloned(), snap.applied_seq));
     fx.push(Effect::PersistVocab);
     fx.push(Effect::Notice {
         text: format!("{}: “{word}”", op.feedback()),
@@ -831,6 +845,10 @@ enum Query {
         handle: jlong,
         index: usize,
         strip: u64,
+    },
+    PrepareDictionary {
+        handle: jlong,
+        entries: Vec<[String; 3]>,
     },
     /// Worker: load the typing models in `dir` and publish them.
     LoadTyping {
@@ -967,6 +985,14 @@ impl Query {
             }
             OpenLearning { dir } => {
                 vocab::learning().open(std::path::Path::new(&dir));
+                json!({"ok": true})
+            }
+            PrepareDictionary { handle, entries } => {
+                let Some(h) = SESSIONS.get(handle) else {
+                    return error_json("closed session");
+                };
+                let d = hyvel_core::predict::dictionary::Dictionary::from_rows(entries);
+                *lock(&h.dictionary) = d.map(Arc::new);
                 json!({"ok": true})
             }
             LoadTyping { dir, languages } => ok_json(
@@ -1879,6 +1905,50 @@ mod tests {
         assert!(query(r#"{"op":"no_such_question"}"#).contains("\"ok\":false"));
         SESSIONS.remove(h);
     }
+    #[test]
+    fn android_dictionary_reloads_retire_stale_results_without_importing_words() {
+        let _serial = serial();
+        let h = new_session();
+        let other = new_session();
+        let original = vocab::export_vocab();
+        let publish = |entries: Value| {
+            let r =
+                query(&json!({"op":"prepare_dictionary","handle":h,"entries":entries}).to_string());
+            assert_eq!(
+                serde_json::from_str::<Value>(&r).unwrap()["ok"],
+                true,
+                "{r}"
+            );
+            fx_of(&command(h, r#"{"op":"dictionary_ready"}"#))
+        };
+        let deliver = |handle, request: u64| {
+            command(
+                handle,
+                &json!({"op":"ready","swipe":false,"request":request}).to_string(),
+            );
+        };
+        publish(json!([
+            ["Quivora", "", "en_US"],
+            ["on my way from Hyvel", "omw", "en_GB"]
+        ]));
+        for id in [h, other] {
+            let request = compose(id, "quiv");
+            assert!(compute(id, false, request, || {}));
+            deliver(id, request);
+            assert_eq!(shown(id).contains(&"Quivora".to_string()), id == h);
+        }
+        let fx = publish(json!([["Quivoli", "", "en"]]));
+        let request = suggest_request_in(&fx).unwrap();
+        assert_eq!(shown(h), ["quiv"]);
+        assert!(compute(h, false, request, || {}));
+        publish(json!([]));
+        deliver(h, request);
+        assert_eq!(shown(h), ["quiv"]);
+        assert_eq!(vocab::export_vocab(), original);
+        SESSIONS.remove(h);
+        SESSIONS.remove(other);
+    }
+
     /// Personal words are never lost to ordering: an edit made before the
     /// stored vocabulary finished loading survives the load; an import
     /// beats an older startup load and keeps the edits made after it; a

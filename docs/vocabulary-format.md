@@ -1,5 +1,9 @@
 Hyvel personal vocabulary JSON · schema version 2
 
+This file covers Hyvel’s own words and rules. [Android’s personal dictionary](autocorrect.md#android-personal-dictionary)
+stays separate. Export skips Android entries and shortcuts. Import, restore
+and clear leave Android’s dictionary untouched.
+
 Export always includes the full vocabulary and every independent rule, regardless of search/filter. The file is readable UTF-8 JSON. Sharing it with a model is your choice; Hyvel does not upload it. Personal words may be sensitive.
 
 Suggested editing request:

@@ -206,6 +206,7 @@ fn common(lang: &str, count: usize) -> Vec<String> {
 
 fn query(path: Vec<(f32, f32)>, before: &str, mode: LangMode) -> SwipeQuery {
     SwipeQuery {
+        dictionary: None,
         path,
         times: Vec::new(),
         grid: grid(&qwerty()),
@@ -975,6 +976,31 @@ fn a_swipe_word_that_arrives_after_a_recording_pause_names_no_gesture() {
             assert!(ed.cause.is_none() || ed.cause != gesture, "{e:?}");
         }
     }
+}
+
+#[test]
+fn android_dictionary_swipe_uses_stored_case_and_retires_a_removed_reading() {
+    let mut s = S::new();
+    let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+        "Hyvel".into(),
+        "".into(),
+        "en_US".into(),
+    ]]);
+    let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+    s.host(fx);
+    let id = s.unanswered("hyvel");
+    let read = s.h.decode(&s.h.s.swipe_query(id).unwrap());
+    assert_eq!(
+        read.words.first().map(String::as_str),
+        Some("Hyvel"),
+        "{:?}",
+        read.words
+    );
+    let fx = s.h.s.set_dictionary(None);
+    s.host(fx);
+    let fx = s.h.s.swipe_result(id, read);
+    s.host(fx);
+    assert_eq!(s.text(), "");
 }
 
 #[test]

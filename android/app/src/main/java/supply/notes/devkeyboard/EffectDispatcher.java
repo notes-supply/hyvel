@@ -33,7 +33,7 @@ final class EffectDispatcher {
     /** Everything else a host handles. */
     static final Set<String> HOST_OPS = Set.of(
             "read_context", "schedule_timer", "cancel_timer", "redraw", "haptic", "candidates", "suggest", "swipe",
-            "swipe_trail", "persist_vocab", "notice", "open_settings", "switch_ime", "paste", "app_backspace", "save_clips",
+            "swipe_trail", "persist_vocab", "share_word", "notice", "open_settings", "switch_ime", "paste", "app_backspace", "save_clips",
             "show_panel", "dictation", "status", "voice_record", "voice_pause", "voice_transcribe", "voice_clean", "voice_save",
             "voice_cancel", "voice_insert", "voice_insert_check", "copy_transcript", "session_reset");
 
@@ -74,6 +74,7 @@ final class EffectDispatcher {
         /** Show the swipe trail (and the word so far) while `active`; fade it once not. */
         default void swipeTrail(boolean active, String preview) {}
         default void persistVocab() {}
+        default void shareWord(String word, String language) {}
         default void notice(String text) {}
         default void openSettings(String page) {}
         default void switchIme() {}
@@ -218,6 +219,11 @@ final class EffectDispatcher {
                             t.swipeTrail(e.getBoolean("active"), e.isNull("preview") ? null : e.getString("preview"));
                             break;
                         case "persist_vocab": t.persistVocab(); break;
+                        case "share_word": {
+                            String word = e.getString("word"), language = e.getString("language");
+                            actions.add(() -> { if (applied[0]) t.shareWord(word, language); });
+                            break;
+                        }
                         case "notice": t.notice(e.getString("text")); break;
                         case "open_settings": t.openSettings(e.optString("page")); break;
                         case "switch_ime": t.switchIme(); break;

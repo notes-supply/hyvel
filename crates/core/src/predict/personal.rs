@@ -219,7 +219,7 @@ pub enum VocabOp {
 impl VocabOp {
     pub fn feedback(&self) -> &'static str {
         match self {
-            Self::Accept { .. } => "Added to personal dictionary",
+            Self::Accept { .. } => "Saved in Hyvel",
             Self::Forget { .. } => "Saved word and familiarity removed; other rules kept",
             Self::Prefer { .. } => "Preferred spelling saved",
             Self::ClearPreferred { .. } => "Preferred spelling cleared",

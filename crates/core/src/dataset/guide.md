@@ -1,6 +1,8 @@
 # How to read this Hyvel typing export
 
-This file records one person typing with the Hyvel keyboard on their phone. They turned recording on, typed and then exported this file. It holds typed text that can be read back word by word, so keep it private. Nothing in it was uploaded or shared by the keyboard.
+This file records one person typing with the Hyvel keyboard on their phone. They turned recording on, typed and then exported this file. It holds typed text that can be read back word by word, so keep it private. Hyvel does not upload the log.
+
+Visible suggestions can include words from Android’s personal dictionary. When a shortcut matches, the log can include its keys but omits the saved phrase from the strip and the edit. If the person chose to share new spellings with Android, other keyboards can read the words they kept over corrections.
 
 ## Layout of the file (JSON lines)
 

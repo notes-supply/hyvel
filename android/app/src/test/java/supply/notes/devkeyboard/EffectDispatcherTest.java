@@ -131,6 +131,17 @@ public class EffectDispatcherTest {
 
     /** A dictation insertion learns whether its edits landed; a retry after a false "refused" inserts twice. */
     @Test
+    public void shareOnlyAfterTheEditorAcceptsTheWholeBatch() {
+        String batch = "[{\"op\":\"share_word\",\"word\":\"Quivora\",\"language\":\"en\"},"
+                + "{\"op\":\"commit_text\",\"text\":\"Quivora \"}]";
+        assertEquals(List.of("begin", "commit_text:Quivora ", "end", "share_word:Quivora/en"),
+                new Recorder().apply(batch));
+        Recorder refused = new Recorder();
+        refused.commitOk = false;
+        assertEquals(List.of("begin", "commit_text:Quivora ", "end"), refused.apply(batch));
+    }
+
+    @Test
     public void anInsertionCheckReportsWhetherEveryEditOfItsBatchWasApplied() {
         String check = "{\"op\":\"voice_insert_check\",\"ticket\":9}";
         String batch = "[{\"op\":\"commit_text\",\"text\":\" words\"}," + check + ",{\"op\":\"notice\",\"text\":\"n\"}]";

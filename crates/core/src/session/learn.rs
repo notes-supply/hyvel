@@ -17,7 +17,73 @@ use crate::typing::adaptive::{End, Learning, Plane};
 /// the next word must still follow for the word put back to be kept.
 const ANCHOR_CHARS: usize = 48;
 
+pub(super) struct Spelling {
+    word: String,
+    locale: Option<&'static str>,
+}
+
 impl Session {
+    /// Revoke pending Android writes independently of local learning. Enabling
+    /// never reaches back into an earlier composition or correction.
+    pub(super) fn cancel_sharing(&mut self) {
+        if let Some(c) = self.editor.as_mut().and_then(|e| e.composing.as_mut()) {
+            c.share = false;
+        }
+        if let Some(w) = &mut self.fix_learnable {
+            w.locale = None;
+        }
+        if let Some((w, _)) = &mut self.kept {
+            w.locale = None;
+        }
+    }
+
+    pub(super) fn sharing_allowed(&self) -> bool {
+        self.cfg.android_dictionary
+            && self.cfg.share_dictionary
+            && self.cfg.learn_words
+            && self.learning_allowed()
+            && self.editor.as_ref().is_some_and(|e| !e.profile.search)
+    }
+
+    fn spelling(&self, typed: &str, before: Option<&str>, share: bool) -> Spelling {
+        let sentence_capital = before.is_some_and(crate::typing::word::starts_sentence)
+            && typed.chars().skip(1).all(|c| !c.is_uppercase());
+        let mut c = typed.chars();
+        let word: String = match c.next() {
+            Some(f) if sentence_capital => f.to_lowercase().chain(c).collect(),
+            _ => typed.to_string(),
+        };
+        let locale = (share
+            && self.sharing_allowed()
+            && crate::typing::UserWords::valid(&word)
+            && word.starts_with(char::is_alphabetic)
+            && word.ends_with(char::is_alphabetic)
+            && !self.is_suppressed(&word))
+        .then(|| {
+            self.language_evidence
+                .as_ref()?
+                .dictionary_locale(&self.language, &word)
+        })
+        .flatten();
+        Spelling { word, locale }
+    }
+
+    fn share_spelling(&self, spelling: &Spelling, fx: &mut Vec<Effect>) {
+        if let Some(locale) = spelling.locale
+            && self.sharing_allowed()
+            && !self.is_suppressed(&spelling.word)
+        {
+            fx.push(Effect::ShareWord {
+                word: spelling.word.replace('’', "'"),
+                language: locale.into(),
+            });
+        }
+    }
+
+    pub(super) fn share_pick(&self, typed: &str, before: Option<&str>, fx: &mut Vec<Effect>) {
+        self.share_spelling(&self.spelling(typed, before, true), fx);
+    }
+
     /// Learn into the process's store (the host's) instead of this
     /// session's own.
     pub fn share_learning(&mut self, learning: Arc<Mutex<Learning>>) {
@@ -74,12 +140,15 @@ impl Session {
         before: Option<&str>,
         fx: &mut Vec<Effect>,
     ) {
-        if let Some((word, anchor)) = self.kept.take()
+        if let Some((spelling, anchor)) = self.kept.take()
             && before.is_some_and(|b| b.ends_with(&anchor))
             && self.cfg.learn_words
             && self.learning_allowed()
         {
-            self.push_vocab_op(VocabOp::Accept { word });
+            self.share_spelling(&spelling, fx);
+            self.push_vocab_op(VocabOp::Accept {
+                word: spelling.word,
+            });
             self.schedule_persist(fx);
         }
         let plane = self.typing_plane.clone();
@@ -120,16 +189,14 @@ impl Session {
 
     /// The last correction made, of `typed` (one word, typed after
     /// `before`), may teach its word if it is undone and the word kept.
-    pub(super) fn correction_made(&mut self, typed: &str, learnable: bool, before: Option<&str>) {
-        let sentence_capital = before.is_some_and(crate::typing::word::starts_sentence)
-            && typed.chars().skip(1).all(|c| !c.is_uppercase());
-        self.fix_learnable = learnable.then(|| {
-            let mut c = typed.chars();
-            match c.next() {
-                Some(f) if sentence_capital => f.to_lowercase().chain(c).collect(),
-                _ => typed.to_string(),
-            }
-        });
+    pub(super) fn correction_made(
+        &mut self,
+        typed: &str,
+        learnable: bool,
+        before: Option<&str>,
+        share: bool,
+    ) {
+        self.fix_learnable = learnable.then(|| self.spelling(typed, before, share));
     }
 
     /// The correction of `typed` that put in `inserted` (with its
@@ -160,7 +227,7 @@ impl Session {
                 b.chars().skip(skip).collect::<String>()
             });
         self.kept = learnable
-            .filter(|w| learns && w.to_lowercase() == typed.to_lowercase())
+            .filter(|w| learns && w.word.to_lowercase() == typed.to_lowercase())
             .zip(anchor);
     }
 

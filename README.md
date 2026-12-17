@@ -46,6 +46,8 @@ and storage.
   Hold **Paste** to use the current link again.
 - [Edit your personal vocabulary](docs/vocabulary-format.md) or export it
   to another device.
+- In **Typing → Manage Android dictionary**, save `on my way` with the
+  shortcut `omw`. Type `omw` and press Space. Backspace restores `omw`.
 - In **Typing → Vocabulary packs**, turn on **AGI Starter Pack**. Type
   `t3c` and tap **T3 Code** or type `grokb` and pick **Grok Build**.
 
@@ -54,6 +56,11 @@ and storage.
 Typing, suggestions, swipe decoding and link cleanup work offline. Hyvel
 creates sharing.sh links on your phone. Opening or previewing one
 contacts sharing.sh.
+
+Hyvel reads Android’s personal dictionary on your phone. You can turn
+this off in **Typing**. **Share new words with Android** is off by default.
+If you turn it on, other keyboards can read the new spellings you choose
+over corrections. [See how the dictionaries work together](docs/autocorrect.md#android-personal-dictionary).
 
 [Dictation](docs/dictation.md) is off by default. Choose Whisper Tiny,
 Whisper Small, English-only Parakeet or, on arm64 phones, Whistle. Import

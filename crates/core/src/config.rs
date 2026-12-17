@@ -70,6 +70,8 @@ pub struct Config {
     /// A word you keep after undoing its correction becomes one of yours;
     /// a correction undone twice is no longer made.
     pub learn_words: bool,
+    pub android_dictionary: bool,
+    pub share_dictionary: bool,
     /// Recent copies (an hour, in memory) and pinned ones; off deletes both.
     pub clipboard_history: bool,
     /// Vibration strength in percent; 0 is off.
@@ -160,6 +162,8 @@ impl Default for Config {
             learn_touch: true,
             fast_taps: false,
             learn_words: true,
+            android_dictionary: true,
+            share_dictionary: false,
             clipboard_history: false,
             haptics: DEFAULT_HAPTICS,
             vibration_style: Vibration::Hyvel,
@@ -400,6 +404,7 @@ impl Config {
     }
 
     fn sanitize(&mut self) {
+        self.share_dictionary &= self.android_dictionary && self.learn_words;
         let keep = |v: &mut String, options: &[&str], default: &str| {
             if !options.contains(&v.as_str()) {
                 *v = default.into();

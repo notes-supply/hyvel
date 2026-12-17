@@ -24,6 +24,14 @@ pub struct WeightedLanguage {
 }
 
 impl LangMode {
+    pub(crate) fn codes(&self) -> impl Iterator<Item = &'static str> {
+        let rest = match self {
+            Self::Auto(group) => &group[1..],
+            Self::Single(_) => &[],
+        };
+        std::iter::once(self.layout()).chain(rest.iter().map(|l| l.code))
+    }
+
     pub fn initial(cfg: &Config) -> Self {
         Self::select(cfg, &cfg.language).unwrap_or_else(|| Self::first(cfg))
     }
@@ -200,6 +208,27 @@ impl LanguageEvidence {
 
     pub(crate) fn conversions(&self) -> &crate::typing::conversion::Dictionaries {
         &self.languages.conversions
+    }
+
+    /// An unknown word supplies no evidence of its own. Prefer the most
+    /// likely active keyboard that can spell it, breaking ties in globe order.
+    pub(crate) fn dictionary_locale(&self, mode: &LangMode, word: &str) -> Option<&'static str> {
+        let lower = lookup(&word.to_lowercase());
+        let fits = |code: &str| {
+            let model = profiles::model(code);
+            self.languages
+                .models()
+                .any(|m| Some(m.language()) == model && lower.chars().all(|c| m.code(c) != 0))
+        };
+        match mode {
+            LangMode::Single(code) => fits(code).then_some(*code),
+            LangMode::Auto(group) => group
+                .iter()
+                .rev()
+                .filter(|l| fits(l.code))
+                .max_by(|a, b| a.confidence.total_cmp(&b.confidence))
+                .map(|l| l.code),
+        }
     }
 
     /// The languages `word` is evidence for: those whose model or word list

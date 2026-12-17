@@ -48,6 +48,7 @@ public final class KeyboardService extends InputMethodService
     private long handle;
     private ConfigStore store;
     private String settingsJson;
+    private AndroidDictionary dictionary;
     SpeechModel localModel;
     boolean voiceEnabled;
     private long configVersion = -1;
@@ -127,6 +128,11 @@ public final class KeyboardService extends InputMethodService
     // consent change, even if the input view is hidden until after a reply.
     private static WeakReference<KeyboardService> running = new WeakReference<>(null);
 
+    static void dictionarySettingsChanged() {
+        KeyboardService service = running.get();
+        if (service != null) service.reloadConfig();
+    }
+
     static void voiceSettingsChanged(android.content.Context app) {
         KeyboardService service = running.get();
         if (service != null) {
@@ -149,6 +155,10 @@ public final class KeyboardService extends InputMethodService
         long tCfg = SystemClock.uptimeMillis();
         configVersion = store.version();
         handle = NativeCore.create(settingsJson, false);
+        dictionary = new AndroidDictionary(getContentResolver(), main, handle, ready -> {
+            if (ready) session("dictionary_ready");
+            else session("dictionary_clear");
+        }, () -> notice("Couldn't save this word in Android’s personal dictionary"));
         readSettings(settingsJson);
         long tSession = SystemClock.uptimeMillis();
         dictation = new Dictation(this);
@@ -180,6 +190,7 @@ public final class KeyboardService extends InputMethodService
         session("voice_pause");
         dictation.destroy(); // the journal keeps the captured audio; requests are cancelled
         suggestWorker.shutdownNow();
+        dictionary.close();
         swipeWorker.shutdownNow();
         long h = handle;
         dataset.detach(h); // what the session released is stored, nothing after
@@ -316,6 +327,7 @@ public final class KeyboardService extends InputMethodService
         startViewAt = SystemClock.uptimeMillis();
         if (keyboard != null) keyboard.resetAccessibilityContext();
         if (store.version() != configVersion) reloadConfig();
+        dictionary.onShow();
         drawsAtShow = KeyboardView.drawCount;
         Diagnostics.record(DiagnosticLog.Event.VIEW_SHOWN);
         if (keyboard != null) {
@@ -437,6 +449,8 @@ public final class KeyboardService extends InputMethodService
         try {
             JSONObject s = new JSONObject(json);
             swipeTyping = s.optBoolean("swipe", true);
+            dictionary.configure(s.optBoolean("android_dictionary", true),
+                    s.optBoolean("learn_words") && s.optBoolean("share_dictionary"));
             JSONObject voice = s.optJSONObject("voice");
             voiceEnabled = voice != null && voice.optBoolean("enabled");
             localModel = voiceEnabled ? SpeechModel.find(voice.optString("engine")) : null;
@@ -521,6 +535,7 @@ public final class KeyboardService extends InputMethodService
     }
 
     @Override public void persistVocab() { AppData.get(this).persistVocab(); }
+    @Override public void shareWord(String word, String language) { dictionary.share(word, language); }
 
     @Override
     public void openSettings(String page) {

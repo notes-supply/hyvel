@@ -96,7 +96,7 @@ pub fn read(
     // likelier than any reading in the loaded ones, so none is applied.
     let elsewhere = max_missing > max_loaded;
     let langs = languages.for_request(&weights);
-    let mut word = TypingWord::new(langs, user);
+    let mut word = TypingWord::new(langs, user.clone());
     word.personal = r.personal.clone();
     // Suppressed under either apostrophe, any word of a reading.
     let suppressed = |text: &str| {
@@ -131,7 +131,7 @@ pub fn read(
             fix: None,
             decoded: None,
         };
-        super::regional::localize(&mut p, r, personal);
+        super::regional::localize(&mut p, r, personal, &user);
         return p;
     }
     if let Some(p) = r.previous
@@ -210,7 +210,7 @@ pub fn read(
         .and_then(|f| p.candidates.iter().position(|c| c.text == f.replacement));
     p.fix = fix;
     if reads {
-        super::regional::localize(&mut p, r, personal);
+        super::regional::localize(&mut p, r, personal, &user);
     }
     p
 }

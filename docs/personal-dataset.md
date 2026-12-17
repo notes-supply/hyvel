@@ -60,6 +60,11 @@ Recorded only in ordinary text fields. Never recorded, failing closed:
   (context, adopted words, deleted document text);
 - the settings preview and the dictation review editor (separate sessions).
 
+Visible word suggestions can include words from Android’s dictionary.
+When an Android shortcut matches, Hyvel redacts its phrase from the
+suggestion strip and subsequent edits in the log. The keys that triggered
+it can still appear. The log does not include a copy of the dictionary.
+
 Becoming private (password field, incognito, private mode) discards everything not yet released: open gestures, the word being
 typed and its staged records. Only a `pause` record is written. It carries no reason
 and no count. Ids are numbered densely as records leave, so nothing discarded or

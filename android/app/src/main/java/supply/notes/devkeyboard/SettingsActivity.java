@@ -225,6 +225,8 @@ public final class SettingsActivity extends Activity {
     private void set(String key, Object value, boolean rebuild) {
         String err = settings.set(key, value);
         if (err != null) status("Not saved: " + err);
+        else if (key.equals("android_dictionary") || key.equals("share_dictionary") || key.equals("learn_words"))
+            KeyboardService.dictionarySettingsChanged();
         if (rebuild || err != null) rebuild();
         if (err == null && (page == Page.FEEL || page == Page.KEYS || page == Page.LAYOUT)) {
             if (preview != null) preview.session("set_config", "settings", settings.json());
@@ -682,7 +684,19 @@ public final class SettingsActivity extends Activity {
         c = card(content);
         toggle(c, "learn_touch", "Learn from my typing", "Adapt to where you tap each key");
         toggle(c, "fast_taps", "Forgive fast taps", "Allow more drift at speed. Learn from corrections you pick or undo.");
-        toggle(c, "learn_words", "Learn new words", "Remember words you keep after undoing a correction");
+        Ui.switchRow(this, theme, c, "Learn new words", "Remember words you keep after undoing a correction",
+                settings.bool("learn_words"), on -> set("learn_words", on, true));
+
+        content.addView(Ui.section(this, theme, "Android personal dictionary"));
+        c = card(content);
+        Ui.switchRow(this, theme, c, "Use words and shortcuts",
+                "Suggest saved words and expand shortcuts on Space or punctuation. Backspace undoes an expansion.",
+                settings.bool("android_dictionary"), on -> set("android_dictionary", on, true));
+        if (settings.bool("android_dictionary") && settings.bool("learn_words")) {
+            toggle(c, "share_dictionary", "Share new words with Android",
+                    "Other keyboards can read spellings you choose over a correction. Existing Hyvel words stay here.");
+        }
+        c.addView(Ui.androidDictionary(this, theme, this::status));
     }
 
     private String typingHelp(String code) {

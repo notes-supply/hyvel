@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 35;
+pub const PROTOCOL_VERSION: u32 = 36;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -219,6 +219,11 @@ pub enum Effect {
     },
     /// Personal vocabulary changed; persist it off the typing path.
     PersistVocab,
+    /// One newly kept spelling, only after opting in to Android sharing.
+    ShareWord {
+        word: String,
+        language: String,
+    },
     Notice {
         text: String,
     },
@@ -443,6 +448,10 @@ impl Effect {
                 preview: Some("hello".into()),
             },
             Effect::PersistVocab,
+            Effect::ShareWord {
+                word: "Quivora".into(),
+                language: "en".into(),
+            },
             Effect::Notice { text: "n".into() },
             Effect::OpenSettings {
                 page: "voice".into(),

@@ -112,6 +112,11 @@ pub struct EditorProfile {
 #[derive(Clone, Debug, PartialEq)]
 struct Composing {
     text: String,
+    /// Only keystrokes begun in an ordinary field can trigger a system
+    /// shortcut. Never expand text adopted from the app or a swipe.
+    direct: bool,
+    /// Sharing must already be on when the first key goes in.
+    share: bool,
     /// Physical input for scripts where a new key can revise a prior letter.
     raw: Option<String>,
     /// Text adopted from the editor, restored by undo. Merely reopening a
@@ -249,6 +254,8 @@ pub struct Session {
     keep_private_once: bool,
     // Editing pipeline state (see editing.rs).
     edit: editing::EditState,
+    dictionary: Option<std::sync::Arc<crate::predict::dictionary::Dictionary>>,
+    never_correct: std::sync::Arc<std::collections::BTreeSet<String>>,
     voice: voice::VoiceState,
     swipe: swipe::SwipeState,
     clips: ClipHistory,
@@ -268,10 +275,10 @@ pub struct Session {
     /// session's own until it is given one.
     learning: std::sync::Arc<std::sync::Mutex<crate::typing::adaptive::Learning>>,
     /// The last correction's typed word, when it may be learned.
-    fix_learnable: Option<String>,
+    fix_learnable: Option<learn::Spelling>,
     /// A word an undone correction put back, and the end of the text before
     /// the cursor right after: learned when the next word ends after it.
-    kept: Option<(String, String)>,
+    kept: Option<(learn::Spelling, String)>,
     /// Immutable typing-model evidence published by the load worker.
     language_evidence: Option<std::sync::Arc<crate::predict::language::LanguageEvidence>>,
     last_status: Option<Status>,
@@ -344,6 +351,8 @@ impl Session {
             private_override: false,
             keep_private_once: false,
             edit: editing::EditState::default(),
+            dictionary: None,
+            never_correct: Default::default(),
             voice: voice::VoiceState::default(),
             swipe: swipe::SwipeState::default(),
             clips: ClipHistory::default(),
@@ -382,6 +391,7 @@ impl Session {
         s.private_override = self.private_override;
         s.keep_private_once = self.private_override;
         s.language_evidence = self.language_evidence.clone();
+        s.dictionary = self.dictionary.clone();
         s.learning = self.learning.clone();
         // Recording continues under a new run id: nothing staged or in
         // progress before the reset joins anything after it.
@@ -403,6 +413,13 @@ impl Session {
         let languages_changed =
             cfg.language != self.cfg.language || cfg.languages != self.cfg.languages;
         let keyboard_changed = cfg.kana_flick != self.cfg.kana_flick;
+        if languages_changed
+            || cfg.share_dictionary != self.cfg.share_dictionary
+            || cfg.android_dictionary != self.cfg.android_dictionary
+            || cfg.learn_words != self.cfg.learn_words
+        {
+            self.cancel_sharing();
+        }
         if languages_changed || (keyboard_changed && self.language.layout() == "ja") {
             self.finalize_composition(&mut fx);
             self.kana_abc = false;
@@ -416,6 +433,7 @@ impl Session {
             || style_changed
             || languages_changed
             || cfg.word_packs != self.cfg.word_packs
+            || cfg.android_dictionary != self.cfg.android_dictionary
             || cfg.autocorrect != self.cfg.autocorrect
             || cfg.fast_taps != self.cfg.fast_taps;
         if correction_changed {
@@ -434,6 +452,10 @@ impl Session {
             self.layers =
                 crate::layouts::configured_for(&cfg, self.layers_mode == Mode::Split, code);
             self.latched_layer = 0;
+        }
+        if !cfg.android_dictionary {
+            self.dictionary = None;
+            self.stop_shortcuts();
         }
         self.cfg = cfg;
         if style_changed || languages_changed {
@@ -479,6 +501,21 @@ impl Session {
             Some(b) if b.width_px as f32 / b.density.max(0.1) >= layout::SPLIT_WIDTH_DP => "wide",
             _ => "narrow",
         }
+    }
+
+    /// A local "never correct" rule also vetoes an Android shortcut.
+    pub fn set_never_correct(
+        &mut self,
+        rules: std::sync::Arc<std::collections::BTreeSet<String>>,
+    ) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        if self.never_correct != rules {
+            self.never_correct = rules;
+            if self.android_words().is_some() {
+                self.refresh_dictionary(&mut fx);
+            }
+        }
+        fx
     }
 
     /// The personal vocabulary's suppressed words as published by the host,
@@ -561,6 +598,7 @@ impl Session {
         if self.language.name() == next.name() {
             return;
         }
+        self.cancel_sharing();
         fx.extend(self.cancel_all());
         let layout_changed = self.language.layout() != next.layout();
         if layout_changed {
@@ -656,6 +694,8 @@ impl Session {
     /// queued or in-flight upload, review) is cancelled.
     fn privacy_transition(&mut self, was_private: bool, fx: &mut Vec<Effect>) {
         if self.is_private() != was_private {
+            self.cancel_sharing();
+            self.stop_shortcuts();
             self.reset_speed();
         }
         if self.is_private() && !was_private {
@@ -1425,6 +1465,9 @@ impl Session {
                 self.private_override = !self.private_override;
                 self.privacy_transition(was_private, fx);
                 self.ds_policy();
+                if self.dictionary.is_some() {
+                    self.refresh_dictionary(fx);
+                }
                 fx.push(Effect::Notice {
                     text: if self.is_private() {
                         "Private mode on: no learning, no clipboard history, no dictation"

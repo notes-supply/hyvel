@@ -271,9 +271,12 @@ public final class VocabActivity extends Activity {
         wordBox.addView(empty = Ui.body(this, theme, "Loading vocabulary…"), new FrameLayout.LayoutParams(-1, -1));
         listPage.addView(wordBox, new LinearLayout.LayoutParams(-1, Ui.dp(this, 240)));
         listPage.addView(Ui.body(this, theme, "Tap a word to inspect its rules. Categories can overlap."));
+        LinearLayout androidWords = Ui.card(this, theme);
+        androidWords.addView(Ui.androidDictionary(this, theme, status::setText));
+        listPage.addView(androidWords);
         listPage.addView(Ui.section(this, theme, "Files and recovery"));
         LinearLayout files = Ui.card(this, theme);
-        files.addView(Ui.navRow(this, theme, "backup", "Export vocabulary", "All words and rules, regardless of filters", null, v -> document(true)));
+        files.addView(Ui.navRow(this, theme, "backup", "Export vocabulary", "All Hyvel words and rules, regardless of filters", null, v -> document(true)));
         files.addView(Ui.navRow(this, theme, "document", "Import edited vocabulary…", "Review before replacing your vocabulary", null, v -> document(false)));
         files.addView(Ui.navRow(this, theme, "undo", "Restore previous import…", null, null, v -> readBackup()));
         files.addView(Ui.navRow(this, theme, "document", "File format and editing guidance", null, null, v -> fileGuidance()));
@@ -281,7 +284,7 @@ public final class VocabActivity extends Activity {
         listPage.addView(Ui.section(this, theme, "Reset"));
         LinearLayout reset = Ui.card(this, theme);
         reset.addView(Ui.navRow(this, theme, "trash", "Clear all personal vocabulary", "Removes words, personal rules and what typing taught", null, v -> new AlertDialog.Builder(this)
-                .setMessage("Remove saved words, learned familiarity, all personal rules and what Hyvel learned from your typing?")
+                .setMessage("Remove saved words, personal rules and what Hyvel learned from your typing? Android’s dictionary stays unchanged.")
                 .setPositiveButton("Clear", (d, w) -> op("clear", null, null)).setNegativeButton("Cancel", null).show()));
         listPage.addView(reset);
     }
@@ -423,7 +426,7 @@ public final class VocabActivity extends Activity {
         if (selected == null) return;
         content.addView(Ui.heading(this, theme, selected.word));
         content.addView(Ui.body(this, theme, selected.labels().isEmpty() ? "No saved word or personal rules." : selected.labels()));
-        content.addView(Ui.body(this, theme, "Add treats a spelling as a valid dictionary word. Never autocorrect is a separate rule that remains after removing the saved word. Existing saved entries without origin data are preserved."));
+        content.addView(Ui.body(this, theme, "Save in Hyvel keeps this spelling in the app. Never autocorrect is a separate rule that remains after removing the saved word. Existing saved entries without origin data are preserved."));
         LinearLayout rules = Ui.card(this, theme);
         for (WordActions.Action action : selected.actions())
             if (!List.of("never_correct", "allow_correction", "suppress", "unsuppress").contains(action.op()))

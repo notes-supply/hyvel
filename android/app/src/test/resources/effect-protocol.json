@@ -1,5 +1,5 @@
 {
-  "protocol": 35,
+  "protocol": 36,
   "samples": [
     {"op":"commit_text","text":"hé"},
     {"op":"set_composing","text":"h"},
@@ -21,6 +21,7 @@
     {"op":"swipe","request":8},
     {"op":"swipe_trail","active":true,"preview":"hello"},
     {"op":"persist_vocab"},
+    {"op":"share_word","word":"Quivora","language":"en"},
     {"op":"notice","text":"n"},
     {"op":"open_settings","page":"voice"},
     {"op":"switch_ime"},

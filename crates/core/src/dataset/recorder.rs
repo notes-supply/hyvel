@@ -963,7 +963,15 @@ impl Recorder {
         })
     }
 
-    /// The open word's text came from the editor: not recorded.
+    /// A shortcut may contain a private phrase. Use the same omission
+    /// rules as editor text for its candidates, commit, undo and redo.
+    pub(crate) fn redact_word(&mut self) {
+        if let Some(w) = self.a.as_mut().and_then(|a| a.word.as_mut()) {
+            w.adopted = true;
+        }
+    }
+
+    /// The open word must not reveal editor text or an Android shortcut.
     pub fn word_redacted(&self) -> bool {
         self.a
             .as_ref()

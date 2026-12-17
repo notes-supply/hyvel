@@ -8,11 +8,13 @@ use super::{Composing, EditorKind, Expected, MAX_EXPECTED, Session, TimerPurpose
 use crate::action::{Modifier, NamedKey};
 use crate::config::WritingStyle;
 use crate::effect::{CandidateItem, Effect};
+use crate::predict::dictionary::Dictionary;
 use crate::predict::personal::VocabOp;
 use crate::predict::{Kind, LangMode, Prediction, policy};
 use crate::text::{self, Utf16};
 use crate::typing::NOT_A_COORDINATE;
 use crate::typing::adaptive::{End, FastTaps};
+use std::sync::Arc;
 
 /// Bound on the mirrored text before the cursor (our own insertions extend
 /// the 64-unit context read from the app).
@@ -26,6 +28,7 @@ const DOUBLE_SPACE_MS: u64 = 950;
 pub enum Origin {
     Typing,
     Correction,
+    Shortcut,
     Candidate,
     Voice,
     Clipboard,
@@ -202,6 +205,7 @@ impl EditState {
 /// Parameters for a worker-thread prediction (see `Session::suggestion_query`).
 #[derive(Clone, Debug)]
 pub struct SuggestQuery {
+    pub dictionary: Option<Arc<Dictionary>>,
     /// The composing word; empty: next-word predictions.
     pub typed: String,
     pub word_packs: Vec<String>,
@@ -570,6 +574,12 @@ impl Session {
             }
             self.finalize_composition(fx);
         }
+        let shortcut_mark = matches!(t, "." | "-")
+            && self
+                .shortcut_start()
+                .is_some_and(|(dictionary, typed)| dictionary.continues(&self.language, typed, t));
+        let direct = self.cfg.android_dictionary && !self.is_private();
+        let share = self.sharing_allowed();
         let Some(ed) = &mut self.editor else {
             fx.push(Effect::CommitText {
                 text: t.to_string(),
@@ -590,6 +600,7 @@ impl Session {
         // Digits and underscores compose in identifiers but end kana and Pinyin.
         let word = (text::is_word_text(t) && (!conversion || t.chars().all(char::is_alphabetic)))
             || inner_apostrophe
+            || shortcut_mark
             || (compose_keys && crate::typing::orthography::accepts(code, t));
         if composes && word && (ed.sel_start == ed.sel_end || compose_keys) {
             let replaced = ed.sel_start != ed.sel_end;
@@ -599,6 +610,8 @@ impl Session {
                 ed.sel_start = ed.sel_start.min(ed.sel_end);
             }
             let comp = ed.composing.get_or_insert_with(|| Composing {
+                direct,
+                share,
                 raw: compose_keys.then(String::new),
                 text: String::new(),
                 original: None,
@@ -695,8 +708,10 @@ impl Session {
         t.chars().count() == 1
             && ",.!?;:)".contains(t)
             && self.edit.undo.last().is_some_and(|x| {
-                matches!(x.origin, Origin::Candidate | Origin::Correction)
-                    && x.inserted.ends_with(' ')
+                matches!(
+                    x.origin,
+                    Origin::Candidate | Origin::Correction | Origin::Shortcut
+                ) && x.inserted.ends_with(' ')
             })
             && self.applicable(self.edit.undo.get(n - 1))
     }
@@ -758,6 +773,7 @@ impl Session {
         let untouched = comp.original.as_deref() == Some(typed.as_str());
         let fresh = comp.original.is_none();
         let prediction = self.edit.prediction.take().filter(|p| p.typed == typed);
+        let shortcut = prediction.as_ref().is_some_and(Prediction::is_shortcut);
         self.edit.pending_suggest = None;
         // The word the last space finished has had its turn either way.
         self.edit.finished = None;
@@ -766,16 +782,17 @@ impl Session {
         // or another field never does (the word leaves as typed).
         let corrects = allow_autocorrect
             && !untouched
-            && !protected
+            && (shortcut || (!protected && self.cfg.autocorrect))
             && corrects_on(sep)
-            && self.cfg.autocorrect
             && self.field_corrects();
         let fix = prediction
             .as_ref()
             .filter(|_| corrects)
             .and_then(|p| p.fix.clone())
             // An abbreviation's period never corrects ("etc.").
-            .filter(|_| !(sep.starts_with('.') && crate::typing::is_abbreviation(&typed)))
+            .filter(|_| {
+                shortcut || !(sep.starts_with('.') && crate::typing::is_abbreviation(&typed))
+            })
             .filter(|f| {
                 let had = f.original.to_lowercase();
                 !f.replacement.split(' ').any(|w| {
@@ -874,7 +891,9 @@ impl Session {
                 inserted: text,
                 restore,
                 partial: None,
-                origin: if fix.is_some() {
+                origin: if shortcut && fix.is_some() {
+                    Origin::Shortcut
+                } else if fix.is_some() {
                     Origin::Correction
                 } else {
                     Origin::Typing
@@ -890,7 +909,7 @@ impl Session {
                 restore_recorded,
             });
         }
-        let learns = !untouched && !protected && corrects_on(sep);
+        let learns = !shortcut && !untouched && !protected && corrects_on(sep);
         let end = learns.then_some(match &fix {
             Some(f) => End::Corrected {
                 revised: f.original != typed,
@@ -902,16 +921,21 @@ impl Session {
             },
         });
         self.word_ended(&typed, &comp.touches, end, word_before.as_deref(), fx);
-        if let Some(f) = &fix {
+        if !shortcut && let Some(f) = &fix {
             let learnable = f.original == typed
                 && prediction.as_ref().is_some_and(|p| !p.typed_known)
                 && policy::is_wordlike(&typed)
                 && typed.ends_with(char::is_alphabetic)
                 && typed.chars().count() >= 2;
-            self.correction_made(&typed, learns && learnable, word_before.as_deref());
+            self.correction_made(
+                &typed,
+                learns && learnable,
+                word_before.as_deref(),
+                comp.share,
+            );
         }
         if fix.is_some() {
-            if !protected {
+            if !shortcut && !protected {
                 self.forget_passive(&typed, fx);
             }
         } else if !untouched && !protected && corrects_on(sep) && !typed.ends_with(['\'', '’']) {
@@ -926,13 +950,14 @@ impl Session {
                 t.observed = Some(typed.clone());
             }
         }
-        if !untouched && !protected && corrects_on(sep) {
+        if learns {
             self.update_language_estimate(&word);
         }
         // A space keeps the word it finished (as typed, with its taps and
         // the space's) for the next word, which may revise or join it.
         if sep == " "
             && corrects
+            && !shortcut
             && let Some(before) = word_before
         {
             let taps = if comp.touches.len() == typed.chars().count() {
@@ -1168,7 +1193,7 @@ impl Session {
             .edit
             .undo
             .last()
-            .is_some_and(|t| t.origin == Origin::Correction)
+            .is_some_and(|t| matches!(t.origin, Origin::Correction | Origin::Shortcut))
             && self.applicable(self.edit.undo.last())
         {
             let mut t = self.edit.undo.pop().unwrap();
@@ -1181,8 +1206,10 @@ impl Session {
                 (&t.inserted, &t.restore, t.restore_recorded),
             );
             self.apply_txn(&mut t, Replay::RevertCorrection, fx);
-            self.correction_undone(&typed, &t.restore, t.speed);
-            self.edit.rejected.push(typed.to_lowercase());
+            if t.origin == Origin::Correction {
+                self.correction_undone(&typed, &t.restore, t.speed);
+                self.edit.rejected.push(typed.to_lowercase());
+            }
             // Reverting a correction is session rejection, not a new committed use.
             self.push_status(fx);
             self.request_predictions(fx);
@@ -1549,6 +1576,8 @@ impl Session {
             return;
         };
         ed.composing = Some(Composing {
+            direct: false,
+            share: false,
             start: ed.sel_start.saturating_sub(Utf16::of(&text)),
             raw: Some(raw),
             original: Some(text.clone()),
@@ -1765,6 +1794,8 @@ impl Session {
             })
             .collect();
         self.editor.as_mut().unwrap().composing = Some(Composing {
+            direct: false,
+            share: false,
             raw: None,
             text: word.clone(),
             original: Some(word.clone()),
@@ -1780,6 +1811,92 @@ impl Session {
             expect: word.clone(),
         });
         self.request_suggestions(&word, fx);
+    }
+
+    pub(super) fn stop_shortcuts(&mut self) {
+        if let Some(c) = self.editor.as_mut().and_then(|e| e.composing.as_mut()) {
+            c.direct = false;
+        }
+    }
+
+    fn shortcut_start(&self) -> Option<(&Dictionary, &str)> {
+        let dictionary = self.android_words()?;
+        let ed = self.editor.as_ref()?;
+        let c = ed.composing.as_ref()?;
+        if !c.direct || !self.field_corrects() || c.text.len() > 192 {
+            return None;
+        }
+        let before = ed
+            .before
+            .as_deref()
+            .unwrap_or(&ed.tail)
+            .strip_suffix(&c.text)?;
+        let boundary = match before.chars().next_back() {
+            None => c.start.0 == 0,
+            Some(ch) => ch.is_whitespace() || ch == ',' || OPENERS.contains(&ch),
+        };
+        boundary.then_some((dictionary, &c.text))
+    }
+
+    /// Exact lookup stays on the input path: even fast Space can see it.
+    fn shortcut_prediction(&self) -> Option<Prediction> {
+        let (dictionary, typed) = self.shortcut_start()?;
+        let text = dictionary.shortcut(&self.language, typed)?;
+        let lower = typed.to_lowercase();
+        if self.is_suppressed(&text)
+            || self.is_suppressed(typed)
+            || self.never_correct.contains(&lower)
+        {
+            return None;
+        }
+        let mut p = Prediction::typed_only(typed);
+        p.typed_known = true;
+        p.autocorrect = Some(1);
+        p.fix = Some(crate::typing::Correction {
+            original: typed.into(),
+            replacement: text.clone(),
+        });
+        p.candidates.push(crate::predict::Candidate {
+            text,
+            kind: Kind::Shortcut,
+            cost: 0.0,
+            score: 0.0,
+        });
+        Some(p)
+    }
+
+    pub(super) fn android_words(&self) -> Option<&Arc<Dictionary>> {
+        let d = self.dictionary.as_ref()?;
+        (self.cfg.android_dictionary
+            && !self.is_private()
+            && !self.conversion_field()
+            && self
+                .editor
+                .as_ref()
+                .is_some_and(|e| e.profile.kind == EditorKind::Text && !e.profile.search)
+            && d.applies(&self.language))
+        .then_some(d)
+    }
+
+    /// Publish an immutable provider snapshot. Retire results that still
+    /// refer to older spellings without adopting or rewriting editor text.
+    pub fn set_dictionary(&mut self, words: Option<Arc<Dictionary>>) -> Vec<Effect> {
+        let before = self.android_words().is_some();
+        self.dictionary = words.filter(|_| self.cfg.android_dictionary);
+        let mut fx = Vec::new();
+        if before || self.android_words().is_some() {
+            self.refresh_dictionary(&mut fx);
+        }
+        fx
+    }
+
+    pub(super) fn refresh_dictionary(&mut self, fx: &mut Vec<Effect>) {
+        self.swipe_cancel(fx);
+        self.edit.finished = None;
+        self.edit.laid_out.clear();
+        if self.editor.as_ref().is_some_and(|e| e.composing.is_some()) && !self.converting() {
+            self.refresh_suggestions(fx);
+        }
     }
 
     /// Suggestions for the current composing word or, at a word boundary,
@@ -1861,9 +1978,17 @@ impl Session {
             fx.push(Effect::Suggest { request });
             return;
         }
+        if allowed && let Some(p) = self.shortcut_prediction() {
+            self.edit.pending_suggest = None;
+            self.edit.prediction = Some(p);
+            self.dataset.redact_word();
+            self.render_candidates(fx);
+            return;
+        }
         if !allowed
             || typed.chars().count() > 48
             || (crate::typing::profiles::model(self.language.layout()).is_none()
+                && self.android_words().is_none()
                 && self.cfg.word_packs.is_empty())
         {
             self.edit.pending_suggest = None;
@@ -1976,6 +2101,7 @@ impl Session {
     pub fn suggestion_query(&self, request: u64) -> Option<SuggestQuery> {
         let (r, typed) = self.edit.pending_suggest.as_ref()?;
         (*r == request).then(|| SuggestQuery {
+            dictionary: self.android_words().cloned(),
             typed: typed.clone(),
             word_packs: self.cfg.word_packs.clone(),
             mode: self.lang_mode(),
@@ -2061,6 +2187,7 @@ impl Session {
                 }
                 let kind = match c.kind {
                     Kind::Typed => "typed",
+                    Kind::Shortcut => "shortcut",
                     Kind::Correction => "correction",
                     Kind::Completion => "completion",
                     Kind::Prediction => "prediction",
@@ -2229,6 +2356,11 @@ impl Session {
             .and_then(|e| e.composing.as_ref())
             .is_some_and(|comp| self.composing_token_protected(&comp.text));
         let over_correction = c.kind == "typed" && self.edit.shown_autocorrect.is_some();
+        let shortcut = self
+            .edit
+            .prediction
+            .as_ref()
+            .is_some_and(Prediction::is_shortcut);
         let word_before = self
             .editor
             .as_ref()
@@ -2277,7 +2409,7 @@ impl Session {
             partial,
             ..Txn::new(instance, at_end, inserted, restore, Origin::Candidate)
         });
-        let end = (!protected && fresh).then_some(End::Picked {
+        let end = (!shortcut && !protected && fresh).then_some(End::Picked {
             text: &c.text,
             over_correction,
         });
@@ -2288,8 +2420,20 @@ impl Session {
             }
         }
         self.word_ended(&typed, &comp.touches, end, word_before.as_deref(), &mut fx);
-        if c.kind == "typed" && !converting {
+        if c.kind == "typed" && !converting && !shortcut {
             self.edit.rejected.push(typed.to_lowercase());
+            if over_correction
+                && comp.share
+                && !protected
+                && fresh
+                && self
+                    .edit
+                    .prediction
+                    .as_ref()
+                    .is_some_and(|p| !p.typed_known)
+            {
+                self.share_pick(&typed, word_before.as_deref(), &mut fx);
+            }
             if !protected
                 && fresh
                 && self.learn_observe_unknown(&typed, &mut fx)
@@ -2300,12 +2444,13 @@ impl Session {
         }
         if c.text.to_lowercase().replace('’', "'") != typed.to_lowercase().replace('’', "'")
             && !protected
+            && !shortcut
         {
             self.forget_passive(&typed, &mut fx);
         }
         self.edit.prediction = None;
         self.edit.laid_out.clear();
-        if !protected {
+        if !protected && !shortcut {
             self.update_language_estimate(&c.text);
         }
         self.edit.pending_suggest = None;
@@ -2369,6 +2514,9 @@ impl Session {
     fn learn_observe_unknown(&mut self, word: &str, fx: &mut Vec<Effect>) -> bool {
         if !self.learning_allowed()
             || !self.cfg.learn_words
+            || self
+                .android_words()
+                .is_some_and(|d| d.owns(&self.language, word))
             || policy::is_protected_with_caps(word, self.mod_locked(Modifier::Shift))
             || !policy::is_wordlike(word)
         {
@@ -2439,7 +2587,8 @@ impl Session {
                 // word may be in the hidden prefix, so recheck on the worker.
                 items.retain(|c| {
                     c.kind == "typed"
-                        || (!self.converting()
+                        || (c.kind != "shortcut"
+                            && !self.converting()
                             && self.cfg.word_packs.is_empty()
                             && !self.is_suppressed(&c.text))
                 });

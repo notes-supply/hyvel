@@ -19,6 +19,7 @@
 //! - `emoji`: the emoji panel.
 
 mod agent_log;
+mod android_dictionary;
 mod autocorrect;
 mod clipboard;
 mod contextual;

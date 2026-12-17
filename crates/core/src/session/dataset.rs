@@ -39,6 +39,7 @@ fn origin_name(o: Origin) -> &'static str {
     match o {
         Origin::Typing => "typing",
         Origin::Correction => "correction",
+        Origin::Shortcut => "shortcut",
         Origin::Candidate => "candidate",
         Origin::Voice => "voice",
         Origin::Clipboard => "clipboard",

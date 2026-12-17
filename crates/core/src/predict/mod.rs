@@ -5,11 +5,15 @@
 //! and are applied only if still current.
 
 pub mod browse;
+pub mod dictionary;
 pub mod language;
 pub mod personal;
 pub mod policy;
 
+use crate::typing::UserWords;
+use dictionary::Dictionary;
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
@@ -23,6 +27,7 @@ pub use language::LangMode;
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Typed,
+    Shortcut,
     Correction,
     Completion,
     /// A next word, offered with nothing typed.
@@ -66,6 +71,12 @@ pub struct Prediction {
 }
 
 impl Prediction {
+    pub(crate) fn is_shortcut(&self) -> bool {
+        self.candidates
+            .get(1)
+            .is_some_and(|c| c.kind == Kind::Shortcut)
+    }
+
     /// `typed` with no candidates (nothing to suggest), or nothing at all
     /// for next words.
     pub fn typed_only(typed: &str) -> Prediction {
@@ -90,13 +101,22 @@ impl Prediction {
     }
 }
 
+#[derive(Debug)]
+struct CachedWords {
+    revision: u64,
+    languages: Vec<&'static str>,
+    words: Arc<UserWords>,
+}
+
+type UserCache = Mutex<Option<CachedWords>>;
+
 #[derive(Default)]
 pub struct Predictor {
     pub personal: Personal,
     dev: HashMap<String, String>,
     /// The user's words as the typing core reads them, for one revision of
     /// the personal vocabulary (rebuilt when it changes).
-    typing_user: std::sync::Mutex<Option<(u64, std::sync::Arc<crate::typing::UserWords>)>>,
+    typing_user: UserCache,
 }
 
 impl Predictor {
@@ -110,7 +130,7 @@ impl Predictor {
         Predictor {
             personal: Personal::new(),
             dev,
-            typing_user: std::sync::Mutex::new(None),
+            typing_user: UserCache::default(),
         }
     }
 
@@ -139,11 +159,33 @@ impl Predictor {
         let mut result = models
             .filter(|_| crate::typing::profiles::model(q.mode.layout()).is_some())
             .map_or_else(
-                || Prediction::typed_only(&q.typed),
+                || {
+                    let mut p = Prediction::typed_only(&q.typed);
+                    if let Some(dictionary) = &q.dictionary {
+                        let words = self.typing_user_words(&q.mode, Some(dictionary));
+                        p.typed_known = words.owns(&q.typed);
+                        if q.typed.chars().count() >= 2 {
+                            p.candidates.extend(
+                                words
+                                    .completions(&q.typed)
+                                    .into_iter()
+                                    .filter(|s| !self.personal.is_suppressed(s))
+                                    .take(3)
+                                    .map(|s| Candidate {
+                                        text: s.into(),
+                                        kind: Kind::Completion,
+                                        score: 0.0,
+                                        cost: 0.0,
+                                    }),
+                            );
+                        }
+                    }
+                    p
+                },
                 |models| {
                     crate::typing::query::read(
                         models,
-                        self.typing_user_words(),
+                        self.typing_user_words(&q.mode, q.dictionary.as_deref()),
                         &self.personal,
                         &crate::typing::query::Request {
                             typed: &q.typed,
@@ -168,33 +210,41 @@ impl Predictor {
         result
     }
 
-    /// [`Predictor::user_words`] for the typing core (taps and swipes),
-    /// cached per revision of the personal vocabulary.
-    pub fn typing_user_words(&self) -> std::sync::Arc<crate::typing::UserWords> {
+    /// Keep Android's merged lexicon with the snapshot. No global cache or
+    /// private session retains its words when the provider changes.
+    pub fn typing_user_words(
+        &self,
+        mode: &LangMode,
+        dictionary: Option<&Dictionary>,
+    ) -> Arc<UserWords> {
         let revision = self.personal.native_revision();
-        let mut cache = self
-            .typing_user
+        let mut cache = dictionary
+            .map_or(&self.typing_user, |d| &d.cache)
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match &*cache {
-            Some((r, words)) if *r == revision => words.clone(),
-            _ => {
-                let words = std::sync::Arc::new(crate::typing::UserWords::new(self.user_words()));
-                *cache = Some((revision, words.clone()));
-                words
-            }
+        if let Some(c) = &*cache
+            && c.revision == revision
+            && (dictionary.is_none() || mode.codes().eq(c.languages.iter().copied()))
+        {
+            return c.words.clone();
         }
-    }
-
-    /// Words the user saved or prefers, and the developer vocabulary.
-    pub fn user_words(&self) -> Vec<String> {
-        self.personal
-            .accepted
-            .values()
-            .filter(|a| a.has_dictionary_authority())
-            .map(|a| a.display.clone())
-            .chain(self.personal.preferred.values().cloned())
-            .chain(self.dev.values().cloned())
-            .collect()
+        let local = self.personal.preferred.values().map(String::as_str).chain(
+            self.personal
+                .accepted
+                .values()
+                .filter(|a| a.has_dictionary_authority())
+                .map(|a| a.display.as_str()),
+        );
+        let system = dictionary.into_iter().flat_map(|d| d.words(mode));
+        let predictive =
+            dictionary.is_none() || crate::typing::profiles::model(mode.layout()).is_some();
+        let dev = self.dev.values().filter(|_| predictive).map(String::as_str);
+        let words = Arc::new(UserWords::new(local.chain(system).chain(dev)));
+        *cache = Some(CachedWords {
+            revision,
+            languages: mode.codes().collect(),
+            words: words.clone(),
+        });
+        words
     }
 }

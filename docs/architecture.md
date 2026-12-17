@@ -27,6 +27,16 @@
  opt-in dataset: MotionPacker (axes, history) ── motion (one call per MotionEvent) ──▶ session/dataset.rs → dataset::Recorder → process Outbox; dataset worker ── datasetDrain ▶ DatasetStore
 ```
 
+`AndroidDictionary` observes `UserDictionary.Words` for the IME. Its
+own worker reads up to 20,000 rows and one million UTF-16 units, highest
+frequency first. `prepare_dictionary` builds a per-handle snapshot off
+the input thread. The main thread publishes only the current generation.
+The session drops stale suggestions on a provider change. The tap and
+swipe workers share a lexicon cached by language order and local vocabulary
+revision. Exact shortcuts are available synchronously before Space.
+An opt-in `share_word` effect waits for the editor batch to succeed and
+checks consent again on the worker before adding a new entry.
+
 ## Owner map (keyboard and settings)
 
 One owner per step, in the order data flows:

@@ -275,6 +275,7 @@ impl Session {
         self.swipe.pending = Some(Pending {
             request,
             query: SwipeQuery {
+                dictionary: self.android_words().cloned(),
                 path,
                 times,
                 grid,
@@ -459,6 +460,8 @@ impl Session {
         ed.key_edit_pending = false;
         let start = ed.sel_start;
         ed.composing = Some(Composing {
+            direct: false,
+            share: false,
             raw: None,
             text: word.clone(),
             original: None,

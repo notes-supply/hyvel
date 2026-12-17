@@ -105,6 +105,7 @@ pub(super) fn localize(
     result: &mut crate::predict::Prediction,
     r: &super::query::Request,
     personal: &crate::predict::personal::Personal,
+    user: &super::UserWords,
 ) {
     use crate::predict::{Candidate, Kind};
     // Mixed tap results have already been ranked across the selected languages.
@@ -131,7 +132,7 @@ pub(super) fn localize(
 
     let regional = |word: &str| {
         let local = english.form(word)?;
-        if personal.is_known(word) || personal.is_suppressed(&local) {
+        if user.owns(word) || personal.is_known(word) || personal.is_suppressed(&local) {
             return None;
         }
         Some(personal.display(&local).unwrap_or(local))
@@ -154,6 +155,7 @@ pub(super) fn localize(
         && !personal.is_suppressed(&local)
         && !personal.is_suppressed(r.typed)
         && !personal.is_known(r.typed)
+        && !user.owns(r.typed)
         && !result.candidates.is_empty()
     {
         result.candidates.insert(

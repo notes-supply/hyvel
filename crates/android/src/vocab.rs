@@ -39,6 +39,7 @@ pub(crate) static EARLY_EDITS: Mutex<Vec<VocabOp>> = Mutex::new(Vec::new());
 pub(crate) struct Suppressed {
     pub generation: u64,
     pub words: Arc<BTreeSet<String>>,
+    pub never_correct: Arc<BTreeSet<String>>,
     /// Every queued edit up to this sequence number is included; a
     /// session's own later edits are not (it keeps them applied itself).
     pub applied_seq: u64,
@@ -102,10 +103,14 @@ fn apply_pending(p: &mut Predictor) {
 fn publish_suppressed(p: &Predictor) {
     let applied_seq = VOCAB_APPLIED.load(SeqCst);
     let mut s = lock(&SUPPRESSED);
-    if *s.words != p.personal.suppressed || s.applied_seq != applied_seq {
+    if *s.words != p.personal.suppressed
+        || *s.never_correct != p.personal.never_correct
+        || s.applied_seq != applied_seq
+    {
         *s = Suppressed {
             generation: s.generation + 1,
             words: Arc::new(p.personal.suppressed.clone()),
+            never_correct: Arc::new(p.personal.never_correct.clone()),
             applied_seq,
         };
     }

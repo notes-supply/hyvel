@@ -25,6 +25,17 @@ import java.util.function.Consumer;
 final class Ui {
     private Ui() {}
 
+    static View androidDictionary(Context c, Theme t, Consumer<String> status) {
+        return navRow(c, t, "book", "Manage Android dictionary",
+                "Add or remove words and shortcuts in Android Settings", null, v -> {
+                    try {
+                        c.startActivity(new android.content.Intent(android.provider.Settings.ACTION_USER_DICTIONARY_SETTINGS));
+                    } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                        status.accept("This phone doesn't provide a personal dictionary screen");
+                    }
+                });
+    }
+
     static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }

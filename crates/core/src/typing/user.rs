@@ -1,5 +1,4 @@
-//! The user's own words as a lexicon the decoder reads taps as (hex
-//! `PersonalWords`, without Android's personal dictionary or shortcuts).
+//! The user's own words as a lexicon the decoder reads taps and swipes as.
 //!
 //! Ported from hex (<https://github.com/anomalyco/hex>, b174c41f,
 //! `android/app/src/main/java/ly/anoma/hex/typing/PersonalWords.kt`), MIT,
@@ -27,16 +26,20 @@ pub struct UserWords {
 const MAX_LENGTH: usize = 32;
 
 impl UserWords {
+    pub(crate) fn valid(word: &str) -> bool {
+        (2..=MAX_LENGTH).contains(&word.chars().count())
+            && word
+                .chars()
+                .all(|c| c.is_alphabetic() || matches!(c, '\'' | '’'))
+    }
+
     pub fn new<S: AsRef<str>>(words: impl IntoIterator<Item = S>) -> UserWords {
         let mut by_lower: Vec<(Vec<char>, String)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for word in words {
             let word = word.as_ref();
             let lower = word.to_lowercase().replace('\u{2019}', "'");
-            let n = lower.chars().count();
-            if !(2..=MAX_LENGTH).contains(&n)
-                || lower.chars().any(|c| !c.is_alphabetic() && c != '\'')
-            {
+            if !Self::valid(&lower) {
                 continue;
             }
             if seen.insert(lower.clone()) {
