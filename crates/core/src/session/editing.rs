@@ -40,6 +40,14 @@ pub(super) struct History {
 }
 
 #[derive(Clone, Debug)]
+struct PartialPick {
+    code: &'static str,
+    /// Physical keys for the whole reading. Redo reopens just the tail.
+    raw: String,
+    split: usize,
+}
+
+#[derive(Clone, Debug)]
 struct Txn {
     instance: u64,
     /// Cursor position right after the transaction.
@@ -48,6 +56,7 @@ struct Txn {
     /// Text that replaces `inserted` when undone.
     restore: String,
     origin: Origin,
+    partial: Option<Box<PartialPick>>,
     /// For auto-corrections: the word the user typed.
     typed: Option<String>,
     /// Passive evidence belongs to this commit; undo cancels it.
@@ -69,6 +78,7 @@ impl Txn {
             inserted,
             restore,
             origin,
+            partial: None,
             typed: None,
             observed: None,
             speed: 0.0,
@@ -468,22 +478,10 @@ impl Session {
                 .as_ref()
                 .and_then(|c| c.text.chars().last())
                 .is_some_and(char::is_alphabetic);
-        // Digits and underscores compose inside ordinary identifiers, but
-        // are literal separators for kana and Pinyin. A partial pick can
-        // also replay several raw keys, including syllable separators.
-        let word = if conversion {
-            let allow_separator = inner_apostrophe || !t.starts_with(['\'', '’']);
-            !t.is_empty()
-                && t.chars().all(|c| {
-                    c.is_alphabetic()
-                        || (code == "ja" && c == '-')
-                        || (allow_separator && matches!(c, '\'' | '’'))
-                })
-        } else {
-            text::is_word_text(t)
-                || inner_apostrophe
-                || (compose_keys && crate::typing::orthography::accepts(code, t))
-        };
+        // Digits and underscores compose in identifiers but end kana and Pinyin.
+        let word = (text::is_word_text(t) && (!conversion || t.chars().all(char::is_alphabetic)))
+            || inner_apostrophe
+            || (compose_keys && crate::typing::orthography::accepts(code, t));
         if composes && word && (ed.sel_start == ed.sel_end || compose_keys) {
             let replaced = ed.sel_start != ed.sel_end;
             if replaced {
@@ -763,6 +761,7 @@ impl Session {
                 at_end,
                 inserted: text,
                 restore,
+                partial: None,
                 origin: if fix.is_some() {
                     Origin::Correction
                 } else {
@@ -938,7 +937,6 @@ impl Session {
         }
         self.ds_invalidate("guarded_rejection", true);
         self.edit.invalidate_prediction();
-        self.clear_strip(&mut fx);
         self.edit.clear_history();
         if let Some(ed) = &mut self.editor {
             ed.sel_start = g.sel.0;
@@ -952,6 +950,7 @@ impl Session {
                 fx.push(Effect::ReadContext);
             }
         }
+        self.clear_strip(&mut fx);
         if !g.resume {
             fx.push(Effect::Notice {
                 text: "Not changed: the text is different from what the keyboard edited".into(),
@@ -1068,7 +1067,7 @@ impl Session {
                 typed.rsplit(' ').next().unwrap_or(&typed),
                 (&t.inserted, &t.restore, t.restore_recorded),
             );
-            self.apply_txn(&mut t, fx);
+            self.apply_txn(&mut t, false, fx);
             self.correction_undone(&typed, &t.restore, t.speed);
             self.edit.rejected.push(typed.to_lowercase());
             // Reverting a correction is session rejection, not a new committed use.
@@ -1349,8 +1348,17 @@ impl Session {
         clippy::expect_used,
         reason = "Undo/redo callers first verify that the transaction belongs to the current editor"
     )]
-    fn apply_txn(&mut self, t: &mut Txn, fx: &mut Vec<Effect>) {
+    fn apply_txn(&mut self, t: &mut Txn, redo: bool, fx: &mut Vec<Effect>) {
         self.retire_predictions(fx);
+        let reading = t
+            .partial
+            .as_ref()
+            .filter(|p| self.conversion_field() && self.lang_mode().layout() == p.code)
+            .and_then(|p| {
+                let raw = if redo { &p.raw[p.split..] } else { &p.raw };
+                let text = crate::typing::orthography::compose(p.code, raw);
+                t.restore.ends_with(&text).then_some((raw.to_owned(), text))
+            });
         let ed = self.editor.as_mut().expect("checked by caller");
         let del = Utf16::of(&t.inserted);
         if del.0 > 0 {
@@ -1358,6 +1366,21 @@ impl Session {
                 sel: (ed.sel_start, ed.sel_end),
                 resume: false,
             });
+        }
+        if let Some((_, text)) = &reading {
+            // Guard the entire pick before changing either part. A refused
+            // region stops the host from applying the following edits.
+            fx.push(Effect::ResumeComposing {
+                start: t.at_end.saturating_sub(del),
+                end: t.at_end,
+                expect: t.inserted.clone(),
+            });
+            if let Some(prefix) = t.restore.strip_suffix(text).filter(|s| !s.is_empty()) {
+                fx.push(Effect::CommitText {
+                    text: prefix.to_owned(),
+                });
+            }
+        } else if del.0 > 0 {
             fx.push(Effect::ReplaceBefore {
                 expect: t.inserted.clone(),
                 text: t.restore.clone(),
@@ -1376,7 +1399,30 @@ impl Session {
         t.at_end = ed.sel_start;
         std::mem::swap(&mut t.inserted, &mut t.restore);
         t.observed = None;
+        if let Some((raw, text)) = reading {
+            self.reopen_reading(raw, text, fx);
+        } else {
+            self.push_expected();
+        }
+    }
+
+    /// A partial pick changes only a prefix. The remaining reading is
+    /// already in the mirror and predates the pick, even on Redo.
+    fn reopen_reading(&mut self, raw: String, text: String, fx: &mut Vec<Effect>) {
+        let Some(ed) = self.editor.as_mut() else {
+            return;
+        };
+        ed.composing = Some(Composing {
+            start: ed.sel_start.saturating_sub(Utf16::of(&text)),
+            raw: Some(raw),
+            original: Some(text.clone()),
+            text: text.clone(),
+            touches: Vec::new(),
+            fast: FastTaps::default(),
+        });
+        self.ds_adopt(&text);
         self.push_expected();
+        fx.push(Effect::SetComposing { text });
     }
 
     #[expect(
@@ -1437,7 +1483,7 @@ impl Session {
             self.push_vocab_op(VocabOp::Unobserve { word: word.clone() });
             self.schedule_persist(fx);
         }
-        self.apply_txn(&mut t, fx);
+        self.apply_txn(&mut t, false, fx);
         if t.origin == Origin::Correction
             && let Some(typed) = &t.typed
         {
@@ -1447,7 +1493,7 @@ impl Session {
         }
         t.restore_recorded = named;
         self.edit.redo.push(t);
-        self.request_predictions(fx);
+        self.refresh_suggestions(fx);
         self.push_status(fx);
     }
 
@@ -1493,10 +1539,10 @@ impl Session {
             true,
             (&t.inserted, &t.restore, t.restore_recorded),
         );
-        self.apply_txn(&mut t, fx);
+        self.apply_txn(&mut t, true, fx);
         t.restore_recorded = named;
         self.edit.undo.push(t);
-        self.request_predictions(fx);
+        self.refresh_suggestions(fx);
         self.push_status(fx);
     }
 
@@ -2014,7 +2060,8 @@ impl Session {
         let converting = self.converting();
         let space = if text_kind && !converting { " " } else { "" };
         let text = format!("{}{space}", c.text);
-        let (consumed, suffix) = if c.kind == "segment" {
+        let code = self.lang_mode().layout();
+        let suffix = if c.kind == "segment" {
             // Conversion cells have unique spellings. Only the exact active
             // prediction can grant permission to commit a partial reading.
             let Some(p) = self.edit.prediction.as_ref().filter(|_| converting) else {
@@ -2036,14 +2083,16 @@ impl Session {
             else {
                 return fx;
             };
-            let Some(tail) = comp.raw.as_deref().and_then(|raw| {
-                crate::typing::conversion::suffix(self.lang_mode().layout(), raw, n)
-            }) else {
+            let Some(tail) = comp
+                .raw
+                .as_deref()
+                .and_then(|raw| crate::typing::conversion::suffix(code, raw, n))
+            else {
                 return fx;
             };
-            (Some(n), tail.to_owned())
+            Some((tail.to_owned(), p.typed[n..].to_owned()))
         } else {
-            (None, String::new())
+            None
         };
         let protected = self
             .editor
@@ -2064,25 +2113,46 @@ impl Session {
         };
         let typed = comp.text.clone();
         let fresh = comp.original.is_none();
-        ed.replace_end(&typed, &typed, &text);
-        ed.sel_start = comp.start + Utf16::of(&text);
+        fx.push(Effect::CommitText { text: text.clone() });
+        let committed_len = text.len();
+        let mut inserted = text;
+        let partial = suffix.as_ref().and_then(|(tail, remaining)| {
+            inserted.push_str(remaining);
+            comp.raw.map(|raw| {
+                Box::new(PartialPick {
+                    code,
+                    split: raw.len() - tail.len(),
+                    raw,
+                })
+            })
+        });
+        ed.replace_end(&typed, &typed, &inserted);
+        ed.sel_start = comp.start + Utf16::of(&inserted);
         ed.sel_end = ed.sel_start;
         let (instance, at_end) = (ed.instance, ed.sel_start);
-        fx.push(Effect::CommitText { text: text.clone() });
         let word_id = self.dataset.open_word();
         let restore_recorded = self.ds_word_recorded();
-        self.ds_pick(&typed, &c, index, self.edit.strip, &text);
-        self.push_expected();
+        self.ds_pick(
+            &typed,
+            &c,
+            index,
+            self.edit.strip,
+            &inserted[..committed_len],
+        );
+        if suffix.is_none() {
+            self.push_expected();
+        }
         let restore = if c.kind == "typed" {
             comp.original.unwrap_or_default()
         } else {
-            typed[..consumed.unwrap_or(typed.len())].to_owned()
+            typed.clone()
         };
         self.record(Txn {
             typed: Some(typed.clone()),
             word: word_id,
             restore_recorded,
-            ..Txn::new(instance, at_end, text, restore, Origin::Candidate)
+            partial,
+            ..Txn::new(instance, at_end, inserted, restore, Origin::Candidate)
         });
         let end = (!protected && fresh).then_some(End::Picked {
             text: &c.text,
@@ -2117,8 +2187,9 @@ impl Session {
         }
         self.edit.pending_suggest = None;
         self.set_candidates(Vec::new(), None, &mut fx);
-        if !suffix.is_empty() {
-            self.type_text(&suffix, 0, &mut fx);
+        if let Some((raw, remaining)) = suffix {
+            self.reopen_reading(raw, remaining, &mut fx);
+            self.refresh_suggestions(&mut fx);
         }
         if !space.is_empty() {
             self.request_predictions(&mut fx);

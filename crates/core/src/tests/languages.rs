@@ -307,6 +307,7 @@ fn japanese_keeps_the_reading_editable_and_commits_without_spaces() {
 fn japanese_prefix_keeps_the_raw_keys_of_the_remaining_syllables() {
     for (tail, kana, after_delete) in [
         ("kyo", "きょ", "ky"),
+        ("'kyo", "'きょ", "'ky"),
         ("ko-hi-", "こーひー", "こーひ"),
         ("kan'i", "かんい", "かん"),
         ("nyu", "にゅ", "ny"),
@@ -329,6 +330,58 @@ fn japanese_prefix_keeps_the_raw_keys_of_the_remaining_syllables() {
             text: after_delete.into()
         }));
     }
+}
+
+#[test]
+fn undo_and_redo_reopen_the_exact_reading_across_a_partial_pick() {
+    for (lang, keys, reading, choice, suffix, shortened) in [
+        ("ja", "kanjikyo", "かんじきょ", "漢字", "きょ", "ky"),
+        ("zh", "nihao'xi'an", "nihao'xi'an", "你好", "xi'an", "xi'a"),
+    ] {
+        let mut e = converting(lang);
+        e.type_text(keys);
+        e.pick(choice);
+        for _ in 0..2 {
+            let undo = edits(&e.key_toolbar("undo"));
+            assert!(
+                undo.contains(&Effect::SetComposing {
+                    text: reading.into()
+                }),
+                "{undo:?}"
+            );
+            assert!(e.strip().contains(&choice.into()));
+            let redo = edits(&e.key_toolbar("redo"));
+            assert!(redo.contains(&commit(choice)), "{redo:?}");
+            assert!(redo.contains(&Effect::SetComposing {
+                text: suffix.into()
+            }));
+        }
+        assert!(e.key("backspace").contains(&Effect::SetComposing {
+            text: shortened.into()
+        }));
+    }
+}
+
+#[test]
+fn rejected_partial_undo_drops_the_reading_and_its_late_suggestions() {
+    let mut e = converting("ja");
+    e.type_text("kanjikyo");
+    e.pick("漢字");
+    e.worker = false;
+    let undo = edits(&e.key_toolbar("undo"));
+    assert!(matches!(&undo[..], [Effect::FinishComposing,
+        Effect::ResumeComposing {expect, ..}, Effect::SetComposing {..}] if expect == "漢字きょ"));
+    let request = *e.queued.last().unwrap();
+    let late = e.compute(request).unwrap();
+    let rejected = e.s.guarded_edit_rejected();
+    assert!(rejected.contains(&Effect::ReadContext));
+    assert!(rejected.contains(&Effect::Redraw { layout: true }));
+    assert!(e.s.suggestion_result(request, late).is_empty());
+    assert!(e.s.candidates().is_empty());
+    assert!(matches!(
+        edits(&e.key_toolbar("redo"))[0],
+        Effect::Key { .. }
+    ));
 }
 
 #[test]
