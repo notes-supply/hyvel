@@ -380,8 +380,10 @@ impl Effect {
             .into_iter()
             .find(|e| matches!(e, Effect::Status { .. }))
             .unwrap();
+        let recovery = s.config().with_voice_consent(true);
+        s.set_config(recovery);
         let draft = serde_json::json!({
-            "version": 2, "phase": "review", "options": crate::config::Voice::default(),
+            "version": 2, "phase": "review", "options": s.config().voice,
             "original": "original sample", "cleaned": "Cleaned sample.",
             "edited": "Edited\nsample", "text": "Edited\nsample",
         });
