@@ -2024,7 +2024,12 @@ impl Session {
         match composing {
             Some(t) => {
                 let mut items = self.edit.shown.clone();
-                items.retain(|c| c.kind == "typed" || !self.is_suppressed(&c.text));
+                // A pack completion can show only a phrase suffix. A blocked
+                // word may be in the hidden prefix, so recheck on the worker.
+                items.retain(|c| {
+                    c.kind == "typed"
+                        || (self.cfg.word_packs.is_empty() && !self.is_suppressed(&c.text))
+                });
                 self.emit_strip(items, None, fx);
                 // Prediction was invalidated above. Keep the filtered slate
                 // and its new ID while requesting a replacement.

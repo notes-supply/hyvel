@@ -73,7 +73,9 @@ fn vocabulary_packs_are_optional_manual_completions() {
     let fx = e.s.set_config(Config::default());
     e.pump(fx);
     assert!(!e.strip().contains(&"Grok Bot".into()));
-    assert!(!e.p.personal.is_known("Mythos"));
+    let state = e.p.personal.word_state("Mythos");
+    assert_eq!(state.observations, 0);
+    assert!(!state.saved && !state.learned && !state.display_known);
 }
 
 #[test]
@@ -104,6 +106,18 @@ fn pack_phrases_use_personal_words_and_retire_when_blocked() {
     let fx = e.s.apply_suppression_snapshot(["grok".into()], 1);
     e.pump(fx);
     assert!(!e.strip().iter().any(|s| s.starts_with("gRoK ")));
+}
+
+#[test]
+fn blocking_a_phrase_prefix_immediately_retires_its_suffix() {
+    let mut e = E::cfg(|c| c.word_packs = vec!["agi".into()]);
+    e.type_text("model context pr");
+    let index = e.strip().iter().position(|s| s == "Protocol").unwrap();
+    e.worker = false;
+    let fx = e.s.apply_suppression_snapshot(["context".into()], 1);
+    e.pump(fx);
+    assert_eq!(e.strip(), ["pr"]);
+    assert!(edits(&e.s.pick_candidate(index)).is_empty());
 }
 
 #[test]
