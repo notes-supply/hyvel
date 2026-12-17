@@ -466,9 +466,7 @@ impl Session {
         };
         // A word typed before the swipe ends as typed.
         self.finalize_composition(fx);
-        if let Some(g) = gesture {
-            self.dataset.begin_gesture_cause(g);
-        }
+        let recorded = gesture.is_some_and(|g| self.dataset.begin_gesture_cause(g));
         let space = self.swipe_needs_space();
         if space {
             self.insert(" ", super::editing::Origin::Typing, fx);
@@ -496,7 +494,13 @@ impl Session {
         let instance = ed.instance;
         self.push_expected(fx);
         fx.push(Effect::SetComposing { text: word.clone() });
-        self.ds_compose(&word, &word, None, false, decoded);
+        if recorded {
+            self.ds_compose(&word, &word, None, false, decoded);
+        } else {
+            // A decode or dictionary retry can outlast a recording pause.
+            // As when resuming mid-word, keep editing but redact the word.
+            self.dataset.word(true);
+        }
         self.dataset.end_cause();
         // Shift applied to the word (caps lock stays on).
         if one_shot {

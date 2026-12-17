@@ -974,7 +974,11 @@ fn a_swipe_word_that_arrives_after_a_recording_pause_names_no_gesture() {
     s.h.s.dataset_configure(Some("run-swipe-2".into()));
     let out = s.h.s.swipe_result(request, words);
     s.host(out);
+    assert_eq!(s.text(), "hello");
+    // Flush the word without another gesture. Gesture IDs restart at 1.
+    s.h.s.finish_input();
     let after = s.h.s.take_dataset_records();
+    assert!(!serde_json::to_string(&after).unwrap().contains("hello"));
     for e in &after {
         if let Body::Edit(ed) = &e.body {
             assert!(ed.cause.is_none() || ed.cause != gesture, "{e:?}");
@@ -1066,6 +1070,41 @@ fn android_dictionary_arriving_after_private_mode_cannot_retry_a_private_swipe()
             .unwrap()
             .contains("hello")
     );
+}
+
+#[test]
+fn android_dictionary_retry_keeps_a_paused_swipe_out_of_the_resumed_log() {
+    use crate::session::HOLD_MS;
+    for timer in [false, true] {
+        let mut s = S::new();
+        s.h.s.dataset_configure(Some("android".into()));
+        let pause = s.h.s.dataset_hold(true, s.t);
+        let request = s.unanswered("hello");
+        let read = s.h.decode(&s.h.s.swipe_query(request).unwrap());
+        if timer {
+            let token = super::deadline(&pause, HOLD_MS as u32);
+            s.h.s.timer(token, s.t + HOLD_MS);
+        } else {
+            s.h.s.dataset_hold(false, s.t + 1);
+        }
+        assert_eq!(s.h.s.dataset_state(), "recording");
+        let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+            "Quivora".into(),
+            "".into(),
+            "en".into(),
+        ]]);
+        let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+        s.host(fx);
+        let fx = s.h.s.swipe_result(request, read);
+        s.host(fx);
+        s.key("space");
+        assert_eq!(s.text(), "hello ");
+        s.swipe("world");
+        s.key("space");
+        let log = serde_json::to_string(&s.h.s.take_dataset_records()).unwrap();
+        assert!(log.contains(r#""appended":"world""#));
+        assert!(!log.contains("hello"), "timer={timer}");
+    }
 }
 
 #[test]

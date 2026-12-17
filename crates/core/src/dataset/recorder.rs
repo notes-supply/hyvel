@@ -918,12 +918,14 @@ impl Recorder {
             })
     }
 
-    /// Edits until [`Recorder::end_cause`] are gesture `g`'s, already
-    /// released; none when its span has ended (pause, stop, clear).
-    pub fn begin_gesture_cause(&mut self, g: GestureRef) {
+    /// Attribute edits until [`Recorder::end_cause`] to the released gesture.
+    /// False if it belongs to a previous span (pause, stop, clear).
+    pub fn begin_gesture_cause(&mut self, g: GestureRef) -> bool {
         if let Some(a) = self.a.as_mut().filter(|a| a.allowed && a.span == g.span) {
             a.cause = Some(g.id);
+            return true;
         }
+        false
     }
 
     pub fn end_cause(&mut self) {
