@@ -440,7 +440,7 @@ impl Session {
         self.cfg = cfg;
         if style_changed || languages_changed {
             self.edit.last_space = None;
-            self.sync_sentence_shift(&mut fx);
+            self.refresh_sentence_shift(&mut fx);
         }
         self.privacy_transition(was_private, &mut fx);
         self.clipboard_config(&mut fx);
@@ -1422,7 +1422,7 @@ impl Session {
                 }
                 self.kana_abc = false;
                 self.language = next;
-                self.sync_sentence_shift(fx);
+                self.refresh_sentence_shift(fx);
                 if previous != next.layout() {
                     self.relayout(fx);
                 }

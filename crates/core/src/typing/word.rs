@@ -1197,7 +1197,9 @@ pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode
     if rest.is_empty() || rest.ends_with('\n') {
         return true;
     }
-    let rest = rest.trim_end_matches(|c: char| "\"')]\u{201D}\u{2019}".contains(c));
+    // French guillemets can have a non-breaking space just inside the quote.
+    let rest = rest
+        .trim_end_matches(|c: char| "\"')]}”’»›".contains(c) || (c.is_whitespace() && c != '\n'));
     if let Some(prefix) = rest.strip_suffix('.')
         && mode.and_then(super::regional::English::for_mode).is_some()
     {

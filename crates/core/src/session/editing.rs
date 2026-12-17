@@ -423,8 +423,19 @@ impl Session {
         while ed.expected.len() > MAX_EXPECTED {
             ed.expected.pop_front();
         }
+        self.refresh_sentence_shift(fx);
+    }
+
+    /// An edit or a language change in the same field can leave a manual
+    /// choice in force. A new field or external cursor move always resets it.
+    pub(super) fn refresh_sentence_shift(&mut self, fx: &mut Vec<Effect>) {
         if let SentenceShift::Dismissed(at) = self.edit.sentence_shift
-            && ed.sentence_anchor() == Some(at)
+            && self.sentence_context().is_some()
+            && self
+                .editor
+                .as_ref()
+                .and_then(super::Editor::sentence_anchor)
+                == Some(at)
         {
             return;
         }

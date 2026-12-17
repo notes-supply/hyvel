@@ -193,6 +193,9 @@ fn writing_style_follows_known_context_and_the_shown_accent_keys() {
         (Some("really? "), "text", "a"),
         (Some("really? "), "", "A"),
         (Some("I said.\u{201d} "), "", "A"),
+        (Some("« Bonjour. » "), "", "A"),
+        (Some("« Bonjour\u{a0}!\u{a0}» "), "", "A"),
+        (Some("« Bonjour » "), "", "a"),
         (Some("hello, "), "", "a"),
         (Some("hello. ¿"), "", "A"),
     ] {
@@ -203,6 +206,28 @@ fn writing_style_follows_known_context_and_the_shown_accent_keys() {
             super::snapshot(&f.e.s).keys.iter().any(|k| k.label == key),
             "{before:?} {after}"
         );
+    }
+}
+
+#[test]
+fn writing_style_keeps_a_lowercase_choice_when_only_the_language_changes() {
+    for globe in [true, false] {
+        let mut f = styled("sentences", TEXT);
+        let mut cfg = f.e.s.config().clone();
+        cfg.language = "auto".into();
+        let fx = f.e.s.set_config(cfg.clone());
+        f.host(fx);
+        f.e.key("Shift");
+        let fx = if globe {
+            f.e.s.toolbar_action("language", f.e.t + 1)
+        } else {
+            cfg.language = "en".into();
+            f.e.s.set_config(cfg)
+        };
+        f.host(fx);
+        assert!(f.e.strip().contains(&"the".into()));
+        f.type_keys("a. next");
+        assert_eq!(f.text(), "a. Next");
     }
 }
 
