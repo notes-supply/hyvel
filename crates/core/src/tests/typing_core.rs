@@ -49,6 +49,8 @@ impl Field {
                 ' ' => self.e.key("space"),
                 '\n' => self.e.key("enter"),
                 '\'' => self.e.alt("c", "'"),
+                '"' => self.e.alt("x", "\""),
+                '’' => self.e.key_toolbar("’"),
                 _ => self.e.key(&c.to_string()),
             };
             out.extend(self.host(fx));
@@ -94,13 +96,7 @@ fn writing_style_keeps_english_contractions_and_manual_case() {
         ("sentences", "The", "Hello. I don't think I'm late. Yes "),
     ] {
         let mut f = styled(style, TEXT);
-        for word in ["I", starter, "I'm"] {
-            assert!(
-                f.e.strip().contains(&word.to_owned()),
-                "{style} {:?}",
-                f.e.strip()
-            );
-        }
+        assert_eq!(f.e.strip(), ["I", starter, "I'm"], "{style}");
         f.type_keys("hello  i dont think im late. yes ");
         assert_eq!(f.text(), expected, "{style}");
         f.e.key("Shift");
@@ -117,16 +113,14 @@ fn writing_style_casual_preserves_english_and_swedish_in_auto() {
     f.e.pump(fx);
     f.type_keys("i dont know. i'm here. ");
     assert_eq!(f.text(), "I don't know. I'm here. ");
-    f.type_keys("k3");
-    let fx = f.e.pick("k3s");
-    f.host(fx);
-    f.type_keys("talo");
-    let fx = f.e.pick("Talos");
-    f.host(fx);
-    assert!(f.text().ends_with("k3s Talos "), "{}", f.text());
+    for (keys, spelling) in [("k3", "k3s"), ("talo", "Talos")] {
+        f.type_keys(keys);
+        let fx = f.e.pick(spelling);
+        f.host(fx);
+    }
     f.type_keys("jag bor i en liten stad ");
     assert!(
-        f.text().ends_with("jag bor i en liten stad "),
+        f.text().ends_with("k3s Talos jag bor i en liten stad "),
         "{}",
         f.text()
     );
@@ -135,19 +129,8 @@ fn writing_style_casual_preserves_english_and_swedish_in_auto() {
 #[test]
 fn writing_style_keeps_the_chosen_apostrophe_and_respects_undo_and_auto_correct() {
     let mut f = styled("casual", TEXT);
-    for (ending, expected) in [
-        ("m ", "I’m "),
-        ("ve ", "I’ve "),
-        ("ll ", "I’ll "),
-        ("d ", "I’d "),
-    ] {
-        f.type_keys("i");
-        let fx = f.e.s.toolbar_action("’", f.e.t);
-        let fx = f.e.pump(fx);
-        f.host(fx);
-        f.type_keys(ending);
-        assert!(f.text().ends_with(expected), "{}", f.text());
-    }
+    f.type_keys("i’m i’ve i’ll i’d ");
+    assert_eq!(f.text(), "I’m I’ve I’ll I’d ");
     f.backspace();
     assert!(f.text().ends_with("i’d "));
     let cfg =
@@ -224,27 +207,52 @@ fn writing_style_follows_known_context_and_the_shown_accent_keys() {
 }
 
 #[test]
+fn writing_style_respects_an_overridden_initial_across_opening_quotes() {
+    let mut f = styled("sentences", TEXT);
+    f.type_keys("hello. ");
+    f.e.key("Shift");
+    f.type_keys("\"world. next");
+    assert_eq!(f.text(), "Hello. \"world. Next");
+}
+
+#[test]
+fn writing_style_keeps_abbreviations_and_suggestions_in_sync() {
+    let mut f = styled("sentences", TEXT);
+    f.type_keys("cats vs. ");
+    assert!(f.e.strip().contains(&"the".into()));
+    f.type_keys("dogs. no. thanks");
+    assert_eq!(f.text(), "Cats vs. dogs. No. Thanks");
+}
+
+#[test]
+fn writing_style_capitalizes_predictions_from_the_symbol_layer() {
+    let mut f = styled("sentences", TEXT);
+    f.type_keys("hello");
+    for key in ["?123", "!", "space", "ABC"] {
+        let fx = f.e.key(key);
+        f.host(fx);
+    }
+    let fx = f.e.pick("The");
+    f.host(fx);
+    assert_eq!(f.text(), "Hello! The ");
+}
+
+#[test]
 fn writing_style_sentence_shift_leaves_literal_fields_alone() {
-    for kind in [
-        EditorKind::Text,
-        EditorKind::Address,
-        EditorKind::Email,
-        EditorKind::Url,
-        EditorKind::Password,
-        EditorKind::Raw,
-        EditorKind::EmojiSearch,
-        EditorKind::Uri,
-    ] {
+    use EditorKind::{Address, Email, EmojiSearch, Password, Raw, Text, Uri, Url};
+    for kind in [Text, Address, Email, Url, Password, Raw, EmojiSearch, Uri] {
+        let search = kind == Text;
         let mut f = styled(
             "sentences",
             EditorProfile {
                 kind,
-                search: kind == EditorKind::Text,
+                search,
                 ..TEXT
             },
         );
-        f.type_keys("a");
-        assert_eq!(f.text(), "a", "{kind:?}");
+        f.type_keys("abc  ");
+        let expected = if search { "abc. " } else { "abc  " };
+        assert_eq!(f.text(), expected, "{kind:?}");
     }
 }
 

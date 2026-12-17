@@ -1187,29 +1187,36 @@ pub fn ends_word(c: char) -> bool {
 /// Whether the next word starts a sentence: the start, a new line, or
 /// . ! ? (and closing quotes or brackets) and a space.
 pub fn starts_sentence(before: &str) -> bool {
-    let Some(last) = before.chars().last() else {
-        return true;
-    };
-    if last == '\n' {
-        return true;
-    }
-    if !last.is_whitespace() {
-        return false;
-    }
-    let rest = before.trim_end_matches(|c: char| c.is_whitespace() && c != '\n');
-    let Some(written) = rest.chars().last() else {
-        return true;
-    };
-    if written == '\n' {
-        return true;
-    }
-    ends_sentence(rest)
+    (before.is_empty() || before.ends_with(char::is_whitespace)) && sentence_break(before, None)
 }
 
-/// A swipe can supply the trailing space itself.
-pub fn ends_sentence(rest: &str) -> bool {
+/// A swipe can supply the trailing space itself. Automatic Shift also
+/// distinguishes an English abbreviation from the end of a sentence.
+pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode>) -> bool {
+    let rest = before.trim_end_matches(|c: char| c.is_whitespace() && c != '\n');
+    if rest.is_empty() || rest.ends_with('\n') {
+        return true;
+    }
     let rest = rest.trim_end_matches(|c: char| "\"')]\u{201D}\u{2019}".contains(c));
-    rest.chars().last().is_some_and(|c| ".!?".contains(c))
+    if let Some(prefix) = rest.strip_suffix('.')
+        && mode.and_then(super::regional::English::for_mode).is_some()
+    {
+        let word = prefix
+            .rsplit(char::is_whitespace)
+            .next()
+            .unwrap_or("")
+            .trim_start_matches(|c: char| !c.is_alphabetic());
+        if word.len() <= MAX_LENGTH {
+            let token = word.to_ascii_lowercase();
+            // “No. Thanks.” is ordinary prose as well as a possible abbreviation.
+            if matches!(token.as_str(), "e.g" | "i.e")
+                || (token != "no" && english::is_abbreviation(&token))
+            {
+                return false;
+            }
+        }
+    }
+    rest.ends_with(['.', '!', '?'])
 }
 
 /// The word before the cursor, lowercase.

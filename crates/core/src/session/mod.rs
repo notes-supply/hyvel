@@ -1240,7 +1240,8 @@ impl Session {
     }
 
     fn sentence_shift(&self) -> editing::SentenceShift {
-        if self.active_layer() == 0
+        if self.edit.sentence_shift != editing::SentenceShift::Off
+            && self.active_layer() == 0
             && !self.mod_active(Modifier::Ctrl)
             && !self.mod_active(Modifier::Alt)
         {

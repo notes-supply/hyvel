@@ -43,7 +43,7 @@ keep their saved layout and languages.
 
 Open **Typing → Writing style**. Existing keyboards start on **Standard**.
 
-| Style | First letter you type or swipe | First suggestion for “the” | Quick double-space after a word |
+| Style | First letter you type or swipe | Suggested sentence starter | Quick double-space after a word |
 |---|---|---|---|
 | Standard | Use Shift for capitals | The | Period and space |
 | Casual | Use Shift for capitals | the | Two spaces |
@@ -52,7 +52,10 @@ Open **Typing → Writing style**. Existing keyboards start on **Standard**.
 With **Sentence case**, letters turn uppercase at the start of a message,
 on a new line and after a period, question mark or exclamation mark
 followed by a space. Tap Shift once to start in lowercase or twice for
-Caps Lock. The number row still types digits. Search boxes, passwords,
+Caps Lock. The number row still types digits. A swipe can supply the
+space itself. Turning Shift off before the swipe keeps it lowercase.
+Common English abbreviations such as `vs.` keep the next word lowercase.
+Search boxes, passwords,
 addresses and Japanese, Chinese, Korean and Arabic keys keep manual Shift.
 
 Every style keeps punctuation you type yourself. With English auto-correct

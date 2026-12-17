@@ -1257,7 +1257,7 @@ impl Session {
         }
         st.used_while_held = false;
         if tapped_shift && self.cfg.writing_style != crate::config::WritingStyle::Standard {
-            if sentence == SentenceShift::Ready {
+            if sentence != SentenceShift::Off && st.latch == Latch::Off {
                 self.edit.sentence_shift = SentenceShift::Dismissed;
             }
             if self.editor.as_ref().is_some_and(|ed| {

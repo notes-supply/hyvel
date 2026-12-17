@@ -286,10 +286,8 @@ impl Session {
             at,
             gesture,
             shift: self.shift_letters()
-                || (self.swipe_needs_space()
-                    && self
-                        .sentence_context()
-                        .is_some_and(crate::typing::word::ends_sentence)),
+                || (self.edit.sentence_shift == super::editing::SentenceShift::AfterMark
+                    && self.swipe_needs_space()),
             caps: self.mod_locked(Modifier::Shift),
         });
         fx.push(Effect::Swipe { request });

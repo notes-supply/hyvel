@@ -100,6 +100,8 @@ impl Txn {
 pub(super) enum SentenceShift {
     #[default]
     Off,
+    /// Only a swipe supplies a space here. Taps still type example.com.
+    AfterMark,
     Ready,
     /// Shift was tapped to start this sentence in lowercase.
     Dismissed,
@@ -355,7 +357,7 @@ impl Session {
 
     /// Sentence case changes letter keys only. Keep it separate from Shift
     /// so the number row, editing shortcuts and app key events stay literal.
-    pub(super) fn sentence_context(&self) -> Option<&str> {
+    fn sentence_context(&self) -> Option<&str> {
         if self.cfg.writing_style != WritingStyle::Sentences
             || matches!(self.lang_mode().layout(), "ar" | "ko" | "ja" | "zh")
             || !self.field_corrects()
@@ -369,20 +371,25 @@ impl Session {
         ed.before
             .as_deref()
             .filter(|s| !s.is_empty() || ed.sel_start == Utf16(0))
+            .map(|s| s.trim_end_matches(OPENERS))
     }
 
     pub(super) fn sync_sentence_shift(&mut self, fx: &mut Vec<Effect>) {
-        let ready = self
-            .sentence_context()
-            .is_some_and(|s| crate::typing::word::starts_sentence(s.trim_end_matches(OPENERS)));
-        if ready != (self.edit.sentence_shift == SentenceShift::Ready) {
-            fx.push(Effect::Redraw { layout: true });
-        }
-        self.edit.sentence_shift = if ready {
-            SentenceShift::Ready
+        let next = if let Some(before) = self.sentence_context()
+            && crate::typing::word::sentence_break(before, Some(self.lang_mode()))
+        {
+            if before.is_empty() || before.ends_with(char::is_whitespace) {
+                SentenceShift::Ready
+            } else {
+                SentenceShift::AfterMark
+            }
         } else {
             SentenceShift::Off
         };
+        if (next == SentenceShift::Ready) != (self.edit.sentence_shift == SentenceShift::Ready) {
+            fx.push(Effect::Redraw { layout: true });
+        }
+        self.edit.sentence_shift = next;
     }
 
     pub(super) fn push_expected(&mut self, fx: &mut Vec<Effect>) {
@@ -400,6 +407,12 @@ impl Session {
         });
         while ed.expected.len() > MAX_EXPECTED {
             ed.expected.pop_front();
+        }
+        // A quote or bracket before the first letter keeps a Shift override.
+        if self.edit.sentence_shift == SentenceShift::Dismissed
+            && ed.before.as_deref().is_some_and(|s| s.ends_with(OPENERS))
+        {
+            return;
         }
         self.sync_sentence_shift(fx);
     }
@@ -634,7 +647,6 @@ impl Session {
         }
         let fits = self.editor.as_ref().is_some_and(|ed| {
             ed.profile.kind == EditorKind::Text
-                && (!ed.profile.search || self.cfg.writing_style == WritingStyle::Standard)
                 && ed.composing.is_none()
                 && (ed.sel_start, ed.sel_end) == (at, at)
                 && ed.before.as_deref().is_some_and(|b| {
@@ -1881,7 +1893,9 @@ impl Session {
             self.resume_editor_word(fx);
             return;
         }
-        let capitalize = self.shift_letters()
+        // A word pick uses letter casing even while symbols are visible.
+        let capitalize = self.mod_active(Modifier::Shift)
+            || self.edit.sentence_shift == SentenceShift::Ready
             || (self.cfg.writing_style == WritingStyle::Standard
                 && crate::typing::word::starts_sentence(&before));
         let request = self.next_id();
