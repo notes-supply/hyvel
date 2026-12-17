@@ -41,6 +41,15 @@ public class KeyboardDrawTest {
     }
 
     @Test
+    public void shortPortraitSharesWidthWhenStackingWouldFlattenTheKeys() {
+        assertEquals(390, EmojiPicker.fit(780, 499, 117, 320, false).sideWidth());
+        assertEquals(160, EmojiPicker.fit(320, 223, 48, 320, false).sideWidth());
+        assertEquals(EmojiPicker.SearchLayout.STACKED, EmojiPicker.fit(320, 224, 48, 320, false));
+        assertEquals(205, EmojiPicker.fit(411, 204, 48, 411, false).sideWidth());
+        assertEquals(EmojiPicker.SearchLayout.STACKED, EmojiPicker.fit(411, 240, 48, 411, false));
+    }
+
+    @Test
     public void compactSearchKeepsAFullCellForTheQuery() {
         for (int width : new int[]{320, 360, 390, 479, 480, 576, 860}) {
             for (boolean landscape : new boolean[]{true, false}) {

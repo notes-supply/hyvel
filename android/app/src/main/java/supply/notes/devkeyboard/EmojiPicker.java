@@ -471,7 +471,11 @@ final class EmojiPicker extends LinearLayout {
     }
 
     static SearchLayout fit(int width, int height, int row, int smallestWidthDp, boolean landscape) {
-        if (height >= (landscape ? 7 : 4) * row) return SearchLayout.STACKED;
+        // In portrait, compare five stacked rows with the letter width of a
+        // ten-column keyboard in half the window. Keep full width once there
+        // is room for four half-height rows, even on a wide display.
+        int keySpace = landscape ? 4 * row : Math.max(row, Math.min(2 * row, width / 4));
+        if (height >= 3 * row + keySpace) return SearchLayout.STACKED;
         // Two five-cell control groups and at least two results fit across a tablet.
         if (smallestWidthDp >= 600 && width >= 12 * row) return SearchLayout.INLINE;
         return new SearchLayout(Math.min(width / 2, Math.max(6 * row, width * 2 / 5)), 0);
