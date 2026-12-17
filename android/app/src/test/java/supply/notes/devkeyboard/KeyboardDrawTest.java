@@ -18,6 +18,14 @@ import org.junit.Test;
  */
 public class KeyboardDrawTest {
     @Test
+    public void shortLandscapeSharesWidthBetweenEmojiResultsAndKeys() {
+        assertEquals(840, EmojiPicker.sideWidth(2100, 522, 117));
+        assertEquals(288, EmojiPicker.sideWidth(576, 240, 48));
+        assertEquals(0, EmojiPicker.sideWidth(575, 240, 48));
+        assertEquals(0, EmojiPicker.sideWidth(860, 336, 48));
+    }
+
+    @Test
     public void shortLandscapeLeavesRoomForAnEditorRow() {
         assertEquals(405, KeyboardView.landscapeLimit(522, 117));
         assertEquals(300, KeyboardView.landscapeLimit(400, 117));

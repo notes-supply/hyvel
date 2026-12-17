@@ -35,6 +35,7 @@ final class EmojiPicker extends LinearLayout {
     private final Theme theme;
     private final boolean swedish;
     private final TextView search, clear, delete, empty, primary, secondary;
+    private final LinearLayout palette;
     private final FrameLayout body;
     private final GridView grid;
     private final Cells cells = new Cells();
@@ -55,7 +56,11 @@ final class EmojiPicker extends LinearLayout {
         this.theme = theme;
         swedish = context.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("sv");
         setOrientation(VERTICAL);
+        setBaselineAligned(false);
         setBackgroundColor(theme.background);
+        palette = new LinearLayout(context);
+        palette.setOrientation(VERTICAL);
+        addView(palette, new LayoutParams(MATCH, MATCH));
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -74,7 +79,7 @@ final class EmojiPicker extends LinearLayout {
             } else host.toolbar("backspace");
         });
         header.addView(delete, new LayoutParams(dp(48), dp(48)));
-        addView(header, new LayoutParams(MATCH, dp(48)));
+        palette.addView(header, new LayoutParams(MATCH, dp(48)));
 
         body = new FrameLayout(context);
         grid = new GridView(context);
@@ -101,7 +106,7 @@ final class EmojiPicker extends LinearLayout {
         categoryMenu.setContentDescription("Emoji categories");
         categoryMenu.setVisibility(GONE);
         for (View view : new View[] {grid, empty, categoryMenu}) body.addView(view, MATCH, MATCH);
-        addView(body, new LayoutParams(MATCH, 0, 1));
+        palette.addView(body, new LayoutParams(MATCH, 0, 1));
 
         LinearLayout footer = new LinearLayout(context);
         primary = control("Recent", "Recent emoji", "clock", v -> {
@@ -120,7 +125,7 @@ final class EmojiPicker extends LinearLayout {
         });
         footer.addView(primary, new LayoutParams(0, dp(48), 1));
         footer.addView(secondary, new LayoutParams(0, dp(48), 2));
-        addView(footer, new LayoutParams(MATCH, dp(48)));
+        palette.addView(footer, new LayoutParams(MATCH, dp(48)));
         updateControls();
         requestResults();
     }
@@ -418,13 +423,17 @@ final class EmojiPicker extends LinearLayout {
         leftInset = Math.max(0, (int) Math.floor(left));
         rightInset = Math.max(0, width - (int) Math.ceil(right));
         splitGap = snapshot.optBoolean("split") ? gap : 0;
-        if (body.getPaddingLeft() != leftInset || body.getPaddingRight() != rightInset) body.setPadding(leftInset, 0, rightInset, 0);
-        updateColumns(width - leftInset - rightInset);
+        updateColumns(width);
     }
 
     private void updateColumns(int width) {
+        // A side palette has its own bounds and does not span the split keyboard.
+        boolean side = getOrientation() == HORIZONTAL;
+        int left = side ? 0 : leftInset, right = side ? 0 : rightInset;
+        if (body.getPaddingLeft() != left || body.getPaddingRight() != right) body.setPadding(left, 0, right, 0);
+        width = side ? palette.getLayoutParams().width : width - left - right;
         int total = Math.max(1, width / dp(48));
-        int gaps = splitGap > 0 && total >= 4 ? Math.max(1, Math.round((float) splitGap / (width / total))) : 0;
+        int gaps = !side && splitGap > 0 && total >= 4 ? Math.max(1, Math.round((float) splitGap / (width / total))) : 0;
         gaps = Math.min(gaps, Math.max(0, total - 2));
         if (gaps > 0 && (total - gaps) % 2 != 0) total--;
         if (gridColumns == total && gapColumns == gaps) return;
@@ -436,19 +445,32 @@ final class EmojiPicker extends LinearLayout {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w != oldw) updateColumns(w - leftInset - rightInset);
         sizeBody();
+        if (w != oldw) updateColumns(w);
     }
 
-    /** While typing, results get one row (larger results are one labelled Results tap away). */
+    /** Three palette rows above the keys leave too little room for four letter/control rows
+     * in short landscape. Give each side at least six 48 dp cells when they fit. */
+    static int sideWidth(int width, int height, int row) {
+        if (width < 12 * row || height >= 7 * row) return 0;
+        return Math.max(6 * row, width * 2 / 5);
+    }
+
     private void sizeBody() {
-        LayoutParams lp = (LayoutParams) body.getLayoutParams();
-        if (lp.height != (typing ? dp(48) : 0) || lp.weight != (typing ? 0 : 1)) {
-            lp.height = typing ? dp(48) : 0;
-            lp.weight = typing ? 0 : 1;
-            body.setLayoutParams(lp);
+        if (input == null || getHeight() == 0) return;
+        boolean landscape = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int side = typing && landscape ? sideWidth(getWidth(), getHeight(), dp(48)) : 0;
+        int above = typing && side == 0 ? 3 * dp(48) : 0;
+        int width = side == 0 ? MATCH : side, height = above == 0 ? MATCH : above;
+        ViewGroup.LayoutParams lp = palette.getLayoutParams();
+        if (lp.width != width || lp.height != height) {
+            setOrientation(side == 0 ? VERTICAL : HORIZONTAL);
+            palette.setLayoutParams(new LayoutParams(width, height));
+            input.view().setLayoutParams(side == 0 ? new LayoutParams(MATCH, 0, 1) : new LayoutParams(0, MATCH, 1));
+            updateColumns(getWidth());
         }
-        if (input != null && getHeight() > 0) input.view().setHeightLimit(Math.max(1, getHeight() - dp(96) - dp(48)));
+        input.view().setHeightLimit(Math.max(1, getHeight() - above));
     }
 
     /** Split layouts reserve disabled centre cells; entries fill the cells either side. */
