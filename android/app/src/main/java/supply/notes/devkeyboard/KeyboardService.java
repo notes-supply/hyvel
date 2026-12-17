@@ -148,7 +148,7 @@ public final class KeyboardService extends InputMethodService
         settingsJson = settings(store.read());
         long tCfg = SystemClock.uptimeMillis();
         configVersion = store.version();
-        handle = NativeCore.create(settingsJson);
+        handle = NativeCore.create(settingsJson, false);
         readSettings(settingsJson);
         long tSession = SystemClock.uptimeMillis();
         dictation = new Dictation(this);

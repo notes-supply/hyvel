@@ -1074,6 +1074,7 @@ pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_create(
     mut env: Env,
     _: JClass,
     settings: JString,
+    emoji_search: jboolean,
 ) -> jlong {
     let src = opt_string(&mut env, &settings);
     guard(0, || {
@@ -1082,7 +1083,11 @@ pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_create(
             .as_deref()
             .and_then(|s| Config::parse(s).ok())
             .unwrap_or_else(Config::default_config);
-        create_session(cfg)
+        create_session(if emoji_search != 0 {
+            cfg.for_emoji_search()
+        } else {
+            cfg
+        })
     })
 }
 

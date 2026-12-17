@@ -14,7 +14,7 @@ import org.json.JSONObject;
  * happen on the main thread; compute, model loading and bodies on workers.
  */
 final class NativeCore {
-    static final int PROTOCOL_VERSION = 34;
+    static final int PROTOCOL_VERSION = 35;
 
     static {
         System.loadLibrary("keyboardcore");
@@ -81,7 +81,7 @@ final class NativeCore {
 
     // Session lifecycle. `handle` is an opaque id owned by its host; calls
     // with a destroyed id are no-ops (workers keep the session alive while running).
-    static native long create(String settings);
+    static native long create(String settings, boolean emojiSearch);
     static native void destroy(long handle);
     private static native String session(long handle, String command);
     private static native String query(String question);

@@ -7,9 +7,9 @@ use serde::Serialize;
 use crate::action::{ContextAction, NamedKey};
 use crate::text::Utf16;
 
-/// Bumped whenever the effect or snapshot JSON shape changes; the adapter
-/// refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 34;
+/// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
+/// The adapter refuses to start against a mismatched native library.
+pub const PROTOCOL_VERSION: u32 = 35;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {

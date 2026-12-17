@@ -35,6 +35,11 @@ uses English keys with suggestions in three languages. Hold the globe
 and choose 日本語 to switch to Japanese conversion. The globe also offers
 **Manage languages**.
 
+Emoji search uses English and Swedish names. If your keyboard uses Arabic,
+Greek, Hangul or Cyrillic letters, search borrows the first keyboard in
+your list with Latin letters, or English if needed. Returning to the app
+restores the original keyboard. This leaves your saved languages unchanged.
+
 **Layout → Letter layout → Follow typing language** enables local rows
 such as German QWERTZ with Ü, Ö and Ä. Other Latin arrangements are
 available. Greek, Korean, Arabic and Cyrillic always use their own keys.

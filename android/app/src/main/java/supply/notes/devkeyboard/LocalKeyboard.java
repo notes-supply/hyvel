@@ -35,7 +35,7 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
         tactile = new Haptics(context);
         this.liftToType = liftToType;
         input = new LocalInput(this, maxUnits, multiline);
-        handle = NativeCore.create(settingsJson);
+        handle = NativeCore.create(settingsJson, listener instanceof EmojiListener);
         view = new KeyboardView(context, this, theme);
         restart();
     }

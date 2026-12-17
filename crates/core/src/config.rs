@@ -382,6 +382,23 @@ impl Config {
         })
     }
 
+    /// The local emoji catalogue is indexed in English and Swedish. An
+    /// alphabetic query must also work when the app is using another script.
+    /// This configuration belongs only to the picker's private session.
+    pub fn for_emoji_search(mut self) -> Self {
+        let latin_keys = |code: &str| !matches!(code, "ar" | "el" | "ko" | "ru" | "uk");
+        if !latin_keys(&self.language) {
+            self.language = self
+                .languages
+                .iter()
+                .find(|code| latin_keys(code))
+                .cloned()
+                .unwrap_or_else(|| "en".into());
+            self.languages = vec![self.language.clone()];
+        }
+        self
+    }
+
     fn sanitize(&mut self) {
         let keep = |v: &mut String, options: &[&str], default: &str| {
             if !options.contains(&v.as_str()) {

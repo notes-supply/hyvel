@@ -15,6 +15,34 @@ fn keys(code: &str) -> E {
 }
 
 #[test]
+fn emoji_search_can_type_catalogue_names_from_every_keyboard() {
+    let query = crate::session::EditorProfile {
+        kind: crate::session::EditorKind::EmojiSearch,
+        private: true,
+        ..TEXT
+    };
+    let cfg = Config::parse(r#"{"languages":["ko","ar","sv","de"],"language":"ko"}"#).unwrap();
+    assert_eq!(cfg.clone().for_emoji_search().language, "sv");
+    assert_eq!(cfg.language, "ko");
+    assert_eq!(config("el", "").for_emoji_search().language, "en");
+    assert_eq!(config("en", "sv").for_emoji_search().language, "auto");
+    for profile in profiles::PROFILES {
+        let mut cfg = config(profile.code, "");
+        cfg.kana_flick = true;
+        let mut s = sized(cfg.for_emoji_search(), 1028, 2.5);
+        super::open(&mut s, query, "");
+        let keys = snapshot(&s).keys;
+        for c in 'a'..='z' {
+            assert!(
+                keys.iter().any(|k| k.label == c.to_string()),
+                "{} lacks {c}",
+                profile.code
+            );
+        }
+    }
+}
+
+#[test]
 fn legacy_language_preferences_keep_their_order_start_and_privacy_options() {
     let c = Config::parse(r#"{"primary":"en-GB","secondary":"de","language":"de","learn_words":false,"word_packs":["infra"]}"#).unwrap();
     assert_eq!(c.languages, ["en-GB", "de"]);
