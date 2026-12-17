@@ -80,6 +80,7 @@ pub enum Action {
     Voice,
     /// Cycle automatic, first and second language.
     Language,
+    KanaToggle,
     /// Toggle manual private mode for this session.
     Private,
     /// Stop a live recording (the recording strip's stop chip); never starts one.
@@ -130,6 +131,7 @@ pub const NAMED: &[(&str, Action, &str, &str, Option<&str>)] = &[
     ("clipboard", Action::Clipboard, "📋", "Clipboard", Some("clipboard")),
     ("voice", Action::Voice, "🎤", "Voice input", Some("mic")),
     ("language", Action::Language, "lang", "Change language", Some("globe")),
+    ("kana-toggle", Action::KanaToggle, "かな", "Japanese kana", None),
     ("text-edit", Action::TextEdit, "edit", "Text editing", Some("edit")),
     ("cursor", Action::Cursor, "↔", "Move the cursor", None),
     ("private", Action::Private, "priv", "Private mode", Some("shield")),

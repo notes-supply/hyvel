@@ -379,7 +379,8 @@ impl Session {
     /// Conversion stays local, including in private mode. Email, URI, raw,
     /// password and the keyboard's own query fields keep literal keys.
     pub(crate) fn conversion_field(&self) -> bool {
-        matches!(self.lang_mode().layout(), "ja" | "zh")
+        !self.kana_abc
+            && matches!(self.lang_mode().layout(), "ja" | "zh")
             && self
                 .editor
                 .as_ref()
@@ -457,6 +458,21 @@ impl Session {
         let code = self.lang_mode().layout();
         let conversion = self.conversion_field();
         let compose_keys = conversion || matches!(code, "ko" | "el" | "cs" | "sk");
+        let kana_modifier = conversion && code == "ja" && t == "゛";
+        if kana_modifier
+            && !self.editor.as_ref().is_some_and(|ed| {
+                ed.sel_start == ed.sel_end
+                    && ed
+                        .composing
+                        .as_ref()
+                        .filter(|c| c.raw.is_some())
+                        .and_then(|c| c.text.chars().next_back())
+                        .and_then(crate::typing::orthography::next_kana)
+                        .is_some()
+            })
+        {
+            return;
+        }
         // Bound recomposition of runs without a separator.
         if compose_keys
             && self
@@ -466,6 +482,9 @@ impl Session {
                 .and_then(|c| c.raw.as_ref())
                 .is_some_and(|s| s.chars().count() >= 128)
         {
+            if kana_modifier {
+                return;
+            }
             self.finalize_composition(fx);
         }
         let Some(ed) = &mut self.editor else {

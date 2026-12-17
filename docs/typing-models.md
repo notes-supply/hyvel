@@ -10,7 +10,7 @@ switch, or to open **Typing** when only one language is selected.
 | Typing support | Languages |
 |---|---|
 | Corrections, predictions and swipe | English (UK and US), French (Canada, France and Switzerland), German, Italian, Norwegian Bokmål, Portuguese, Spanish and Swedish |
-| Offline conversion | Japanese (romaji to kana and kanji), Chinese (Simplified Pinyin) |
+| Offline conversion | Japanese (romaji or 12-key kana to kanji), Chinese (Simplified Pinyin) |
 | Local keys and composition | Czech, Greek, Korean and Slovak |
 | Local keys or extra long-press letters | Arabic, Dutch, Hungarian, Polish, Romanian, Russian, Serbian (Latin), Turkish and Ukrainian |
 
@@ -54,6 +54,14 @@ arrow to return without choosing.
   in `kan'i` (かんい). Try `watashihagakuseidesu` for 私は学生です.
   In `kanjikyo`, choosing **漢字…** leaves きょ underlined. Backspace
   takes it back to `ky`.
+- **12-key kana** is optional. Choose Japanese, then turn on **12-key
+  kana flick input** under **Typing**. Tap あ, or slide left for い, up
+  for う, right for え and down for お. Hold a key to see the guide.
+  You can also use its accessibility alternatives. Tap **小゛゜** to
+  change the last kana, for example は → ば → ぱ or よ → ょ.
+  To type にほんご, flick な left, は down, わ up and か down, then tap
+  **小゛゜**. Press **変換** for 日本語. Use **ABC** to type Latin letters
+  directly and **かな** to switch back.
 - **Chinese** accepts Pinyin without tones. Type `v` for ü and an
   apostrophe to separate syllables, as in `xi'an` for 西安. Initials
   also work, such as `nh` for 你好 or `wsm` for 为什么. Pick 你好 from

@@ -52,6 +52,8 @@ const SCRUB_QUICK_MS: u64 = 180;
 pub(super) enum Phase {
     /// Ordinary key; fires on release (or when another key goes down).
     Pending,
+    /// 0 is the centre, 1..=4 the directions, None cancels.
+    Flick(Option<usize>),
     Repeating {
         timer: u64,
     },
@@ -177,6 +179,11 @@ impl Session {
                     let outcome = self.delete_lift(&p, Via::Rollover, now_ms, &mut fx);
                     self.dataset.touch_outcome(pid, outcome);
                 }
+                Phase::Flick(choice) => {
+                    self.set_phase(pid, Phase::Done);
+                    let outcome = self.finish_flick(&p, choice, Via::Rollover, now_ms, &mut fx);
+                    self.dataset.touch_outcome(pid, outcome);
+                }
                 Phase::Pending | Phase::CursorPending | Phase::AltPending { .. } => {
                     if let Phase::AltPending { timer } = p.phase {
                         self.cancel_timer(timer, &mut fx);
@@ -204,7 +211,10 @@ impl Session {
         };
         let layer = self.geom_layer;
         let key = &self.layers[layer].rows[g.row][g.col];
-        let phase_name = if key.hold == Some(Action::Cursor) {
+        let flick = self.is_flick_key(&g);
+        let phase_name = if flick {
+            "flick"
+        } else if key.hold == Some(Action::Cursor) {
             "cursor_pending"
         } else if !key.alts.is_empty() {
             "alt_pending"
@@ -222,7 +232,10 @@ impl Session {
         self.ds_touch_down(id, x, y, &g, phase_name);
         self.swipe_pointer_down(id, now_ms);
         let key = &self.layers[layer].rows[g.row][g.col];
-        let phase = if key.hold == Some(Action::Cursor) {
+        let phase = if flick {
+            fx.push(Effect::Redraw { layout: true });
+            Phase::Flick(Some(0))
+        } else if key.hold == Some(Action::Cursor) {
             Phase::CursorPending
         } else if !key.alts.is_empty() {
             let timer = self.schedule(TimerPurpose::Popup(id), self.cfg.hold_ms, &mut fx);
@@ -285,6 +298,14 @@ impl Session {
     pub fn pointer_move(&mut self, id: i32, x: f32, y: f32) -> Vec<Effect> {
         let mut fx = Vec::new();
         if let Some(p) = self.pointers.iter().find(|p| p.id == id).cloned() {
+            if let Phase::Flick(previous) = p.phase {
+                let choice = self.flick_choice(&p, x, y);
+                if choice != previous {
+                    self.set_phase(id, Phase::Flick(choice));
+                    fx.push(Effect::Redraw { layout: true });
+                }
+                return fx;
+            }
             if p.phase == Phase::Swiping {
                 self.swipe_extend(x, y, &mut fx);
                 return fx;
@@ -333,6 +354,9 @@ impl Session {
             .flatten();
         let p = self.pointers.remove(pos);
         let outcome = match p.phase {
+            Phase::Flick(_) => {
+                self.finish_flick(&p, self.flick_choice(&p, x, y), Via::Tap, now_ms, &mut fx)
+            }
             Phase::Pending | Phase::AltPending { .. } => {
                 if let Phase::AltPending { timer } = p.phase {
                     self.cancel_timer(timer, &mut fx);
@@ -440,8 +464,19 @@ impl Session {
         match m.action {
             MotionAction::Down | MotionAction::PointerDown => {
                 others(self, MotionAction::Move);
+                // The rollover event can carry the first movement of an
+                // already held finger. Resolve its direction before typing.
+                if m.action == MotionAction::PointerDown && m.bounds_gen == self.bounds_gen {
+                    for p in &m.pointers {
+                        if let Some(c) = p.current()
+                            && matches!(self.phase_of(p.id), Some(Phase::Flick(_)))
+                        {
+                            fx.extend(self.pointer_move(p.id, c.x, c.y));
+                        }
+                    }
+                }
                 if let Some(c) = actor.current() {
-                    fx = self.pointer_down(actor.id, c.x, c.y, m.bounds_gen, m.time_ms);
+                    fx.extend(self.pointer_down(actor.id, c.x, c.y, m.bounds_gen, m.time_ms));
                 }
                 samples(self, actor, m.action);
             }
@@ -851,14 +886,106 @@ impl Session {
         }
     }
 
-    /// The open hold menu for presentation (snapshot).
-    /// The open hold menu as the host draws it (see `snapshot`).
+    pub(crate) fn is_flick_key(&self, g: &layout::KeyGeom) -> bool {
+        self.layers[self.geom_layer].flick_key(g.row, g.col)
+    }
+
+    /// The displacement from the press selects a kana, even at a key edge
+    /// or when the OS delivers only the down and up events.
+    fn flick_choice(&self, p: &Pointer, x: f32, y: f32) -> Option<usize> {
+        let (dx, dy) = (x - p.down.0, y - p.down.1);
+        let distance = dx.abs().max(dy.abs()) / self.density();
+        if distance > 140.0 {
+            None
+        } else if distance < 15.0 {
+            Some(0)
+        } else if dx.abs() > dy.abs() {
+            Some(if dx < 0.0 { 1 } else { 3 })
+        } else {
+            Some(if dy < 0.0 { 2 } else { 4 })
+        }
+    }
+
+    fn finish_flick(
+        &mut self,
+        p: &Pointer,
+        choice: Option<usize>,
+        via: Via,
+        now_ms: u64,
+        fx: &mut Vec<Effect>,
+    ) -> Outcome {
+        fx.push(Effect::Redraw { layout: true });
+        let Some(choice) = choice else {
+            return Outcome::Cancelled;
+        };
+        let key = &self.layers[p.layer].rows[p.row][p.col];
+        let action = if choice == 0 {
+            &key.tap
+        } else {
+            &key.alts[choice - 1]
+        }
+        .clone();
+        self.perform_at(p.id, via, &action, p.key_id, p.down, now_ms, fx);
+        if via == Via::Rollover {
+            Outcome::RolloverTap
+        } else {
+            Outcome::Tap
+        }
+    }
+
+    /// A preview above the finger. Only a hold menu opened through an
+    /// accessibility action accepts direct cell picks.
+    fn flick_guide(&self) -> Option<crate::snapshot::PopupSnapshot> {
+        let (p, choice) = self.pointers.iter().find_map(|p| match p.phase {
+            Phase::Flick(choice) => Some((p, choice)),
+            _ => None,
+        })?;
+        let key = &self.layers[p.layer].rows[p.row][p.col];
+        let rect = self.geom.iter().find(|g| g.id == p.key_id)?.rect;
+        let b = self.bounds?;
+        let inset = 5.0 * b.density;
+        let top = inset - self.overlay_above as f32;
+        let size = (39.0 * b.density)
+            .min((b.width_px as f32 - 2.0 * inset) / 3.0)
+            .min((b.height_px as f32 - inset - top) / 3.0)
+            .max(0.0);
+        let left = (rect.x + rect.w * 0.5 - size * 1.5)
+            .min(b.width_px as f32 - inset - size * 3.0)
+            .max(inset);
+        let above = (rect.y - inset - size * 3.0).max(top);
+        let cells = [(1., 1.), (0., 1.), (1., 0.), (2., 1.), (1., 2.)]
+            .into_iter()
+            .zip(std::iter::once(&key.tap).chain(&key.alts))
+            .map(|((dx, dy), a)| crate::snapshot::CellSnapshot {
+                x: left + dx * size,
+                y: above + dy * size,
+                w: size,
+                h: size,
+                label: a.label(),
+                icon: None,
+                a11y: a.spoken(),
+            })
+            .collect();
+        Some(crate::snapshot::PopupSnapshot {
+            id: u64::from(p.key_id),
+            key: p.key_id,
+            accessible: false,
+            preview: true,
+            selected: choice.map_or(-1, |i| i as i32),
+            cells,
+        })
+    }
+
+    /// The open hold menu or directional guide as the host draws it.
     pub fn popup_view(&self) -> Option<crate::snapshot::PopupSnapshot> {
-        let p = self.popup.as_ref()?;
+        let Some(p) = self.popup.as_ref() else {
+            return self.flick_guide();
+        };
         Some(crate::snapshot::PopupSnapshot {
             id: p.id,
             key: p.key_id,
             accessible: p.pointer.is_none(),
+            preview: false,
             selected: p.selected.map_or(-1, |i| i as i32),
             cells: p
                 .items

@@ -40,6 +40,9 @@ pub struct Config {
     pub primary: String,
     pub secondary: String,
     pub arrangement: String,
+    /// Direct Japanese kana entry in fields that support conversion.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub kana_flick: bool,
     /// Optional, on-device completions. No pack entries enter the personal dictionary.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub word_packs: Vec<String>,
@@ -123,6 +126,7 @@ impl Default for Config {
             language: "auto".into(),
             primary: "en".into(),
             arrangement: "qwerty".into(),
+            kana_flick: false,
             word_packs: Vec::new(),
             shortcuts: Default::default(),
             secondary: "sv".into(),

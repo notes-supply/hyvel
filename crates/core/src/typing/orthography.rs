@@ -34,8 +34,18 @@ pub fn shifted(code: &str, text: &str) -> String {
 pub fn accepts(code: &str, key: &str) -> bool {
     matches!(
         (code, key),
-        ("ja", "-" | "ー") | ("el", "´") | ("cs" | "sk", "´" | "ˇ" | "˚")
+        ("ja", "-" | "ー" | "゛") | ("el", "´") | ("cs" | "sk", "´" | "ˇ" | "˚")
     )
+}
+
+/// A tap on 小゛゜ cycles the last kana through its available forms.
+pub fn next_kana(c: char) -> Option<char> {
+    for forms in "あぁ いぃ うぅゔ えぇ おぉ かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ やゃ ゆゅ よょ わゎ".split_whitespace() {
+        if let Some((_, rest)) = forms.split_once(c) {
+            return rest.chars().next().or_else(|| forms.chars().next());
+        }
+    }
+    None
 }
 
 /// Render a run of raw keys. Backspace removes one key from the caller's run.

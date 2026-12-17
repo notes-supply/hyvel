@@ -47,6 +47,18 @@ fn render(raw: &str, mut boundary: impl FnMut(usize, usize)) -> String {
             out.push(if c == '-' { 'ー' } else { c });
             keys = rest;
         }
+        // Keep the modifier keys with the syllable they change, so a
+        // partial pick can neither strand one nor lose it on Backspace.
+        while let Some(tail) = keys.strip_prefix('゛')
+            && let Some(next) = out
+                .chars()
+                .next_back()
+                .and_then(super::orthography::next_kana)
+        {
+            out.pop();
+            out.push(next);
+            keys = tail;
+        }
         boundary(out.len(), raw.len() - keys.len());
     }
     out

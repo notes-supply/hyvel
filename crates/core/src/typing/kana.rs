@@ -150,7 +150,13 @@ impl Kana {
             }
             // Reuse the already computed beam. Don't rerun conversion on
             // every possible prefix or split a syllable such as kyo.
-            if i > 0 && codes[i - 1] != 0 && boundaries.binary_search(&byte).is_ok() {
+            // Direct kana can spell きょ in separate gestures. Treat it
+            // as one syllable, as we do when the user types kyo.
+            if i > 0
+                && codes[i - 1] != 0
+                && !"ぁぃぅぇぉゃゅょゎー".contains(ch)
+                && boundaries.binary_search(&byte).is_ok()
+            {
                 partials.push((byte, self.best(prefixes, 4)));
             }
         }

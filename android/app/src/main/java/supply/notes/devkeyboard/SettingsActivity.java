@@ -499,6 +499,11 @@ public final class SettingsActivity extends Activity {
                     : new String[] {first.code(), first.name(), second.code(), second.name()};
             choice(c, "language", "Start typing in", modes);
         }
+        if (first.code().equals("ja") || second.code().equals("ja")) {
+            Ui.switchRow(this, theme, c, "12-key kana flick input",
+                    "Tap あ, or slide left for い, up for う, right for え and down for お. Tap 小゛゜ to change the last kana.",
+                    settings.bool("kana_flick"), on -> set("kana_flick", on, true));
+        }
         String help = typingHelp(first.code());
         if (!second.code().isEmpty()) {
             String extra = typingHelp(second.code());
@@ -522,7 +527,8 @@ public final class SettingsActivity extends Activity {
 
     private String typingHelp(String code) {
         return switch (code) {
-            case "ja" -> "Try nihongo for にほんご. Tap 日本語 or press 変換. 確定 keeps the kana.";
+            case "ja" -> (settings.bool("kana_flick") ? "Try にほんご." : "Try nihongo for にほんご.")
+                    + " Tap 日本語 or press 変換. 確定 keeps the kana.";
             case "zh" -> "Type nihao or nh for 你好. Use v for ü. Tap a choice or press 转换.";
             case "ko" -> "Type in 두벌식. Shift gives tense consonants and ㅒ or ㅖ. Backspace undoes one key at a time.";
             case "el" -> "Tap ´ after a vowel for tonos. Sigma changes to ς at the end of a word.";

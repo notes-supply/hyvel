@@ -93,7 +93,10 @@ impl Dictionaries {
                 let end = choices.len().min(first + 2);
                 choices[4..end].rotate_right(end - first);
             }
-            if !input.raw.is_empty() && !choices.iter().any(|c| c.text == input.raw) {
+            if !input.raw.is_empty()
+                && !input.raw.contains('゛')
+                && !choices.iter().any(|c| c.text == input.raw)
+            {
                 choices.push(candidate(input.raw.clone(), Kind::Script));
             }
         }

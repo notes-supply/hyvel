@@ -39,6 +39,12 @@ pub struct Layer {
 }
 
 impl Layer {
+    /// The kana grid reuses alternatives for accessible directional picks.
+    /// The number row has ordinary hold menus, even on this layer.
+    pub(crate) fn flick_key(&self, row: usize, col: usize) -> bool {
+        self.id == "kana" && self.source_row(row).is_some() && self.rows[row][col].alts.len() == 4
+    }
+
     /// The built-in row a resolved row comes from; `None` for the number row.
     pub fn source_row(&self, row: usize) -> Option<usize> {
         self.source_rows.get(row).copied().flatten()
@@ -245,7 +251,7 @@ pub fn layout_layer(
         };
         // Preserve the half-key stagger of A and L under Q/W and O/P.
         // The outside margins still accept touches on those keys.
-        let inset = if split && layer.id == "base" && ri + 2 == last {
+        let inset = if split && matches!(layer.id.as_str(), "base" | "abc") && ri + 2 == last {
             unit * 0.5
         } else {
             0.0

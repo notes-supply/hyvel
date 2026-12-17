@@ -25,6 +25,7 @@ mod contextual;
 mod dataset;
 mod dictation_flow;
 mod emoji;
+mod flick;
 mod hold_menu;
 mod keys_and_editing;
 mod languages;

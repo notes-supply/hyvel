@@ -64,6 +64,9 @@ pub struct PopupSnapshot {
     pub key: u32,
     /// Opened by accessibility (no finger owns it).
     pub accessible: bool,
+    /// Directional previews should leave the next key visible for rollover.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub preview: bool,
     /// Selected entry, -1 when the finger has slid away (release cancels).
     pub selected: i32,
     pub cells: Vec<CellSnapshot>,
@@ -86,6 +89,7 @@ pub fn snapshot(s: &Session) -> Snapshot {
     let mode = s.lang_mode();
     let shift = s.modifier_state(Modifier::Shift) > 0;
     let active = s.active_layer();
+    let active_kana = s.layer_id(active) == Some("kana");
     let converting = s.converting();
     let keys = s
         .geometry()
@@ -117,6 +121,11 @@ pub fn snapshot(s: &Session) -> Snapshot {
                     }
                 };
             }
+            let kana_return =
+                matches!(&key.tap, Action::Layer(layer) if layer == "base") && s.kana_flick();
+            if kana_return {
+                label = "かな".into();
+            }
             if converting {
                 match (
                     key.tap == Action::Space,
@@ -147,6 +156,11 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 (_, Action::Space) if converting => "Space, convert".into(),
                 (_, Action::Enter) if icon == Some("search") => "Search".into(),
                 (_, Action::Backspace) if s.emoji_search() => "Backspace, delete in app".into(),
+                (_, Action::Layer(_)) if kana_return => "Japanese kana".into(),
+                (_, Action::KanaToggle) if label == "ABC" => "Latin letters".into(),
+                (_, Action::Text(_)) if label == "小゛゜" => {
+                    "Small kana, dakuten, handakuten".into()
+                }
                 (_, Action::Text(_)) => label.clone(),
                 (_, tap) => tap.spoken(),
             };
@@ -157,6 +171,8 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 a11y.push_str(crate::typing::profiles::lookup(c).map_or(c, |p| p.name));
             }
             let mut style = match key.tap {
+                Action::Space if active_kana => 1,
+                Action::Text(_) if active_kana && label == "小゛゜" => 1,
                 Action::Text(_) | Action::Space => 0,
                 Action::Enter => 4,
                 _ => 1,
@@ -209,7 +225,9 @@ pub fn snapshot(s: &Session) -> Snapshot {
                     id: "alternatives",
                     label,
                 });
-                hint = Some(key.alts[0].label());
+                if !s.is_flick_key(g) {
+                    hint = Some(key.alts[0].label());
+                }
             }
             KeySnapshot {
                 id: g.id,

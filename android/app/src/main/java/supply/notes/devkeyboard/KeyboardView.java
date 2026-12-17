@@ -112,6 +112,7 @@ final class KeyboardView extends View {
     private long popupId;
     private int popupKey;
     private boolean popupAccessible;
+    private boolean popupPreview;
     private int popupSelected = -1;
     private float[] cellRects = new float[0];
     private String[] cellLabels = new String[0];
@@ -320,6 +321,7 @@ final class KeyboardView extends View {
         popupId = p.getLong("id");
         popupKey = p.getInt("key");
         popupAccessible = p.getBoolean("accessible");
+        popupPreview = p.optBoolean("preview");
         popupSelected = p.getInt("selected");
         cellRects = r;
         cellLabels = l;
@@ -399,7 +401,7 @@ final class KeyboardView extends View {
             Key k = keys[i];
             if (k.icon() != null && Icons.has(k.icon())) continue;
             boolean letter = isLetter(i);
-            float nominal = (letter ? 26 : k.spoken().startsWith("Space") ? 14 : 17) * theme.size / 100f;
+            float nominal = (letter ? 26 : k.style() == 0 && k.spoken().startsWith("Space") ? 14 : 17) * theme.size / 100f;
             float[] label = shape(letter ? letters : small, k.label());
             float size = nominal * d * s;
             if (label[0] > 0) size = Math.min(size, (w - 2 * SIDE * d * s) / label[0]);
@@ -455,9 +457,12 @@ final class KeyboardView extends View {
             }
             if (ids[i] == a11yFocused) focusRing(canvas, radius);
         }
-        // The keys behind an open hold menu are dimmed (hex's scrim).
-        if (popup) canvas.drawColor((Math.round(Theme.SCRIM_ALPHA * 255) << 24) | (theme.background & 0xFFFFFF));
-        else for (int id : pressed) drawPreview(canvas, indexOf(id));
+        // A hold menu dims the keys. A flick leaves the next key visible.
+        if (!popup) {
+            for (int id : pressed) drawPreview(canvas, indexOf(id));
+        } else if (!popupPreview) {
+            canvas.drawColor((Math.round(Theme.SCRIM_ALPHA * 255) << 24) | (theme.background & 0xFFFFFF));
+        }
         drawTrail(canvas);
         if (popup && drawPopupSelf) drawPopup(canvas, 0);
         Perf.draw.add((SystemClock.elapsedRealtimeNanos() - t0) / 1000);

@@ -73,6 +73,52 @@ fn digit(d: usize) -> ResolvedKey {
     k(DIGITS[(d + 9) % 10]).w(7.0 / 3.0)
 }
 
+/// Centre, left, up, right, down. Keep the middle column within either
+/// thumb's reach on a split keyboard.
+fn kana(split: bool) -> Rows {
+    let mut rows = vec![
+        vec![
+            k("kana-toggle").named("ABC"),
+            k("あ い う え お"),
+            k("か き く け こ"),
+            k("さ し す せ そ"),
+            k("backspace"),
+        ],
+        keys(&[
+            "left",
+            "た ち つ て と",
+            "な に ぬ ね の",
+            "は ひ ふ へ ほ",
+            "right",
+        ]),
+        vec![
+            k("emoji settings"),
+            k("ま み む め も"),
+            k("や 「 ゆ 」 よ"),
+            k("ら り る れ ろ"),
+            k("space").named("空白").cursor(),
+        ],
+        vec![
+            k("layer:sym").named("?123"),
+            k("゛").named("小゛゜"),
+            k("わ を ん ー 〜"),
+            k("、 。 ？ ！ …"),
+            k("enter"),
+        ],
+    ];
+    for row in &mut rows {
+        row[0].width = 1.55;
+        row[4].width = 1.55;
+        for key in &mut row[1..4] {
+            key.width = if split { 1.725 } else { 2.3 };
+        }
+        if split {
+            row.insert(2, row[2].clone());
+        }
+    }
+    rows
+}
+
 fn stock() -> Vec<(&'static str, Rows)> {
     let to = |layer: &str, label: &str| k(&format!("layer:{layer}")).named(label).w(1.5);
     let space = || k("space").cursor().w(4.0);
@@ -590,8 +636,11 @@ pub(crate) fn configured_for(
     if split_halves {
         split(&mut layers);
     }
+    if code == "ja" && cfg.kana_flick {
+        layers.push(("kana", kana(split_halves)));
+    }
     let digits = || DIGITS.iter().map(|d| k(d)).collect::<Vec<_>>();
-    layers
+    let mut resolved: Vec<_> = layers
         .into_iter()
         .map(|(id, mut rows)| {
             let mut source: Vec<Option<usize>> = (0..rows.len()).map(Some).collect();
@@ -608,7 +657,7 @@ pub(crate) fn configured_for(
                     rows[0] = digits();
                     source[0] = None;
                 }
-                "sym" | "sym2" | "nav" if number_row => {
+                "sym" | "sym2" | "nav" | "kana" if number_row => {
                     rows.insert(0, digits());
                     source.insert(0, None);
                 }
@@ -647,5 +696,19 @@ pub(crate) fn configured_for(
                 source_rows: source,
             }
         })
-        .collect()
+        .collect();
+    if code == "ja" && cfg.kana_flick {
+        // Keep the user's shortcuts and arrangement for names and acronyms.
+        let mut abc = resolved[0].clone();
+        abc.id = "abc".into();
+        for key in abc.rows.iter_mut().flatten() {
+            if key.tap == Action::Emoji {
+                *key = k("kana-toggle emoji");
+            } else if key.tap == Action::Space {
+                key.label = Some("ABC".into());
+            }
+        }
+        resolved.push(abc);
+    }
+    resolved
 }

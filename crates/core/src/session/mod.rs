@@ -224,6 +224,8 @@ pub struct Session {
     geom: Vec<KeyGeom>,
     geom_layer: usize,
     latched_layer: usize,
+    /// A temporary switch to literal Latin letters within Japanese.
+    kana_abc: bool,
     mods: [ModState; 3],
     pointers: Vec<input::Pointer>,
     /// The open hold menu, if any (owned by one pointer or by accessibility).
@@ -328,6 +330,7 @@ impl Session {
             geom: Vec::new(),
             geom_layer: 0,
             latched_layer: 0,
+            kana_abc: false,
             mods: [ModState::OFF; 3],
             pointers: Vec::new(),
             popup: None,
@@ -400,8 +403,12 @@ impl Session {
         let languages_changed = cfg.language != self.cfg.language
             || cfg.primary != self.cfg.primary
             || cfg.secondary != self.cfg.secondary;
-        if languages_changed {
+        let keyboard_changed = cfg.kana_flick != self.cfg.kana_flick;
+        if languages_changed || (keyboard_changed && self.language.layout() == "ja") {
             self.finalize_composition(&mut fx);
+            self.kana_abc = false;
+        }
+        if languages_changed {
             self.language = Self::initial_language(&cfg);
             self.edit.second_bias = 0.0;
             self.edit.invalidate_prediction();
@@ -418,6 +425,7 @@ impl Session {
             self.voice_cancel_internal(&mut fx);
         }
         if languages_changed
+            || keyboard_changed
             || self.cfg.arrangement != cfg.arrangement
             || self.cfg.number_row != cfg.number_row
             || self.cfg.shortcuts != cfg.shortcuts
@@ -643,7 +651,19 @@ impl Session {
 
     // ---- geometry -------------------------------------------------------
 
+    pub(crate) fn kana_flick(&self) -> bool {
+        self.cfg.kana_flick && self.language.layout() == "ja" && self.conversion_field()
+    }
+
     pub fn active_layer(&self) -> usize {
+        if self.latched_layer == 0 && self.cfg.kana_flick {
+            if self.kana_abc {
+                return self.layer_index("abc").unwrap_or(0);
+            }
+            if self.kana_flick() {
+                return self.layer_index("kana").unwrap_or(0);
+            }
+        }
         self.latched_layer
     }
 
@@ -939,6 +959,9 @@ impl Session {
         let was_private = self.is_private();
         self.edit.invalidate_prediction();
         let same_field = restarting && self.editor.is_some();
+        if !same_field || !matches!(profile.kind, EditorKind::Text | EditorKind::Address) {
+            self.kana_abc = false;
+        }
         if !same_field {
             self.instances += 1;
             self.edit.reset_field();
@@ -1022,6 +1045,7 @@ impl Session {
         self.voice_on_editor_gone(&mut fx);
         self.edit.invalidate_prediction();
         self.editor = None;
+        self.kana_abc = false;
         self.ds_policy();
         self.voice_editor_changed(&mut fx);
         self.clear_strip(&mut fx);
@@ -1332,6 +1356,20 @@ impl Session {
             Action::Clipboard => return fx.push(self.clipboard_view(now_ms)),
             Action::Voice => return self.voice_toggle(fx),
             Action::VoiceStop => return self.voice_stop_action(fx),
+            Action::KanaToggle => {
+                if self.latched_layer == 0 && (self.kana_abc || self.kana_flick()) {
+                    fx.extend(self.cancel_all());
+                    self.finalize_composition(fx);
+                    self.kana_abc = !self.kana_abc;
+                    self.bounds_gen = self.bounds_gen.wrapping_add(1);
+                    self.edit.invalidate_prediction();
+                    self.consume_modifiers(fx);
+                    self.set_layer_state(fx);
+                    self.refresh_suggestions(fx);
+                    self.push_status(fx);
+                }
+                return;
+            }
             Action::Language => {
                 let (a, b) = self.language_pair();
                 if b.is_empty() {
@@ -1355,9 +1393,12 @@ impl Session {
                         self.layers_mode == Mode::Split,
                         next.layout(),
                     );
+                }
+                self.kana_abc = false;
+                self.language = next;
+                if previous != next.layout() {
                     self.relayout(fx);
                 }
-                self.language = next;
                 self.edit.invalidate_prediction();
                 self.edit.second_bias = 0.0;
                 self.refresh_suggestions(fx);
