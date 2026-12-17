@@ -85,10 +85,18 @@ record SpeechModel(String id, String label, int size, String digest, String path
 
         static synchronized boolean start(SpeechModel model, File dir, Source source) {
             if (!model.available() || latest != null && !latest.complete) return false;
+            if (latest == null) removeInterrupted(dir);
             Download job = new Download(model);
             latest = job;
             new Thread(() -> job.fetch(dir, source), "hyvel-model").start();
             return true;
+        }
+
+        /** Only the first installer in a process can safely reclaim abandoned files. */
+        static void removeInterrupted(File dir) {
+            for (SpeechModel m : LOCAL) new File(dir, m.id + ".part").delete();
+            File[] legacy = dir.listFiles((d, name) -> name.startsWith("speech-") && name.endsWith(".part"));
+            if (legacy != null) for (File f : legacy) f.delete();
         }
 
         synchronized boolean onCancel(Runnable action) {

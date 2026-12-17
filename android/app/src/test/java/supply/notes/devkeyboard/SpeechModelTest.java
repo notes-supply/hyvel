@@ -78,6 +78,22 @@ public class SpeechModelTest {
         } finally { EngineData.deleteTree(dir); }
     }
 
+    @Test public void startupOnlyReclaimsAbandonedSpeechPartials() throws Exception {
+        File dir = Files.createTempDirectory("speech").toFile();
+        try {
+            for (String name : new String[]{"whisper.part", "speech-1234.part", "other.part", "speech-notes"}) {
+                assertTrue(new File(dir, name).createNewFile());
+            }
+            assertTrue(SpeechModel.TINY.file(dir).createNewFile());
+            SpeechModel.Download.removeInterrupted(dir);
+            assertFalse(new File(dir, "whisper.part").exists());
+            assertFalse(new File(dir, "speech-1234.part").exists());
+            assertTrue(new File(dir, "other.part").exists());
+            assertTrue(new File(dir, "speech-notes").exists());
+            assertTrue(SpeechModel.TINY.file(dir).exists());
+        } finally { EngineData.deleteTree(dir); }
+    }
+
     private static void waitFor(CountDownLatch latch) throws IOException {
         try {
             if (!latch.await(5, TimeUnit.SECONDS)) throw new IOException("timed out");

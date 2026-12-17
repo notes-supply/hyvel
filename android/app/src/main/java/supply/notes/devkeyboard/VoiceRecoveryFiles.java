@@ -308,6 +308,25 @@ final class VoiceRecoveryFiles {
 
     }
 
+    /** Retry interrupted cleanup before loading any saved data. Registration
+     * is on the main thread, the optional continuation on the recovery queue. */
+    static void afterDiscard(Context context, java.util.function.Consumer<Boolean> next) {
+        Context app = context.getApplicationContext();
+        long version = ConfigStore.discardVersion();
+        IO.execute(() -> {
+            boolean ok;
+            try {
+                if (!new ConfigStore(app).finishDiscard(of(app), version)) return;
+                ok = true;
+            } catch (IOException e) {
+                ok = false;
+                app.getMainExecutor().execute(() -> android.widget.Toast.makeText(app,
+                        "Could not remove saved dictation data", android.widget.Toast.LENGTH_LONG).show());
+            }
+            if (next != null) next.accept(ok);
+        });
+    }
+
     /** Switching preserves recent transcripts. Voice off removes both stores. */
     synchronized void discardForChange(boolean keepRecent) throws IOException {
         try { delete(null); }

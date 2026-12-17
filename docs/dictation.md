@@ -38,8 +38,10 @@ and SHA-256 digest before installing it with an atomic rename. Android
 excludes these files from backups. To free space, tap an installed model
 and choose **Remove**. Switch away from the active model first.
 
-Switching engines discards the draft. Turning off voice input deletes
-the draft and recent dictations but keeps downloaded models.
+Turning off voice input deletes the draft and recent dictations but
+keeps downloaded models. An engine switch keeps recent dictations.
+If Android stops Hyvel during deletion, Hyvel finishes that work
+before reading any saved dictation on the next launch.
 
 ## Record and insert text
 

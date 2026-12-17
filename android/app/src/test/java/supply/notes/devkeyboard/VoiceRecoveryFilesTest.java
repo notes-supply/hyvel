@@ -33,7 +33,7 @@ public class VoiceRecoveryFilesTest {
 
     final class Metadata implements VoiceRecoveryFiles.Metadata {
         final File file;
-        boolean failWrite;
+        boolean failWrite, failDelete;
         Metadata(String name) { file = new File(tmp.getRoot(), name); }
         @Override public byte[] read() throws IOException {
             try (FileInputStream in = new FileInputStream(file)) { return in.readAllBytes(); }
@@ -42,7 +42,10 @@ public class VoiceRecoveryFilesTest {
             if (failWrite) throw new IOException("Synthetic disk failure");
             Files.write(file.toPath(), bytes);
         }
-        @Override public void delete() throws IOException { Files.deleteIfExists(file.toPath()); }
+        @Override public void delete() throws IOException {
+            if (failDelete) throw new IOException("Synthetic disk failure");
+            Files.deleteIfExists(file.toPath());
+        }
         @Override public void setAside() throws IOException {
             Files.move(file.toPath(), new File(file.getPath() + ".unreadable").toPath());
         }
@@ -81,6 +84,40 @@ public class VoiceRecoveryFilesTest {
             assertEquals(keepRecent ? "[\"recent\"]" : "[]", reopened.transcripts());
             assertEquals(keepRecent, transcripts.file.exists());
         }
+    }
+
+    @Test public void processDeathBetweenConsentAndDeletionReplaysOnceBeforeRecovery() throws Exception {
+        ConfigStore prefs = new ConfigStore(tmp.getRoot(), s -> s);
+        VoiceRecoveryFiles first = store();
+        first.start(ID, "review", "", NOW);
+        first.saveTranscripts("[\"recent\"]");
+        long old = ConfigStore.discardVersion();
+        assertNull(prefs.save("{\"voice\":{\"engine\":\"tiny\"}}", ConfigStore.Discard.DRAFT));
+        assertFalse(prefs.finishDiscard(first, old));
+        assertNotNull(first.load(NOW));
+        // A later settings write goes through the core and drops host fields.
+        String changed = "{\"theme\":\"nord\"}";
+        assertNull(prefs.save(changed));
+        ConfigStore reopened = new ConfigStore(tmp.getRoot(), s -> s);
+        assertTrue(reopened.finishDiscard(store(), ConfigStore.discardVersion()));
+        assertNull(store().load(NOW));
+        assertEquals("[\"recent\"]", store().transcripts());
+        assertEquals(changed, reopened.read());
+        store().start(ID, "new", "", NOW);
+        assertTrue(reopened.finishDiscard(store(), ConfigStore.discardVersion()));
+        assertEquals("new", store().load(NOW).snapshot());
+
+        // Turning off cannot be weakened by a later switch before cleanup runs.
+        assertNull(reopened.save("{}", ConfigStore.Discard.ALL));
+        assertNull(reopened.save(changed, ConfigStore.Discard.DRAFT));
+        metadata.failDelete = true;
+        expectIo(() -> prefs.finishDiscard(store(), ConfigStore.discardVersion()));
+        assertEquals("[]", store().transcripts());
+        metadata.failDelete = false;
+        assertTrue(prefs.finishDiscard(store(), ConfigStore.discardVersion()));
+        assertNull(store().load(NOW));
+        assertEquals("[]", store().transcripts());
+        assertEquals(changed, prefs.read());
     }
 
     @Test public void reopenAfterDeathKeepsCompleteSecondsAndDropsATornAppend() throws Exception {

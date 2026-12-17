@@ -80,6 +80,7 @@ public final class SettingsActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
         if (saved != null) layer = saved.getString("layer", "base");
         settings = new UserSettings(new ConfigStore(this));
+        VoiceRecoveryFiles.afterDiscard(this, null);
         AppData.get(this).ensureLoaded();
         android.content.res.Configuration config = getResources().getConfiguration();
         wide = config.screenWidthDp >= 680 && config.fontScale <= 1.3f;
@@ -1053,7 +1054,7 @@ public final class SettingsActivity extends Activity {
         String err = settings.setVoice(engine, enabled);
         if (err != null) status("Not saved: " + err);
         else {
-            if (changed) KeyboardService.voiceSettingsChanged(getApplicationContext(), wasOn && enabled);
+            if (changed) KeyboardService.voiceSettingsChanged(getApplicationContext());
             if (enabled && noMic()) requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
         }
         rebuild();

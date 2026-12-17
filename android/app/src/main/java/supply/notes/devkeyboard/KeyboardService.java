@@ -126,19 +126,12 @@ public final class KeyboardService extends InputMethodService
     // consent change, even if the input view is hidden until after a reply.
     private static WeakReference<KeyboardService> running = new WeakReference<>(null);
 
-    static void voiceSettingsChanged(android.content.Context app, boolean keepRecent) {
+    static void voiceSettingsChanged(android.content.Context app) {
         KeyboardService service = running.get();
-        if (service != null) service.reloadConfig();
-        // Clear recovery even when the IME is stopped. Queue this after the
-        // old session's last checkpoints and before any new recording.
-        VoiceRecoveryFiles.IO.execute(() -> {
-            try { VoiceRecoveryFiles.of(app).discardForChange(keepRecent); }
-            catch (java.io.IOException e) {
-                app.getMainExecutor().execute(() -> android.widget.Toast.makeText(app,
-                        "Could not remove saved dictation data", android.widget.Toast.LENGTH_LONG).show());
-            }
-        });
-        if (service != null) service.dictation.retireRecovery();
+        if (service != null) {
+            service.reloadConfig();
+            service.dictation.retireRecovery();
+        } else VoiceRecoveryFiles.afterDiscard(app, null);
     }
 
     @Override

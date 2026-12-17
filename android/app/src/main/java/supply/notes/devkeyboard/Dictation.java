@@ -45,7 +45,7 @@ final class Dictation {
 
     /** Read from disk, waiting for a field to be restored into. */
     private VoiceRecoveryFiles.Draft pending;
-    private boolean loaded, unreadable;
+    private boolean loaded, unreadable, recentLoaded, retryDiscard;
     private long recoveryGeneration;
     /** The recording the core asked for (0: none) and its capture once the microphone may open. */
     private long recording;
@@ -73,22 +73,28 @@ final class Dictation {
         long generation = ++recoveryGeneration;
         pending = null;
         unreadable = false;
-        loaded = !svc.voiceEnabled;
-        if (loaded) return;
-        VoiceRecoveryFiles.IO.execute(() -> {
+        loaded = false;
+        retryDiscard = false;
+        boolean enabled = svc.voiceEnabled, readRecent = enabled && !recentLoaded;
+        VoiceRecoveryFiles.afterDiscard(svc, ok -> {
             VoiceRecoveryFiles.Draft draft = null;
             String list = "[]";
             boolean bad = false;
-            try { list = files.transcripts(); }
+            if (ok && readRecent) try { list = files.transcripts(); }
             catch (IOException e) { notice("Saved dictations couldn't be read; they were set aside"); }
-            try { draft = files.load(System.currentTimeMillis()); }
+            if (ok && enabled) try { draft = files.load(System.currentTimeMillis()); }
             catch (IOException e) { bad = true; }
             VoiceRecoveryFiles.Draft found = draft;
             String transcripts = list;
             boolean failed = bad;
             main.post(() -> {
                 if (svc.handle() == 0 || generation != recoveryGeneration) return;
-                svc.session("voice_transcripts", "saved", transcripts);
+                retryDiscard = !ok;
+                if (!ok) return;
+                if (readRecent) {
+                    svc.session("voice_transcripts", "saved", transcripts);
+                    recentLoaded = true;
+                }
                 loaded = true;
                 unreadable = failed;
                 pending = found;
@@ -112,18 +118,17 @@ final class Dictation {
         draftId = null;
         saved = "";
         client.cancelAll();
+        recentLoaded = false;
         reload();
     }
 
     /** No pending or in-flight journal read may outlive the consent change.
      * If startup was interrupted, read the retained transcripts after cleanup. */
     void retireRecovery() {
-        recoveryGeneration++;
-        pending = null;
-        unreadable = false;
         draftId = null;
         saved = "";
-        if (!loaded) reload();
+        if (!svc.voiceEnabled) recentLoaded = false;
+        reload();
     }
 
     // ---- the saved draft -----------------------------------------------------------
@@ -197,6 +202,7 @@ final class Dictation {
             svc.openSettings("voice");
             return false;
         }
+        if (retryDiscard) reload();
         if (!loaded) svc.notice("Loading unfinished dictation; try again in a moment");
         else if (svc.panels != null) svc.panels.showUnreadable();
         return false;

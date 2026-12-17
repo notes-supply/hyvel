@@ -107,7 +107,7 @@ final class UserSettings {
             (dot < 0 ? next : next.getJSONObject(key.substring(0, dot))).put(field(key), value);
             if (key.equals("primary") || key.equals("secondary")) next.put("language", "auto");
             if (custom != null) next.put("theme_custom", custom);
-            return store(next.toString());
+            return store(next.toString(), ConfigStore.Discard.NONE);
         } catch (JSONException e) {
             return e.toString();
         }
@@ -123,7 +123,12 @@ final class UserSettings {
                 voice.put("languages", "auto");
             }
             JSONObject r = NativeCore.ask("voice_consent", "settings", next.toString(), "accepted", accepted);
-            return r.getBoolean("ok") ? store(r.getString("settings")) : r.optString("error");
+            if (!r.getBoolean("ok")) return r.optString("error");
+            boolean wasOn = bool("voice.enabled");
+            ConfigStore.Discard discard = ConfigStore.Discard.NONE;
+            if (accepted != wasOn) discard = ConfigStore.Discard.ALL;
+            else if (!engine.equals(get("voice.engine"))) discard = ConfigStore.Discard.DRAFT;
+            return store(r.getString("settings"), discard);
         } catch (JSONException e) {
             return e.toString();
         }
@@ -142,11 +147,11 @@ final class UserSettings {
     }
 
     /** Check `next` with the model and store its canonical form; null, or why nothing changed. */
-    private String store(String next) throws JSONException {
+    private String store(String next, ConfigStore.Discard discard) throws JSONException {
         JSONObject r = NativeCore.ask("settings", "settings", next);
         if (!r.getBoolean("ok")) return r.optString("error");
         String canonical = r.getString("settings");
-        String err = store.save(canonical);
+        String err = store.save(canonical, discard);
         if (err != null) return err;
         values = new JSONObject(canonical);
         version = store.version();

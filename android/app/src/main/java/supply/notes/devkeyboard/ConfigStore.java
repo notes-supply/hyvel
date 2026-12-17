@@ -2,6 +2,9 @@ package supply.notes.devkeyboard;
 
 import android.content.Context;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +20,15 @@ import java.util.function.UnaryOperator;
  */
 final class ConfigStore {
     private final File file, old, oldGood;
+    // Host-only marker in the same atomic replacement as the voice settings.
+    // Rust ignores this field when it canonicalizes keyboard preferences.
+    private static final String PENDING = "_discard_dictation";
+    private static final Object WRITES = new Object();
+    enum Discard { NONE, DRAFT, ALL }
+    // A job already on the recovery queue must not acknowledge a later change
+    // ahead of that change's final writes.
+    private static volatile long discardVersion;
+    static long discardVersion() { return discardVersion; }
     private String defaults = "{}";
     private final UnaryOperator<String> carryOver;
 
@@ -62,7 +74,52 @@ final class ConfigStore {
     }
 
     /** Replace the stored settings atomically; null, or why they were not stored. */
-    synchronized String save(String json) {
+    String save(String json) { return save(json, Discard.NONE); }
+
+    String save(String json, Discard discard) {
+        synchronized (WRITES) {
+            try {
+                boolean changed = discard != Discard.NONE;
+                JSONObject pending = pending();
+                if (pending != null) {
+                    if (pending.getString(PENDING).equals("all")) discard = Discard.ALL;
+                    else if (discard == Discard.NONE) discard = Discard.DRAFT;
+                }
+                if (discard != Discard.NONE) {
+                    json = new JSONObject(json).put(PENDING, discard == Discard.ALL ? "all" : "draft").toString();
+                }
+                String error = replace(json);
+                if (error == null && changed) discardVersion++;
+                return error;
+            } catch (IOException | JSONException e) { return "could not update the stored settings"; }
+        }
+    }
+
+    private JSONObject pending() throws IOException, JSONException {
+        if (!file.exists()) return null;
+        String stored = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        if (!stored.contains(PENDING)) return null;
+        JSONObject data = new JSONObject(stored);
+        return data.has(PENDING) ? data : null;
+    }
+
+    /** Runs on the recovery queue before opening a journal. Replaying a deletion is harmless. */
+    boolean finishDiscard(VoiceRecoveryFiles files, long version) throws IOException {
+        synchronized (WRITES) {
+            if (version != discardVersion) return false;
+            try {
+                JSONObject data = pending();
+                if (data == null) return true;
+                files.discardForChange(data.getString(PENDING).equals("draft"));
+                data.remove(PENDING);
+                String error = replace(data.toString());
+                if (error != null) throw new IOException(error);
+                return true;
+            } catch (JSONException e) { throw new IOException(e); }
+        }
+    }
+
+    private String replace(String json) {
         File tmp = new File(file.getPath() + ".tmp");
         try {
             Files.write(tmp.toPath(), json.getBytes(StandardCharsets.UTF_8));
