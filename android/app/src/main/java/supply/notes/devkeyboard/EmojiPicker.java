@@ -34,7 +34,7 @@ final class EmojiPicker extends LinearLayout {
     private final KeyboardService host;
     private final Theme theme;
     private final boolean swedish;
-    private final TextView search, clear, delete, empty, primary, secondary;
+    private final TextView back, search, clear, delete, empty, primary, secondary;
     private final LinearLayout palette;
     private final FrameLayout body;
     private final GridView grid;
@@ -64,7 +64,8 @@ final class EmojiPicker extends LinearLayout {
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(control("Back", "Back to keyboard", "back", v -> back()), new LayoutParams(dp(88), dp(48)));
+        back = control("Back", "Back to keyboard", "back", v -> back());
+        header.addView(back, new LayoutParams(dp(88), dp(48)));
         search = control("Search emoji", "Search emoji in English or Swedish", "search", v -> startSearch());
         search.setGravity(Gravity.CENTER_VERTICAL);
         search.setEllipsize(TextUtils.TruncateAt.START);
@@ -246,7 +247,8 @@ final class EmojiPicker extends LinearLayout {
 
     private void updateControls() {
         boolean variants = page == Page.VARIANTS, categories = page == Page.CATEGORIES;
-        label(search, variants ? variantName : query.isEmpty() ? "Search emoji" : query, variants
+        String hint = getOrientation() == HORIZONTAL ? "Search" : "Search emoji";
+        label(search, variants ? variantName : query.isEmpty() ? hint : query, variants
                 ? "Emoji variants for " + variantName
                 : "Search emoji in English or Swedish" + (query.isEmpty() ? "" : ": " + query), "search");
         search.setEnabled(!variants);
@@ -450,24 +452,31 @@ final class EmojiPicker extends LinearLayout {
     }
 
     /** Three palette rows above the keys leave too little room for four letter/control rows
-     * in short landscape. Give each side at least six 48 dp cells when they fit. */
-    static int sideWidth(int width, int height, int row) {
-        if (width < 12 * row || height >= 7 * row) return 0;
-        return Math.max(6 * row, width * 2 / 5);
+     * in short landscape. Reserve up to six cells on a phone, keeping at least
+     * half the width for the keys. On wider displays use two fifths for results. */
+    static int sideWidth(int width, int height, int row, int smallestWidthDp) {
+        // Keep the full-width keyboard on tablets and unfolded screens (layout::can_split).
+        if (smallestWidthDp >= 600 || height >= 7 * row) return 0;
+        return Math.min(width / 2, Math.max(6 * row, width * 2 / 5));
     }
 
     private void sizeBody() {
         if (input == null || getHeight() == 0) return;
-        boolean landscape = getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        int side = typing && landscape ? sideWidth(getWidth(), getHeight(), dp(48)) : 0;
+        var screen = getResources().getConfiguration();
+        boolean landscape = screen.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int side = typing && landscape ? sideWidth(getWidth(), getHeight(), dp(48), screen.smallestScreenWidthDp) : 0;
         int above = typing && side == 0 ? 3 * dp(48) : 0;
         int width = side == 0 ? MATCH : side, height = above == 0 ? MATCH : above;
         ViewGroup.LayoutParams lp = palette.getLayoutParams();
         if (lp.width != width || lp.height != height) {
             setOrientation(side == 0 ? VERTICAL : HORIZONTAL);
+            label(back, side == 0 ? "Back" : "", "Back to keyboard", "back");
+            ((LayoutParams) back.getLayoutParams()).width = dp(side == 0 ? 88 : 48);
+            ((LayoutParams) primary.getLayoutParams()).weight = side == 0 ? 1 : 2;
             palette.setLayoutParams(new LayoutParams(width, height));
-            input.view().setLayoutParams(side == 0 ? new LayoutParams(MATCH, 0, 1) : new LayoutParams(0, MATCH, 1));
+            LayoutParams keys = side == 0 ? new LayoutParams(MATCH, 0, 1) : new LayoutParams(0, MATCH, 1);
+            keys.gravity = Gravity.BOTTOM;
+            input.view().setLayoutParams(keys);
             updateColumns(getWidth());
         }
         input.view().setHeightLimit(Math.max(1, getHeight() - above));
