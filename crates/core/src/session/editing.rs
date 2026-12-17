@@ -408,9 +408,12 @@ impl Session {
         while ed.expected.len() > MAX_EXPECTED {
             ed.expected.pop_front();
         }
-        // A quote or bracket before the first letter keeps a Shift override.
+        // Spaces and opening marks still precede the same first letter.
         if self.edit.sentence_shift == SentenceShift::Dismissed
-            && ed.before.as_deref().is_some_and(|s| s.ends_with(OPENERS))
+            && ed
+                .before
+                .as_deref()
+                .is_some_and(|s| s.ends_with(OPENERS) || s.ends_with([' ', '\t', '\u{a0}']))
         {
             return;
         }

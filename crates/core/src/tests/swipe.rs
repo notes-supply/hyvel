@@ -659,13 +659,16 @@ fn writing_style_counts_the_space_inserted_before_a_swipe() {
 }
 
 #[test]
-fn writing_style_does_not_capitalize_a_swipe_after_an_abbreviation() {
-    let mut s = S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
-    for key in ["c", "a", "t", "s", "space", "v", "s", "."] {
-        s.key(key);
+fn writing_style_distinguishes_continuations_from_sentence_endings_on_swipe() {
+    for (keys, initial) in [("vs.", "hello"), ("etc.", "Hello")] {
+        let mut s =
+            S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
+        for key in keys.chars() {
+            s.key(&key.to_string());
+        }
+        s.swipe("hello");
+        assert!(s.text().ends_with(initial), "{}", s.text());
     }
-    s.swipe("hello");
-    assert_eq!(s.text(), "Cats vs. hello");
 }
 
 #[test]

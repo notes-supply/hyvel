@@ -211,8 +211,10 @@ fn writing_style_respects_an_overridden_initial_across_opening_quotes() {
     let mut f = styled("sentences", TEXT);
     f.type_keys("hello. ");
     f.e.key("Shift");
-    f.type_keys("\"world. next");
-    assert_eq!(f.text(), "Hello. \"world. Next");
+    f.type_keys("\"world. next. ");
+    f.e.key("Shift");
+    f.type_keys(" world\nagain");
+    assert_eq!(f.text(), "Hello. \"world. Next.  world\nAgain");
 }
 
 #[test]
@@ -220,8 +222,13 @@ fn writing_style_keeps_abbreviations_and_suggestions_in_sync() {
     let mut f = styled("sentences", TEXT);
     f.type_keys("cats vs. ");
     assert!(f.e.strip().contains(&"the".into()));
-    f.type_keys("dogs. no. thanks");
-    assert_eq!(f.text(), "Cats vs. dogs. No. Thanks");
+    f.type_keys("dogs. no. thanks. bring pens, paper, etc. ");
+    assert!(f.e.strip().contains(&"The".into()));
+    f.type_keys("please");
+    assert_eq!(
+        f.text(),
+        "Cats vs. dogs. No. Thanks. Bring pens, paper, etc. Please"
+    );
 }
 
 #[test]

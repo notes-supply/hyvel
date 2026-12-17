@@ -1206,14 +1206,13 @@ pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode
             .next()
             .unwrap_or("")
             .trim_start_matches(|c: char| !c.is_alphabetic());
-        if word.len() <= MAX_LENGTH {
-            let token = word.to_ascii_lowercase();
-            // “No. Thanks.” is ordinary prose as well as a possible abbreviation.
-            if matches!(token.as_str(), "e.g" | "i.e")
-                || (token != "no" && english::is_abbreviation(&token))
-            {
-                return false;
-            }
+        // Only abbreviations that introduce what comes next. The broader
+        // spelling protection list also includes sentence endings like etc.
+        const CONTINUES: &[&str] = &[
+            "vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol",
+        ];
+        if CONTINUES.iter().any(|a| word.eq_ignore_ascii_case(a)) {
+            return false;
         }
     }
     rest.ends_with(['.', '!', '?'])
