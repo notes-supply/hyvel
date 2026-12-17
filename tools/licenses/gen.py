@@ -99,6 +99,23 @@ Layouts and symbol shortcuts
 
 {read("xkeyboard-config.txt")}
 
+Japanese and Simplified Chinese conversion
+  The offline Japanese dictionary uses Mozc dictionary_oss at
+  a8e9db8d507b46a852ae043b49594e2d2b12a259 (https://github.com/google/mozc).
+  Hyvel selects common kana readings, groups grammatical classes and
+  quantizes word and connection costs in tools/kana/generate.py.
+
+{read("mozc.txt")}
+
+{read("mozc-dictionary.txt")}
+
+  The Chinese dictionary uses AOSP PinyinIME at
+  49aebad1c1cfbbcaa9288ffed5161e79e57c3679 (rawdict_utf16_65105_freq.txt).
+  Hyvel filters entries, adds v spellings for ü and packs readings and
+  frequency costs in tools/pinyin/generate.py.
+
+{read("pinyinime.txt")}
+
 Local speech and typing models
   From Hex (https://github.com/anomalyco/hex), MIT, by Christopher Langton and
   contributors. Android speech engines, word lists for sentence and clause
@@ -300,6 +317,8 @@ app shows under Settings › About. `tools/licenses/gen.py --check` (part of
 | Asset | Source | Licence |
 |---|---|---|
 | Additional letter layouts and composition | AOSP LatinIME at 127336e9, Hex at 6019293e and [b8c538f8](https://github.com/anomalyco/hex/tree/b8c538f81349583cc2b8ccc72a35692011a74c99/ios/HEXShared/FullKeyboard), and OJ Bucao’s Workman order from [xkeyboard-config 2.49](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) | Apache-2.0, MIT and [X.Org notices](licenses/xkeyboard-config.txt) |
+| Simplified Chinese Pinyin | [AOSP PinyinIME data at 49aebad1](https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/jni/data/), [selection and conversion](tools/pinyin/generate.py) | [Apache-2.0](licenses/pinyinime.txt) |
+| Japanese kana and kanji | [Mozc dictionary_oss at a8e9db8d](https://github.com/google/mozc/tree/a8e9db8d507b46a852ae043b49594e2d2b12a259/src/data/dictionary_oss), [selection and conversion](tools/kana/generate.py) | [BSD](licenses/mozc.txt) and [IPAdic and Okinawa notices](licenses/mozc-dictionary.txt) |
 | On-device dictation | [Hex Android JNI](third_party/hex/README.md) at 6019293e, whisper.cpp at d1be6fde, transcribe.cpp at 60bed89d, libc++ | MIT and Apache-2.0 with LLVM exceptions, [notices](licenses/hex) |
 | Speech weights | Whisper Tiny (included) and Small (optional) Q5_1 by OpenAI and Gerganov. Optional NVIDIA Parakeet TDT-CTC 110M Q8_0 | [MIT](licenses/hex/whisper-model.txt), [CC BY 4.0](licenses/hex/parakeet-model.txt) |
 | German, Spanish, French, Italian, Norwegian Bokmål and Portuguese packs and common starter words | [Hex at 6019293e](https://github.com/anomalyco/hex/tree/6019293ef704560bc7084c242cd75e63eba5f10b/android/app/src/main/assets/typing). [Data sources and changes](licenses/hex/model-credits.txt) | MIT, CC BY 3.0, CC BY 4.0, CC0. Spanish spellings filtered with [RLA-ES](licenses/hex/rla-LICENSE.md) under [MPL 1.1](licenses/hex/mpl-1.1.txt) |

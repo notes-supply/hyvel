@@ -99,6 +99,7 @@ pub(super) struct EditState {
     finished: Option<std::sync::Arc<crate::typing::query::Finished>>,
     shown: Vec<CandidateItem>,
     shown_autocorrect: Option<usize>,
+    conversion_keys_visible: bool,
     /// The last strip laid out from a result (the steady strip keeps its
     /// words in their slots for the same word).
     laid_out: Vec<CandidateItem>,
@@ -183,6 +184,8 @@ pub struct SuggestQuery {
 /// before the word (bounded, as read from the app and mirrored since).
 #[derive(Clone, Debug, Default)]
 pub struct SuggestContext {
+    /// Keys behind the displayed kana or Pinyin. Only for conversion fields.
+    pub(crate) conversion_keys: Option<crate::typing::conversion::Input>,
     /// Per code point of the typed word; empty when unknown.
     pub touches: Vec<(i32, i32)>,
     pub fast: FastTaps,
@@ -284,7 +287,9 @@ impl Session {
     /// so protection cannot be established and the word is treated as
     /// protected (no auto-correct, no learning; suggestions still shown).
     fn composing_token_protected(&self, typed: &str) -> bool {
-        if policy::is_protected_with_caps(typed, self.mod_locked(Modifier::Shift)) {
+        if self.conversion_field()
+            || policy::is_protected_with_caps(typed, self.mod_locked(Modifier::Shift))
+        {
             return true;
         }
         let Some(ed) = self.editor.as_ref() else {
@@ -354,6 +359,56 @@ impl Session {
         !self.edit.redo.is_empty()
     }
 
+    /// Conversion stays local, including in private mode. Email, URI, raw,
+    /// password and the keyboard's own query fields keep literal keys.
+    pub(crate) fn conversion_field(&self) -> bool {
+        matches!(self.lang_mode().layout(), "ja" | "zh")
+            && self
+                .editor
+                .as_ref()
+                .is_some_and(|e| matches!(e.profile.kind, EditorKind::Text | EditorKind::Address))
+    }
+
+    pub(crate) fn converting(&self) -> bool {
+        self.conversion_field() && self.editor.as_ref().is_some_and(|e| e.composing.is_some())
+    }
+
+    fn sync_conversion_keys(&mut self, fx: &mut Vec<Effect>) {
+        let active = self.converting();
+        if active != self.edit.conversion_keys_visible {
+            self.edit.conversion_keys_visible = active;
+            fx.push(Effect::Redraw { layout: true });
+        }
+    }
+
+    /// Space accepts the first choice. If the tap beat the worker, use the
+    /// same bounded lookup on the already published dictionaries.
+    pub(super) fn convert(&mut self, fx: &mut Vec<Effect>) {
+        if let Some((request, typed)) = &self.edit.pending_suggest
+            && let Some(raw) = self
+                .edit
+                .pending_context
+                .as_ref()
+                .and_then(|c| c.conversion_keys.as_ref())
+            && let Some(evidence) = &self.language_evidence
+        {
+            let prediction = evidence
+                .conversions()
+                .predict(self.lang_mode().layout(), typed, raw);
+            fx.extend(self.suggestion_result(*request, prediction));
+        }
+        if self
+            .edit
+            .shown
+            .first()
+            .is_some_and(|c| matches!(c.kind, "conversion" | "segment"))
+        {
+            fx.extend(self.pick_candidate(0));
+        } else {
+            self.finalize_composition(fx);
+        }
+    }
+
     // ---- typing ------------------------------------------------------------
 
     pub(super) fn fast_taps_allowed(&self) -> bool {
@@ -383,7 +438,8 @@ impl Session {
         };
         let gain = if fast { self.learning().gain() } else { 0.0 };
         let code = self.lang_mode().layout();
-        let compose_keys = matches!(code, "ko" | "el" | "cs" | "sk");
+        let conversion = self.conversion_field();
+        let compose_keys = conversion || matches!(code, "ko" | "el" | "cs" | "sk");
         // Bound recomposition of runs without a separator.
         if compose_keys
             && self
@@ -415,7 +471,13 @@ impl Session {
         if composes
             && (text::is_word_text(t)
                 || inner_apostrophe
-                || crate::typing::orthography::accepts(code, t))
+                || (compose_keys && crate::typing::orthography::accepts(code, t))
+                || (conversion
+                    && code == "zh"
+                    && t.len() > 1
+                    && t.starts_with(char::is_alphabetic)
+                    && t.chars()
+                        .all(|c| c.is_alphabetic() || matches!(c, '\'' | '’'))))
             && (ed.sel_start == ed.sel_end || compose_keys)
         {
             let replaced = ed.sel_start != ed.sel_end;
@@ -1196,6 +1258,10 @@ impl Session {
     }
 
     pub(super) fn enter(&mut self, meta: u32, fx: &mut Vec<Effect>) {
+        if meta == 0 && self.converting() {
+            self.finalize_composition(fx);
+            return;
+        }
         // Finish the word as typed before the app can search, send or move focus.
         self.commit_composed("", false, fx);
         let Some(ed) = &self.editor else {
@@ -1590,6 +1656,32 @@ impl Session {
                 );
             }
         }
+        if allowed
+            && self.converting()
+            && let Some(keys) = self
+                .editor
+                .as_ref()
+                .and_then(|e| e.composing.as_ref())
+                .and_then(|c| c.raw.as_ref())
+        {
+            self.edit.pending_context = Some(SuggestContext {
+                conversion_keys: Some(crate::typing::conversion::Input {
+                    raw: keys.clone(),
+                    preceding: self
+                        .editor
+                        .as_ref()
+                        .and_then(|e| e.before.as_deref().unwrap_or(&e.tail).strip_suffix(typed))
+                        .and_then(|text| text.chars().next_back())
+                        .filter(|c| ('一'..='鿿').contains(c)),
+                }),
+                ..Default::default()
+            });
+            self.edit.pending_protected = true;
+            let request = self.next_id();
+            self.edit.pending_suggest = Some((request, typed.to_owned()));
+            fx.push(Effect::Suggest { request });
+            return;
+        }
         if !allowed
             || typed.chars().count() > 48
             || (crate::typing::profiles::model(self.lang_mode().layout()).is_none()
@@ -1772,8 +1864,14 @@ impl Session {
     pub(super) fn render_candidates(&mut self, fx: &mut Vec<Effect>) {
         let mut items: Vec<CandidateItem> = Vec::new();
         let mut autocorrect = None;
+        let converting = self.converting();
+        let max = if converting {
+            crate::typing::conversion::LIMIT + 1
+        } else {
+            MAX_SHOWN
+        };
         if let Some(p) = self.edit.prediction.as_ref() {
-            for (i, c) in p.candidates.iter().enumerate().take(MAX_SHOWN) {
+            for (i, c) in p.candidates.iter().enumerate().take(max) {
                 // A result computed before a suppression may arrive after it.
                 if c.kind != Kind::Typed && self.is_suppressed(&c.text) {
                     continue;
@@ -1786,12 +1884,19 @@ impl Session {
                     Kind::Correction => "correction",
                     Kind::Completion => "completion",
                     Kind::Prediction => "prediction",
+                    Kind::Conversion(n) if n < p.typed.len() => "segment",
+                    Kind::Conversion(_) => "conversion",
+                    Kind::Script => "script",
                 };
                 items.push(CandidateItem {
                     text: c.text.clone(),
                     kind,
                 });
             }
+        }
+        if converting {
+            self.set_candidates(items, None, fx);
+            return;
         }
         let (items, autocorrect) = steady(&self.edit.laid_out, items, autocorrect);
         self.edit.laid_out = items.clone();
@@ -1804,6 +1909,7 @@ impl Session {
         autocorrect: Option<usize>,
         fx: &mut Vec<Effect>,
     ) {
+        self.sync_conversion_keys(fx);
         if items != self.edit.shown || autocorrect != self.edit.shown_autocorrect {
             self.emit_strip(items, autocorrect, fx);
         }
@@ -1900,8 +2006,30 @@ impl Session {
             .editor
             .as_ref()
             .is_some_and(|e| e.profile.kind.composes());
-        let space = if text_kind { " " } else { "" };
+        let converting = self.converting();
+        let space = if text_kind && !converting { " " } else { "" };
         let text = format!("{}{space}", c.text);
+        let suffix = if c.kind == "segment" {
+            // Conversion cells have unique spellings. Only the exact active
+            // prediction can grant permission to commit a partial reading.
+            let Some(p) = self.edit.prediction.as_ref().filter(|_| converting) else {
+                return fx;
+            };
+            let Some(Kind::Conversion(n)) = p
+                .candidates
+                .iter()
+                .find(|x| x.text == c.text)
+                .map(|x| x.kind)
+            else {
+                return fx;
+            };
+            let Some(tail) = p.typed.get(n..) else {
+                return fx;
+            };
+            tail.to_owned()
+        } else {
+            String::new()
+        };
         let protected = self
             .editor
             .as_ref()
@@ -1933,7 +2061,7 @@ impl Session {
         let restore = if c.kind == "typed" {
             comp.original.unwrap_or_default()
         } else {
-            typed.clone()
+            typed.strip_suffix(&suffix).unwrap_or(&typed).to_owned()
         };
         self.record(Txn {
             typed: Some(typed.clone()),
@@ -1952,7 +2080,7 @@ impl Session {
             }
         }
         self.word_ended(&typed, &comp.touches, end, word_before.as_deref(), &mut fx);
-        if c.kind == "typed" {
+        if c.kind == "typed" && !converting {
             self.edit.rejected.push(typed.to_lowercase());
             if !protected
                 && fresh
@@ -1974,6 +2102,9 @@ impl Session {
         }
         self.edit.pending_suggest = None;
         self.set_candidates(Vec::new(), None, &mut fx);
+        if !suffix.is_empty() {
+            self.type_text(&suffix, 0, &mut fx);
+        }
         if !space.is_empty() {
             self.request_predictions(&mut fx);
         }
@@ -2050,6 +2181,7 @@ impl Session {
 
     /// Always tell the host to clear its strip (field changes).
     pub(super) fn clear_strip(&mut self, fx: &mut Vec<Effect>) {
+        self.sync_conversion_keys(fx);
         self.edit.strip += 1;
         self.edit.shown.clear();
         self.edit.shown_autocorrect = None;
@@ -2095,7 +2227,9 @@ impl Session {
                 // word may be in the hidden prefix, so recheck on the worker.
                 items.retain(|c| {
                     c.kind == "typed"
-                        || (self.cfg.word_packs.is_empty() && !self.is_suppressed(&c.text))
+                        || (!self.converting()
+                            && self.cfg.word_packs.is_empty()
+                            && !self.is_suppressed(&c.text))
                 });
                 self.emit_strip(items, None, fx);
                 // Prediction was invalidated above. Keep the filtered slate

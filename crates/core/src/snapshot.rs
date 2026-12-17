@@ -86,6 +86,7 @@ pub fn snapshot(s: &Session) -> Snapshot {
     let mode = s.lang_mode();
     let shift = s.modifier_state(Modifier::Shift) > 0;
     let active = s.active_layer();
+    let converting = s.converting();
     let keys = s
         .geometry()
         .iter()
@@ -111,8 +112,22 @@ pub fn snapshot(s: &Session) -> Snapshot {
                     }
                 };
             }
+            if converting {
+                match (
+                    key.tap == Action::Space,
+                    key.tap == Action::Enter,
+                    mode.layout(),
+                ) {
+                    (true, _, "ja") => label = "変換".into(),
+                    (true, _, _) => label = "转换".into(),
+                    (_, true, "ja") => label = "確定".into(),
+                    (_, true, _) => label = "原文".into(),
+                    _ => {}
+                }
+            }
             let icon = if key.label.is_none() {
                 match &key.tap {
+                    Action::Enter if converting => None,
                     Action::Enter if s.enter_searches() => Some("search"),
                     Action::Modifier(Modifier::Shift) if s.modifier_state(Modifier::Shift) == 2 => {
                         Some("shift_locked")
@@ -123,6 +138,8 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 None
             };
             let mut a11y = match (&key.label, &key.tap) {
+                (_, Action::Enter) if converting => "Enter, keep as typed".into(),
+                (_, Action::Space) if converting => "Space, convert".into(),
                 (_, Action::Enter) if icon == Some("search") => "Search".into(),
                 (_, Action::Backspace) if s.emoji_search() => "Backspace, delete in app".into(),
                 (_, Action::Text(_)) => label.clone(),

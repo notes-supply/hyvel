@@ -24,13 +24,17 @@
 //! hex does, and a language of weight 0 takes no part.
 
 pub mod adaptive;
+pub(crate) mod conversion;
 pub mod decoder;
 mod english;
+mod kana;
 pub mod model;
 pub mod orthography;
+mod pinyin;
 pub mod profiles;
 pub mod query;
 mod regional;
+mod romaji;
 pub mod swipe;
 mod user;
 pub mod word;
@@ -109,9 +113,13 @@ pub fn load_dir(dir: &std::path::Path) -> Result<Languages, String> {
 /// Android only keeps the user's selected models resident.
 pub fn load_selected(dir: &std::path::Path, codes: [&str; 2]) -> Result<Languages, String> {
     let mut models = Vec::new();
+    let mut conversions = conversion::Dictionaries::default();
     for code in codes.into_iter().filter(|c| !c.is_empty()) {
         let profile = profiles::lookup(code).ok_or("Unknown typing language")?;
-        let Some(lang) = profile.model else { continue };
+        let Some(lang) = profile.model else {
+            conversions.load(dir, code)?;
+            continue;
+        };
         if models
             .iter()
             .any(|m: &Arc<TypingModel>| m.language() == lang)
@@ -121,7 +129,10 @@ pub fn load_selected(dir: &std::path::Path, codes: [&str; 2]) -> Result<Language
         let files = ModelFiles::read_dir(dir, lang)?;
         models.push(Arc::new(TypingModel::new(lang, files)?));
     }
-    Ok(Languages::new(models))
+    Ok(Languages {
+        conversions,
+        ..Languages::new(models)
+    })
 }
 
 /// One loaded language and its current weight.
@@ -136,12 +147,14 @@ pub struct Language {
 #[derive(Clone, Default)]
 pub struct Languages {
     list: Vec<Language>,
+    pub(crate) conversions: conversion::Dictionaries,
 }
 
 impl Languages {
     /// `models`, each with weight 1 until [`Languages::weigh`].
     pub fn new(models: impl IntoIterator<Item = Arc<TypingModel>>) -> Languages {
         let mut l = Languages {
+            conversions: conversion::Dictionaries::default(),
             list: models
                 .into_iter()
                 .map(|model| Language {

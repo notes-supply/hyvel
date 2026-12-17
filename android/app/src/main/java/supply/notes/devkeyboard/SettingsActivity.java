@@ -499,7 +499,9 @@ public final class SettingsActivity extends Activity {
         }
         String help = typingHelp(first.code());
         if (!second.code().isEmpty()) {
-            if (help.isEmpty()) help = typingHelp(second.code());
+            String extra = typingHelp(second.code());
+            if (help.isEmpty()) help = extra;
+            else if (second.code().equals("zh") || second.code().equals("ja")) help += "\n" + extra;
             help = (help.isEmpty() ? "" : help + " ") + "Tap the globe to switch languages.";
         }
         if (!help.isEmpty()) c.addView(Ui.body(this, theme, help));
@@ -518,6 +520,8 @@ public final class SettingsActivity extends Activity {
 
     private String typingHelp(String code) {
         return switch (code) {
+            case "ja" -> "Try nihongo for にほんご. Tap 日本語 or press 変換. 確定 keeps the kana.";
+            case "zh" -> "Type nihao or nh for 你好. Use v for ü. Tap a choice or press 转换.";
             case "ko" -> "Type in 두벌식. Shift gives tense consonants and ㅒ or ㅖ. Backspace undoes one key at a time.";
             case "el" -> "Tap ´ after a vowel for tonos. Sigma changes to ς at the end of a word.";
             case "cs", "sk" -> "Tap ´ or ˇ after a letter to add an accent.";

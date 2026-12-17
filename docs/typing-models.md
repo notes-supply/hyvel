@@ -10,6 +10,7 @@ switch, or to open **Typing** when only one language is selected.
 | Typing support | Languages |
 |---|---|
 | Corrections, predictions and swipe | English (UK and US), French (Canada, France and Switzerland), German, Italian, Norwegian Bokmål, Portuguese, Spanish and Swedish |
+| Offline conversion | Japanese (romaji to kana and kanji), Chinese (Simplified Pinyin) |
 | Local keys and composition | Czech, Greek, Korean and Slovak |
 | Local keys or extra long-press letters | Arabic, Dutch, Hungarian, Polish, Romanian, Russian, Serbian (Latin), Turkish and Ukrainian |
 
@@ -38,6 +39,31 @@ Fresh installs follow the phone's language and include English as a
 second language on supported non-English phones. Existing installations
 keep their saved layout and languages.
 
+## Convert Japanese and Chinese
+
+Choose **Japanese · 日本語** or **Chinese (Simplified) · 简体中文**.
+Type the reading on the letter keys. Tap a choice or press **Space**
+to accept the highlighted one. Hyvel leaves the cursor next to the last
+character so you can keep typing. The list button opens more choices.
+Tap the back arrow to return without choosing.
+
+- **Japanese** shows hiragana as you type. Try `nihongo` for にほんご
+  and choose 日本語, ニホンゴ or the original romaji. For a long vowel,
+  type `-`, as in `ko-hi-` for コーヒー. Hold that key for the apostrophe
+  in `kan'i` (かんい). Try `watashihagakuseidesu` for 私は学生です.
+- **Chinese** accepts Pinyin without tones. Type `v` for ü and an
+  apostrophe to separate syllables, as in `xi'an` for 西安. Initials
+  also work, such as `nh` for 你好 or `wsm` for 为什么. Pick 你好 from
+  `nihaozh` and the remaining `zh` stays underlined for your next word.
+- **Backspace** undoes a keystroke. **Enter** keeps the displayed
+  reading. Press it again for a line break or the app's action.
+  To insert a space between words, accept a choice and tap Space.
+  Email and URL fields keep Latin input.
+
+Conversion runs offline, including in private mode. The dictionaries
+rank common readings and phrases. Homophones can need a manual choice,
+and some names and uncommon characters are missing.
+
 ## Add vocabulary
 
 Open **Typing → Vocabulary packs** to preview a pack or switch it on.
@@ -52,13 +78,14 @@ changing your saved words or your languages.
 
 ## How Hyvel loads the models
 
-The APK includes all eight packs in `android/app/src/main/assets/typing/`.
+The APK includes eight prediction models and two conversion dictionaries
+in `android/app/src/main/assets/typing/`.
 A worker unpacks only the selected model files and shared filter,
 verifying their hashes against `SHA256SUMS`. Android excludes this
 directory from backups. The worker publishes the data together with
 language detection. Switching the order of the pair reuses its files.
 
-Each model uses Hex's HXTM v3 format. It stores sorted lowercase words,
+Each prediction model uses Hex's HXTM v3 format. It stores sorted lowercase words,
 their costs and the costs of selected word pairs. The Rust code in
 `crates/core/src/typing` reads these files in place for taps, swipes,
 next-word suggestions and language detection.
@@ -69,6 +96,13 @@ The [Hex keyboard](https://github.com/anomalyco/hex/tree/b8c538f81349583cc2b8ccc
 and its Android layouts supplied the additional letter rows and rules
 for Hangul, Greek, Czech and Slovak under the [MIT licence](../licenses/hex-MIT.txt).
 The regional English spelling list is maintained here.
+
+The [kana generator](../tools/kana/generate.py) builds a compact lookup
+table from the open Mozc dictionary and compresses its grammatical
+connection costs. The [Pinyin generator](../tools/pinyin/generate.py)
+uses AOSP PinyinIME readings and frequencies. Both scripts verify the
+source hashes before generating an asset. See the [data notices](../THIRD_PARTY_NOTICES.md)
+for the source revisions and redistribution terms.
 
 The [typing gate](typing-gate.md) measures sentence accuracy for English
 and Swedish. The other six languages have smoke tests. Hyvel does not

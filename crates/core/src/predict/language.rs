@@ -81,6 +81,10 @@ impl LanguageEvidence {
         self.languages.names()
     }
 
+    pub(crate) fn conversions(&self) -> &crate::typing::conversion::Dictionaries {
+        &self.languages.conversions
+    }
+
     /// The languages `word` is evidence for: those whose model or word list
     /// has it at a cost within `KNOWN_IN_MARGIN` of the cheapest.
     pub fn known_in(&self, word: &str) -> Vec<String> {

@@ -12,8 +12,9 @@
 </p>
 
 Choose your [typing languages](docs/typing-models.md) by name in English or
-in their own script. Type Korean one consonant or vowel at a time, add
-Greek accents with a tap, or pick UK or US spellings. For bilingual
+in their own script. Convert `nihongo` to 日本語 or `nihao` to 你好,
+build 한글 one keystroke at a time, add Greek accents with a tap, or
+pick UK or US spellings. For bilingual
 prediction, choose English and Swedish and set **Start typing in** to
 **Both, automatically**. Now you can type `sorry jag är sen` without
 switching keyboards.

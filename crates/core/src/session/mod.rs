@@ -1267,6 +1267,25 @@ impl Session {
         {
             return Action::Text(mark.into());
         }
+        if let Action::Text(t) = &key.tap
+            && matches!(t.as_str(), "," | "." | "!" | "?")
+            && self.conversion_field()
+            && matches!(
+                self.layers[self.active_layer()].id.as_str(),
+                "base" | "sym" | "sym2"
+            )
+        {
+            return Action::Text(
+                match t.as_str() {
+                    "," if self.lang_mode().layout() == "ja" => "、",
+                    "," => "，",
+                    "." => "。",
+                    "!" => "！",
+                    _ => "？",
+                }
+                .into(),
+            );
+        }
         key.tap.clone()
     }
 
@@ -1395,6 +1414,8 @@ impl Session {
                 } else if ctrl_or_alt {
                     self.finalize_composition(fx);
                     self.insert(" ", Origin::Typing, fx);
+                } else if self.converting() {
+                    self.convert(fx);
                 } else if !self.space_period(now_ms, fx) {
                     self.type_text(" ", now_ms, fx);
                     self.edit.last_space = self.editor.as_ref().map(|e| (now_ms, e.sel_start));

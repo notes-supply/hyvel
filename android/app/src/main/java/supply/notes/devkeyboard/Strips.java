@@ -41,7 +41,7 @@ final class Strips {
     /** Autofill chips: the scrolling ones, and the pinned ones fixed at the row's end. */
     private final LinearLayout tools, strip, slots, inlineViews, inlinePinned;
     private final HorizontalScrollView slotScroll, inlineScroll;
-    private final IconButton chevron, mic, privateMark, datasetMark;
+    private final IconButton chevron, mic, privateMark, datasetMark, expand;
     /** What was just copied; in a password field, the password manager. */
     private final TextView offer, link;
     private final TextView notice;
@@ -102,6 +102,8 @@ final class Strips {
         showChevron();
         privateMark = new IconButton(ctx, "shield", "Private mode on. Turn off", v -> host.toolbar("private"));
         mic = new IconButton(ctx, "mic", "Voice input", v -> host.toolbar("voice"));
+        expand = new IconButton(ctx, "list", "Show all conversions", null);
+        expand.setVisibility(View.GONE);
         slots = new LinearLayout(ctx);
         slots.setOrientation(LinearLayout.HORIZONTAL);
         slots.setGravity(Gravity.CENTER);
@@ -151,6 +153,7 @@ final class Strips {
         strip.addView(slotScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
         strip.addView(inlineScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
         strip.addView(inlinePinned, WRAP, MATCH);
+        strip.addView(expand, dp(44), dp(44));
         strip.addView(mic, dp(48), dp(40));
         notice = new TextView(ctx);
         notice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -240,6 +243,7 @@ final class Strips {
         notice.setBackgroundColor(t.background);
         notice.setTextColor(t.stripText);
         chevron.setTint(t.stripSecondary);
+        expand.setTint(t.stripText);
         privateMark.setTint(t.accent);
         datasetMark.setTint(t.accent);
         mic.setTint(t.stripText);
@@ -280,6 +284,7 @@ final class Strips {
 
     void setCandidates(JSONArray items, int autocorrectIndex, long stripId) {
         boolean changed = candidateStrip != stripId;
+        if (candidates != items) slotState = null;
         candidates = items;
         autocorrect = autocorrectIndex;
         candidateStrip = stripId;
@@ -440,13 +445,19 @@ final class Strips {
         }
     }
 
+    private void updateExpand() {
+        expand.setVisibility(!panelMode && !voiceMode && !hasInline && candidates.length() > 3
+                && ConversionPanel.hasChoices(candidates) ? View.VISIBLE : View.GONE);
+    }
+
     private void renderSlots() {
+        updateExpand();
         String voice = status.optString("voice", "idle");
         // One bounded presentation key, not a cache of past slates. The
         // strip ID is part of the key because listeners must retain the ID
         // of the slate that produced them, including stale queued clicks.
         String next = panelMode ? "panel/" + voice + "/" + status.optBoolean("private")
-                : "candidates/" + candidateStrip + "/" + autocorrect + "/" + candidates;
+                : "candidates/" + candidateStrip + "/" + autocorrect;
         if (next.equals(slotState)) return;
         slotState = next;
         slots.removeAllViews();
@@ -463,7 +474,14 @@ final class Strips {
         }
         int n = candidates.length();
         final long shownStrip = candidateStrip;
-        for (int i = 0; i < n; i++) {
+        boolean converting = ConversionPanel.hasChoices(candidates);
+        if (converting) {
+            expand.setContentDescription("Show all " + n + " conversions");
+            expand.setOnClickListener(v -> host.expandConversions(shownStrip));
+        }
+        // Only build the first screen and a few more for horizontal scrolling.
+        // The full set of homophones is built on demand.
+        for (int i = 0; i < Math.min(n, 8); i++) {
             JSONObject c = candidates.optJSONObject(i);
             if (c == null) continue;
             final int index = i;
@@ -472,22 +490,23 @@ final class Strips {
             // hex's strip: what was typed in quotes, Space's correction in a filled chip.
             Word w = new Word(ctx, kind.equals("typed") ? "“" + word + "”" : word);
             w.setTextColor(theme.stripText);
-            if (i == autocorrect) w.setBackground(Ui.rounded(theme.chip, 0, dp(15), 0));
+            boolean firstChoice = i == 0 && ConversionPanel.convertible(kind);
+            if (i == autocorrect || firstChoice) w.setBackground(Ui.rounded(theme.chip, 0, dp(15), 0));
             FrameLayout slot = new FrameLayout(ctx);
             slot.addView(w, new FrameLayout.LayoutParams(WRAP, dp(30), Gravity.CENTER));
-            slot.setContentDescription((i == autocorrect ? "Auto-correction "
+            slot.setContentDescription((firstChoice ? "Space converts to " : i == autocorrect ? "Auto-correction "
                     : kind.equals("prediction") ? "Next word " : "Suggestion ") + word
                     + (n > 3 ? ", " + (i + 1) + " of " + n : ""));
             slot.setForeground(ctx.getDrawable(Ui.themeRes(ctx, android.R.attr.selectableItemBackground)));
             // Names the strip the user saw: a strip changed since (e.g. a
             // suppression retired an item) is not picked from.
             slot.setOnClickListener(v -> host.session("pick_candidate", "index", index, "strip", shownStrip));
-            slot.setOnLongClickListener(v -> {
+            if (!converting) slot.setOnLongClickListener(v -> {
                 host.wordMenu(v, index, shownStrip);
                 return true;
             });
             // A divider only between two words, never beside the chip.
-            if (i > 0) slots.addView(divider(i == autocorrect || i - 1 == autocorrect));
+            if (i > 0) slots.addView(divider(i == autocorrect || i - 1 == autocorrect || (i == 1 && converting)));
             slots.addView(slot, 0, MATCH);
         }
         sizeCandidateSlots();
@@ -500,6 +519,7 @@ final class Strips {
      */
     private void sizeCandidateSlots() {
         if (panelMode) return;
+        boolean conversions = ConversionPanel.hasChoices(candidates);
         int available = slotScroll.getWidth() - slotScroll.getPaddingLeft() - slotScroll.getPaddingRight();
         float[] want = new float[slots.getChildCount()];
         float shared = 0;
@@ -510,16 +530,18 @@ final class Strips {
                 if (words < 3) dividers += child.getLayoutParams().width;
                 continue;
             }
-            want[i] = Math.max(((Word) ((FrameLayout) child).getChildAt(0)).natural(), dp(56));
+            want[i] = Math.max(((Word) ((FrameLayout) child).getChildAt(0)).natural(), dp(conversions ? 48 : 56));
             if (words++ < 3) shared += want[i];
         }
         // Before the first layout the words take their own widths.
-        float k = available > 0 && shared > 0 ? (available - dividers) / shared : 1f;
+        // A phrase is one choice. Keep its full width and let the next
+        // choice scroll into view instead of shrinking several to ellipses.
+        float k = !conversions && available > 0 && shared > 0 ? (available - dividers) / shared : 1f;
         words = 0;
         for (int i = 0; i < want.length; i++) {
             View child = slots.getChildAt(i);
             if (!(child instanceof FrameLayout)) continue;
-            int width = Math.round(words++ < 3 ? want[i] * k : want[i]);
+            int width = conversions ? (int) Math.ceil(want[i]) : Math.round(words++ < 3 ? want[i] * k : want[i]);
             ViewGroup.LayoutParams lp = child.getLayoutParams();
             if (lp.width != width) {
                 lp.width = width;

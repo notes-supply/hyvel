@@ -32,11 +32,17 @@ pub fn shifted(code: &str, text: &str) -> String {
 
 /// Extra keys that can continue a word alongside the usual letters and digits.
 pub fn accepts(code: &str, key: &str) -> bool {
-    matches!((code, key), ("el", "´") | ("cs" | "sk", "´" | "ˇ" | "˚"))
+    matches!(
+        (code, key),
+        ("ja", "-" | "ー") | ("el", "´") | ("cs" | "sk", "´" | "ˇ" | "˚")
+    )
 }
 
 /// Render a run of raw keys. Backspace removes one key from the caller's run.
 pub fn compose(code: &str, raw: &str) -> String {
+    if code == "ja" {
+        return super::romaji::hiragana(raw);
+    }
     if !matches!(code, "ko" | "el" | "cs" | "sk") {
         return raw.to_owned();
     }

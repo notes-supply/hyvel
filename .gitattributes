@@ -2,3 +2,5 @@
 android/app/src/main/assets/typing/*.hextm binary linguist-generated=true
 android/app/src/main/assets/typing/*.valid -text -diff linguist-generated=true
 android/app/src/main/assets/typing/*.capitals -text -diff linguist-generated=true
+android/app/src/main/assets/typing/*.kana binary linguist-generated=true
+android/app/src/main/assets/typing/*.pinyin -text -diff linguist-generated=true

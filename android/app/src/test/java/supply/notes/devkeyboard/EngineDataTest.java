@@ -61,7 +61,7 @@ public class EngineDataTest {
         File root = Files.createTempDirectory("selected").toFile();
         Map<String, byte[]> files = new HashMap<>();
         StringBuilder manifest = new StringBuilder();
-        for (String name : new String[] {"en.hextm", "en.valid", "en.spellings", "fr.hextm", "sv.hextm", "never-suggest.tsv"}) {
+        for (String name : new String[] {"en.hextm", "en.valid", "en.spellings", "fr.hextm", "sv.hextm", "ja.kana", "zh.pinyin", "never-suggest.tsv"}) {
             byte[] data = name.getBytes(StandardCharsets.UTF_8);
             manifest.append(sha(data)).append("  ").append(name).append('\n');
             if (!name.startsWith("sv.")) files.put(name, data);
@@ -76,10 +76,18 @@ public class EngineDataTest {
         assertEquals(3, other.list().length);
         assertThrows(java.io.IOException.class, () -> EngineData.install(source(files), root, "SHA256SUMS", "sv"));
         assertArrayEquals(files.get("fr.hextm"), Files.readAllBytes(new File(other, "fr.hextm").toPath()));
+        File both = EngineData.install(source(files), root, "SHA256SUMS", "ja", "zh");
+        assertEquals(4, both.list().length);
+        assertArrayEquals(files.get("ja.kana"), Files.readAllBytes(new File(both, "ja.kana").toPath()));
+        assertArrayEquals(files.get("zh.pinyin"), Files.readAllBytes(new File(both, "zh.pinyin").toPath()));
     }
 
     @Test
     public void localesShareOnlyTheIntendedModels() throws Exception {
+        assertEquals("ja", TypingLanguage.localeCode(java.util.Locale.JAPAN));
+        assertEquals("zh", TypingLanguage.localeCode(java.util.Locale.SIMPLIFIED_CHINESE));
+        assertEquals("en", TypingLanguage.localeCode(java.util.Locale.TRADITIONAL_CHINESE));
+        assertEquals("en", TypingLanguage.localeCode(java.util.Locale.forLanguageTag("zh-Hant")));
         assertEquals("en-GB", TypingLanguage.localeCode(java.util.Locale.UK));
         assertEquals("en", TypingLanguage.localeCode(java.util.Locale.US));
         assertEquals("fr-CA", TypingLanguage.localeCode(java.util.Locale.CANADA_FRENCH));

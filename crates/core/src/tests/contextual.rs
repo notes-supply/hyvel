@@ -144,6 +144,7 @@ fn packs_respect_suppression_and_preferred_spelling() {
 
 pub(super) struct E {
     pub(super) s: Session,
+    models: Arc<Languages>,
     pub(super) p: Predictor,
     pub(super) t: u64,
     /// Deliver results at once (a fast worker); off: requests queue.
@@ -164,6 +165,7 @@ impl E {
         let s = super::sized(cfg, 1028, 2.5);
         let mut e = E {
             s,
+            models: typing(),
             p: Predictor::new(),
             t: 1000,
             worker: true,
@@ -176,6 +178,14 @@ impl E {
         let fx = super::open(&mut e.s, profile, "");
         e.pump(fx);
         e
+    }
+
+    pub(super) fn with_models(&mut self, models: Arc<Languages>) {
+        self.models = models;
+        let fx = self
+            .s
+            .set_language_evidence(Some(Arc::new(LanguageEvidence::new(&self.models))));
+        self.pump(fx);
     }
 
     pub(super) fn with_lang(mode: &str) -> E {
@@ -236,7 +246,7 @@ impl E {
     /// request is no longer wanted).
     pub(super) fn compute(&mut self, request: u64) -> Option<crate::predict::Prediction> {
         let q = self.s.suggestion_query(request)?;
-        Some(self.p.suggest(Some(&typing()), &q))
+        Some(self.p.suggest(Some(&self.models), &q))
     }
 
     pub(super) fn pump(&mut self, fx: Vec<Effect>) -> Vec<Effect> {

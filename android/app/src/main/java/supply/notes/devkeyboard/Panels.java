@@ -23,6 +23,7 @@ final class Panels {
     private EmojiPicker emoji;
     private DictationPanel dictation;
     private ClipboardPanel clipboard;
+    private ConversionPanel conversions;
     private int emojiBoundsGen = -1, emojiWidth = -1, emojiGap = -1;
     private String emojiLayer;
     private boolean dictationUnreadable;
@@ -55,7 +56,7 @@ final class Panels {
      */
     void size(int height, JSONObject snapshot, int splitGap) {
         if (dictation != null && height > 0) dictation.surfaceHeight(height);
-        View sized = clipboard != null ? clipboard : emoji;
+        View sized = conversions != null ? conversions : clipboard != null ? clipboard : emoji;
         ViewGroup.LayoutParams lp = sized == null ? null : sized.getLayoutParams();
         if (lp != null && height > 0 && lp.height != height) {
             lp.height = height;
@@ -76,7 +77,7 @@ final class Panels {
 
     // ---- panels ----------------------------------------------------------------
 
-    /** emoji | clipboard | none. The dictation surface follows {@link #dictation}. */
+    /** emoji | clipboard | conversions | none. The dictation surface follows {@link #dictation}. */
     void show(String name, JSONObject effect) {
         if (name.equals("clipboard") && clipboard != null && panel.equals("clipboard")) {
             // The same visit: keep the list and its scroll position.
@@ -93,6 +94,7 @@ final class Panels {
             return;
         }
         View content = switch (name) {
+            case "conversions" -> conversions = host.conversionPanel(theme);
             case "emoji" -> emoji = new EmojiPicker(ctx, host, theme);
             case "clipboard" -> {
                 clipboard = new ClipboardPanel(ctx, host, theme);
@@ -158,6 +160,7 @@ final class Panels {
         dictationUnreadable = false;
         if (clipboard != null) clipboard.dispose();
         clipboard = null;
+        conversions = null;
         if (emoji != null) emoji.dispose();
         emoji = null;
         emojiBoundsGen = emojiWidth = emojiGap = -1;
@@ -168,7 +171,7 @@ final class Panels {
         if (clipboard != null) clipboard.opened(start, dictations);
     }
 
-    boolean fieldPanel() { return emoji != null || clipboard != null; }
+    boolean fieldPanel() { return emoji != null || clipboard != null || conversions != null; }
 
     /** Retire field-bound panels. The dictation surface follows the core. */
     void fieldChanged() { if (fieldPanel()) show("none", null); }

@@ -45,6 +45,9 @@ record TypingLanguage(String code, String name, String nativeName, String model)
         String region = locale.getCountry();
         return switch (code) {
             case "no" -> "nb";
+            // Avoid selecting Simplified script by default for Traditional locales.
+            case "zh" -> "Hant".equals(locale.getScript())
+                    || (locale.getScript().isEmpty() && List.of("TW", "HK", "MO").contains(region)) ? "en" : "zh";
             case "en" -> region.equals("GB") ? "en-GB" : "en";
             case "fr" -> region.equals("CA") || region.equals("CH") ? "fr-" + region : "fr";
             case "sr" -> "sr-Latn";

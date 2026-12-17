@@ -46,6 +46,10 @@ pub enum Kind {
     Completion,
     /// A next word, offered with nothing typed.
     Prediction,
+    /// Number of bytes consumed from the start of the displayed reading.
+    Conversion(usize),
+    /// Explicit script choice, such as katakana or the original romaji.
+    Script,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -138,6 +142,18 @@ impl Predictor {
         q: &crate::session::SuggestQuery,
     ) -> Prediction {
         let c = &q.extra;
+        if let Some(raw) = &c.conversion_keys {
+            return models.map_or_else(
+                || {
+                    crate::typing::conversion::Dictionaries::default().predict(
+                        q.mode.layout(),
+                        &q.typed,
+                        raw,
+                    )
+                },
+                |m| m.conversions.predict(q.mode.layout(), &q.typed, raw),
+            );
+        }
         let before = c.before.as_deref().unwrap_or("");
         let mut result = models
             .filter(|_| crate::typing::profiles::model(q.mode.layout()).is_some())

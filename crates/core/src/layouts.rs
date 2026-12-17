@@ -350,6 +350,8 @@ fn letter_rows(code: &str, arrangement: &str) -> Option<[&'static str; 3]> {
         "uk" => ["йцукенгшщзхї", "фівапролджєʼ", "ячсмитьбюґ"],
         "el" => ["ςερτυθιοπ´", "ασδφγηξκλ", "ζχψωβνμ"],
         "ar" => ["ضصثقفغعهخحج", "شسيبلاتنمكة", "ءظطذدزروى"],
+        "ja" => ["qwertyuiop", "asdfghjkl-", "zxcvbnm"],
+        "zh" => ["qwertyuiop", "asdfghjkl'", "zxcvbnm"],
         "ko" => [
             "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ",
             "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ",
@@ -461,6 +463,7 @@ fn arrange(rows: &mut Rows, code: &str, name: &str) {
         ',' => k(", <"),
         '.' => k(". >"),
         'ñ' => k("ñ n"),
+        '-' => k("- '"),
         _ => stock
             .iter()
             .flatten()

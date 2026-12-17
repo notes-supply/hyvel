@@ -263,3 +263,145 @@ fn automatic_french_keeps_its_own_model_spelling() {
         result.candidates
     );
 }
+
+fn converting(code: &str) -> E {
+    use std::sync::{Arc, LazyLock};
+    static BOTH: LazyLock<Arc<crate::typing::Languages>> = LazyLock::new(|| {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../android/app/src/main/assets/typing");
+        Arc::new(crate::typing::load_selected(&dir, ["zh", "ja"]).unwrap())
+    });
+    let second = if code == "ja" { "zh" } else { "ja" };
+    let mut e = E::with(config(code, second), TEXT);
+    e.with_models(BOTH.clone());
+    e
+}
+
+#[test]
+fn japanese_keeps_the_reading_editable_and_commits_without_spaces() {
+    let mut e = converting("ja");
+    e.type_text("nihongo");
+    assert_eq!(e.strip()[0], "日本語");
+    for choice in ["にほんご", "ニホンゴ", "nihongo"] {
+        assert!(e.strip().contains(&choice.into()), "{:?}", e.strip());
+    }
+    assert!(e.key("backspace").contains(&Effect::SetComposing {
+        text: "にほんg".into()
+    }));
+    e.key("o");
+    assert_eq!(edits(&e.key("space")), [commit("日本語")]);
+    assert!(e.strip().is_empty());
+    assert_eq!(edits(&e.key("。")), [commit("。")]);
+    e.type_text("kanji");
+    assert_eq!(&e.strip()[..2], ["感じ", "漢字"]);
+    assert_eq!(edits(&e.pick("漢字")), [commit("漢字")]);
+    e.type_text("ko-hi-");
+    assert_eq!(edits(&e.pick("コーヒー")), [commit("コーヒー")]);
+    e.type_text("konnichiha");
+    assert_eq!(e.strip()[0], "こんにちは");
+    assert_eq!(edits(&e.key("enter")), [Effect::FinishComposing]);
+    assert_eq!(edits(&e.key("enter")), [commit("\n")]);
+}
+
+#[test]
+fn pinyin_lets_a_pick_leave_the_rest_composing() {
+    let mut e = converting("zh");
+    e.type_text("nihaozh");
+    let effects = e.pick("你好");
+    assert_eq!(
+        edits(&effects),
+        [commit("你好"), Effect::SetComposing { text: "zh".into() }]
+    );
+    e.type_text("ongguo");
+    assert_eq!(e.strip()[0], "中国");
+    assert_eq!(edits(&e.key("space")), [commit("中国")]);
+    assert_eq!(edits(&e.key("，")), [commit("，")]);
+    e.type_text("wo'xi'an");
+    assert!(e.pick("我").contains(&Effect::SetComposing {
+        text: "xi'an".into()
+    }));
+    assert_eq!(edits(&e.key("space")), [commit("西安")]);
+    e.type_text("shi");
+    assert_eq!(edits(&e.pick("世")), [commit("世")]);
+    e.type_text("jie");
+    assert_eq!(e.strip()[0], "界");
+    assert_eq!(edits(&e.key("space")), [commit("界")]);
+    e.type_text("ji");
+    assert!(e.strip().len() >= 108);
+    assert_eq!(edits(&e.pick("机")), [commit("机")]);
+    e.type_text("wsm");
+    assert_eq!(edits(&e.key("space")), [commit("为什么")]);
+    e.type_text("nihao");
+    assert_eq!(edits(&e.pick("nihao")), [commit("nihao")]);
+    assert_eq!(e.p.personal.word_state("nihao").observations, 0);
+}
+
+#[test]
+fn space_can_beat_the_worker_without_reusing_an_old_reading() {
+    for (lang, keys, expected) in [
+        ("zh", "nihaoshijie", "你好世界"),
+        ("ja", "watashihagakuseidesu", "私は学生です"),
+    ] {
+        let mut e = converting(lang);
+        e.worker = false;
+        e.type_text(keys);
+        let request = *e.queued.last().unwrap();
+        let stale = e.compute(request).unwrap();
+        assert_eq!(edits(&e.key("space")), [commit(expected)]);
+        assert!(e.s.suggestion_result(request, stale).is_empty());
+        assert!(e.s.candidates().is_empty());
+        e.type_text(keys);
+        let request = *e.queued.last().unwrap();
+        let stale = e.compute(request).unwrap();
+        assert!(e.key_toolbar("language").contains(&Effect::FinishComposing));
+        assert!(e.s.suggestion_result(request, stale).is_empty());
+        assert!(e.s.candidates().is_empty());
+    }
+}
+
+#[test]
+fn conversion_respects_field_kind_and_private_mode() {
+    use crate::session::{EditorKind, EnterAction};
+    for kind in [
+        EditorKind::Email,
+        EditorKind::Url,
+        EditorKind::Password,
+        EditorKind::Raw,
+    ] {
+        let mut e = E::with(
+            config("ja", ""),
+            crate::session::EditorProfile { kind, ..TEXT },
+        );
+        let fx = e.type_text("ka");
+        assert!(
+            !fx.iter()
+                .any(|e| matches!(e, Effect::SetComposing {text} if text.contains('か')))
+        );
+        assert!(snapshot(&e.s).keys.iter().any(|k| k.label == "."));
+    }
+    let mut e = converting("zh");
+    let search = crate::session::EditorProfile {
+        kind: EditorKind::Address,
+        private: true,
+        search: true,
+        enter_action: EnterAction::Standard,
+        ..TEXT
+    };
+    let fx = super::open(&mut e.s, search, "");
+    e.pump(fx);
+    e.type_text("xian");
+    assert_eq!(e.strip()[0], "先");
+    assert!(
+        snapshot(&e.s)
+            .keys
+            .iter()
+            .any(|k| k.label == "原文" && k.icon.is_none())
+    );
+    let fx = e.key("enter");
+    assert!(!fx.contains(&Effect::EditorAction));
+    assert!(fx.contains(&Effect::FinishComposing));
+    assert!(e.key("Search").contains(&Effect::EditorAction));
+    e.type_text("xi'an");
+    assert_eq!(edits(&e.key("space")), [commit("西安")]);
+    assert!(e.s.take_vocab_ops().is_empty());
+}
