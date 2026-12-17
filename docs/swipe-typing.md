@@ -50,7 +50,9 @@ typing models (`assets/typing`, the ones taps are read with) in place.
 - **As written.** A reading goes in as it is written mid-sentence: English
   `i` and its contractions with their capital, names the books nearly always
   capitalise (`Monday`), a spelling of its own (`GitHub`), your words your
-  way. The session adds shift or caps lock.
+  way. The session applies Shift or Caps Lock. In **Typing → Writing style
+  → Sentence case**, a swipe also starts with a capital at the beginning
+  of a sentence, including when the swipe itself supplies the space.
 - **Cost.** About 1.4 ms per decode of both languages on the development
   host (optimised test build). Live previews are requested each time the
   path grows by 0.7 key pitches; only the newest request is decoded.
@@ -110,7 +112,6 @@ reading view shows a `swipe_path` step (`path_keys`: the keys crossed) and a
 - Not tested on a device yet: feel, trail rendering, decode time on a phone.
 - One finger, one word per swipe; no phrase gestures, no swipe on the symbol
   layers, no swipe in the settings preview keyboard (it has no swipe worker).
-- No sentence-start capitalisation (Hyvel has no auto-shift).
 - The decoder's parameters are hex's, tuned on hex's synthetic swipes; it
   has not learned from real swipes. The personal dataset can record them
   for that.

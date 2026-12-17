@@ -46,6 +46,9 @@ pub struct Config {
     /// Optional, on-device completions. No pack entries enter the personal dictionary.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub word_packs: Vec<String>,
+    /// Sentence initials and the double-space shortcut in prose.
+    #[serde(skip_serializing_if = "WritingStyle::is_standard")]
+    pub writing_style: WritingStyle,
     /// First hold by letter, or tap by original symbol on each symbol page.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub shortcuts: std::collections::BTreeMap<String, String>,
@@ -111,6 +114,21 @@ pub enum WideLayout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum WritingStyle {
+    Casual,
+    Sentences,
+    #[serde(other)]
+    Standard,
+}
+
+impl WritingStyle {
+    fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Vibration {
     Off,
     Phone,
@@ -128,6 +146,7 @@ impl Default for Config {
             arrangement: "qwerty".into(),
             kana_flick: false,
             word_packs: Vec::new(),
+            writing_style: WritingStyle::Standard,
             shortcuts: Default::default(),
             secondary: "sv".into(),
             autocorrect: true,
@@ -488,6 +507,14 @@ mod tests {
     fn settings_round_trip_and_ignore_what_they_do_not_know() {
         let c = Config::default_config();
         assert_eq!(Config::parse(&c.to_json()).unwrap(), c);
+        assert_eq!(c.writing_style, WritingStyle::Standard);
+        for style in [WritingStyle::Casual, WritingStyle::Sentences] {
+            let changed = Config {
+                writing_style: style,
+                ..c.clone()
+            };
+            assert_eq!(Config::parse(&changed.to_json()).unwrap(), changed);
+        }
         let c = Config::parse(
             r#"{"swipe": false, "theme": "purple", "keyboard_size": 99, "hold_ms": 5, "delete_rate": 30, "profiles": {}}"#,
         )

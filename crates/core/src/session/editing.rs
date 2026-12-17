@@ -6,6 +6,7 @@
 
 use super::{Composing, EditorKind, Expected, MAX_EXPECTED, Session, TimerPurpose};
 use crate::action::{Modifier, NamedKey};
+use crate::config::WritingStyle;
 use crate::effect::{CandidateItem, Effect};
 use crate::predict::personal::VocabOp;
 use crate::predict::{Kind, LangMode, Prediction, policy};
@@ -95,6 +96,15 @@ impl Txn {
     }
 }
 
+#[derive(Default, PartialEq, Eq, Clone, Copy)]
+pub(super) enum SentenceShift {
+    #[default]
+    Off,
+    Ready,
+    /// Shift was tapped to start this sentence in lowercase.
+    Dismissed,
+}
+
 #[derive(Default)]
 pub(super) struct EditState {
     undo: Vec<Txn>,
@@ -117,6 +127,7 @@ pub(super) struct EditState {
     shown: Vec<CandidateItem>,
     shown_autocorrect: Option<usize>,
     conversion_keys_visible: bool,
+    pub(super) sentence_shift: SentenceShift,
     /// The last strip laid out from a result (the steady strip keeps its
     /// words in their slots for the same word).
     laid_out: Vec<CandidateItem>,
@@ -342,7 +353,39 @@ impl Session {
         token != typed && policy::is_protected_with_caps(token, self.mod_locked(Modifier::Shift))
     }
 
-    pub(super) fn push_expected(&mut self) {
+    /// Sentence case changes letter keys only. Keep it separate from Shift
+    /// so the number row, editing shortcuts and app key events stay literal.
+    pub(super) fn sentence_context(&self) -> Option<&str> {
+        if self.cfg.writing_style != WritingStyle::Sentences
+            || matches!(self.lang_mode().layout(), "ar" | "ko" | "ja" | "zh")
+            || !self.field_corrects()
+        {
+            return None;
+        }
+        let ed = self.editor.as_ref()?;
+        if ed.sel_start != ed.sel_end || ed.composing.is_some() {
+            return None;
+        }
+        ed.before
+            .as_deref()
+            .filter(|s| !s.is_empty() || ed.sel_start == Utf16(0))
+    }
+
+    pub(super) fn sync_sentence_shift(&mut self, fx: &mut Vec<Effect>) {
+        let ready = self
+            .sentence_context()
+            .is_some_and(|s| crate::typing::word::starts_sentence(s.trim_end_matches(OPENERS)));
+        if ready != (self.edit.sentence_shift == SentenceShift::Ready) {
+            fx.push(Effect::Redraw { layout: true });
+        }
+        self.edit.sentence_shift = if ready {
+            SentenceShift::Ready
+        } else {
+            SentenceShift::Off
+        };
+    }
+
+    pub(super) fn push_expected(&mut self, fx: &mut Vec<Effect>) {
         let Some(ed) = &mut self.editor else { return };
         ed.cursor_relocated = false;
         ed.key_edit_pending = false;
@@ -358,6 +401,7 @@ impl Session {
         while ed.expected.len() > MAX_EXPECTED {
             ed.expected.pop_front();
         }
+        self.sync_sentence_shift(fx);
     }
 
     fn record(&mut self, txn: Txn) {
@@ -555,7 +599,7 @@ impl Session {
                 ed.sel_start = ed.sel_start + Utf16::of(t);
             }
             ed.sel_end = ed.sel_start;
-            self.push_expected();
+            self.push_expected(fx);
             fx.push(Effect::SetComposing {
                 text: comp_text.clone(),
             });
@@ -585,8 +629,12 @@ impl Session {
         let Some((ms, at)) = self.edit.last_space.take() else {
             return false;
         };
+        if self.cfg.writing_style == WritingStyle::Casual {
+            return false;
+        }
         let fits = self.editor.as_ref().is_some_and(|ed| {
             ed.profile.kind == EditorKind::Text
+                && (!ed.profile.search || self.cfg.writing_style == WritingStyle::Standard)
                 && ed.composing.is_none()
                 && (ed.sel_start, ed.sel_end) == (at, at)
                 && ed.before.as_deref().is_some_and(|b| {
@@ -639,7 +687,7 @@ impl Session {
         });
         self.ds_delete(gone, Utf16::of(gone).0);
         self.ds_insert(put, Origin::Typing);
-        self.push_expected();
+        self.push_expected(fx);
         self.edit.finished = None;
         self.record(Txn::new(
             instance,
@@ -769,7 +817,7 @@ impl Session {
                 }
             }
         };
-        self.push_expected();
+        self.push_expected(fx);
         let word_id = self.dataset.open_word();
         let restore_recorded = self.ds_word_recorded();
         self.ds_commit(
@@ -933,7 +981,7 @@ impl Session {
             text: t.to_string(),
         });
         self.ds_insert(t, origin);
-        self.push_expected();
+        self.push_expected(fx);
         if had_selection {
             // We do not know the replaced text, so this cannot be undone safely.
             self.edit.clear_history();
@@ -976,6 +1024,7 @@ impl Session {
                 fx.push(Effect::ReadContext);
             }
         }
+        self.sync_sentence_shift(&mut fx);
         self.clear_strip(&mut fx);
         if !g.resume {
             fx.push(Effect::Notice {
@@ -1056,12 +1105,12 @@ impl Session {
                 fx.push(Effect::CommitText {
                     text: String::new(),
                 });
-                self.push_expected();
+                self.push_expected(fx);
                 self.edit.invalidate_prediction();
                 self.set_candidates(Vec::new(), None, fx);
                 self.request_predictions(fx);
             } else {
-                self.push_expected();
+                self.push_expected(fx);
                 fx.push(Effect::SetComposing {
                     text: remaining.clone(),
                 });
@@ -1153,7 +1202,7 @@ impl Session {
         let (instance, at_end) = (ed.instance, ed.sel_start);
         fx.push(Effect::DeleteBefore { utf16: n });
         let own = self.ds_delete(deleted, n.0);
-        self.push_expected();
+        self.push_expected(fx);
         match self.edit.undo.last_mut() {
             Some(t)
                 if t.origin == Origin::Delete
@@ -1256,7 +1305,7 @@ impl Session {
                 start,
                 end: *cursor,
             });
-            self.push_expected();
+            self.push_expected(fx);
         }
         words
     }
@@ -1279,7 +1328,7 @@ impl Session {
             start: cursor,
             end: cursor,
         });
-        self.push_expected();
+        self.push_expected(fx);
         if delete {
             self.delete_before_cursor(&gone, fx);
             self.request_predictions(fx);
@@ -1338,7 +1387,7 @@ impl Session {
                 ed.before = None;
                 ed.tail.clear();
                 ed.after = None;
-                self.push_expected();
+                self.push_expected(fx);
                 self.edit.clear_history();
                 self.ds_edit(crate::dataset::EditOp::SelectWord);
             }
@@ -1445,7 +1494,7 @@ impl Session {
         if let Some((raw, text)) = reading {
             self.reopen_reading(raw, text, source, fx);
         } else {
-            self.push_expected();
+            self.push_expected(fx);
         }
     }
 
@@ -1472,7 +1521,7 @@ impl Session {
         // No key was appended. Keep this reading staged until it is
         // committed. Only a recording that saw the keys can name it.
         self.ds_compose("", &text, None, !self.dataset.still_here(source), None);
-        self.push_expected();
+        self.push_expected(fx);
         fx.push(Effect::SetComposing { text });
     }
 
@@ -1506,7 +1555,7 @@ impl Session {
             } else {
                 fx.push(Effect::CommitText { text: original });
             }
-            self.push_expected();
+            self.push_expected(fx);
             self.edit.invalidate_prediction();
             self.set_candidates(Vec::new(), None, fx);
             if !unchanged {
@@ -1561,7 +1610,7 @@ impl Session {
                 self.ds_release_reading(&comp.text);
             }
             fx.push(Effect::FinishComposing);
-            self.push_expected();
+            self.push_expected(fx);
             self.edit.invalidate_prediction();
             self.clear_strip(fx);
         }
@@ -1686,7 +1735,7 @@ impl Session {
             fast: FastTaps::default(),
         });
         self.ds_adopt(&word);
-        self.push_expected();
+        self.push_expected(fx);
         fx.push(Effect::ResumeComposing {
             start,
             end,
@@ -1832,9 +1881,9 @@ impl Session {
             self.resume_editor_word(fx);
             return;
         }
-        // A sentence start is capitalised, as automatic capitalisation would
-        // make the next word (Hyvel has no auto-shift).
-        let sentence_start = crate::typing::word::starts_sentence(&before);
+        let capitalize = self.shift_letters()
+            || (self.cfg.writing_style == WritingStyle::Standard
+                && crate::typing::word::starts_sentence(&before));
         let request = self.next_id();
         self.edit.pending_suggest = Some((request, String::new()));
         self.edit.pending_protected = false;
@@ -1845,7 +1894,7 @@ impl Session {
             .unwrap_or_default();
         self.edit.pending_context = Some(SuggestContext {
             anchor: Some((sel, before.clone())),
-            capitalize: sentence_start || self.mod_active(Modifier::Shift),
+            capitalize,
             before: Some(before),
             ..Default::default()
         });
@@ -2175,7 +2224,7 @@ impl Session {
         let restore_recorded = self.ds_word_recorded();
         self.ds_pick(&typed, &c, index, self.edit.strip, &inserted[..committed]);
         if suffix.is_none() {
-            self.push_expected();
+            self.push_expected(&mut fx);
         }
         let restore = if c.kind == "typed" {
             comp.original.unwrap_or_default()
@@ -2256,6 +2305,9 @@ impl Session {
         let text = format!("{word}{space}");
         let strip = self.edit.strip;
         self.insert(&text, Origin::Candidate, fx);
+        if self.cfg.writing_style != WritingStyle::Standard && self.mod_active(Modifier::Shift) {
+            self.consume_modifiers(fx);
+        }
         self.ds_prediction_pick(word, index, strip, &text);
         self.edit.pending_suggest = None;
         self.edit.prediction = None;

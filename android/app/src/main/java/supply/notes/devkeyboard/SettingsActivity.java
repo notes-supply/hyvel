@@ -512,6 +512,13 @@ public final class SettingsActivity extends Activity {
             help = (help.isEmpty() ? "" : help + " ") + "Tap the globe to switch languages.";
         }
         if (!help.isEmpty()) c.addView(Ui.body(this, theme, help));
+        choice(c, "writing_style", "Writing style",
+                "standard", "Standard", "casual", "Casual", "sentences", "Sentence case");
+        c.addView(Ui.body(this, theme, switch (settings.get("writing_style")) {
+            case "casual" -> "Start in lowercase. Two spaces stay two spaces. English corrections still give you I, I'm and don't.";
+            case "sentences" -> "Capitalize new sentences as you type or swipe. Tap Shift to start in lowercase. Double-space adds a period.";
+            default -> "Use Shift for capitals. Suggestions start sentences with a capital. Double-space adds a period.";
+        }));
         if (!first.model().isEmpty() || !second.model().isEmpty()) {
             toggle(c, "autocorrect", "Auto-correct", "Press Backspace to undo a correction");
             toggle(c, "swipe", "Swipe typing", "Slide across the letters to type a word");

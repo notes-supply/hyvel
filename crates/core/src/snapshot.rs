@@ -87,7 +87,7 @@ pub struct CellSnapshot {
 
 pub fn snapshot(s: &Session) -> Snapshot {
     let mode = s.lang_mode();
-    let shift = s.modifier_state(Modifier::Shift) > 0;
+    let shift = s.shift_letters();
     let active = s.active_layer();
     let active_kana = s.layer_id(active) == Some("kana");
     let converting = s.converting();
@@ -178,16 +178,13 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 _ => 1,
             };
             if let Action::Modifier(m) = key.tap {
-                match s.modifier_state(m) {
-                    1 => {
-                        style = 2;
-                        a11y.push_str(", on");
-                    }
-                    2 => {
-                        style = 3;
-                        a11y.push_str(", locked");
-                    }
-                    _ => {}
+                let state = s.modifier_state(m);
+                if state == 2 {
+                    style = 3;
+                    a11y.push_str(", locked");
+                } else if state == 1 || (m == Modifier::Shift && shift) {
+                    style = 2;
+                    a11y.push_str(", on");
                 }
             }
             if let Action::Layer(l) = &key.tap

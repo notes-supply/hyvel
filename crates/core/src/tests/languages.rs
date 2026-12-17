@@ -105,6 +105,34 @@ fn every_language_has_reachable_keys_on_cover_and_unfolded_screens() {
 }
 
 #[test]
+fn writing_style_uses_local_case_and_never_tenses_korean_or_changes_conversion_keys() {
+    for (code, key, initial) in [
+        ("tr", "İ", "İ"),
+        ("el", "Α", "Α"),
+        ("ko", "ㄱ", "ㄱ"),
+        ("ja", "k", "k"),
+        ("zh", "n", "n"),
+    ] {
+        let mut cfg = config(code, "en");
+        cfg.writing_style = crate::config::WritingStyle::Sentences;
+        let mut e = E::with(cfg, TEXT);
+        assert!(
+            e.key(key).contains(&Effect::SetComposing {
+                text: initial.into()
+            }),
+            "{code}"
+        );
+        e.key("backspace");
+        e.s.toolbar_action("language", e.t + 1);
+        assert!(
+            e.key("a")
+                .contains(&Effect::SetComposing { text: "A".into() }),
+            "{code}"
+        );
+    }
+}
+
+#[test]
 fn hangul_resyllabifies_and_undoes_one_physical_key() {
     let mut e = E::with(config("ko", "en"), TEXT);
     for (raw, expected) in [

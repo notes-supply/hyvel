@@ -6,6 +6,11 @@ The suggestion worker scores one word at a time. The session decides
 whether to apply the correction. It handles the editor, composing text,
 suggestion strip, undo, typing log and swipes.
 
+[Writing style](typing-models.md#choose-a-writing-style) controls sentence
+initials and the double-space shortcut independently of auto-correct.
+English spelling rules for `I`, apostrophes and contractions still apply
+in Casual when corrections are enabled.
+
 ## Where a correction applies (`session/editing.rs`)
 
 - **Space and closing marks** (`, . ; : ! ? ) ] } " ' ”` …) end the word and

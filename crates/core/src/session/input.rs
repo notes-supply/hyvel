@@ -26,6 +26,7 @@ use crate::dataset::{MotionAction, MotionInput, Outcome, PopupTrace, Via};
 use crate::effect::{Effect, HapticKind};
 use crate::layout::{self, PopupGeom, Rect};
 
+use super::editing::SentenceShift;
 use super::{Latch, Session, TimerPurpose, single_ascii_alnum};
 
 /// A repeating key (Delete, the arrows) starts this long after the hold
@@ -740,7 +741,7 @@ impl Session {
         if key.alts.is_empty() {
             return false;
         }
-        let shift = self.mod_active(Modifier::Shift);
+        let shift = self.shift_letters();
         let items: Vec<PopupItem> =
             key.alts
                 .iter()
@@ -1227,8 +1228,14 @@ impl Session {
 
     pub(super) fn release_modifier(&mut self, m: Modifier, now_ms: u64, fx: &mut Vec<Effect>) {
         let double_tap = DOUBLE_TAP_MS as u64;
+        let sentence = if m == Modifier::Shift {
+            self.sentence_shift()
+        } else {
+            SentenceShift::Off
+        };
         let st = &mut self.mods[m.index()];
         st.held_by = None;
+        let tapped_shift = m == Modifier::Shift && !st.used_while_held;
         if st.used_while_held {
             st.latch = if st.prior == Latch::Locked {
                 Latch::Locked
@@ -1240,6 +1247,8 @@ impl Session {
                 .last_tap_ms
                 .is_some_and(|t| now_ms.saturating_sub(t) <= double_tap);
             st.latch = match st.prior {
+                Latch::Off if sentence == SentenceShift::Ready => Latch::Off,
+                Latch::Off if quick && sentence == SentenceShift::Dismissed => Latch::Locked,
                 Latch::Off => Latch::OneShot,
                 Latch::OneShot if quick => Latch::Locked,
                 Latch::OneShot | Latch::Locked => Latch::Off,
@@ -1247,6 +1256,20 @@ impl Session {
             st.last_tap_ms = Some(now_ms);
         }
         st.used_while_held = false;
+        if tapped_shift && self.cfg.writing_style != crate::config::WritingStyle::Standard {
+            if sentence == SentenceShift::Ready {
+                self.edit.sentence_shift = SentenceShift::Dismissed;
+            }
+            if self.editor.as_ref().is_some_and(|ed| {
+                ed.composing.is_none()
+                    && ed
+                        .before
+                        .as_deref()
+                        .is_some_and(|b| b.is_empty() || b.ends_with(char::is_whitespace))
+            }) {
+                self.request_predictions(fx);
+            }
+        }
         fx.push(Effect::Redraw { layout: true });
     }
 }

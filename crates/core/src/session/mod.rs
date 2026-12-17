@@ -413,7 +413,9 @@ impl Session {
             self.edit.second_bias = 0.0;
             self.edit.invalidate_prediction();
         }
+        let style_changed = self.cfg.writing_style != cfg.writing_style;
         let correction_changed = self.cfg.arrangement != cfg.arrangement
+            || style_changed
             || languages_changed
             || cfg.word_packs != self.cfg.word_packs
             || cfg.autocorrect != self.cfg.autocorrect
@@ -436,6 +438,10 @@ impl Session {
             self.latched_layer = 0;
         }
         self.cfg = cfg;
+        if style_changed || languages_changed {
+            self.edit.last_space = None;
+            self.sync_sentence_shift(&mut fx);
+        }
         self.privacy_transition(was_private, &mut fx);
         self.clipboard_config(&mut fx);
         if !self.cfg.voice.enabled {
@@ -1000,6 +1006,7 @@ impl Session {
             tail: String::new(),
         });
         self.ds_field_started();
+        self.sync_sentence_shift(&mut fx);
         // A sensitive or incognito editor never inherits voice work, even
         // work started for the previous (non-private) profile.
         if self.is_private() {
@@ -1045,6 +1052,7 @@ impl Session {
         self.voice_on_editor_gone(&mut fx);
         self.edit.invalidate_prediction();
         self.editor = None;
+        self.sync_sentence_shift(&mut fx);
         self.kana_abc = false;
         self.ds_policy();
         self.voice_editor_changed(&mut fx);
@@ -1105,6 +1113,7 @@ impl Session {
         ed.before = None;
         ed.after = None;
         ed.tail.clear();
+        self.sync_sentence_shift(&mut fx);
         if had_composing {
             // The user moved the cursor or the app changed the text: never
             // keep composing against a region we no longer own, and never
@@ -1146,6 +1155,7 @@ impl Session {
             // The cursor moved, the field was reopened or text was pasted:
             // predictions for the word at the new position.
             let mut fx = Vec::new();
+            self.sync_sentence_shift(&mut fx);
             self.seed_language_context();
             self.request_predictions(&mut fx);
             return fx;
@@ -1227,6 +1237,21 @@ impl Session {
 
     fn mod_active(&self, m: Modifier) -> bool {
         self.mods[m.index()].active()
+    }
+
+    fn sentence_shift(&self) -> editing::SentenceShift {
+        if self.active_layer() == 0
+            && !self.mod_active(Modifier::Ctrl)
+            && !self.mod_active(Modifier::Alt)
+        {
+            self.edit.sentence_shift
+        } else {
+            editing::SentenceShift::Off
+        }
+    }
+
+    pub(crate) fn shift_letters(&self) -> bool {
+        self.mod_active(Modifier::Shift) || self.sentence_shift() == editing::SentenceShift::Ready
     }
 
     fn mod_locked(&self, m: Modifier) -> bool {
@@ -1396,6 +1421,7 @@ impl Session {
                 }
                 self.kana_abc = false;
                 self.language = next;
+                self.sync_sentence_shift(fx);
                 if previous != next.layout() {
                     self.relayout(fx);
                 }
@@ -1433,7 +1459,7 @@ impl Session {
                     self.finalize_composition(fx);
                     self.key_event(NamedKey::Char(c), meta, fx);
                 } else {
-                    let t = if self.mod_active(Modifier::Shift) {
+                    let t = if self.shift_letters() {
                         crate::typing::orthography::shifted(self.lang_mode().layout(), t)
                     } else {
                         t.clone()

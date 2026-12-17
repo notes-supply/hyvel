@@ -39,6 +39,26 @@ Fresh installs follow the phone's language and include English as a
 second language on supported non-English phones. Existing installations
 keep their saved layout and languages.
 
+## Choose a writing style
+
+Open **Typing → Writing style**. Existing keyboards start on **Standard**.
+
+| Style | First letter you type or swipe | First suggestion for “the” | Quick double-space after a word |
+|---|---|---|---|
+| Standard | Use Shift for capitals | The | Period and space |
+| Casual | Use Shift for capitals | the | Two spaces |
+| Sentence case | Capital | The | Period and space |
+
+With **Sentence case**, letters turn uppercase at the start of a message,
+on a new line and after a period, question mark or exclamation mark
+followed by a space. Tap Shift once to start in lowercase or twice for
+Caps Lock. The number row still types digits. Search boxes, passwords,
+addresses and Japanese, Chinese, Korean and Arabic keys keep manual Shift.
+
+Every style keeps punctuation you type yourself. With English auto-correct
+on, you can still type `i dont` for `I don't` in Casual. Turning on Casual
+leaves the spelling of names, acronyms and picked vocabulary intact.
+
 ## Convert Japanese and Chinese
 
 Choose **Japanese · 日本語** or **Chinese (Simplified) · 简体中文**.

@@ -642,6 +642,17 @@ impl S {
 }
 
 #[test]
+fn writing_style_counts_the_space_inserted_before_a_swipe() {
+    let mut s = S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
+    s.swipe("hello");
+    s.swipe("world");
+    s.key(".");
+    s.swipe("this");
+    s.swipe("works");
+    assert_eq!(s.text(), "Hello world. This works");
+}
+
+#[test]
 fn a_swipe_types_its_word_and_the_next_swipe_adds_the_space() {
     let mut s = S::new();
     s.swipe("hello");

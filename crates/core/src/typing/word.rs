@@ -480,6 +480,19 @@ impl TypingWord {
             let yours = self.yours(self.user.text(i));
             return Some(yours).filter(|s| *s != self.token);
         }
+        // An apostrophe chosen from the hold menu makes the word literal.
+        // Keep that exact mark but still capitalise the English pronoun.
+        if self.token.starts_with('i') && self.token.contains(['\'', '’']) {
+            let word = lookup(&self.token);
+            if matches!(
+                word.as_str(),
+                "i'm" | "i've" | "i'll" | "i'd" | "i'd've" | "i'll've"
+            ) && self.english(&word, self.previous_text.as_deref()).is_some()
+                && !self.blocked(&self.token)
+            {
+                return Some(english::capitalize_first(&self.token));
+            }
+        }
         if self.literal_only || self.blocked(&self.token) {
             return None;
         }
@@ -1190,6 +1203,11 @@ pub fn starts_sentence(before: &str) -> bool {
     if written == '\n' {
         return true;
     }
+    ends_sentence(rest)
+}
+
+/// A swipe can supply the trailing space itself.
+pub fn ends_sentence(rest: &str) -> bool {
     let rest = rest.trim_end_matches(|c: char| "\"')]\u{201D}\u{2019}".contains(c));
     rest.chars().last().is_some_and(|c| ".!?".contains(c))
 }
