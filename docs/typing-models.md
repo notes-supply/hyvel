@@ -2,10 +2,16 @@
 
 ## Choose your languages
 
-Open **Typing** and search by the English name, local name or language code.
-Choose one or two languages. To use one language, set **Second language**
-to **None**. The space bar shows the active language. Tap the globe to
-switch, or to open **Typing** when only one language is selected.
+Open **Typing → Languages → Add or remove languages**. Search by the
+English name, local name or language code. Check as many keyboards as you
+want and tap **Save**. Search again to add another language without losing
+your selections. Keep at least one keyboard checked.
+
+Use the arrows under **Globe order** to move a keyboard up or down.
+**Start typing in** sets the initial mode. Tap the globe to cycle in
+order or hold it to choose any keyboard directly. With just one keyboard,
+tapping the globe opens **Languages**. The space bar shows your current
+keyboard.
 
 | Typing support | Languages |
 |---|---|
@@ -14,10 +20,17 @@ switch, or to open **Typing** when only one language is selected.
 | Local keys and composition | Czech, Greek, Korean and Slovak |
 | Local keys or extra long-press letters | Arabic, Dutch, Hungarian, Polish, Romanian, Russian, Serbian (Latin), Turkish and Ukrainian |
 
-**Both, automatically** is available for two different prediction models.
-The first language sets the keys and recent words weight the two models.
-The globe cycles through the pair and each language on its own. For
-other pairs it switches directly between them.
+**Automatic** appears when at least two different prediction models are
+selected. It uses the keys of the first language marked Automatic and
+ranks both taps and swipes across those models. Recent words in the field
+help the keyboard decide which language is likeliest. The first selected
+region of each language represents that model. You can still select any
+region on its own.
+
+For example, select English (UK), Spanish, German and Japanese. Automatic
+uses English keys with suggestions in three languages. Hold the globe
+and choose 日本語 to switch to Japanese conversion. The globe also offers
+**Manage languages**.
 
 **Layout → Letter layout → Follow typing language** enables local rows
 such as German QWERTZ with Ü, Ö and Ä. Other Latin arrangements are
@@ -26,7 +39,7 @@ available. Greek, Korean, Arabic and Cyrillic always use their own keys.
 - English shares one model across both regions. In English mode, tap
   suggestions and swipes use common local spellings such as *colour*
   and *color*. A complete spelling from either region stays as typed
-  on Space. Automatic bilingual mode keeps the models' original tap
+  on Space. Automatic mode keeps the models' original tap
   suggestions so English spelling rules cannot change other languages.
 - For Greek, tap ´ after a vowel for tonos. A final sigma changes back
   to σ when you continue a word. Czech and Slovak also have ˇ.
@@ -79,7 +92,7 @@ arrow to return without choosing.
   In `kanjikyo`, choosing **漢字…** leaves きょ underlined. Backspace
   takes it back to `ky`.
 - **12-key kana** is optional. Choose Japanese, then turn on **12-key
-  kana flick input** under **Typing**. Tap あ, or slide left for い, up
+  kana flick input** under **Typing → Languages**. Tap あ, or slide left for い, up
   for う, right for え and down for お. Hold a key to see the guide.
   You can also use its accessibility alternatives. Tap **小゛゜** to
   change the last kana, for example は → ば → ぱ or よ → ょ.
@@ -127,8 +140,8 @@ When the app starts or you change languages, a background worker checks
 the selected files and shared filter against the APK's `SHA256SUMS`.
 If a file is missing or damaged, Hyvel restores the selected set from
 the APK offline. Android excludes this directory from backups. The worker
-publishes the data together with language detection. Switching the order
-of the pair reuses its files.
+publishes the data together with language detection. Reordering keyboards
+reuses the verified files. Regional variants share one model in memory.
 
 Each prediction model uses Hex's HXTM v3 format. It stores sorted lowercase words,
 their costs and the costs of selected word pairs. The Rust code in

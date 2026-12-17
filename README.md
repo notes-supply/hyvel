@@ -11,13 +11,13 @@
   <a href="LICENSE">MIT</a>
 </p>
 
-Choose your [typing languages](docs/typing-models.md) by name in English or
-in their own script. Convert `nihongo` to 日本語 or `nihao` to 你好,
-build 한글 one keystroke at a time, add Greek accents with a tap, or
-pick UK or US spellings. For bilingual
-prediction, choose English and Swedish and set **Start typing in** to
-**Both, automatically**. Now you can type `sorry jag är sen` without
-switching keyboards.
+Choose [as many keyboards as you use](docs/typing-models.md) in
+**Typing → Languages**. Tap the globe to cycle through them, or hold
+it to pick one. **Automatic** can read English, Swedish and Spanish
+together, so you can type `sorry jag är sen` without switching keyboards.
+
+Convert `nihongo` to 日本語 or `nihao` to 你好, build 한글 one keystroke at
+a time, add Greek accents with a tap, or pick UK or US spellings.
 
 Hyvel is in alpha for Android 12 and newer on arm64 and x86-64. The Rust
 typing engine runs on your phone. Android handles drawing, touch, audio

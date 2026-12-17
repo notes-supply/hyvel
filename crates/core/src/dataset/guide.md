@@ -74,7 +74,8 @@ Each step is one thing that happened, in time order.
 ## What the keyboard was set to and what its decoders read
 
 - From build 90, `settings.fast_taps` records whether fast-tap adaptation is enabled. The learned allowance stays on the phone.
-- From build 96, `settings.primary` and `settings.secondary` identify the typing models. An empty second language means one model. `arrangement` is the letter layout. Optional `shortcuts` maps a letter hold (`base:q`) or original symbol (`sym:@`, `sym2:£`) to punctuation. `word_delete_ms` is the earliest switch to whole words, or zero to keep deleting characters.
+- From build 112, `settings.languages` lists the selected keyboards in globe order. `settings.language` is the starting mode and the field's `language` records its active mode. In Automatic, the first selected region for each distinct prediction model participates. Builds 96–111 used `settings.primary` and `settings.secondary`, with an empty second code for a single keyboard.
+- `arrangement` is the letter layout. Optional `shortcuts` maps a letter hold (`base:q`) or original symbol (`sym:@`, `sym2:£`) to punctuation. `word_delete_ms` is the earliest switch to whole words, or zero to keep deleting characters.
 - From build 97, a held Backspace keeps deleting characters until a word ends at or after `word_delete_ms`. `word_pause_ms` adds time before the first whole word. `word_delete_rate` sets whole words per second.
 - From build 100, `settings.wide_layout` is the saved preference (`split` or `full`). Older builds stored `unfolded_split`. Use `geometry.mode` for the layout actually on screen. Narrow windows and cover screens use the full keyboard.
 - From build 111, `settings.writing_style` can be `casual` (lowercase sentence suggestions and literal double spaces) or `sentences` (automatic initial capitals). Omitted means Standard. An initial capital can come from the keyboard without a Shift touch.

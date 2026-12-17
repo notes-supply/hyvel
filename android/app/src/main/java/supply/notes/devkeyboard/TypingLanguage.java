@@ -30,14 +30,43 @@ record TypingLanguage(String code, String name, String nativeName, String model)
         return new TypingLanguage("", "None", "", "");
     }
 
-    static String[] options(String exclude) {
-        List<String> options = new ArrayList<>();
-        if (!exclude.isEmpty()) { options.add(""); options.add("None"); }
-        for (TypingLanguage l : Catalog.ALL) if (!l.code.equals(exclude)) {
-            options.add(l.code);
-            options.add(l.name.equals(l.nativeName) ? l.name : l.name + " · " + l.nativeName);
+    String label() { return name.equals(nativeName) ? name : name + " · " + nativeName; }
+
+    static List<String> codes(JSONArray array) {
+        List<String> codes = new ArrayList<>();
+        if (array != null) for (int i = 0; i < array.length(); ++i) codes.add(array.optString(i));
+        return codes;
+    }
+
+    static String[] options() {
+        List<String> pairs = new ArrayList<>();
+        for (TypingLanguage language : Catalog.ALL) {
+            pairs.add(language.code);
+            pairs.add(language.label());
         }
-        return options.toArray(new String[0]);
+        return pairs.toArray(new String[0]);
+    }
+
+    /** Settings and a long press on the globe offer the exact same modes. */
+    record Selection(List<String> codes, List<String> automatic) {
+        String[] modes() {
+            List<String> pairs = new ArrayList<>();
+            if (automatic.size() > 1) {
+                pairs.add("auto");
+                pairs.add("Automatic");
+            }
+            for (String code : codes) {
+                pairs.add(code);
+                pairs.add(get(code).label());
+            }
+            return pairs.toArray(new String[0]);
+        }
+    }
+
+    static Selection selection(String json) {
+        JSONObject modes = NativeCore.ask("typing_modes", "settings", json).optJSONObject("modes");
+        if (modes == null) return new Selection(List.of(), List.of());
+        return new Selection(codes(modes.optJSONArray("languages")), codes(modes.optJSONArray("automatic")));
     }
 
     static String localeCode(Locale locale) {
@@ -56,8 +85,4 @@ record TypingLanguage(String code, String name, String nativeName, String model)
     }
 
     String asset() { return model.isEmpty() ? code : model; }
-
-    boolean mixesWith(TypingLanguage other) {
-        return !model.isEmpty() && !other.model.isEmpty() && !model.equals(other.model);
-    }
 }

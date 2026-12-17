@@ -71,7 +71,10 @@ pub(crate) fn models() -> Models {
 
 /// Loads the typing models in `dir` (the verified copy of assets/typing)
 /// and publishes them to every session.
-pub(crate) fn load_typing(dir: &std::path::Path, codes: [&str; 2]) -> Result<Vec<String>, String> {
+pub(crate) fn load_typing<'a>(
+    dir: &std::path::Path,
+    codes: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<String>, String> {
     let langs = hyvel_core::typing::load_selected(dir, codes)?;
     let names = langs.names().iter().map(|s| s.to_string()).collect();
     let evidence = LanguageEvidence::new(&langs);

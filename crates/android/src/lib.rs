@@ -789,6 +789,9 @@ enum Query {
         settings: String,
     },
     TypingLanguages,
+    TypingModes {
+        settings: String,
+    },
     SpeechLanguages {
         engine: String,
     },
@@ -832,8 +835,7 @@ enum Query {
     /// Worker: load the typing models in `dir` and publish them.
     LoadTyping {
         dir: String,
-        primary: String,
-        secondary: String,
+        languages: Vec<String>,
     },
     /// Worker: what typing taught (adaptive touch, undone corrections),
     /// read from and kept in `dir`, the app's no-backup storage.
@@ -909,6 +911,14 @@ impl Query {
             }
             Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
             TypingLanguages => json!({"languages": hyvel_core::typing::profiles::PROFILES}),
+            TypingModes { settings } => ok_json(
+                "modes",
+                parsed(&settings).map(|config| {
+                    let automatic: Vec<_> =
+                        config.automatic_languages().map(|(code, _)| code).collect();
+                    json!({"languages": config.languages, "automatic": automatic})
+                }),
+            ),
             SpeechLanguages { engine } => {
                 json!({"languages": hyvel_core::config::Voice::languages_for(&engine)})
             }
@@ -959,13 +969,12 @@ impl Query {
                 vocab::learning().open(std::path::Path::new(&dir));
                 json!({"ok": true})
             }
-            LoadTyping {
-                dir,
-                primary,
-                secondary,
-            } => ok_json(
+            LoadTyping { dir, languages } => ok_json(
                 "languages",
-                vocab::load_typing(std::path::Path::new(&dir), [&primary, &secondary]),
+                vocab::load_typing(
+                    std::path::Path::new(&dir),
+                    languages.iter().map(String::as_str),
+                ),
             ),
             LoadStoredVocab { vocab } => match vocab::finish_startup_load(vocab.as_deref()) {
                 Ok(None) => json!({"ok": true, "merged": 0, "superseded": true}),
@@ -2024,6 +2033,26 @@ mod tests {
         assert!(c.iter().all(|t| t != "Hyvelboard "), "{c:?}");
         vocab_apply(&VocabOp::Clear).unwrap();
         SESSIONS.remove(h);
+    }
+
+    #[test]
+    fn typing_modes_and_the_loader_accept_more_than_a_pair() {
+        let _serial = serial();
+        let codes = json!(["ja", "en-GB", "es", "en", "sv", "ko", "zh"]);
+        let settings = json!({"languages":codes}).to_string();
+        let request = json!({"op":"typing_modes","settings":settings});
+        let response: Value = serde_json::from_str(&query(&request.to_string())).unwrap();
+        assert_eq!(response["modes"]["languages"], codes);
+        assert_eq!(response["modes"]["automatic"], json!(["en-GB", "es", "sv"]));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../android/app/src/main/assets/typing");
+        let request = json!({"op":"load_typing","languages":codes,"dir":dir});
+        let result = query(&request.to_string());
+        let published = vocab::models().evidence;
+        vocab::load_typing(&dir, ["en", "sv"]).unwrap();
+        let response: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(response["languages"], json!(["en", "es", "sv"]));
+        assert_eq!(published.unwrap().languages(), ["en", "es", "sv"]);
     }
 
     #[test]

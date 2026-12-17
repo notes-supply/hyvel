@@ -102,8 +102,9 @@ public class EngineDataTest {
         assertEquals(2, other.list().length);
         assertThrows(java.io.IOException.class, () -> EngineData.install(source(files), root, "SHA256SUMS", "sv"));
         assertArrayEquals(files.get("fr.hextm"), Files.readAllBytes(new File(other, "fr.hextm").toPath()));
-        File both = EngineData.install(source(files), root, "SHA256SUMS", "ja", "zh");
-        assertEquals(3, both.list().length);
+        File both = EngineData.install(source(files), root, "SHA256SUMS", "ja", "ko", "zh", "fr", "fr");
+        assertEquals(4, both.list().length);
+        assertEquals(both, EngineData.install(source(files), root, "SHA256SUMS", "fr", "zh", "ja"));
         assertArrayEquals(files.get("ja.kana"), Files.readAllBytes(new File(both, "ja.kana").toPath()));
         assertArrayEquals(files.get("zh.pinyin"), Files.readAllBytes(new File(both, "zh.pinyin").toPath()));
     }
@@ -125,7 +126,8 @@ public class EngineDataTest {
                 """));
         assertEquals("en", languages.get(0).asset());
         assertEquals("ko", languages.get(1).asset());
-        assertFalse(languages.get(1).mixesWith(languages.get(0)));
-        assertEquals(true, languages.get(0).mixesWith(languages.get(2)));
+        assertEquals("Korean · 한국어", languages.get(1).label());
+        assertEquals("English (UK)", languages.get(0).label());
+        assertEquals("Spanish · Español", languages.get(2).label());
     }
 }

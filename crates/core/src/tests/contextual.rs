@@ -249,7 +249,7 @@ impl E {
 
     pub(super) fn decode(&self, query: &SwipeQuery) -> Read {
         read_scored(
-            &typing(),
+            &self.models,
             &self.p.typing_user_words(),
             &self.p.personal,
             query,

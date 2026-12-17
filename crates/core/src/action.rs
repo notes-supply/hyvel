@@ -78,7 +78,7 @@ pub enum Action {
     Emoji,
     Clipboard,
     Voice,
-    /// Cycle automatic, first and second language.
+    /// Cycle the selected keyboards and Automatic when available.
     Language,
     KanaToggle,
     /// Toggle manual private mode for this session.

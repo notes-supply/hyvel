@@ -54,7 +54,7 @@ impl Serialize for ToolState {
                     (
                         profile.map(|p| p.badge),
                         format!(
-                            "Language: {}. Change language",
+                            "Language: {}. Tap to switch. Hold to choose a language.",
                             profile.map_or("automatic", |p| p.name)
                         )
                         .into(),

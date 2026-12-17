@@ -1045,6 +1045,26 @@ public final class KeyboardService extends InputMethodService
         } else session("toolbar", "action", action);
     }
 
+    boolean languageMenu(View anchor) {
+        dismissActionMenu();
+        if (handle == 0 || lastStatus == null || !anchor.isAttachedToWindow()) return false;
+        session("cancel_all");
+        final long owner = handle, field = fieldGeneration, request = actionMenuGeneration, version = configVersion;
+        String selected = lastStatus.optString("language");
+        BooleanSupplier current = () -> owner == handle && field == fieldGeneration && request == actionMenuGeneration
+                && version == configVersion && version == store.version() && anchor.isAttachedToWindow();
+        String[] modes = TypingLanguage.selection(settingsJson).modes();
+        android.widget.PopupMenu menu = actionMenu(anchor);
+        for (int i = 0; i < modes.length; i += 2) {
+            String code = modes[i];
+            entry(menu, modes[i + 1], current, () -> toolbar("language:" + code))
+                    .setCheckable(true).setChecked(code.equals(selected));
+        }
+        entry(menu, "Manage languages", current, () -> openSettings("languages"));
+        menu.show();
+        return true;
+    }
+
     void wordMenu(View anchor, int index, long strip) {
         dismissActionMenu();
         if (privateContext() || handle == 0) {
@@ -1094,8 +1114,8 @@ public final class KeyboardService extends InputMethodService
     }
 
     /** A menu entry that acts only while `current` holds. */
-    private static void entry(android.widget.PopupMenu menu, String label, BooleanSupplier current, Runnable action) {
-        menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
+    private static android.view.MenuItem entry(android.widget.PopupMenu menu, String label, BooleanSupplier current, Runnable action) {
+        return menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
             if (current.getAsBoolean()) action.run();
             return true;
         });

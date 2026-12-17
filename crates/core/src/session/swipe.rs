@@ -428,7 +428,7 @@ impl Session {
         before
             .chars()
             .last()
-            .is_some_and(|c| c.is_alphanumeric() || ".,;:!?)]}\"”’»…".contains(c))
+            .is_some_and(|c| c.is_alphanumeric() || ".,;:!?)]}\"”’»›…".contains(c))
     }
 
     fn swipe_type(

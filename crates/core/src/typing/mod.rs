@@ -15,8 +15,7 @@
 //! - [`adaptive`]: what typing teaches: your own key centres and the
 //!   corrections you undo (`AdaptiveTouch*.kt`).
 //!
-//! Bilingual: hex reads one language. Here every word is read against each
-//! loaded model at once. Each language has a weight (from Hyvel's language
+//! Automatic mode reads each word against all participating models. Each language has a weight (from Hyvel's language
 //! evidence, [`weights_for`]); its penalty is `ln(max weight / weight)`
 //! nats, added to every word's language-model cost in that language before
 //! hex's language-model weight (1.5 English, 1.25 others) multiplies it. The
@@ -137,81 +136,74 @@ pub fn load_selected<'a>(
     })
 }
 
-/// One loaded language and its current weight.
-#[derive(Clone)]
-pub struct Language {
-    pub model: Arc<TypingModel>,
-    weight: f64,
-    penalty: f64,
-}
-
-/// The loaded languages with their weights.
+/// Keep the model indices stable for the lifetime of a word. Recompute
+/// the ranking only when weights change, never for individual candidates.
 #[derive(Clone, Default)]
 pub struct Languages {
-    list: Vec<Language>,
+    list: Vec<Arc<TypingModel>>,
+    order: Vec<(usize, f64)>,
     pub(crate) conversions: conversion::Dictionaries,
 }
 
 impl Languages {
-    /// `models`, each with weight 1 until [`Languages::weigh`].
+    /// Each model starts equally likely, in the supplied order.
     pub fn new(models: impl IntoIterator<Item = Arc<TypingModel>>) -> Languages {
-        let mut l = Languages {
+        let list: Vec<_> = models.into_iter().collect();
+        Self {
+            order: (0..list.len()).map(|i| (i, 0.0)).collect(),
+            list,
             conversions: conversion::Dictionaries::default(),
-            list: models
-                .into_iter()
-                .map(|model| Language {
-                    model,
-                    weight: 1.0,
-                    penalty: 0.0,
-                })
-                .collect(),
-        };
-        l.update_penalties();
-        l
-    }
-
-    /// Zero unselected languages, including models pending replacement.
-    pub fn weigh(&mut self, weights: &[(&str, f64)]) {
-        for l in &mut self.list {
-            l.weight = weights
-                .iter()
-                .find(|(name, _)| *name == l.model.language())
-                .map_or(0.0, |(_, w)| w.max(0.0));
         }
-        self.update_penalties();
     }
 
-    fn update_penalties(&mut self) {
-        let max = self.list.iter().map(|l| l.weight).fold(0.0, f64::max);
-        for l in &mut self.list {
-            l.penalty = if l.weight > 0.0 && max > 0.0 {
-                (max / l.weight).ln()
-            } else {
-                f64::INFINITY
-            };
+    /// The word reader builds tap scores per model. Keep a single-keyboard
+    /// request just as small when other keyboards are on the globe.
+    fn for_request(&self, weights: &[(&str, f64)]) -> Self {
+        let mut selected = Self::new(
+            weights
+                .iter()
+                .filter_map(|(name, _)| self.list.iter().find(|m| m.language() == *name).cloned()),
+        );
+        selected.weigh(weights);
+        selected
+    }
+
+    /// Drop inactive and not-yet-loaded models. Ties follow globe order,
+    /// even when the user has reordered an existing set of dictionaries.
+    pub fn weigh(&mut self, weights: &[(&str, f64)]) {
+        self.order.clear();
+        for &(name, weight) in weights {
+            if weight > 0.0
+                && weight.is_finite()
+                && let Some(i) = self.list.iter().position(|m| m.language() == name)
+                && !self.order.iter().any(|&(j, _)| j == i)
+            {
+                self.order.push((i, weight));
+            }
+        }
+        self.order.sort_by(|a, b| b.1.total_cmp(&a.1));
+        if let Some(&(_, best)) = self.order.first() {
+            for (_, weight) in &mut self.order {
+                *weight = (best / *weight).ln();
+            }
         }
     }
 
     /// The loaded languages' names, in load order.
     pub fn names(&self) -> Vec<&str> {
-        self.list.iter().map(|l| l.model.language()).collect()
+        self.models().map(TypingModel::language).collect()
     }
 
     /// Every loaded model, in load order, whatever its weight.
     pub fn models(&self) -> impl Iterator<Item = &TypingModel> {
-        self.list.iter().map(|l| &*l.model)
+        self.list.iter().map(AsRef::as_ref)
     }
 
-    /// The languages taking part, likeliest first, with their position in
-    /// load order and penalty.
+    /// Likeliest first, with each model's index and penalty in nats.
     pub(crate) fn active(&self) -> impl Iterator<Item = (usize, &TypingModel, f64)> {
-        let mut order: Vec<usize> = (0..self.list.len())
-            .filter(|&i| self.list[i].penalty.is_finite())
-            .collect();
-        order.sort_by(|&a, &b| self.list[a].penalty.total_cmp(&self.list[b].penalty));
-        order
-            .into_iter()
-            .map(|i| (i, &*self.list[i].model, self.list[i].penalty))
+        self.order
+            .iter()
+            .map(|&(i, penalty)| (i, &*self.list[i], penalty))
     }
 }
 

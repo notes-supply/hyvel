@@ -727,6 +727,9 @@ fn shipped_languages_work_alone_and_in_non_english_pairs() {
     let evidence = crate::predict::language::LanguageEvidence::new(&models);
     assert_eq!(evidence.known_in("bonjour"), ["fr"]);
     assert_eq!(evidence.known_in("heute"), ["de"]);
+    models.weigh(&[("de", 1.0), ("fr", 1.0)]);
+    assert_eq!(models.active().next().unwrap().1.language(), "de");
+    assert_eq!(models.names(), ["fr", "de"]);
     models.weigh(&weights_for(&LangMode::Single("de")));
     assert_eq!(
         models

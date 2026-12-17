@@ -311,11 +311,11 @@ fn corrects_on(sep: &str) -> bool {
     sep.is_empty()
         || sep
             .chars()
-            .all(|c| c.is_whitespace() || ",.;:!?)]}\"'”’»…".contains(c))
+            .all(|c| c.is_whitespace() || ",.;:!?)]}\"'”’»›…".contains(c))
 }
 
 /// Characters that may open a prose word without making it code-like.
-const OPENERS: &[char] = &['(', '[', '{', '"', '\'', '“', '‘', '«', '¿', '¡'];
+const OPENERS: &[char] = &['(', '[', '{', '"', '\'', '“', '‘', '«', '‹', '¿', '¡'];
 
 impl Session {
     /// The whole whitespace-delimited token the composing word belongs to
@@ -426,7 +426,7 @@ impl Session {
     /// choice in force. A new field or external cursor move always resets it.
     pub(super) fn refresh_sentence_shift(&mut self, fx: &mut Vec<Effect>) {
         if let SentenceShift::Dismissed(at) = self.edit.sentence_shift
-            && self.sentence_context().is_some()
+            && self.cfg.writing_style == WritingStyle::Sentences
             && self
                 .editor
                 .as_ref()

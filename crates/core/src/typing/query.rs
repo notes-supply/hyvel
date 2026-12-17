@@ -95,8 +95,7 @@ pub fn read(
     // The mode favours a language whose model isn't loaded: its word is
     // likelier than any reading in the loaded ones, so none is applied.
     let elsewhere = max_missing > max_loaded;
-    let mut langs = languages.clone();
-    langs.weigh(&weights);
+    let langs = languages.for_request(&weights);
     let mut word = TypingWord::new(langs, user);
     word.personal = r.personal.clone();
     // Suppressed under either apostrophe, any word of a reading.

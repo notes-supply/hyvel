@@ -622,6 +622,56 @@ impl S {
 }
 
 #[test]
+fn an_automatic_third_model_contributes_to_taps_swipes_and_context() {
+    let cfg = Config::parse(r#"{"languages":["en","sv","es","ko","en-GB"]}"#).unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../android/app/src/main/assets/typing");
+    let models =
+        crate::typing::load_selected(&dir, cfg.languages.iter().map(String::as_str)).unwrap();
+    assert_eq!(models.names(), ["en", "sv", "es"]);
+    let mut s = S::with(cfg);
+    s.h.with_models(std::sync::Arc::new(models));
+    for c in "gracia".chars() {
+        s.key(&c.to_string());
+    }
+    assert!(s.h.strip().contains(&"gracias".into()), "{:?}", s.h.strip());
+    s.key("s");
+    s.key("space");
+    let weights = crate::typing::weights_for(&s.h.s.lang_mode());
+    assert!(
+        weights[0].1 < 1.0 && weights[1].1 < 1.0 && weights[2].1 == 1.0,
+        "{weights:?}"
+    );
+    s.swipe("amigo");
+    assert_eq!(s.text(), "gracias amigo");
+    let id = s.unanswered("hello");
+    let read = s.h.decode(&s.h.s.swipe_query(id).unwrap());
+    let fx = s.h.s.toolbar_action("language:ko", s.t + 1);
+    s.host(fx);
+    let fx = s.h.s.swipe_result(id, read);
+    s.host(fx);
+    assert_eq!(s.text(), "gracias amigo");
+    s.h.key_toolbar("language:auto");
+    assert_eq!(
+        crate::typing::weights_for(&s.h.s.lang_mode()),
+        [("en", 1.0), ("sv", 1.0), ("es", 1.0)]
+    );
+}
+
+#[test]
+fn a_swipe_follows_a_french_quotation_with_a_space_and_capital() {
+    for before in ["« Bonjour. »", "‹Bonjour.›"] {
+        let mut s =
+            S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
+        s.doc.text = before.chars().collect();
+        s.doc.cursor = s.doc.text.len();
+        s.h.editor_moved_to(before);
+        s.swipe("hello");
+        assert_eq!(s.text(), format!("{before} Hello"));
+    }
+}
+
+#[test]
 fn writing_style_counts_the_space_inserted_before_a_swipe() {
     let mut s = S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
     s.swipe("hello");

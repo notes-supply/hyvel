@@ -61,6 +61,10 @@ final class UserSettings {
 
     int integer(String key) { return section(key).optInt(field(key)); }
 
+    java.util.List<String> languages() {
+        return TypingLanguage.codes(values.optJSONArray("languages"));
+    }
+
     java.util.Set<String> packs() {
         JSONArray saved = values.optJSONArray("word_packs");
         java.util.Set<String> ids = new java.util.LinkedHashSet<>();
@@ -105,7 +109,6 @@ final class UserSettings {
             JSONObject next = new JSONObject(values.toString());
             int dot = key.indexOf('.');
             (dot < 0 ? next : next.getJSONObject(key.substring(0, dot))).put(field(key), value);
-            if (key.equals("primary") || key.equals("secondary")) next.put("language", "auto");
             if (custom != null) next.put("theme_custom", custom);
             return store(next.toString(), ConfigStore.Discard.NONE);
         } catch (JSONException e) {

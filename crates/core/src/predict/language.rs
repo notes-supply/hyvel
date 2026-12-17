@@ -165,6 +165,8 @@ pub(crate) fn context_words(text: &str, caps_lock: bool) -> Vec<&str> {
                         | '”'
                         | '«'
                         | '»'
+                        | '‹'
+                        | '›'
                         | '('
                         | ')'
                         | '['

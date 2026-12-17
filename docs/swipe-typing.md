@@ -42,11 +42,10 @@ typing models (`assets/typing`, the ones taps are read with) in place.
   shape alone; for those 80, how the word's keys account for where the path
   turned and the finger slowed (the session sends each point's time); and
   the model's cost of the word after the word before the cursor.
-- **Two languages.** Each language the mode reads decodes the path with its
-  own model and pays its penalty from the session's language evidence, as
-  taps do (`typing::weights_for`); the cheapest readings of both are
-  offered. A suppressed word is never offered; never-suggest words are not
-  read.
+- **Automatic.** Each selected prediction model decodes the path. Recent
+  words in the field affect the model's weight, just as they do for taps
+  (`typing::weights_for`). The lowest-cost readings across models reach the
+  strip. Suppressed words and never-suggest words stay out.
 - **As written.** A reading goes in as it is written mid-sentence: English
   `i` and its contractions with their capital, names the books nearly always
   capitalise (`Monday`), a spelling of its own (`GitHub`), your words your

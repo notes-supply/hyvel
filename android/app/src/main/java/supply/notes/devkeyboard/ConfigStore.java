@@ -34,7 +34,7 @@ final class ConfigStore {
 
     ConfigStore(Context context) {
         this(context.getFilesDir(), old -> NativeCore.read("settings_carry_over", "old", old));
-        // A fresh install follows the phone. Stored bilingual settings keep their old pair.
+        // A fresh install follows the phone. Rust also reads the original two-language settings.
         String code = TypingLanguage.localeCode(java.util.Locale.getDefault());
         String speech = switch (code) {
             case "en", "sv", "fr", "it", "de", "pt", "es" -> code;
@@ -43,9 +43,10 @@ final class ConfigStore {
             case "fr-CA", "fr-CH" -> "fr";
             default -> "auto";
         };
-        String second = code.equals("en-GB") ? "" : "en";
+        org.json.JSONArray languages = new org.json.JSONArray().put(code);
+        if (!code.equals("en") && !code.equals("en-GB")) languages.put("en");
         defaults = "{\"arrangement\":\"auto\",\"voice\":{\"engine\":\"tiny\",\"languages\":\"" + speech
-                + "\"},\"primary\":\"" + code + "\",\"secondary\":\"" + second + "\"}";
+                + "\"},\"languages\":" + languages + "}";
     }
 
     ConfigStore(File dir, UnaryOperator<String> carryOver) {

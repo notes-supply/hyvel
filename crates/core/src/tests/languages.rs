@@ -15,6 +15,46 @@ fn keys(code: &str) -> E {
 }
 
 #[test]
+fn legacy_language_preferences_keep_their_order_start_and_privacy_options() {
+    let c = Config::parse(r#"{"primary":"en-GB","secondary":"de","language":"de","learn_words":false,"word_packs":["infra"]}"#).unwrap();
+    assert_eq!(c.languages, ["en-GB", "de"]);
+    assert_eq!(c.language, "de");
+    assert!(!c.learn_words);
+    assert_eq!(c.word_packs, ["infra"]);
+    assert!(!c.to_json().contains("\"primary\""));
+    assert!(!c.to_json().contains("\"secondary\""));
+    assert_eq!(config("ko", "").languages, ["ko"]);
+    assert_eq!(config("en", "en").languages, ["en"]);
+    assert_eq!(config("en", "sv").language, "auto");
+    let c = Config::parse(
+        r#"{"languages":["en-GB","es","fr-CA","en","fr","zh","de"],"language":"sv"}"#,
+    )
+    .unwrap();
+    assert_eq!(c.language, "auto");
+    assert_eq!(
+        c.automatic_languages().collect::<Vec<_>>(),
+        [("en-GB", "en"), ("es", "es"), ("fr-CA", "fr"), ("de", "de")]
+    );
+}
+
+#[test]
+fn a_round_trip_through_another_script_keeps_the_chosen_initial() {
+    let c =
+        Config::parse(r#"{"languages":["en","ja","zh","ko","ar"],"writing_style":"sentences"}"#)
+            .unwrap();
+    let mut e = E::with(c, TEXT);
+    e.key("Shift");
+    for next in ["ja", "zh", "ko", "ar", "en"] {
+        e.key_toolbar("language");
+        assert_eq!(e.s.lang_mode().name(), next);
+    }
+    assert!(
+        e.key("a")
+            .contains(&Effect::SetComposing { text: "a".into() })
+    );
+}
+
+#[test]
 fn active_languages_preserve_order_and_selected_start_and_have_no_pair_limit() {
     let source = r#"{"languages":["ja","en-GB","es","ko","fr-CA","zh","en","es","unknown","fr","el"],"language":"zh"}"#;
     let c = Config::parse(source).unwrap();

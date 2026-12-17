@@ -107,7 +107,7 @@ pub(super) fn localize(
     personal: &crate::predict::personal::Personal,
 ) {
     use crate::predict::{Candidate, Kind};
-    // Mixed tap results have already been ranked across both languages.
+    // Mixed tap results have already been ranked across the selected languages.
     // Avoid changing a French "organise" or protecting Swedish "humor"
     // from an accent correction. A swipe still knows its source model.
     if matches!(r.mode, LangMode::Auto(..)) {

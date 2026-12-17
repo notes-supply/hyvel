@@ -41,20 +41,21 @@ final class EngineData {
         }
     }
 
-    /** IO thread. Publish both models together after verification. */
+    /** IO thread. Publish the full selection together after verification. */
     static void loadTyping(Context app) {
         UserSettings settings = new UserSettings(new ConfigStore(app));
         File dir;
-        String first = settings.get("primary"), second = settings.get("secondary");
+        java.util.List<String> codes = settings.languages();
+        String[] models = codes.stream().map(code -> TypingLanguage.get(code).asset()).distinct().toArray(String[]::new);
         try {
             dir = install(p -> app.getAssets().open("typing/" + p), new File(app.getNoBackupFilesDir(), "typing"),
-                    "SHA256SUMS", TypingLanguage.get(first).asset(), TypingLanguage.get(second).asset());
+                    "SHA256SUMS", models);
         } catch (IOException e) {
             Log.w(TAG, "typing models not installed; typing goes without suggestions", e);
             return;
         }
         Log.i(TAG, "typing: " + NativeCore.ask("load_typing", "dir", dir.getAbsolutePath(),
-                "primary", first, "secondary", second));
+                "languages", new org.json.JSONArray(codes)));
     }
 
     /**
@@ -67,7 +68,7 @@ final class EngineData {
         String manifest = new String(AppData.readAll(src.open(manifestName)), StandardCharsets.UTF_8);
         List<Entry> entries = parse(manifest);
         // Keep only the selected models and shared sidecars. Hash the subset
-        // in manifest order so swapping the same two languages is a cache hit.
+        // in manifest order so reordering languages is a cache hit.
         if (models.length != 0) {
             Set<String> selected = new HashSet<>(java.util.Arrays.asList(models));
             entries.removeIf(e -> !e.path.equals("never-suggest.tsv")

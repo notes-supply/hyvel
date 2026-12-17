@@ -1116,8 +1116,7 @@ pub fn read_scored(
     q: &SwipeQuery,
     limit: usize,
 ) -> Read {
-    let mut langs = languages.clone();
-    langs.weigh(&weights_for(&q.mode));
+    let langs = languages.for_request(&weights_for(&q.mode));
     let path: Vec<(f64, f64)> = q
         .path
         .iter()
