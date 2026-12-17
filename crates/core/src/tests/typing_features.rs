@@ -354,6 +354,18 @@ fn shortcuts_type_the_operator_as_one_literal_key() {
 #[test]
 fn language_hints_are_valid_for_the_selected_speech_model() {
     let mut c = Config::default();
+    c.voice.engine = "cloud".into();
+    c.voice.languages = "jw".into();
+    assert!(
+        c.voice.problem().is_some(),
+        "Whisper's Javanese token is local"
+    );
+    let cloud = crate::config::Voice::languages_for("cloud");
+    assert_eq!(cloud.len(), 22);
+    for hint in cloud {
+        c.voice.languages = (*hint).into();
+        assert!(Config::parse(&c.to_json()).is_ok(), "{hint}");
+    }
     for engine in ["tiny", "whisper", "whistle"] {
         c.voice.engine = engine.into();
         let hints = crate::config::Voice::languages_for(engine);

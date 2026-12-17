@@ -951,7 +951,7 @@ public final class SettingsActivity extends Activity {
         String engine = settings.get("voice.engine");
         boolean cloud = engine.equals("cloud"), on = settings.bool("voice.enabled");
         SpeechModel current = SpeechModel.find(engine);
-        boolean ready = current != null && current.available() && current.ready(getNoBackupFilesDir());
+        boolean ready = current != null && current.usable(getNoBackupFilesDir());
         String hint = cloud ? "Send recordings to your provider" : ready ? current.label() + " · on this phone"
                 : "Set up an offline model below";
         Ui.switchRow(this, theme, c, "Voice input", hint, on, enabled -> {
@@ -1010,8 +1010,13 @@ public final class SettingsActivity extends Activity {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED;
     }
 
+    private static final String SWITCH_WARNING =
+            "Switching discards any unfinished recording. Recent dictations stay on this phone.";
+
     private void disclose() {
-        new AlertDialog.Builder(this).setTitle("Turn on cloud voice input?").setMessage(DISCLOSURE)
+        boolean switching = settings.bool("voice.enabled") && !"cloud".equals(settings.get("voice.engine"));
+        new AlertDialog.Builder(this).setTitle("Turn on cloud voice input?")
+                .setMessage(switching ? SWITCH_WARNING + "\n\n" + DISCLOSURE : DISCLOSURE)
                 .setPositiveButton("I understand, turn on", (d, w) -> voice("cloud", true))
                 .setNegativeButton("Cancel", (d, w) -> rebuild()).setOnCancelListener(d -> rebuild()).show();
     }
@@ -1020,7 +1025,7 @@ public final class SettingsActivity extends Activity {
         settings.reloadIfChanged();
         boolean enabled = settings.bool("voice.enabled");
         SpeechModel model = SpeechModel.find(engine);
-        if (model != null && (!model.available() || !model.ready(getNoBackupFilesDir()))) {
+        if (model != null && !model.usable(getNoBackupFilesDir())) {
             rebuild();
             status("Set up the model first");
             return;
@@ -1028,15 +1033,26 @@ public final class SettingsActivity extends Activity {
         if (!enabled) { voice(engine, model != null); return; }
         if (engine.equals("cloud")) { disclose(); return; }
         new AlertDialog.Builder(this).setTitle("Switch to " + model.label() + "?")
-                .setMessage("Switching discards any unfinished recording. Recent dictations stay on this phone.")
+                .setMessage(SWITCH_WARNING)
                 .setPositiveButton("Switch", (d, w) -> voice(engine, true))
                 .setNegativeButton("Cancel", null).show();
     }
 
     private void voice(String engine, boolean enabled) {
+        // A second settings window can remove the model while the confirmation is open.
+        SpeechModel model = SpeechModel.find(engine);
+        if (enabled && model != null && !model.usable(getNoBackupFilesDir())) {
+            settings.reloadIfChanged();
+            rebuild();
+            status("Set up the model first");
+            return;
+        }
         String err = settings.setVoice(engine, enabled);
         if (err != null) status("Not saved: " + err);
-        else if (enabled && noMic()) requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+        else {
+            KeyboardService.voiceSettingsChanged();
+            if (enabled && noMic()) requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+        }
         rebuild();
     }
 
@@ -1064,13 +1080,13 @@ public final class SettingsActivity extends Activity {
         SpeechModel.Download job = SpeechModel.Download.latest;
         boolean selected = m.id().equals(engine);
         if (job != null && job.model == m && !job.complete) {
-            TextView progress = Ui.action(this, "", 16, theme.control, "Cancel " + m.label(), v -> job.cancelled = true);
+            TextView progress = Ui.action(this, "", 16, theme.control, "Cancel " + m.label(), v -> job.cancel());
             c.addView(progress);
             progress.post(new Runnable() {
                 @Override public void run() {
                     if (!progress.isAttachedToWindow()) return;
                     if (job.complete) { rebuild(); return; }
-                    progress.setText(m.label() + "  " + job.percent + "%    " + (job.cancelled ? "Cancelling…" : "Cancel"));
+                    progress.setText(m.label() + "  " + job.percent + "%    Cancel");
                     progress.postDelayed(this, 300);
                 }
             });
@@ -1183,7 +1199,7 @@ public final class SettingsActivity extends Activity {
             android.net.Uri uri = data.getData();
             if (!"content".equals(uri.getScheme())) { status("Choose a model in Files"); return; }
             android.content.ContentResolver resolver = getApplicationContext().getContentResolver();
-            install(SpeechModel.LOCAL.get(model), () -> resolver.openInputStream(uri));
+            install(SpeechModel.LOCAL.get(model), SpeechModel.document(resolver, uri));
             return;
         }
         if (requestCode != REQ_DATASET_EXPORT && requestCode != REQ_DATASET_HEX_EXPORT) return;

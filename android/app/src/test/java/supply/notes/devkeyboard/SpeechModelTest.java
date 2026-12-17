@@ -7,6 +7,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.security.MessageDigest;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 public class SpeechModelTest {
@@ -65,13 +67,74 @@ public class SpeechModelTest {
                 assertFalse(model.ready(dir));
                 assertEquals(0, dir.list().length);
             }
-            job.cancelled = true;
+            job.cancel();
             job.install(new ByteArrayInputStream(bytes), dir);
             assertFalse(model.ready(dir));
-            job.cancelled = false;
-            job.importFile(new ByteArrayInputStream(bytes), dir);
-            assertTrue(model.ready(dir));
+            new SpeechModel.Download(model).importFile(new ByteArrayInputStream(bytes), dir);
+            assertTrue(model.usable(dir));
             assertArrayEquals(bytes, Files.readAllBytes(model.file(dir).toPath()));
+            assertTrue(model.file(dir).delete());
+            assertFalse(model.usable(dir));
         } finally { EngineData.deleteTree(dir); }
+    }
+
+    private static void waitFor(CountDownLatch latch) throws IOException {
+        try {
+            if (!latch.await(5, TimeUnit.SECONDS)) throw new IOException("timed out");
+        } catch (InterruptedException e) { throw new IOException(e); }
+    }
+
+    @Test public void cancelFreesTheSlotEvenWhenFilesIgnoresCancelDuringOpenOrRead() throws Exception {
+        byte[] bytes = {1, 2, 3};
+        SpeechModel model = new SpeechModel("test", "Test", 3,
+                EngineData.hex(MessageDigest.getInstance("SHA-256").digest(bytes)), "");
+        for (boolean opening : new boolean[]{true, false}) {
+            File dir = Files.createTempDirectory("speech").toFile();
+            CountDownLatch blocked = new CountDownLatch(1), stop = new CountDownLatch(1);
+            CountDownLatch released = new CountDownLatch(1), done = new CountDownLatch(1);
+            try {
+                assertTrue(SpeechModel.Download.start(model, dir, job -> {
+                    if (opening) {
+                        job.onCancel(stop::countDown);
+                        blocked.countDown();
+                        waitFor(released);
+                    }
+                    return new java.io.InputStream() {
+                        int index;
+                        @Override public int read() throws IOException {
+                            if (index < bytes.length) return bytes[index++];
+                            blocked.countDown();
+                            waitFor(released);
+                            return -1;
+                        }
+                        @Override public void close() {
+                            if (released.getCount() > 0) stop.countDown();
+                            else done.countDown();
+                        }
+                    };
+                }));
+                waitFor(blocked);
+                var previous = SpeechModel.Download.latest;
+                previous.cancel();
+                assertTrue(previous.complete);
+                waitFor(stop);
+                // A second attempt can finish before the uncooperative provider returns.
+                CountDownLatch installed = new CountDownLatch(1);
+                assertTrue(SpeechModel.Download.start(model, dir, job -> new ByteArrayInputStream(bytes) {
+                    @Override public void close() { installed.countDown(); }
+                }));
+                waitFor(installed);
+                assertTrue(model.ready(dir));
+                assertTrue(model.file(dir).delete());
+                released.countDown();
+                waitFor(done);
+                assertFalse(model.ready(dir));
+                assertNull(previous.error);
+                assertEquals(0, dir.list().length);
+            } finally {
+                released.countDown();
+                EngineData.deleteTree(dir);
+            }
+        }
     }
 }

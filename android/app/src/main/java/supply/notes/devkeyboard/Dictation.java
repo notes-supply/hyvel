@@ -176,7 +176,7 @@ final class Dictation {
         if (!idle) return true;
         if (loaded && !unreadable) {
             SpeechModel model = svc.localModel;
-            if (model == null || model.available() && model.ready(svc.getNoBackupFilesDir())) return true;
+            if (model == null || model.usable(svc.getNoBackupFilesDir())) return true;
             svc.notice(model.available() ? "Set up " + model.label() + " in Dictation" : "Choose another model for this device");
             svc.openSettings("voice");
             return false;

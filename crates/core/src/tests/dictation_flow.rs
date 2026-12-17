@@ -623,6 +623,29 @@ fn a_cancel_at_any_point_a_private_field_and_withdrawn_consent_never_upload() {
 }
 
 #[test]
+fn switching_off_cloud_retires_transcription_and_pending_cleanup() {
+    for offline in [false, true] {
+        for saved_next in [false, true] {
+            let mut h = voice(true);
+            let t = dictate(&mut h);
+            let (pending, outcome) = if saved_next {
+                let fx = h.s.voice_result(t, text("Original words"));
+                (saving(&fx).unwrap(), VoiceOutcome::Saved)
+            } else {
+                (t, text("Late words"))
+            };
+            let mut cfg = h.s.config().clone();
+            if offline {
+                cfg.voice.engine = "tiny".into();
+            }
+            let fx = h.s.set_config(cfg.with_voice_consent(offline));
+            assert!(fx.contains(&Effect::VoiceCancel { ticket: pending }));
+            assert!(h.s.voice_result(pending, outcome).is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_failed_skipped_timed_out_or_late_cleanup_keeps_the_saved_original() {
     for how in ["failed", "skipped", "timed out"] {
         // Frozen at the start: a later settings change does not apply.

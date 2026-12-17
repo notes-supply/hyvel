@@ -54,38 +54,80 @@ record SpeechModel(String id, String label, int size, String digest, String path
 
     File file(File dir) { return new File(dir, id + "-" + digest.substring(0, 12)); }
     boolean ready(File dir) { return file(dir).length() == size; }
+    boolean usable(File dir) { return available() && ready(dir); }
 
-    interface Source { InputStream open() throws IOException; }
+    interface Source { InputStream open(Download job) throws IOException; }
+
+    static Source document(android.content.ContentResolver resolver, android.net.Uri uri) {
+        return job -> {
+            android.os.CancellationSignal signal = new android.os.CancellationSignal();
+            if (!job.onCancel(signal::cancel)) return null;
+            var descriptor = resolver.openAssetFileDescriptor(uri, "r", signal);
+            if (descriptor == null) return null;
+            try { return descriptor.createInputStream(); } // stream owns the descriptor
+            catch (IOException | RuntimeException e) { descriptor.close(); throw e; }
+        };
+    }
 
     /** One download at a time, independent of activity recreation. Never holds an activity or any audio. */
     static final class Download {
         static volatile Download latest;
         final SpeechModel model;
         volatile int percent;
-        volatile boolean cancelled, complete;
+        volatile boolean complete;
+        private volatile boolean cancelled;
         volatile String error;
+        private Runnable abort;
 
         Download(SpeechModel model) { this.model = model; }
 
         static synchronized boolean start(SpeechModel model, File dir, Source source) {
             if (!model.available() || latest != null && !latest.complete) return false;
+            if (latest == null) {
+                // Recover space after process death. No earlier installer can still own these files.
+                File[] stale = dir.listFiles((d, name) -> name.startsWith("speech-") && name.endsWith(".part"));
+                if (stale != null) for (File f : stale) f.delete();
+            }
             Download job = new Download(model);
             latest = job;
             new Thread(() -> job.fetch(dir, source), "hyvel-model").start();
             return true;
         }
 
+        synchronized boolean onCancel(Runnable action) {
+            if (cancelled) return false;
+            abort = action;
+            return true;
+        }
+
+        synchronized void cancel() {
+            if (complete) return;
+            cancelled = true;
+            Runnable stop = abort;
+            abort = null;
+            // A provider can ignore cancellation or block even in close(). The
+            // next install owns its own temporary file and never waits on it.
+            complete = true;
+            if (stop != null) new Thread(() -> {
+                try { stop.run(); } catch (RuntimeException ignored) {}
+            }, "hyvel-model-cancel").start();
+        }
+
         private void fetch(File dir, Source source) {
+            String failure = null;
             try {
+                if (cancelled) return;
                 if (source != null) {
-                    try (InputStream in = source.open()) {
+                    try (InputStream in = source.open(this)) {
                         if (in == null) throw new IOException();
+                        if (!onCancel(() -> { try { in.close(); } catch (IOException ignored) {} })) return;
                         importFile(in, dir);
                     }
                     return;
                 }
                 HttpURLConnection c = (HttpURLConnection) new URL("https://huggingface.co/" + model.path).openConnection();
                 try {
+                    if (!onCancel(c::disconnect)) return;
                     c.setConnectTimeout(15000);
                     c.setReadTimeout(30000);
                     c.setUseCaches(false);
@@ -93,10 +135,16 @@ record SpeechModel(String id, String label, int size, String digest, String path
                     try (InputStream in = c.getInputStream()) { install(in, dir); }
                 } finally { c.disconnect(); }
             } catch (IOException | RuntimeException e) {
-                if (!cancelled) error = source == null
+                failure = source == null
                         ? "Couldn’t download. Check your connection and free space."
                         : "Couldn’t import. Choose the exact " + model.label + " file and check free space.";
-            } finally { complete = true; }
+            } finally {
+                synchronized (this) {
+                    if (!complete) error = failure;
+                    abort = null;
+                    complete = true;
+                }
+            }
         }
 
         /** Older Hyvel APKs contain Tiny. Only copy its verified bytes.
@@ -127,7 +175,8 @@ record SpeechModel(String id, String label, int size, String digest, String path
         }
 
         void install(InputStream in, File dir) throws IOException {
-            File tmp = new File(dir, model.id + ".part");
+            if (cancelled) return;
+            File tmp = File.createTempFile("speech-", ".part", dir);
             try {
                 MessageDigest hash = MessageDigest.getInstance("SHA-256");
                 byte[] buf = new byte[65536];
@@ -143,7 +192,11 @@ record SpeechModel(String id, String label, int size, String digest, String path
                 }
                 if (cancelled) return;
                 if (total != model.size || !EngineData.hex(hash.digest()).equals(model.digest)) throw new IOException();
-                Files.move(tmp.toPath(), model.file(dir).toPath(), StandardCopyOption.ATOMIC_MOVE);
+                synchronized (this) {
+                    if (cancelled) return;
+                    Files.move(tmp.toPath(), model.file(dir).toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    complete = true;
+                }
             } catch (NoSuchAlgorithmException e) { throw new AssertionError(e); }
             finally { tmp.delete(); }
         }

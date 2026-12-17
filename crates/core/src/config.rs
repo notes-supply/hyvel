@@ -228,7 +228,13 @@ impl Voice {
     /// Explicit language hints supported by the selected weights. Whisper
     /// Tiny and Small have the first 99 language tokens in whisper.cpp.
     pub fn languages_for(engine: &str) -> &'static [&'static str] {
-        if engine == "whistle" {
+        if engine == "cloud" {
+            // Keep the provider choices independent of local whisper.cpp tokens.
+            &[
+                "auto", "en", "sv", "en_sv", "de", "fr", "it", "es", "pt", "no", "da", "fi", "nl",
+                "pl", "ja", "zh", "ko", "hi", "ar", "ru", "uk", "tr",
+            ]
+        } else if engine == "whistle" {
             &["auto", "en", "de", "fr", "es", "it", "nl", "pl"]
         } else {
             &[

@@ -23,7 +23,11 @@ words in a short recording, try setting **Spoken language** manually.
 For Whistle, Hyvel sends audio and the model to an isolated local
 process. The process ends after transcription or cancellation. A local
 failure keeps your draft on the phone. Hyvel never switches to a cloud
-provider automatically. If the microphone supplies a flat signal (at
+provider automatically. When you switch engines, Hyvel discards the
+unfinished recording and cancels outstanding requests. A spoken
+language the new engine doesn't support resets to automatic detection.
+
+If the microphone supplies a flat signal (at
 most 16 counts peak to peak in 16-bit audio), Hyvel keeps the draft and
 skips transcription. You can resume recording. This check can’t tell
 speech from background noise.
