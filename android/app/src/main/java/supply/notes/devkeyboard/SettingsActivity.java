@@ -456,6 +456,7 @@ public final class SettingsActivity extends Activity {
         var builder = new AlertDialog.Builder(this).setTitle(title).setView(box).setNegativeButton("Cancel", null);
         if (multiple) builder.setPositiveButton("Save", (d, i) -> pick.accept(List.copyOf(checked)));
         AlertDialog dialog = builder.create();
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         Runnable count = () -> {
             if (!multiple) return;
             var save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
