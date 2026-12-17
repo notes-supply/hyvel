@@ -46,6 +46,7 @@ final class Dictation {
     /** Read from disk, waiting for a field to be restored into. */
     private VoiceRecoveryFiles.Draft pending;
     private boolean loaded, unreadable;
+    private long recoveryGeneration;
     /** The recording the core asked for (0: none) and its capture once the microphone may open. */
     private long recording;
     private VoiceRecorder.Take take;
@@ -69,6 +70,11 @@ final class Dictation {
      * a safe field opens). Nothing is saved before this finished.
      */
     private void reload() {
+        long generation = ++recoveryGeneration;
+        pending = null;
+        unreadable = false;
+        loaded = !svc.voiceEnabled;
+        if (loaded) return;
         VoiceRecoveryFiles.IO.execute(() -> {
             VoiceRecoveryFiles.Draft draft = null;
             String list = "[]";
@@ -81,7 +87,7 @@ final class Dictation {
             String transcripts = list;
             boolean failed = bad;
             main.post(() -> {
-                if (svc.handle() == 0) return;
+                if (svc.handle() == 0 || generation != recoveryGeneration) return;
                 svc.session("voice_transcripts", "saved", transcripts);
                 loaded = true;
                 unreadable = failed;
@@ -106,8 +112,18 @@ final class Dictation {
         draftId = null;
         saved = "";
         client.cancelAll();
-        loaded = false;
         reload();
+    }
+
+    /** No pending or in-flight journal read may outlive the consent change.
+     * If startup was interrupted, read the retained transcripts after cleanup. */
+    void retireRecovery() {
+        recoveryGeneration++;
+        pending = null;
+        unreadable = false;
+        draftId = null;
+        saved = "";
+        if (!loaded) reload();
     }
 
     // ---- the saved draft -----------------------------------------------------------

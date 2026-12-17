@@ -66,6 +66,23 @@ public class VoiceRecoveryFilesTest {
     }
     interface Throwing { void run() throws Exception; }
 
+    @Test public void engineSwitchRetainsRecentsButVoiceOffDiscardsAllPendingRecovery() throws Exception {
+        for (boolean keepRecent : new boolean[]{true, false}) {
+            VoiceRecoveryFiles first = store();
+            first.start(ID, "review", "", NOW);
+            first.append(ID, samples(VoiceSignal.RATE, 7), VoiceSignal.RATE);
+            first.saveTranscripts("[\"recent\"]");
+            // The settings process may have no live keyboard and no loaded draft.
+            store().discardForChange(keepRecent);
+            VoiceRecoveryFiles reopened = store();
+            assertNull(reopened.load(NOW));
+            assertFalse(audio.exists());
+            assertFalse(metadata.file.exists());
+            assertEquals(keepRecent ? "[\"recent\"]" : "[]", reopened.transcripts());
+            assertEquals(keepRecent, transcripts.file.exists());
+        }
+    }
+
     @Test public void reopenAfterDeathKeepsCompleteSecondsAndDropsATornAppend() throws Exception {
         VoiceRecoveryFiles first = store();
         var draft = first.start(ID, "synthetic snapshot", "{\"field\":\"text\"}", NOW);

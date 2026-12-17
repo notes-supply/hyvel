@@ -49,6 +49,7 @@ public final class KeyboardService extends InputMethodService
     private ConfigStore store;
     private String settingsJson;
     SpeechModel localModel;
+    boolean voiceEnabled;
     private long configVersion = -1;
     private Haptics tactile;
     private String themePref = "auto";
@@ -125,9 +126,19 @@ public final class KeyboardService extends InputMethodService
     // consent change, even if the input view is hidden until after a reply.
     private static WeakReference<KeyboardService> running = new WeakReference<>(null);
 
-    static void voiceSettingsChanged() {
+    static void voiceSettingsChanged(android.content.Context app, boolean keepRecent) {
         KeyboardService service = running.get();
-        if (service != null && service.handle != 0) service.reloadConfig();
+        if (service != null) service.reloadConfig();
+        // Clear recovery even when the IME is stopped. Queue this after the
+        // old session's last checkpoints and before any new recording.
+        VoiceRecoveryFiles.IO.execute(() -> {
+            try { VoiceRecoveryFiles.of(app).discardForChange(keepRecent); }
+            catch (java.io.IOException e) {
+                app.getMainExecutor().execute(() -> android.widget.Toast.makeText(app,
+                        "Could not remove saved dictation data", android.widget.Toast.LENGTH_LONG).show());
+            }
+        });
+        if (service != null) service.dictation.retireRecovery();
     }
 
     @Override
@@ -426,7 +437,8 @@ public final class KeyboardService extends InputMethodService
             JSONObject s = new JSONObject(json);
             swipeTyping = s.optBoolean("swipe", true);
             JSONObject voice = s.optJSONObject("voice");
-            localModel = voice != null && voice.optBoolean("enabled") ? SpeechModel.find(voice.optString("engine")) : null;
+            voiceEnabled = voice != null && voice.optBoolean("enabled");
+            localModel = voiceEnabled ? SpeechModel.find(voice.optString("engine")) : null;
             setThemePref(s.optString("theme", "auto"), s.optJSONObject("theme_custom"));
         } catch (JSONException e) {
             Log.w(TAG, "settings", e);

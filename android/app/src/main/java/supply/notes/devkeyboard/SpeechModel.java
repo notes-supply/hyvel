@@ -78,16 +78,13 @@ record SpeechModel(String id, String label, int size, String digest, String path
         private volatile boolean cancelled;
         volatile String error;
         private Runnable abort;
+        private File partial;
+        private FileOutputStream output;
 
         Download(SpeechModel model) { this.model = model; }
 
         static synchronized boolean start(SpeechModel model, File dir, Source source) {
             if (!model.available() || latest != null && !latest.complete) return false;
-            if (latest == null) {
-                // Recover space after process death. No earlier installer can still own these files.
-                File[] stale = dir.listFiles((d, name) -> name.startsWith("speech-") && name.endsWith(".part"));
-                if (stale != null) for (File f : stale) f.delete();
-            }
             Download job = new Download(model);
             latest = job;
             new Thread(() -> job.fetch(dir, source), "hyvel-model").start();
@@ -100,13 +97,26 @@ record SpeechModel(String id, String label, int size, String digest, String path
             return true;
         }
 
+        // A provider can ignore cancellation or block even in close(). Free
+        // our local file before the next job gets the slot. A late return
+        // from read() can only reach the old, closed stream.
+        private synchronized void discardPartial() {
+            if (output != null) {
+                try { output.close(); } catch (IOException ignored) {}
+                output = null;
+            }
+            if (partial != null) {
+                partial.delete();
+                partial = null;
+            }
+        }
+
         synchronized void cancel() {
             if (complete) return;
             cancelled = true;
             Runnable stop = abort;
             abort = null;
-            // A provider can ignore cancellation or block even in close(). The
-            // next install owns its own temporary file and never waits on it.
+            discardPartial();
             complete = true;
             if (stop != null) new Thread(() -> {
                 try { stop.run(); } catch (RuntimeException ignored) {}
@@ -175,13 +185,17 @@ record SpeechModel(String id, String label, int size, String digest, String path
         }
 
         void install(InputStream in, File dir) throws IOException {
-            if (cancelled) return;
-            File tmp = File.createTempFile("speech-", ".part", dir);
             try {
+                FileOutputStream out;
+                synchronized (this) {
+                    if (cancelled) return;
+                    partial = new File(dir, model.id + ".part");
+                    output = out = new FileOutputStream(partial);
+                }
                 MessageDigest hash = MessageDigest.getInstance("SHA-256");
                 byte[] buf = new byte[65536];
                 int total = 0;
-                try (FileOutputStream out = new FileOutputStream(tmp)) {
+                try (out) {
                     for (int n; !cancelled && (n = in.read(buf)) != -1;) {
                         total += n;
                         if (total > model.size) throw new IOException();
@@ -194,11 +208,13 @@ record SpeechModel(String id, String label, int size, String digest, String path
                 if (total != model.size || !EngineData.hex(hash.digest()).equals(model.digest)) throw new IOException();
                 synchronized (this) {
                     if (cancelled) return;
-                    Files.move(tmp.toPath(), model.file(dir).toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    Files.move(partial.toPath(), model.file(dir).toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    partial = null;
+                    output = null;
                     complete = true;
                 }
             } catch (NoSuchAlgorithmException e) { throw new AssertionError(e); }
-            finally { tmp.delete(); }
+            finally { discardPartial(); }
         }
     }
 

@@ -1047,10 +1047,13 @@ public final class SettingsActivity extends Activity {
             status("Set up the model first");
             return;
         }
+        settings.reloadIfChanged();
+        boolean wasOn = settings.bool("voice.enabled");
+        boolean changed = enabled != wasOn || !engine.equals(settings.get("voice.engine"));
         String err = settings.setVoice(engine, enabled);
         if (err != null) status("Not saved: " + err);
         else {
-            KeyboardService.voiceSettingsChanged();
+            if (changed) KeyboardService.voiceSettingsChanged(getApplicationContext(), wasOn && enabled);
             if (enabled && noMic()) requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
         }
         rebuild();

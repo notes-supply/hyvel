@@ -100,9 +100,14 @@ public class SpeechModelTest {
                         waitFor(released);
                     }
                     return new java.io.InputStream() {
-                        int index;
-                        @Override public int read() throws IOException {
-                            if (index < bytes.length) return bytes[index++];
+                        boolean sent;
+                        @Override public int read() { throw new AssertionError(); }
+                        @Override public int read(byte[] b, int offset, int len) throws IOException {
+                            if (!sent) {
+                                System.arraycopy(bytes, 0, b, offset, bytes.length);
+                                sent = true;
+                                return bytes.length;
+                            }
                             blocked.countDown();
                             waitFor(released);
                             return -1;
@@ -115,9 +120,11 @@ public class SpeechModelTest {
                 }));
                 waitFor(blocked);
                 var previous = SpeechModel.Download.latest;
+                if (!opening) assertEquals(bytes.length, dir.listFiles()[0].length());
                 previous.cancel();
                 assertTrue(previous.complete);
                 waitFor(stop);
+                assertEquals("release partial storage before retry", 0, dir.list().length);
                 // A second attempt can finish before the uncooperative provider returns.
                 CountDownLatch installed = new CountDownLatch(1);
                 assertTrue(SpeechModel.Download.start(model, dir, job -> new ByteArrayInputStream(bytes) {

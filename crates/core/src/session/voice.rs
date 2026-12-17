@@ -1097,6 +1097,9 @@ impl Session {
     /// The saved recent transcripts, before any draft is restored. Unusable
     /// entries are dropped; the list stays bounded.
     pub fn voice_transcripts_restore(&mut self, saved: &str) {
+        if !self.cfg.voice.enabled {
+            return;
+        }
         let Ok(list) = serde_json::from_str::<Vec<Transcript>>(saved) else {
             return;
         };
@@ -1114,7 +1117,7 @@ impl Session {
     /// A saved draft, paused or in review, always needing a deliberate Insert.
     pub fn voice_restore(&mut self, snapshot: &str) -> Vec<Effect> {
         let mut fx = Vec::new();
-        if self.is_private() || self.voice.draft.is_some() {
+        if !self.cfg.voice.enabled || self.is_private() || self.voice.draft.is_some() {
             return fx;
         }
         let Some(r) = Recovery::parse(snapshot) else {

@@ -623,6 +623,23 @@ fn a_cancel_at_any_point_a_private_field_and_withdrawn_consent_never_upload() {
 }
 
 #[test]
+fn disabled_voice_ignores_an_old_recovery_read() {
+    let mut h = voice(false);
+    let t = dictate(&mut h);
+    answer(&mut h.s, t, text("private test phrase"));
+    let snapshot = h.s.voice_snapshot().unwrap();
+    let saved = h.s.voice_transcripts();
+    let mut reopened = voice(false);
+    let cfg = reopened.s.config().clone().with_voice_consent(false);
+    reopened.s.set_config(cfg);
+    reopened.s.voice_transcripts_restore(&saved);
+    no_external_work(&reopened.s.voice_restore(&snapshot));
+    assert!(reopened.s.voice_snapshot().is_none());
+    assert_eq!(reopened.s.voice_transcripts(), "[]");
+    assert!(panel(&mut reopened).recent.is_empty());
+}
+
+#[test]
 fn switching_off_cloud_retires_transcription_and_pending_cleanup() {
     for offline in [false, true] {
         for saved_next in [false, true] {

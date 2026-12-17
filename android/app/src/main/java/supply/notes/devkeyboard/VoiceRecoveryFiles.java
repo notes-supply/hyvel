@@ -308,6 +308,12 @@ final class VoiceRecoveryFiles {
 
     }
 
+    /** Switching preserves recent transcripts. Voice off removes both stores. */
+    synchronized void discardForChange(boolean keepRecent) throws IOException {
+        try { delete(null); }
+        finally { if (!keepRecent) transcripts.delete(); }
+    }
+
     /** Deletes the draft `id` (null: whatever is there, even unreadable). */
     synchronized void delete(String id) throws IOException {
         if (id != null && (draft == null || !draft.id().equals(id))) return;
