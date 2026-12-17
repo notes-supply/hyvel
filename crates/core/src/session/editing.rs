@@ -39,6 +39,13 @@ pub(super) struct History {
     redo: Vec<Txn>,
 }
 
+#[derive(PartialEq, Eq)]
+enum Replay {
+    Undo,
+    Redo,
+    RevertCorrection,
+}
+
 #[derive(Clone, Debug)]
 struct PartialPick {
     code: &'static str,
@@ -1067,7 +1074,7 @@ impl Session {
                 typed.rsplit(' ').next().unwrap_or(&typed),
                 (&t.inserted, &t.restore, t.restore_recorded),
             );
-            self.apply_txn(&mut t, false, fx);
+            self.apply_txn(&mut t, Replay::RevertCorrection, fx);
             self.correction_undone(&typed, &t.restore, t.speed);
             self.edit.rejected.push(typed.to_lowercase());
             // Reverting a correction is session rejection, not a new committed use.
@@ -1348,17 +1355,34 @@ impl Session {
         clippy::expect_used,
         reason = "Undo/redo callers first verify that the transaction belongs to the current editor"
     )]
-    fn apply_txn(&mut self, t: &mut Txn, redo: bool, fx: &mut Vec<Effect>) {
+    fn apply_txn(&mut self, t: &mut Txn, replay: Replay, fx: &mut Vec<Effect>) {
         self.retire_predictions(fx);
         let reading = t
             .partial
             .as_ref()
             .filter(|p| self.conversion_field() && self.lang_mode().layout() == p.code)
             .and_then(|p| {
-                let raw = if redo { &p.raw[p.split..] } else { &p.raw };
+                let raw = if replay == Replay::Redo {
+                    &p.raw[p.split..]
+                } else {
+                    &p.raw
+                };
                 let text = crate::typing::orthography::compose(p.code, raw);
                 t.restore.ends_with(&text).then_some((raw.to_owned(), text))
             });
+        let committed = reading
+            .as_ref()
+            .and_then(|(_, s)| t.restore.strip_suffix(s))
+            .unwrap_or(&t.restore);
+        let source = t.restore_recorded;
+        if replay != Replay::RevertCorrection {
+            t.restore_recorded = self.ds_undo(
+                t.origin,
+                t.word,
+                replay == Replay::Redo,
+                (&t.inserted, committed, source),
+            );
+        }
         let ed = self.editor.as_mut().expect("checked by caller");
         let del = Utf16::of(&t.inserted);
         if del.0 > 0 {
@@ -1367,7 +1391,7 @@ impl Session {
                 resume: false,
             });
         }
-        if let Some((_, text)) = &reading {
+        if reading.is_some() {
             // Guard the entire pick before changing either part. A refused
             // region stops the host from applying the following edits.
             fx.push(Effect::ResumeComposing {
@@ -1375,9 +1399,9 @@ impl Session {
                 end: t.at_end,
                 expect: t.inserted.clone(),
             });
-            if let Some(prefix) = t.restore.strip_suffix(text).filter(|s| !s.is_empty()) {
+            if !committed.is_empty() {
                 fx.push(Effect::CommitText {
-                    text: prefix.to_owned(),
+                    text: committed.to_owned(),
                 });
             }
         } else if del.0 > 0 {
@@ -1400,7 +1424,7 @@ impl Session {
         std::mem::swap(&mut t.inserted, &mut t.restore);
         t.observed = None;
         if let Some((raw, text)) = reading {
-            self.reopen_reading(raw, text, fx);
+            self.reopen_reading(raw, text, source, fx);
         } else {
             self.push_expected();
         }
@@ -1408,7 +1432,13 @@ impl Session {
 
     /// A partial pick changes only a prefix. The remaining reading is
     /// already in the mirror and predates the pick, even on Redo.
-    fn reopen_reading(&mut self, raw: String, text: String, fx: &mut Vec<Effect>) {
+    fn reopen_reading(
+        &mut self,
+        raw: String,
+        text: String,
+        source: Option<crate::dataset::Recorded>,
+        fx: &mut Vec<Effect>,
+    ) {
         let Some(ed) = self.editor.as_mut() else {
             return;
         };
@@ -1420,7 +1450,9 @@ impl Session {
             touches: Vec::new(),
             fast: FastTaps::default(),
         });
-        self.ds_adopt(&text);
+        // No key was appended. Keep this reading staged until it is
+        // committed. Only a recording that saw the keys can name it.
+        self.ds_compose("", &text, None, !self.dataset.still_here(source), None);
         self.push_expected();
         fx.push(Effect::SetComposing { text });
     }
@@ -1445,7 +1477,11 @@ impl Session {
             ed.sel_start = comp.start + Utf16::of(&original);
             ed.sel_end = ed.sel_start;
             let unchanged = original == comp.text;
-            self.ds_undo_composing(&comp.text, &original);
+            if unchanged && comp.raw.is_some() {
+                self.ds_release_reading(&comp.text);
+            } else {
+                self.ds_undo_composing(&comp.text, &original);
+            }
             if unchanged {
                 fx.push(Effect::FinishComposing);
             } else {
@@ -1473,17 +1509,11 @@ impl Session {
             return;
         }
         let mut t = self.edit.undo.pop().unwrap();
-        let named = self.ds_undo(
-            t.origin,
-            t.word,
-            false,
-            (&t.inserted, &t.restore, t.restore_recorded),
-        );
         if let Some(word) = &t.observed {
             self.push_vocab_op(VocabOp::Unobserve { word: word.clone() });
             self.schedule_persist(fx);
         }
-        self.apply_txn(&mut t, false, fx);
+        self.apply_txn(&mut t, Replay::Undo, fx);
         if t.origin == Origin::Correction
             && let Some(typed) = &t.typed
         {
@@ -1491,7 +1521,6 @@ impl Session {
             t.speed = 0.0;
             self.edit.rejected.push(typed.to_lowercase());
         }
-        t.restore_recorded = named;
         self.edit.redo.push(t);
         self.refresh_suggestions(fx);
         self.push_status(fx);
@@ -1510,7 +1539,7 @@ impl Session {
                 .take_if(|c| c.original.as_deref() == Some(c.text.as_str()))
         }) {
             if comp.raw.is_some() {
-                self.ds_undo_composing(&comp.text, &comp.text);
+                self.ds_release_reading(&comp.text);
             }
             fx.push(Effect::FinishComposing);
             self.push_expected();
@@ -1533,14 +1562,7 @@ impl Session {
             return;
         }
         let mut t = self.edit.redo.pop().unwrap();
-        let named = self.ds_undo(
-            t.origin,
-            t.word,
-            true,
-            (&t.inserted, &t.restore, t.restore_recorded),
-        );
-        self.apply_txn(&mut t, true, fx);
-        t.restore_recorded = named;
+        self.apply_txn(&mut t, Replay::Redo, fx);
         self.edit.undo.push(t);
         self.refresh_suggestions(fx);
         self.push_status(fx);
@@ -2114,6 +2136,7 @@ impl Session {
         let typed = comp.text.clone();
         let fresh = comp.original.is_none();
         fx.push(Effect::CommitText { text: text.clone() });
+        let committed = text.len();
         let mut inserted = text;
         let partial = suffix.as_ref().and_then(|(tail, remaining)| {
             inserted.push_str(remaining);
@@ -2131,9 +2154,7 @@ impl Session {
         let (instance, at_end) = (ed.instance, ed.sel_start);
         let word_id = self.dataset.open_word();
         let restore_recorded = self.ds_word_recorded();
-        // A partial pick reopens the suffix below. The recorder needs to
-        // see the complete replacement before it can recognise its own text.
-        self.ds_pick(&typed, &c, index, self.edit.strip, &inserted);
+        self.ds_pick(&typed, &c, index, self.edit.strip, &inserted[..committed]);
         if suffix.is_none() {
             self.push_expected();
         }
@@ -2183,7 +2204,7 @@ impl Session {
         self.edit.pending_suggest = None;
         self.set_candidates(Vec::new(), None, &mut fx);
         if let Some((raw, remaining)) = suffix {
-            self.reopen_reading(raw, remaining, &mut fx);
+            self.reopen_reading(raw, remaining, restore_recorded, &mut fx);
             self.refresh_suggestions(&mut fx);
         }
         if !space.is_empty() {

@@ -413,11 +413,38 @@ fn partial_picks_keep_only_the_recorded_reading_through_undo_and_redo() {
                 e.key_toolbar("redo");
             }
             e.key("enter");
-            let lines = reading(&e.s.take_dataset_records());
+            let records = e.s.take_dataset_records();
+            let lines = reading(&records);
+            let mut hex = crate::dataset::HexExport::new(0);
+            let mut bytes = hex.feed(
+                br#"{"type":"segment","created_wall_ms":1795000000000,"created_elapsed_ms":990000}
+"#,
+            );
+            bytes.extend(hex.feed(&to_jsonl(&records)));
+            bytes.extend(hex.end_segment());
+            bytes.extend(hex.finish(&crate::predict::personal::Personal::new(), "0.7.47-alpha"));
+            let export = String::from_utf8(bytes).unwrap();
+            assert!(
+                export
+                    .lines()
+                    .filter_map(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .any(|v| v["src"] == "conversion"
+                        && v["inserted"] == expected.strip_prefix(pick).unwrap()),
+                "{lang}: {export}"
+            );
             let rows = passages(&lines);
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0]["text"], expected, "{lang} after {cycles} cycles");
             assert_eq!(rows[0]["unknown_edits"], 0);
+            for action in ["undo", "redo"] {
+                let count = lines
+                    .iter()
+                    .filter_map(|line| line["steps"].as_array())
+                    .flatten()
+                    .filter(|s| s["do"] == action)
+                    .count();
+                assert_eq!(count, cycles, "recorded {action} once per press");
+            }
         }
         // A new recording must not name either side of an earlier pick.
         let mut e = super::languages::converting(lang);
@@ -429,6 +456,38 @@ fn partial_picks_keep_only_the_recorded_reading_through_undo_and_redo() {
         e.key("enter");
         let log = String::from_utf8(to_jsonl(&e.s.take_dataset_records())).unwrap();
         assert!(!log.contains(expected) && !log.contains(keys) && !log.contains(pick));
+    }
+}
+
+#[test]
+fn pausing_after_a_partial_conversion_keeps_only_the_committed_prefix() {
+    for (lang, keys, pick, suffix) in [
+        ("ja", "kanjikyo", "漢字", "きょ"),
+        ("zh", "nihao'xi'an", "你好", "xi'an"),
+    ] {
+        for action in ["pick", "redo", "stop"] {
+            let mut e = super::languages::converting(lang);
+            e.s.dataset_configure(Some("conversion".into()));
+            e.type_text(keys);
+            e.pick(pick);
+            if action == "redo" {
+                e.key_toolbar("undo");
+                e.key_toolbar("redo");
+            }
+            if action == "stop" {
+                e.s.dataset_configure(None);
+            } else {
+                e.s.dataset_hold(true, e.t);
+            }
+            let lines = reading(&e.s.take_dataset_records());
+            let rows = passages(&lines);
+            assert_eq!(rows[0]["text"], pick, "{lang} after {action}");
+            if action == "stop" {
+                assert_eq!(rows[0]["unfinished"], suffix);
+            } else {
+                assert!(rows[0]["unfinished"].is_null());
+            }
+        }
     }
 }
 

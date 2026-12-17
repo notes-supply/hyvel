@@ -584,6 +584,18 @@ impl HexExport {
             _ => "key",
         };
         let body = match op {
+            // The converted prefix was inserted by the previous edit.
+            // Replaying the tail belongs to the keyboard.
+            EditOp::Compose {
+                appended: Some(a),
+                composing,
+                ..
+            } if a.is_empty() => {
+                let Some(text) = composing else {
+                    return;
+                };
+                json!({"op":"insert","inserted":text,"src":"conversion"})
+            }
             EditOp::Compose {
                 appended: Some(a),
                 decoded,

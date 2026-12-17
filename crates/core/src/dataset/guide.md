@@ -47,6 +47,7 @@ Each step is one thing that happened, in time order.
   - commit, pick_suggestion, pick_prediction
   - revert_autocorrect, undo, redo
   - resume_word, adopt_app_word, insert
+  - resume_conversion (the keyboard reopens the editable part of a reading after a partial pick, undo or redo)
   - key, delete_selection, editor_command, select_word, editor_action
   - touch (a touch that changed no text: Shift, a layer switch, a cancelled press), miss (touched no key)
   - swipe_path (a finger swiped across the letter keys; `finger.path_keys` lists the keys its path crossed), swipe (the word the swipe decoder chose for that path, typed after the finger lifted, `by: keyboard`; a space it added before the word is also `by: keyboard`)

@@ -733,8 +733,14 @@ impl Reading {
                 composing,
                 ..
             } => {
-                s.act = if swiped { "swipe" } else { "type" };
-                s.ch = Some(appended.clone());
+                if appended.as_deref() == Some("") {
+                    s.act = "resume_conversion";
+                    s.by = "keyboard";
+                    s.text = Some(composing.clone());
+                } else {
+                    s.act = if swiped { "swipe" } else { "type" };
+                    s.ch = Some(appended.clone());
+                }
                 if swiped {
                     s.detail = Some(
                         "the swipe decoder chose this word for the finger's path (the gesture's path_keys); its letters were not tapped one by one"

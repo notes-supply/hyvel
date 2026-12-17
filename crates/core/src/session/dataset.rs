@@ -523,6 +523,12 @@ impl Session {
         self.dataset.close_word();
     }
 
+    /// Releasing the same reading before a guarded replacement finalizes
+    /// its span. The transaction that follows records the user's action.
+    pub(super) fn ds_release_reading(&mut self, text: &str) {
+        self.ds_commit(text, text, text, "", (false, true, true), None, None);
+    }
+
     pub(super) fn ds_pick(
         &mut self,
         typed: &str,
