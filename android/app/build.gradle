@@ -15,8 +15,8 @@ android {
         applicationId 'supply.notes.devkeyboard.dev'
         minSdk 31
         targetSdk 36
-        versionCode 105
-        versionName '0.7.47-alpha'
+        versionCode 106
+        versionName '0.7.48-alpha'
         ndk { abiFilters 'x86_64', 'arm64-v8a' }
     }
 
@@ -33,8 +33,9 @@ android {
 
     buildTypes {
         release {
-            // Development build: optimised native code, readable Java, dev key.
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (hyvelSigning) signingConfig signingConfigs.dev
         }
     }
@@ -59,8 +60,6 @@ android {
         }
     }
 
-    sourceSets.main.assets.srcDir(layout.buildDirectory.dir("generated/whisper/assets"))
-    androidResources { noCompress += ['bin'] }
     packagingOptions {
         jniLibs { useLegacyPackaging false }
     }
@@ -106,12 +105,20 @@ def speech = tasks.register('speechBuild', Exec) {
     outputs.files(nativeAbis.collectMany { abi ->
         ['speech', 'english'].collect { file("src/main/jniLibs/$abi/libhex${it}.so") }
     })
-    outputs.file(layout.buildDirectory.file("generated/whisper/assets/whisper-tiny.bin"))
+}
+
+def whistle = tasks.register('whistleBuild', Exec) {
+    group = 'build'
+    workingDir repoRoot
+    commandLine 'scripts/build-whistle.sh'
+    inputs.files(new File(repoRoot, 'scripts/build-whistle.sh'), file('src/main/cpp/whistle.cpp'))
+    inputs.property('ndkHome', providers.environmentVariable('ANDROID_NDK_HOME').orElse(''))
+    outputs.file(file('src/main/jniLibs/arm64-v8a/libwhistle.so'))
 }
 tasks.configureEach { t ->
     boolean packaging = t.name ==~ /merge\w*(JniLibFolders|Assets)/ && !t.name.contains("Test")
     // Lint reads the staged assets: every lint task, incl. the lint-model
     // writers (generate*LintVitalReportModel), which a clean build runs.
     boolean lint = t.name.toLowerCase().contains('lint') && !t.name.contains('Test')
-    if (packaging || lint) t.dependsOn stageNative, speech
+    if (packaging || lint) t.dependsOn stageNative, speech, whistle
 }

@@ -59,6 +59,36 @@ public class VoiceClientTest {
         return true;
     }
 
+    @Test public void digitalSilenceReachesNeitherAProviderNorAnOfflineModel() {
+        Env env = new Env() {
+            @Override public String url(String settings, boolean cleanup) { throw new AssertionError(); }
+            @Override public String local(VoiceClient.Call call, String engine, String language, short[] audio) {
+                throw new AssertionError("silence reached " + engine);
+            }
+        };
+        VoiceClient client = new VoiceClient(env, Runnable::run);
+        for (String engine : new String[]{"whistle", "tiny", "cloud"}) {
+            short[] pcm = new short[VoiceSignal.RATE];
+            // The API 36 emulator without a host microphone gives -8..7.
+            for (int i = 0; i < pcm.length; i++) pcm[i] = (short) (i % 16 - 8);
+            env.delivered.clear();
+            String settings = LOCAL.replace("tiny", engine);
+            client.send(client.open(1), settings, pcm, null, null);
+            assertTrue(cleared(pcm));
+            client.send(client.open(2), settings, new short[VoiceSignal.RATE], null, null);
+            assertEquals(List.of("1:true:", "2:true:"), env.delivered);
+        }
+
+        // Quiet input after a long pause remains usable.
+        Env quiet = new Env();
+        client = new VoiceClient(quiet, Runnable::run);
+        short[] pcm = new short[VoiceSignal.RATE * 10];
+        for (int i = VoiceSignal.RATE * 9; i < pcm.length; i++)
+            pcm[i] = (short) (32 * Math.sin(2 * Math.PI * 200 * i / VoiceSignal.RATE));
+        client.send(client.open(3), LOCAL, pcm, null, null);
+        assertEquals(List.of("3:true:tiny/auto"), quiet.delivered);
+    }
+
     @Test public void offlineNeverRequestsCloudEvenOnFailureOrCleanup() {
         Env env = new Env() {
             @Override public String url(String settings, boolean cleanup) { throw new AssertionError(); }
@@ -69,11 +99,19 @@ public class VoiceClientTest {
         };
         VoiceClient client = new VoiceClient(env, Runnable::run);
         short[] pcm = audio();
-        client.send(client.open(1), LOCAL, pcm, null, null);
-        assertTrue(cleared(pcm));
-        client.send(client.open(2), LOCAL, audio(), null, null);
-        client.send(client.open(3), LOCAL, null, "original", "{}");
-        assertEquals(List.of("1:true:tiny/auto", "2:false:model unavailable", "3:false:Offline cleanup unavailable"), env.delivered);
+        for (SpeechModel m : SpeechModel.LOCAL) {
+            String local = LOCAL.replace("tiny", m.id());
+            env.delivered.clear();
+            client.send(client.open(1), local, pcm, null, null);
+            assertTrue(cleared(pcm));
+            short[] failed = audio();
+            client.send(client.open(2), local, failed, null, null);
+            assertTrue(cleared(failed));
+            client.send(client.open(3), local, null, "original", "{}");
+            assertEquals(List.of("1:true:" + m.id() + "/auto", "2:false:model unavailable",
+                    "3:false:Offline cleanup unavailable"), env.delivered);
+            pcm = audio();
+        }
         assertEquals(0, env.posts);
     }
 

@@ -1,8 +1,21 @@
 package supply.notes.devkeyboard;
 
-/** The loudness of the latest PCM window, for display only. Never modifies recorded audio. */
+/** Read-only measurements of 16-bit microphone audio. */
 final class VoiceSignal {
     static final int RATE = 16000;
+
+    /** Ignore a flat signal with any DC offset, including the -8..7
+     * dither measured on Android 16 with a muted mic. A quiet phrase
+     * after a long pause still counts. This does not classify speech. */
+    static boolean hasSignal(short[] pcm) {
+        int low = Short.MAX_VALUE, high = Short.MIN_VALUE;
+        for (short sample : pcm) {
+            low = Math.min(low, sample);
+            high = Math.max(high, sample);
+            if (high - low > 16) return true;
+        }
+        return false;
+    }
 
     /** RMS of `count` samples (DC removed) in dBFS, -120 for silence. */
     static float loudness(short[] pcm, int count) {

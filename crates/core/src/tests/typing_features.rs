@@ -352,6 +352,29 @@ fn shortcuts_type_the_operator_as_one_literal_key() {
 }
 
 #[test]
+fn language_hints_are_valid_for_the_selected_speech_model() {
+    let mut c = Config::default();
+    for engine in ["tiny", "whisper", "whistle"] {
+        c.voice.engine = engine.into();
+        let hints = crate::config::Voice::languages_for(engine);
+        assert_eq!(hints.len(), if engine == "whistle" { 8 } else { 101 });
+        for hint in hints {
+            c.voice.languages = (*hint).into();
+            assert!(Config::parse(&c.to_json()).is_ok(), "{engine} {hint}");
+        }
+        let accepted = c.clone().with_voice_consent(true);
+        assert!(crate::voice_api::url(&accepted.voice, false).is_err());
+    }
+    for hint in ["ja", "zh", "ko", "el", "en_sv", "sv", "hu"] {
+        c.voice.engine = "whistle".into();
+        c.voice.languages = hint.into();
+        assert!(c.voice.problem().is_some(), "{hint}");
+        c.voice.engine = "tiny".into();
+        assert!(c.voice.problem().is_none(), "{hint}");
+    }
+}
+
+#[test]
 fn choosing_offline_is_not_cloud_consent_and_drafts_never_change_engine() {
     let mut local = Config::default();
     local.voice.engine = "tiny".into();

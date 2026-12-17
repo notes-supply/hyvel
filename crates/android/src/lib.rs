@@ -789,6 +789,9 @@ enum Query {
         settings: String,
     },
     TypingLanguages,
+    SpeechLanguages {
+        engine: String,
+    },
     WordPacks,
     CustomKeys {
         settings: String,
@@ -906,6 +909,9 @@ impl Query {
             }
             Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
             TypingLanguages => json!({"languages": hyvel_core::typing::profiles::PROFILES}),
+            SpeechLanguages { engine } => {
+                json!({"languages": hyvel_core::config::Voice::languages_for(&engine)})
+            }
             WordPacks => json!({"packs": hyvel_core::packs::PACKS}),
             CustomKeys { settings, layer } => ok_json(
                 "rows",

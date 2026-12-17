@@ -126,7 +126,9 @@ tools.java = "temurin-21.0.12+8.0.LTS"
 run = "cd android && ./gradlew --console=plain :app:assembleRelease"
 
 [tasks.speech]
-run = "scripts/build-speech.sh"
+description = "Prepare the offline dictation libraries without downloading any models"
+tools.java = "temurin-21.0.12+8.0.LTS"
+run = "cd android && ./gradlew --console=plain :app:speechBuild :app:whistleBuild"
 
 [tasks.native]
 description = "Gradle-controlled native staging"

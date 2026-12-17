@@ -225,6 +225,25 @@ impl Default for Voice {
 }
 
 impl Voice {
+    /// Explicit language hints supported by the selected weights. Whisper
+    /// Tiny and Small have the first 99 language tokens in whisper.cpp.
+    pub fn languages_for(engine: &str) -> &'static [&'static str] {
+        if engine == "whistle" {
+            &["auto", "en", "de", "fr", "es", "it", "nl", "pl"]
+        } else {
+            &[
+                "auto", "en_sv", "en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl",
+                "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs",
+                "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy",
+                "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is",
+                "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo",
+                "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht",
+                "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw",
+                "ln", "ha", "ba", "jw", "su",
+            ]
+        }
+    }
+
     /// Why these options cannot be used, or `None`.
     pub fn problem(&self) -> Option<String> {
         let choice = |field: &str, value: &str, options: &[&str]| {
@@ -246,8 +265,8 @@ impl Voice {
             .or_else(|| model("cleanup_model", &self.cleanup_model))
             .or_else(|| choice("mode", &self.mode, &["literal", "clean"]))
             .or_else(|| choice("cleanup_service_tier", &self.cleanup_service_tier, &["auto", "fast"]))
-            .or_else(|| choice("engine", &self.engine, &["cloud", "tiny", "whisper", "parakeet"]))
-            .or_else(|| choice("languages", &self.languages, &["auto", "en", "sv", "en_sv", "de", "fr", "it", "es", "pt", "no", "da", "fi", "nl", "pl", "ja", "zh", "ko", "hi", "ar", "ru", "uk", "tr"]))
+            .or_else(|| choice("engine", &self.engine, &["cloud", "tiny", "whisper", "parakeet", "whistle"]))
+            .or_else(|| choice("languages", &self.languages, Self::languages_for(&self.engine)))
             .or_else(|| {
                 (!valid_multiline(&self.cleanup_prompt, MAX_CLEANUP_PROMPT_CHARS)).then(|| {
                     format!("voice.cleanup_prompt: at most {MAX_CLEANUP_PROMPT_CHARS} characters; no control characters except line breaks and tabs")

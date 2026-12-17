@@ -130,6 +130,11 @@ final class VoiceClient {
         Response r = null;
         try {
             if (call.cancelled()) return;
+            // Some models produce plausible text even on digital silence.
+            if (pcm != null && !VoiceSignal.hasSignal(pcm)) {
+                finish(call, true, "", start, false);
+                return;
+            }
             org.json.JSONObject voice = new org.json.JSONObject(settings).getJSONObject("voice");
             String engine = voice.getString("engine");
             if (!engine.equals("cloud")) {

@@ -121,7 +121,7 @@ Local speech and typing models
   contributors. Android speech engines, word lists for sentence and clause
   starts, and typing packs de, es, fr, it, nb and pt from 6019293e. English
   and the suggestion filter from b174c41f. Typing files are unchanged.
-  Hyvel ships Whisper Tiny. Small and Parakeet are optional downloads.
+  Whisper Tiny, Whisper Small and Parakeet are optional downloads.
   Model data credits, sources and licences from Hex follow.
 
 {read("hex/LICENSE.txt")}
@@ -145,6 +145,14 @@ Local speech and typing models
 {read("hex/cc-by-4.0.txt")}
 
 {read("hex/cc0-1.0.txt")}
+
+Cactus and Whistle
+  Hyvel links the Android arm64 runtime from Cactus 4.2.2, Apache-2.0.
+  https://huggingface.co/Cactus-Compute/cactus/tree/7a7cdaecce37d83bea9060a1b8be81daba02c00c/releases/4.2.2/android-arm64
+  Whistle is an optional Cactus Compute speech model, Apache-2.0.
+  https://huggingface.co/Cactus-Compute/whistle/tree/88cb00eeb8928ddbcd410b491584f938ba030b07
+
+{read("cactus-Apache-2.0.txt")}
 
 {read("hex/rla-LICENSE.md")}
 
@@ -320,7 +328,8 @@ app shows under Settings › About. `tools/licenses/gen.py --check` (part of
 | Simplified Chinese Pinyin | [AOSP PinyinIME data at 49aebad1](https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/jni/data/), [selection and conversion](tools/pinyin/generate.py) | [Apache-2.0](licenses/pinyinime.txt) |
 | Japanese kana and kanji | [Mozc dictionary_oss at a8e9db8d](https://github.com/google/mozc/tree/a8e9db8d507b46a852ae043b49594e2d2b12a259/src/data/dictionary_oss), [selection and conversion](tools/kana/generate.py) | [BSD](licenses/mozc.txt) and [IPAdic and Okinawa notices](licenses/mozc-dictionary.txt) |
 | On-device dictation | [Hex Android JNI](third_party/hex/README.md) at 6019293e, whisper.cpp at d1be6fde, transcribe.cpp at 60bed89d, libc++ | MIT and Apache-2.0 with LLVM exceptions, [notices](licenses/hex) |
-| Speech weights | Whisper Tiny (included) and Small (optional) Q5_1 by OpenAI and Gerganov. Optional NVIDIA Parakeet TDT-CTC 110M Q8_0 | [MIT](licenses/hex/whisper-model.txt), [CC BY 4.0](licenses/hex/parakeet-model.txt) |
+| Cactus | [Android arm64 runtime 4.2.2](https://huggingface.co/Cactus-Compute/cactus/tree/7a7cdaecce37d83bea9060a1b8be81daba02c00c/releases/4.2.2/android-arm64) and optional [Whistle](https://huggingface.co/Cactus-Compute/whistle/tree/88cb00eeb8928ddbcd410b491584f938ba030b07) model | [Apache 2.0](licenses/cactus-Apache-2.0.txt) |
+| Speech weights | Optional Whisper Tiny and Small Q5_1 by OpenAI and Gerganov. Optional NVIDIA Parakeet TDT-CTC 110M Q8_0 | [MIT](licenses/hex/whisper-model.txt), [CC BY 4.0](licenses/hex/parakeet-model.txt) |
 | German, Spanish, French, Italian, Norwegian Bokmål and Portuguese packs and common starter words | [Hex at 6019293e](https://github.com/anomalyco/hex/tree/6019293ef704560bc7084c242cd75e63eba5f10b/android/app/src/main/assets/typing). [Data sources and changes](licenses/hex/model-credits.txt) | MIT, CC BY 3.0, CC BY 4.0, CC0. Spanish spellings filtered with [RLA-ES](licenses/hex/rla-LICENSE.md) under [MPL 1.1](licenses/hex/mpl-1.1.txt) |
 | English typing model and sidecars: `assets/typing/en.hextm`, `en.valid`, `en.capitals`, `en.spellings` | Copied unchanged from hex at `b174c41f` (SHA-256 in `assets/typing/SHA256SUMS`). hex's data: Google Books Ngram v3 counts 1980–2019; SCOWL 2020.12.07 (sizes through 70); Leipzig Corpora Collection English news 2023–2025 | hex: MIT. Ngram: CC BY 3.0. SCOWL: permissive notice ([`licenses/hex/scowl.txt`](licenses/hex/scowl.txt)). Leipzig: CC BY 4.0 |
 | Suggestion filter `assets/typing/never-suggest.tsv` | hex at `b174c41f`, curated by hex from LDNOOBW `5faf2ba4` | hex: MIT; LDNOOBW: CC BY 4.0 |

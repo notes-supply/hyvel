@@ -18,18 +18,3 @@ for abi in arm64-v8a x86_64; do
             -o "android/app/src/main/jniLibs/$abi/$lib" "$build/$lib"
     done
 done
-
-# Same pinned, offline starter model as Hex. Keep it out of Git.
-dir=android/app/build/generated/whisper/assets
-mkdir -p "$dir"
-file="$dir/whisper-tiny.bin"
-hash=818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7
-verify() { printf '%s  %s\n' "$hash" "$1" | sha256sum --status -c -; }
-if [[ ! -f $file ]] || ! verify "$file"; then
-    tmp=$(mktemp "$dir/.tiny.XXXXXXXX")
-    trap 'rm -f -- "$tmp"' EXIT
-    curl -fsSL --proto '=https' --retry 2 --connect-timeout 20 --max-time 180 \
-        https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin -o "$tmp"
-    verify "$tmp" || { echo "Whisper Tiny checksum mismatch" >&2; exit 1; }
-    mv "$tmp" "$file"
-fi

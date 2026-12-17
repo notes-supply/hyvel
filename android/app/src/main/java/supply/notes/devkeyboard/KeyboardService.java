@@ -47,6 +47,7 @@ public final class KeyboardService extends InputMethodService
     private long handle;
     private ConfigStore store;
     private String settingsJson;
+    SpeechModel localModel;
     private long configVersion = -1;
     private Haptics tactile;
     private String themePref = "auto";
@@ -414,6 +415,8 @@ public final class KeyboardService extends InputMethodService
         try {
             JSONObject s = new JSONObject(json);
             swipeTyping = s.optBoolean("swipe", true);
+            JSONObject voice = s.optJSONObject("voice");
+            localModel = voice != null && voice.optBoolean("enabled") ? SpeechModel.find(voice.optString("engine")) : null;
             setThemePref(s.optString("theme", "auto"), s.optJSONObject("theme_custom"));
         } catch (JSONException e) {
             Log.w(TAG, "settings", e);

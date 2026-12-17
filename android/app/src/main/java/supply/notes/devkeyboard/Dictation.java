@@ -173,7 +173,14 @@ final class Dictation {
      */
     boolean mayStart() {
         boolean idle = svc.lastStatus == null || svc.lastStatus.optString("voice", "idle").equals("idle");
-        if (!idle || loaded && !unreadable) return true;
+        if (!idle) return true;
+        if (loaded && !unreadable) {
+            SpeechModel model = svc.localModel;
+            if (model == null || model.available() && model.ready(svc.getNoBackupFilesDir())) return true;
+            svc.notice(model.available() ? "Set up " + model.label() + " in Dictation" : "Choose another model for this device");
+            svc.openSettings("voice");
+            return false;
+        }
         if (!loaded) svc.notice("Loading unfinished dictation; try again in a moment");
         else if (svc.panels != null) svc.panels.showUnreadable();
         return false;
@@ -347,7 +354,7 @@ final class Dictation {
     /** Native bodies and parsing, the Keystore's key, and the result back on the main thread. */
     private final class Natives implements VoiceClient.Env {
         @Override public String local(VoiceClient.Call call, String engine, String language, short[] audio) {
-            return SpeechModel.transcribe(call, svc.getAssets(), svc.getNoBackupFilesDir(), engine, language, audio);
+            return SpeechModel.transcribe(svc.getApplicationContext(), call, engine, language, audio);
         }
 
         @Override public String url(String settings, boolean cleanup) {

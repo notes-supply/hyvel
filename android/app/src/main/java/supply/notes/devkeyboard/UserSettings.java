@@ -118,7 +118,10 @@ final class UserSettings {
         reloadIfChanged();
         try {
             JSONObject next = new JSONObject(values.toString());
-            next.getJSONObject("voice").put("engine", engine).put("enabled", false).put("consent_version", 0);
+            JSONObject voice = next.getJSONObject("voice").put("engine", engine).put("enabled", false).put("consent_version", 0);
+            if ("whistle".equals(engine) && !SpeechLanguages.supports(engine, voice.optString("languages"))) {
+                voice.put("languages", "auto");
+            }
             JSONObject r = NativeCore.ask("voice_consent", "settings", next.toString(), "accepted", accepted);
             return r.getBoolean("ok") ? store(r.getString("settings")) : r.optString("error");
         } catch (JSONException e) {

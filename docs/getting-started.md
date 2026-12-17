@@ -32,10 +32,11 @@ The project lockfile leaves your global Mise tools unchanged.
 
 The first APK build needs `curl`, `patch` and network access.
 `scripts/build-speech.sh` uses [Hex's CMake project](../third_party/hex/README.md)
-to build the speech libraries for arm64 and x86-64. It downloads Whisper
-Tiny from Hugging Face. The build checks the SHA-256 digests of the native
-archives and the model. Run `mise run speech` to prepare just the libraries
-and model. JVM tests need neither CMake nor speech models.
+to build the speech libraries for arm64 and x86-64. `scripts/build-whistle.sh`
+downloads the pinned Cactus header and arm64 runtime from Hugging Face.
+Both builds check the SHA-256 digests of the native dependencies. Run
+`mise run speech` to prepare just the libraries. No build needs speech
+weights. JVM tests need neither CMake nor the Cactus runtime.
 
 ## Choose the check
 

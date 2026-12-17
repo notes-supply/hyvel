@@ -55,10 +55,11 @@ Typing, suggestions, swipe decoding and link cleanup work offline. Hyvel
 creates sharing.sh links on your phone. Opening or previewing one
 contacts sharing.sh.
 
-[Dictation](docs/dictation.md) is off by default. Whisper Tiny comes with
-Hyvel. You can download Whisper Small or English-only Parakeet from
-Hugging Face. All three keep audio on your phone, even if transcription
-fails.
+[Dictation](docs/dictation.md) is off by default. Choose Whisper Tiny,
+Whisper Small, English-only Parakeet or, on arm64 phones, Whistle. Import
+a model file or download one from Hugging Face. All four keep audio on
+your phone, even if transcription fails. If you used the bundled Tiny
+model, you can import it from an older Hyvel APK.
 
 Cloud dictation requires separate consent and an API key. Your provider
 receives the recording. **Clean up** sends a second request with the

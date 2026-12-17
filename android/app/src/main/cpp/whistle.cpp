@@ -1,0 +1,38 @@
+#include <jni.h>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <vector>
+#include "cactus.h"
+
+// One request per isolated process. Both buffers are read-only mappings.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_supply_notes_devkeyboard_Whistle_decode(JNIEnv* env, jclass, jobject model, jobject audio, jstring language) {
+    auto weights = static_cast<const unsigned char*>(env->GetDirectBufferAddress(model));
+    auto pcm = static_cast<const int16_t*>(env->GetDirectBufferAddress(audio));
+    auto size = env->GetDirectBufferCapacity(model);
+    auto bytes = env->GetDirectBufferCapacity(audio);
+    if (!weights || size <= 0 || !pcm || bytes <= 0 || bytes % 2 || bytes > 2 * 16000 * 120) return nullptr;
+
+    try {
+        cactus_set_threads(4);
+        if (cactus_load(weights, size) < 0) return nullptr;
+        std::vector<float> samples(bytes / 2);
+        for (size_t i = 0; i < samples.size(); ++i) samples[i] = pcm[i] / 32768.0f;
+
+        // Upstream reserves 4096 bytes per second for the JSON response.
+        std::vector<char> json(4096 * 120);
+        auto release = [&](const char* s) { env->ReleaseStringUTFChars(language, s); };
+        std::unique_ptr<const char, decltype(release)> hint(
+                language ? env->GetStringUTFChars(language, nullptr) : nullptr, release);
+        if (language && !hint) return nullptr;
+        int status = cactus_transcribe(samples.data(), samples.size(), hint.get(), nullptr, 0, json.data(), json.size());
+        auto len = strnlen(json.data(), json.size());
+        if (status < 0 || len == json.size()) return nullptr;
+        jbyteArray result = env->NewByteArray(len);
+        if (result) env->SetByteArrayRegion(result, 0, len, reinterpret_cast<const jbyte*>(json.data()));
+        return result;
+    } catch (...) {
+        return nullptr;
+    }
+}

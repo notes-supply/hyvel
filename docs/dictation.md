@@ -1,24 +1,38 @@
 # Dictation
 
-Voice input is off by default. In **Dictation**, choose a model under
-**Transcription**. Turn on **Voice input** and allow microphone access.
+Voice input is off by default. In **Dictation → Transcription**, tap a
+model, then choose **Download** or **From file**. Once it’s ready, tap
+the model, choose **Turn on** and allow microphone access. If voice
+input is already on, choose **Use model** to switch.
 
-| Model | Languages | Setup |
+| Model file | Languages | Storage |
 |---|---|---|
-| Whisper Tiny | Multilingual | Included |
-| Whisper Small | Multilingual | 190 MB download |
-| Parakeet TDT-CTC 110M | English | 135 MB download |
-| Cloud provider | Depends on the provider | Confirm audio sharing and save an API key for your provider. |
+| [Whistle](https://huggingface.co/Cactus-Compute/whistle/resolve/88cb00eeb8928ddbcd410b491584f938ba030b07/whistle.cact) | English, German, French, Spanish, Italian, Dutch and Polish. Requires arm64. | 16.9 MB |
+| [Whisper Tiny](https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin) | 99 languages | 32.2 MB |
+| [Parakeet TDT-CTC 110M](https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q8_0.gguf) | English | 135.4 MB |
+| [Whisper Small](https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin) | 99 languages | 190.1 MB |
 
-The three local models work in airplane mode. If transcription fails,
-the recording stays on your phone. If Whisper misses words in a short
-recording, try setting **Spoken language** manually.
+**Upgrading from bundled Whisper Tiny?** The smaller APK leaves out
+speech weights. Install Tiny once to keep using it. To do that offline,
+choose **Whisper Tiny → From file** and select an older Hyvel APK that
+includes Tiny, such as 0.7.46-alpha. Hyvel reads only the model into its
+private storage. It never installs or runs the older app.
 
-Hyvel downloads models from Hugging Face on request. It checks the size
-and SHA-256 digest before installing each file with an atomic rename.
-Android excludes the files from backups. Select the model again after
-downloading it. To remove it, switch to Whisper Tiny, tap the downloaded
-model under **On this phone** and choose **Remove download**.
+All four models work in airplane mode after setup. If detection misses
+words in a short recording, try setting **Spoken language** manually.
+For Whistle, Hyvel sends audio and the model to an isolated local
+process. The process ends after transcription or cancellation. A local
+failure keeps your draft on the phone. Hyvel never switches to a cloud
+provider automatically. If the microphone supplies a flat signal (at
+most 16 counts peak to peak in 16-bit audio), Hyvel keeps the draft and
+skips transcription. You can resume recording. This check can’t tell
+speech from background noise.
+
+Downloads contact Hugging Face when you request them. For an offline
+install, transfer the exact file linked above. Both paths verify its size
+and SHA-256 digest before installing it with an atomic rename. Android
+excludes these files from backups. To free space, tap an installed model
+and choose **Remove**. Switch away from the active model first.
 
 Switching engines discards the draft. Turning off voice input deletes
 the draft and recent dictations but keeps downloaded models.
@@ -208,9 +222,10 @@ window, microphone policy, Keystore, provider responses or drawing.
 
 ## Phone checklist
 
-1. Select Whisper Tiny and enable airplane mode. Record a sentence, pause,
+1. Install and select Whisper Tiny, then enable airplane mode. Record a sentence, pause,
    resume and stop. Check that the transcript appears once at the cursor.
-   Repeat with each downloaded model. Use English for Parakeet.
+   Repeat with each installed model. Use English for Parakeet. On arm64,
+   try Whistle with automatic detection and a specific language.
 2. Change the theme. Check the dot colours while recording, transcribing
    and reporting an error. Check that the dots follow your voice.
 3. Type while recording. Stop and check that the transcript follows the
