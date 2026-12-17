@@ -1108,6 +1108,41 @@ fn android_dictionary_retry_keeps_a_paused_swipe_out_of_the_resumed_log() {
 }
 
 #[test]
+fn a_contextual_revision_cannot_restate_a_paused_swipe() {
+    for (held, undo) in [(true, false), (true, true), (false, true), (false, false)] {
+        let mut s = S::with(Config::parse(r#"{"language":"en"}"#).unwrap());
+        s.h.s.dataset_configure(Some("swipe".into()));
+        if held {
+            s.h.s.dataset_hold(true, s.t);
+        }
+        let request = s.unanswered("its");
+        if held {
+            s.h.s.dataset_hold(false, s.t + 1);
+        }
+        let fx = s.h.s.swipe_result(request, vec!["its".to_owned()]);
+        s.host(fx);
+        for key in ["space", "f", "i", "n", "e", "space"] {
+            s.key(key);
+        }
+        assert_eq!(s.text(), "it's fine ");
+        if undo {
+            let fx = s.h.s.toolbar_action("undo", s.t + 2);
+            s.host(fx);
+            assert_eq!(s.text(), "its fine ");
+            let fx = s.h.s.toolbar_action("redo", s.t + 3);
+            s.host(fx);
+            assert_eq!(s.text(), "it's fine ");
+        } else {
+            s.backspace();
+            assert_eq!(s.text(), "its fine ");
+        }
+        let log = serde_json::to_string(&s.h.s.take_dataset_records()).unwrap();
+        assert_eq!(log.contains("it's fine"), !held);
+        assert_eq!(log.contains("its fine"), !held);
+    }
+}
+
+#[test]
 fn the_globe_retires_a_released_swipe_before_its_answer() {
     for second in ["ko", "sv"] {
         let cfg = Config::parse(&format!(r#"{{"primary":"en","secondary":"{second}"}}"#)).unwrap();

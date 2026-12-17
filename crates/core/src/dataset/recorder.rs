@@ -965,7 +965,22 @@ impl Recorder {
         })
     }
 
-    /// The open word's text came from the editor: not recorded.
+    /// A revision rewrites the previous word and this one in a single
+    /// transaction. If part of it is private, neither the commit nor any
+    /// reversal may restate the combined text.
+    pub fn revising(&mut self, prefix: &str) {
+        if !self.own_suffix(prefix)
+            && let Some(a) = self.a.as_mut().filter(|a| a.allowed)
+        {
+            if let Some(word) = &mut a.word {
+                word.adopted = true;
+            } else {
+                a.open_word(true);
+            }
+        }
+    }
+
+    /// The open word includes text that was not recorded.
     pub fn word_redacted(&self) -> bool {
         self.a
             .as_ref()

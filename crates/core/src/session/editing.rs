@@ -895,6 +895,9 @@ impl Session {
         } else {
             Origin::Typing
         };
+        if let Some(previous) = &prefix {
+            self.dataset.revising(previous);
+        }
         let word_id = self.dataset.open_word();
         let restore_recorded = self.ds_word_recorded();
         self.ds_commit(
