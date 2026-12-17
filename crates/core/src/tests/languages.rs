@@ -309,6 +309,7 @@ fn japanese_prefix_keeps_the_raw_keys_of_the_remaining_syllables() {
         ("kyo", "きょ", "ky"),
         ("'kyo", "'きょ", "'ky"),
         ("ko-hi-", "こーひー", "こーひ"),
+        ("-", "ー", ""),
         ("kan'i", "かんい", "かん"),
         ("nyu", "にゅ", "ny"),
     ] {
@@ -326,9 +327,14 @@ fn japanese_prefix_keeps_the_raw_keys_of_the_remaining_syllables() {
             edits(&e.pick("漢字")),
             [commit("漢字"), Effect::SetComposing { text: kana.into() }]
         );
-        assert!(e.key("backspace").contains(&Effect::SetComposing {
-            text: after_delete.into()
-        }));
+        let after = if after_delete.is_empty() {
+            commit("")
+        } else {
+            Effect::SetComposing {
+                text: after_delete.into(),
+            }
+        };
+        assert!(e.key("backspace").contains(&after));
     }
 }
 

@@ -218,3 +218,21 @@ fn latin_names_stay_literal_and_symbol_pages_return_to_the_same_keyboard() {
     open(&mut e.s, TEXT, "");
     assert_eq!(snapshot(&e.s).layer, "kana");
 }
+
+#[test]
+fn rollover_cannot_type_a_hidden_key_during_an_abc_switch() {
+    let mut e = keyboard();
+    for (toggle, other, next) in [("ABC", "か", "abc"), ("かな", "u", "kana")] {
+        let (x, y) = centre(&e.s, toggle);
+        let (a, b) = centre(&e.s, other);
+        let g = e.s.bounds_generation();
+        e.s.pointer_down(1, x, y, g, e.t);
+        let fx = e.s.pointer_down(2, a, b, g, e.t + 20);
+        assert!(edits(&fx).is_empty() && timers(&fx).next().is_none());
+        assert_eq!(snapshot(&e.s).layer, next);
+        assert!(edits(&e.s.pointer_up(1, x, y, e.t + 30)).is_empty());
+        assert!(edits(&e.s.pointer_up(2, a, b, e.t + 40)).is_empty());
+        e.t += 60;
+    }
+    assert_eq!(edits(&e.key("か")), [composing("か")]);
+}

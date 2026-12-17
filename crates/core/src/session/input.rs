@@ -204,6 +204,13 @@ impl Session {
                 _ => {}
             }
         }
+        // Resolving a held ABC or かな may have replaced the keys the
+        // second finger saw. Do not hit-test that press on the new layout.
+        if bounds_gen != self.bounds_gen {
+            self.stats.dropped_touches += 1;
+            self.ds_touch_rejected(id, x, y, Outcome::StaleGeometry);
+            return fx;
+        }
         let Some(g) = self.key_at(x, y).cloned() else {
             self.stats.dropped_touches += 1;
             self.ds_touch_rejected(id, x, y, Outcome::NoKey);

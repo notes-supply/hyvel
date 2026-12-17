@@ -8,7 +8,14 @@ pub fn hiragana(raw: &str) -> String {
 /// the original keys. Record only the syllable boundaries the renderer used.
 pub fn boundaries(raw: &str) -> Vec<usize> {
     let mut breaks = Vec::new();
-    render(raw, |byte, _| breaks.push(byte));
+    let kana = render(raw, |byte, _| breaks.push(byte));
+    // Direct kana can spell きょ in separate gestures. A modifier creates
+    // the small kana, which should stay with its preceding syllable.
+    if raw.contains('゛') {
+        breaks.retain(|&byte| {
+            !kana[byte..].starts_with(['ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'ゃ', 'ゅ', 'ょ', 'ゎ'])
+        });
+    }
     breaks
 }
 

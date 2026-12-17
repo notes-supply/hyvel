@@ -74,6 +74,22 @@ public class KeyboardDrawTest {
         return v;
     }
 
+    @Test
+    public void onlyMenusExposeCellsToAccessibility() throws Exception {
+        KeyboardView v = view(Theme.preset("dark", true));
+        JSONObject s = new JSONObject(snapshot());
+        JSONObject menu = new JSONObject().put("id", 1).put("key", 12).put("accessible", false)
+                .put("selected", 0).put("cells", new JSONArray().put(key(0, 3, 5, 40, 40, "あ", null, 0)));
+        v.show(s.put("popup", menu.put("preview", true)).toString(), new int[] {12});
+        assertEquals(0, v.menuCellCount());
+        menu.remove("preview");
+        menu.put("accessible", true);
+        v.show(s.toString(), new int[0]);
+        assertEquals(1, v.menuCellCount());
+        v.show(snapshot(), new int[0]);
+        assertEquals(0, v.menuCellCount());
+    }
+
     /** Allocated bytes and µs per frame over `frames` frames, after warming up. */
     static double[] measure(KeyboardView v, int frames) throws ReflectiveOperationException {
         Canvas canvas = new Canvas();
