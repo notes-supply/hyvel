@@ -264,7 +264,7 @@ fn automatic_french_keeps_its_own_model_spelling() {
     );
 }
 
-fn converting(code: &str) -> E {
+pub(super) fn converting(code: &str) -> E {
     use std::sync::{Arc, LazyLock};
     static BOTH: LazyLock<Arc<crate::typing::Languages>> = LazyLock::new(|| {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

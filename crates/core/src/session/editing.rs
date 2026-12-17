@@ -1499,19 +1499,19 @@ impl Session {
 
     #[expect(
         clippy::unwrap_used,
-        reason = "Composition and nonempty redo stack are checked before the corresponding mutations"
+        reason = "The nonempty redo stack is checked before applicability"
     )]
     pub(super) fn redo(&mut self, fx: &mut Vec<Effect>) {
         // Undo may have reopened the restored editor word for suggestions.
         // That unchanged region is not an intervening edit; release it before
         // checking the original redo transaction. A modified word still blocks.
-        if self
-            .editor
-            .as_ref()
-            .and_then(|e| e.composing.as_ref())
-            .is_some_and(|c| c.original.as_deref() == Some(c.text.as_str()))
-        {
-            self.editor.as_mut().unwrap().composing = None;
+        if let Some(comp) = self.editor.as_mut().and_then(|e| {
+            e.composing
+                .take_if(|c| c.original.as_deref() == Some(c.text.as_str()))
+        }) {
+            if comp.raw.is_some() {
+                self.ds_undo_composing(&comp.text, &comp.text);
+            }
             fx.push(Effect::FinishComposing);
             self.push_expected();
             self.edit.invalidate_prediction();
@@ -2114,7 +2114,6 @@ impl Session {
         let typed = comp.text.clone();
         let fresh = comp.original.is_none();
         fx.push(Effect::CommitText { text: text.clone() });
-        let committed_len = text.len();
         let mut inserted = text;
         let partial = suffix.as_ref().and_then(|(tail, remaining)| {
             inserted.push_str(remaining);
@@ -2132,13 +2131,9 @@ impl Session {
         let (instance, at_end) = (ed.instance, ed.sel_start);
         let word_id = self.dataset.open_word();
         let restore_recorded = self.ds_word_recorded();
-        self.ds_pick(
-            &typed,
-            &c,
-            index,
-            self.edit.strip,
-            &inserted[..committed_len],
-        );
+        // A partial pick reopens the suffix below. The recorder needs to
+        // see the complete replacement before it can recognise its own text.
+        self.ds_pick(&typed, &c, index, self.edit.strip, &inserted);
         if suffix.is_none() {
             self.push_expected();
         }

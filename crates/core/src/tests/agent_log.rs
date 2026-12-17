@@ -397,6 +397,41 @@ pub(crate) fn demo_session() -> Vec<Envelope> {
     d.out
 }
 
+#[test]
+fn partial_picks_keep_only_the_recorded_reading_through_undo_and_redo() {
+    for (lang, keys, pick, expected) in [
+        ("ja", "kanjikyo", "漢字", "漢字きょ"),
+        ("zh", "nihao'xi'an", "你好", "你好xi'an"),
+    ] {
+        for cycles in [0, 2] {
+            let mut e = super::languages::converting(lang);
+            e.s.dataset_configure(Some("conversion".into()));
+            e.type_text(keys);
+            e.pick(pick);
+            for _ in 0..cycles {
+                e.key_toolbar("undo");
+                e.key_toolbar("redo");
+            }
+            e.key("enter");
+            let lines = reading(&e.s.take_dataset_records());
+            let rows = passages(&lines);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["text"], expected, "{lang} after {cycles} cycles");
+            assert_eq!(rows[0]["unknown_edits"], 0);
+        }
+        // A new recording must not name either side of an earlier pick.
+        let mut e = super::languages::converting(lang);
+        e.type_text(keys);
+        e.pick(pick);
+        e.s.dataset_configure(Some("later".into()));
+        e.key_toolbar("undo");
+        e.key_toolbar("redo");
+        e.key("enter");
+        let log = String::from_utf8(to_jsonl(&e.s.take_dataset_records())).unwrap();
+        assert!(!log.contains(expected) && !log.contains(keys) && !log.contains(pick));
+    }
+}
+
 fn reading(records: &[Envelope]) -> Vec<serde_json::Value> {
     let mut r = Reading::new();
     r.feed(br#"{"type":"segment","created_wall_ms":1795000000000,"created_elapsed_ms":990000}"#);
