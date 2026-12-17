@@ -44,7 +44,7 @@ public class EngineDataTest {
         File dir = EngineData.install(source(a), root, "SHA256SUMS");
         assertArrayEquals(model, Files.readAllBytes(new File(dir, "en.hextm").toPath()));
         assertFalse("older version removed", old.exists());
-        // Installed: a second start reads nothing but the sums.
+        // A healthy cache needs only the manifest from the APK.
         a.remove("en.hextm");
         assertEquals(dir, EngineData.install(source(a), root, "SHA256SUMS"));
 
@@ -54,6 +54,32 @@ public class EngineDataTest {
         assertThrows(java.io.IOException.class, () -> EngineData.install(source(a), other, "SHA256SUMS"));
         String[] left = other.list();
         assertEquals(0, left == null ? 0 : left.length);
+    }
+
+    @Test
+    public void aDamagedCachedModelIsRepairedFromTheApkBeforeLoadingThePair() throws Exception {
+        File root = Files.createTempDirectory("repair").toFile();
+        byte[] model = "HXTM".getBytes(StandardCharsets.UTF_8);
+        byte[] kana = "日本語".getBytes(StandardCharsets.UTF_8);
+        Map<String, byte[]> files = new HashMap<>();
+        files.put("en.hextm", model);
+        files.put("ja.kana", kana);
+        files.put("SHA256SUMS", (sha(model) + "  en.hextm\n" + sha(kana) + "  ja.kana\n")
+                .getBytes(StandardCharsets.UTF_8));
+        File dir = EngineData.install(source(files), root, "SHA256SUMS", "en", "ja");
+        var english = new File(dir, "en.hextm").toPath();
+        var japanese = new File(dir, "ja.kana").toPath();
+        Files.write(english, new byte[model.length]);
+        EngineData.install(source(files), root, "SHA256SUMS", "en", "ja");
+        assertArrayEquals(model, Files.readAllBytes(english));
+        Files.delete(japanese);
+        EngineData.install(source(files), root, "SHA256SUMS", "en", "ja");
+        assertArrayEquals(kana, Files.readAllBytes(japanese));
+        Files.write(english, new byte[0]);
+        files.put("en.hextm", new byte[model.length]);
+        assertThrows(java.io.IOException.class,
+                () -> EngineData.install(source(files), root, "SHA256SUMS", "en", "ja"));
+        assertFalse(dir.exists());
     }
 
     @Test
@@ -68,16 +94,16 @@ public class EngineDataTest {
         }
         files.put("SHA256SUMS", manifest.toString().getBytes(StandardCharsets.UTF_8));
         File dir = EngineData.install(source(files), root, "SHA256SUMS", "en", "fr");
-        assertEquals(6, dir.list().length); // five assets and the completion marker
+        assertEquals(5, dir.list().length);
         files.remove("en.hextm");
         assertEquals(dir, EngineData.install(source(files), root, "SHA256SUMS", "fr", "en"));
         File other = EngineData.install(source(files), root, "SHA256SUMS", "fr", "ko");
         assertFalse(dir.exists());
-        assertEquals(3, other.list().length);
+        assertEquals(2, other.list().length);
         assertThrows(java.io.IOException.class, () -> EngineData.install(source(files), root, "SHA256SUMS", "sv"));
         assertArrayEquals(files.get("fr.hextm"), Files.readAllBytes(new File(other, "fr.hextm").toPath()));
         File both = EngineData.install(source(files), root, "SHA256SUMS", "ja", "zh");
-        assertEquals(4, both.list().length);
+        assertEquals(3, both.list().length);
         assertArrayEquals(files.get("ja.kana"), Files.readAllBytes(new File(both, "ja.kana").toPath()));
         assertArrayEquals(files.get("zh.pinyin"), Files.readAllBytes(new File(both, "zh.pinyin").toPath()));
     }

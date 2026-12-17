@@ -4,10 +4,10 @@ import android.content.Context;
 import android.util.Log;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -75,10 +75,10 @@ final class EngineData {
         }
         StringBuilder selectedManifest = new StringBuilder();
         for (Entry e : entries) selectedManifest.append(e.sha256).append("  ").append(e.path).append('\n');
-        String version = sha256(selectedManifest.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+        byte[] manifestBytes = selectedManifest.toString().getBytes(StandardCharsets.UTF_8);
+        String version = hex(sha256().digest(manifestBytes)).substring(0, 16);
         File dir = new File(root, version);
-        File done = new File(dir, ".complete");
-        if (!done.exists()) unpack(src, entries, dir, done);
+        ensureVerified(src, entries, dir);
         File[] all = root.listFiles();
         if (all != null) {
             for (File f : all) if (!f.getName().equals(version)) deleteTree(f);
@@ -101,52 +101,62 @@ final class EngineData {
         return out;
     }
 
-    /** Copy into a temporary directory, verify every file, then rename. */
-    private static void unpack(Source src, List<Entry> entries, File dir, File done) throws IOException {
+    /** A completion marker can survive an interrupted write. Check the bytes before reuse. */
+    private static void ensureVerified(Source src, List<Entry> entries, File dir) throws IOException {
+        if (dir.isDirectory()) {
+            try {
+                verify(p -> new FileInputStream(new File(dir, p)), entries, null);
+                return;
+            } catch (IOException damaged) {
+                // Rebuild once from the APK on this same I/O worker.
+            }
+        }
         File tmp = new File(dir.getParentFile(), dir.getName() + ".tmp");
         deleteTree(tmp);
         deleteTree(dir);
         try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] buf = new byte[1 << 16];
-            for (Entry e : entries) {
-                File out = new File(tmp, e.path);
-                if (!out.getParentFile().mkdirs() && !out.getParentFile().isDirectory()) {
-                    throw new IOException("cannot create " + out.getParent());
-                }
-                md.reset();
-                try (InputStream in = src.open(e.path);
-                     OutputStream o = new FileOutputStream(out)) {
-                    int r;
-                    while ((r = in.read(buf)) > 0) {
-                        o.write(buf, 0, r);
-                        md.update(buf, 0, r);
-                    }
-                }
-                if (!hex(md.digest()).equals(e.sha256)) {
-                    throw new IOException("verification failed: " + e.path);
-                }
-            }
+            verify(src, entries, tmp);
             if (!tmp.renameTo(dir)) throw new IOException("rename failed");
-            if (!done.createNewFile() && !done.exists()) throw new IOException("marker");
-        } catch (IOException | java.security.NoSuchAlgorithmException e) {
+        } finally {
             deleteTree(tmp);
-            deleteTree(dir);
-            throw e instanceof IOException ? (IOException) e : new IOException(e);
         }
     }
 
-    private static String sha256(byte[] b) {
+    /** Stream each selected file once, copying only when installing from assets. */
+    private static void verify(Source source, List<Entry> entries, File destination) throws IOException {
+        MessageDigest md = sha256();
+        byte[] buf = new byte[1 << 16];
+        for (Entry e : entries) {
+            File out = destination == null ? null : new File(destination, e.path);
+            if (out != null && !out.getParentFile().mkdirs() && !out.getParentFile().isDirectory()) {
+                throw new IOException("cannot create " + out.getParent());
+            }
+            try (InputStream in = source.open(e.path);
+                 FileOutputStream copy = out == null ? null : new FileOutputStream(out)) {
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (copy != null) copy.write(buf, 0, n);
+                    md.update(buf, 0, n);
+                }
+            }
+            if (!hex(md.digest()).equals(e.sha256)) throw new IOException("verification failed: " + e.path);
+        }
+    }
+
+    private static MessageDigest sha256() {
         try {
-            return hex(MessageDigest.getInstance("SHA-256").digest(b));
-        } catch (Exception e) {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
     }
 
     static String hex(byte[] d) {
-        StringBuilder sb = new StringBuilder();
-        for (byte x : d) sb.append(String.format("%02x", x & 0xff));
+        StringBuilder sb = new StringBuilder(d.length * 2);
+        for (byte x : d) {
+            sb.append(Character.forDigit((x & 0xff) >>> 4, 16));
+            sb.append(Character.forDigit(x & 15, 16));
+        }
         return sb.toString();
     }
 

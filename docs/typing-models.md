@@ -91,10 +91,12 @@ changing your saved words or your languages.
 
 The APK includes eight prediction models and two conversion dictionaries
 in `android/app/src/main/assets/typing/`.
-A worker unpacks only the selected model files and shared filter,
-verifying their hashes against `SHA256SUMS`. Android excludes this
-directory from backups. The worker publishes the data together with
-language detection. Switching the order of the pair reuses its files.
+When the app starts or you change languages, a background worker checks
+the selected files and shared filter against the APK's `SHA256SUMS`.
+If a file is missing or damaged, Hyvel restores the selected set from
+the APK offline. Android excludes this directory from backups. The worker
+publishes the data together with language detection. Switching the order
+of the pair reuses its files.
 
 Each prediction model uses Hex's HXTM v3 format. It stores sorted lowercase words,
 their costs and the costs of selected word pairs. The Rust code in
