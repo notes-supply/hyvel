@@ -178,6 +178,42 @@ fn shortcut_phrases_do_not_leak_into_the_opt_in_typing_log() {
 }
 
 #[test]
+fn a_reopened_expansion_stays_redacted_through_settings_reload() {
+    let phrase = "lavenderstone";
+    let mut e = E::new();
+    let d = Dictionary::from_rows(vec![[phrase.into(), "lav".into(), "en".into()]]);
+    let fx = e.s.set_dictionary(d.map(Arc::new));
+    e.pump(fx);
+    e.s.dataset_configure(Some("android".into()));
+    assert_eq!(commits(&e.type_text("lav ")), format!("{phrase} "));
+    let at = Utf16::of(phrase);
+    // Select and remove only the trailing space, then let the keyboard
+    // reopen the word before the cursor for editing.
+    let fx = e.s.update_selection(at, at + Utf16(1), None);
+    e.pump(fx);
+    let fx =
+        e.s.provide_context(at, at + Utf16(1), Some(phrase.into()), Some(String::new()));
+    e.pump(fx);
+    let mut fx = e.key("backspace");
+    if fx.contains(&Effect::ReadContext) {
+        let more =
+            e.s.provide_context(at, at, Some(phrase.into()), Some(String::new()));
+        fx.extend(e.pump(more));
+    }
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::ResumeComposing { expect, .. } if expect == phrase)),
+        "{fx:?}"
+    );
+    let fx = e.s.set_config(Config::default_config());
+    e.pump(fx);
+    e.key("enter");
+    let json = serde_json::to_string(&e.s.take_dataset_records()).unwrap();
+    assert!(json.contains("adopt"), "{json}");
+    assert!(!json.contains(phrase), "{json}");
+}
+
+#[test]
 fn typing_past_a_shortcut_still_records_the_ordinary_word() {
     let mut e = with_words(E::new());
     e.s.dataset_configure(Some("android".into()));

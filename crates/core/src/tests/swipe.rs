@@ -825,8 +825,12 @@ fn soon_after_a_tap_a_slide_needs_a_whole_key_to_become_a_swipe() {
 }
 
 #[test]
-fn passwords_and_disabled_swipe_never_swipe() {
-    for (kind, swipe) in [(EditorKind::Password, true), (EditorKind::Text, false)] {
+fn passwords_addresses_and_disabled_swipe_only_accept_taps() {
+    for (kind, swipe) in [
+        (EditorKind::Password, true),
+        (EditorKind::Address, true),
+        (EditorKind::Text, false),
+    ] {
         let mut cfg = Config::default_config();
         cfg.swipe = swipe;
         let mut s = S::with(cfg);
@@ -1037,6 +1041,31 @@ fn android_dictionary_refresh_keeps_the_finger_down() {
     let fx = s.h.s.pointer_up(0, x, y, 300);
     s.host(fx);
     assert_eq!(s.text(), "hello");
+}
+
+#[test]
+fn android_dictionary_arriving_after_private_mode_cannot_retry_a_private_swipe() {
+    let mut s = S::new();
+    s.h.s.dataset_configure(Some("android".into()));
+    s.h.key_toolbar("private");
+    let request = s.unanswered("hello");
+    let read = s.h.decode(&s.h.s.swipe_query(request).unwrap());
+    s.h.key_toolbar("private");
+    let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+        "Quivora".into(),
+        "".into(),
+        "en".into(),
+    ]]);
+    let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+    s.host(fx);
+    let fx = s.h.s.swipe_result(request, read);
+    s.host(fx);
+    assert_eq!(s.text(), "");
+    assert!(
+        !serde_json::to_string(&s.h.s.take_dataset_records())
+            .unwrap()
+            .contains("hello")
+    );
 }
 
 #[test]

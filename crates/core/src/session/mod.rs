@@ -1465,8 +1465,8 @@ impl Session {
                 self.private_override = !self.private_override;
                 self.privacy_transition(was_private, fx);
                 self.ds_policy();
+                self.swipe_cancel(fx);
                 if self.dictionary.is_some() {
-                    self.swipe_cancel(fx);
                     self.refresh_dictionary(fx);
                 }
                 fx.push(Effect::Notice {

@@ -1,9 +1,10 @@
 # Swipe typing
 
-Slide one finger across the letters to type a word. On by default
-(`swipe`; Settings → Typing → Swipe typing). Only in
-ordinary text fields: never in passwords, terminals (raw editors) or number,
-URL and e-mail fields, never with Ctrl or Alt held.
+Slide one finger across the letters to type a word. **Settings → Typing →
+Swipe typing** (`swipe`) is on by default for ordinary text. Swipe stays
+off in password, number, URL, email, postal address and filter fields,
+in terminals (raw editors), when the app requests no suggestions and
+while you hold Ctrl or Alt.
 
 ## Behaviour
 

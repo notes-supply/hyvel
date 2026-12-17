@@ -194,8 +194,14 @@ impl Session {
     /// After `set_config`: a new configuration id and a fresh context.
     pub(super) fn ds_config_changed(&mut self) {
         if self.dataset.on() {
+            let redacted = self.dataset.word_redacted();
             self.dataset.set_config_id(config_id(&self.cfg));
             self.ds_transition("config_changed");
+            // A settings reload retires the word ID, but the editor can
+            // still hold the same unrecorded text in its composing span.
+            if redacted && self.editor.as_ref().is_some_and(|e| e.composing.is_some()) {
+                self.dataset.word(true);
+            }
         }
     }
 
