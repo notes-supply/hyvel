@@ -87,7 +87,7 @@ pub struct EmojiEntry {
 }
 
 impl EmojiEntry {
-    fn from_fields(fields: &[&str; 7]) -> Self {
+    fn from_fields(fields: &[&str; 7], base: bool) -> Self {
         let [category, emoji, unicode_name, en_name, sv_name, keywords, _] = *fields;
         let name = if en_name.is_empty() {
             unicode_name
@@ -101,12 +101,21 @@ impl EmojiEntry {
             category: category.to_owned(),
             base: None,
             variants: Vec::new(),
-            english_key: normalize(name),
-            swedish_key: normalize(sv_name),
-            search_text: format!(
-                " {}",
-                normalize(&format!("{unicode_name} {name} {sv_name} {keywords}"))
-            ),
+            // Variants can only be found by sequence. They never enter
+            // search results, even if a glyph mask removes their base.
+            english_key: if base { normalize(name) } else { String::new() },
+            swedish_key: if base {
+                normalize(sv_name)
+            } else {
+                String::new()
+            },
+            search_text: if base {
+                let mut text = normalize(&format!("{unicode_name} {name} {sv_name} {keywords}"));
+                text.insert(0, ' ');
+                text
+            } else {
+                String::new()
+            },
         }
     }
 }
@@ -119,6 +128,8 @@ pub struct EmojiCatalog {
     bases: Vec<usize>,
     categories: Vec<(String, Vec<usize>)>,
     lookup: HashMap<String, usize>,
+    /// A short prefix narrows the search. Full matching still checks every token.
+    prefixes: HashMap<[u8; 2], Vec<usize>>,
 }
 
 impl EmojiCatalog {
@@ -148,7 +159,7 @@ impl EmojiCatalog {
                 return Err(CatalogError::DuplicateSequence { line: number });
             }
             let base = if fields[6] == "-" { "" } else { fields[6] };
-            let entry = EmojiEntry::from_fields(&fields);
+            let entry = EmojiEntry::from_fields(&fields, base.is_empty());
             if base.is_empty() {
                 base_index.insert(fields[1], bases.len());
                 bases.push(entry);
@@ -173,9 +184,23 @@ impl EmojiCatalog {
         let mut bases = Vec::with_capacity(groups.len());
         let mut categories: Vec<(String, Vec<usize>)> = Vec::new();
         let mut lookup = HashMap::new();
+        let mut prefixes: HashMap<[u8; 2], Vec<usize>> = HashMap::new();
         for (mut base, group_variants) in groups {
             let index = entries.len();
             bases.push(index);
+            for word in base.search_text.split_ascii_whitespace() {
+                // Raw bytes work for all scripts. Collisions in a multi-byte
+                // character only enlarge the list checked by the matcher.
+                let bytes = word.as_bytes();
+                for n in 1..=bytes.len().min(2) {
+                    let mut key = [0; 2];
+                    key[..n].copy_from_slice(&bytes[..n]);
+                    let indices = prefixes.entry(key).or_default();
+                    if indices.last() != Some(&index) {
+                        indices.push(index);
+                    }
+                }
+            }
             match categories
                 .iter_mut()
                 .find(|(name, _)| *name == base.category)
@@ -199,6 +224,7 @@ impl EmojiCatalog {
             bases,
             categories,
             lookup,
+            prefixes,
         }
     }
 
@@ -285,10 +311,21 @@ impl EmojiCatalog {
             return Vec::new();
         }
         let tokens: Vec<String> = normalized.split(' ').map(|t| format!(" {t}")).collect();
+        let mut candidates = self.bases.as_slice();
+        for token in &tokens {
+            let bytes = &token.as_bytes()[1..]; // skip the space used for word matching
+            let key = [bytes[0], bytes.get(1).copied().unwrap_or(0)];
+            let Some(indices) = self.prefixes.get(&key) else {
+                return Vec::new();
+            };
+            if indices.len() < candidates.len() {
+                candidates = indices;
+            }
+        }
         let mut exact = Vec::new();
         let mut prefix = Vec::new();
         let mut keywords = Vec::new();
-        for &index in &self.bases {
+        for &index in candidates {
             let Some(entry) = self.entries.get(index) else {
                 continue;
             };

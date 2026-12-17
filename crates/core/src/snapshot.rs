@@ -92,8 +92,13 @@ pub fn snapshot(s: &Session) -> Snapshot {
         .iter()
         .map(|g| {
             let key = s.resolved_key(g);
-            let tap = s.tap_action(key);
-            let mut label = key.label.clone().unwrap_or_else(|| tap.label());
+            let mut label = key
+                .label
+                .clone()
+                .unwrap_or_else(|| match s.tap_action(key) {
+                    Action::Text(t) | Action::Layer(t) => t,
+                    other => other.label(),
+                });
             if shift && matches!(key.tap, Action::Text(_)) && key.label.is_none() {
                 label = crate::typing::orthography::shifted(mode.layout(), &label);
             }
@@ -186,22 +191,23 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 });
             }
             if !key.alts.is_empty() {
-                let names: Vec<String> = key
-                    .alts
-                    .iter()
-                    .take(6)
-                    .map(|a| match a {
-                        Action::Text(t) => t.clone(),
-                        other => other.spoken(),
-                    })
-                    .collect();
+                let mut label = String::with_capacity(48);
+                label.push_str("Alternatives: ");
+                for (i, alt) in key.alts.iter().take(6).enumerate() {
+                    if i != 0 {
+                        label.push_str(", ");
+                    }
+                    match alt {
+                        Action::Text(t) => label.push_str(t),
+                        other => label.push_str(&other.spoken()),
+                    }
+                }
+                if key.alts.len() > 6 {
+                    label.push_str(", …");
+                }
                 actions.push(A11yAction {
                     id: "alternatives",
-                    label: format!(
-                        "Alternatives: {}{}",
-                        names.join(", "),
-                        if key.alts.len() > 6 { ", …" } else { "" }
-                    ),
+                    label,
                 });
                 hint = Some(key.alts[0].label());
             }

@@ -203,7 +203,7 @@ impl Session {
             return fx;
         };
         let layer = self.geom_layer;
-        let key = self.layers[layer].rows[g.row][g.col].clone();
+        let key = &self.layers[layer].rows[g.row][g.col];
         let phase_name = if key.hold == Some(Action::Cursor) {
             "cursor_pending"
         } else if !key.alts.is_empty() {
@@ -221,6 +221,7 @@ impl Session {
         };
         self.ds_touch_down(id, x, y, &g, phase_name);
         self.swipe_pointer_down(id, now_ms);
+        let key = &self.layers[layer].rows[g.row][g.col];
         let phase = if key.hold == Some(Action::Cursor) {
             Phase::CursorPending
         } else if !key.alts.is_empty() {
@@ -237,8 +238,9 @@ impl Session {
         } else if matches!(key.tap, Action::Layer(_)) {
             // ?123 switches as it goes down, as Gboard's and hex's.
             let from = self.latched_layer;
-            self.ds_cause(id, &key.tap, Via::Tap);
-            self.perform(&key.tap, now_ms, &mut fx);
+            let layer_action = key.tap.clone();
+            self.ds_cause(id, &layer_action, Via::Tap);
+            self.perform(&layer_action, now_ms, &mut fx);
             self.dataset.end_cause();
             Phase::LayerHeld { from }
         } else if key.tap == Action::Backspace {
@@ -252,7 +254,7 @@ impl Session {
                 words: None,
             }
         } else if key.tap.repeats() {
-            let action = self.tap_action(&key);
+            let action = self.tap_action(key);
             self.ds_cause(id, &action, Via::Tap);
             self.perform(&action, now_ms, &mut fx);
             self.dataset.end_cause();
@@ -330,13 +332,12 @@ impl Session {
             .then(|| self.key_at(x, y).map(|g| g.id))
             .flatten();
         let p = self.pointers.remove(pos);
-        let key = self.layers[p.layer].rows[p.row][p.col].clone();
         let outcome = match p.phase {
             Phase::Pending | Phase::AltPending { .. } => {
                 if let Phase::AltPending { timer } = p.phase {
                     self.cancel_timer(timer, &mut fx);
                 }
-                let action = self.tap_action(&key);
+                let action = self.tap_action(&self.layers[p.layer].rows[p.row][p.col]);
                 self.perform_at(id, Via::Tap, &action, p.key_id, p.down, now_ms, &mut fx);
                 Outcome::Tap
             }
@@ -351,7 +352,7 @@ impl Session {
             Phase::CursorPending => {
                 self.scrub_to(&p, x, now_ms as f64, &mut fx);
                 if self.scrub_steps(&p, x, now_ms as f64).is_none() {
-                    let action = self.tap_action(&key);
+                    let action = self.tap_action(&self.layers[p.layer].rows[p.row][p.col]);
                     self.ds_cause(id, &action, Via::Tap);
                     self.perform(&action, now_ms, &mut fx);
                     self.dataset.end_cause();
@@ -389,7 +390,7 @@ impl Session {
                 {
                     self.perform_at(id, Via::Tap, &action, key_id, (x, y), now_ms, &mut fx);
                 }
-                self.ds_cause(id, &key.tap, Via::Tap);
+                self.ds_cause(id, &Action::Modifier(m), Via::Tap);
                 self.release_modifier(m, now_ms, &mut fx);
                 self.dataset.end_cause();
                 Outcome::Modifier
@@ -555,10 +556,9 @@ impl Session {
         let Some(g) = self.geom.iter().find(|g| g.id == key_id).cloned() else {
             return fx;
         };
-        let key = self.layers[self.geom_layer].rows[g.row][g.col].clone();
-        let action = self.tap_action(&key);
+        let action = self.tap_action(&self.layers[self.geom_layer].rows[g.row][g.col]);
         self.ds_activation("activate_key", Some(key_id), Some(&action));
-        if let Action::Modifier(m) = key.tap {
+        if let Action::Modifier(m) = action {
             let st = &mut self.mods[m.index()];
             st.prior = st.latch;
             self.release_modifier(m, now_ms, &mut fx);
@@ -694,7 +694,7 @@ impl Session {
 
     /// Build the menu for key `g` (entries in the current shift state).
     fn open_popup(&mut self, pointer: Option<i32>, g: &layout::KeyGeom) -> bool {
-        let key = self.layers[self.geom_layer].rows[g.row][g.col].clone();
+        let key = &self.layers[self.geom_layer].rows[g.row][g.col];
         if key.alts.is_empty() {
             return false;
         }
