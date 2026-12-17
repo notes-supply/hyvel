@@ -409,7 +409,7 @@ impl Session {
         }
         if languages_changed {
             self.language = LangMode::initial(&cfg);
-            self.edit.invalidate_prediction();
+            self.edit.reset_language();
         }
         let style_changed = self.cfg.writing_style != cfg.writing_style;
         let correction_changed = self.cfg.arrangement != cfg.arrangement
@@ -580,7 +580,7 @@ impl Session {
         if layout_changed {
             self.relayout(fx);
         }
-        self.edit.invalidate_prediction();
+        self.edit.reset_language();
         self.refresh_suggestions(fx);
         self.ds_policy();
         fx.push(Effect::Redraw { layout: true });
@@ -628,6 +628,7 @@ impl Session {
             split: self.layers_mode == Mode::Split,
             toolbar: crate::toolbar::ToolState {
                 language,
+                multiple_languages: self.cfg.languages.len() > 1,
                 private,
                 can_undo: self.can_undo(),
                 can_redo: self.can_redo(),

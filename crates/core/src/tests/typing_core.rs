@@ -210,6 +210,25 @@ fn writing_style_follows_known_context_and_the_shown_accent_keys() {
 }
 
 #[test]
+fn language_changes_cannot_revise_a_word_from_the_previous_keyboard() {
+    for action in ["language:en", "config"] {
+        let mut f = Field::new("sv", TEXT);
+        f.type_keys("i ");
+        let fx = if action == "config" {
+            let mut cfg = Config::default_config();
+            cfg.language = "en".into();
+            f.e.s.set_config(cfg)
+        } else {
+            f.e.s.toolbar_action(action, f.e.t + 1)
+        };
+        f.host(fx);
+        f.e.key("Shift");
+        f.type_keys("london ");
+        assert_eq!(f.text(), "i London ", "{action}");
+    }
+}
+
+#[test]
 fn writing_style_keeps_a_lowercase_choice_when_only_the_language_changes() {
     for globe in [true, false] {
         let mut f = styled("sentences", TEXT);

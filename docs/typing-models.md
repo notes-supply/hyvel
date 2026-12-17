@@ -8,7 +8,10 @@ want and tap **Save**. Search again to add another language without losing
 your selections. Keep at least one keyboard checked.
 
 Use the arrows under **Globe order** to move a keyboard up or down.
-**Start typing in** sets the initial mode. Tap the globe to cycle in
+**Start typing in** sets the initial mode. When you expand a single
+predictive keyboard to a set that can use Automatic, Hyvel starts in
+Automatic. Adding more keyboards or reordering them keeps your chosen
+start mode when it is still available. Tap the globe to cycle in
 order or hold it to choose any keyboard directly. With just one keyboard,
 tapping the globe opens **Languages**. The space bar shows your current
 keyboard.

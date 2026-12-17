@@ -457,6 +457,10 @@ public final class SettingsActivity extends Activity {
         if (multiple) builder.setPositiveButton("Save", (d, i) -> pick.accept(List.copyOf(checked)));
         AlertDialog dialog = builder.create();
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        // The floating window can shrink before Android measures the list again.
+        dialog.getWindow().getDecorView().addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot) box.post(box::requestLayout);
+        });
         Runnable count = () -> {
             if (!multiple) return;
             var save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -546,8 +550,11 @@ public final class SettingsActivity extends Activity {
             content.addView(Ui.body(this, theme, "Automatic" + keys + " suggests words in "
                     + selection.automatic().size() + " languages."));
         }
-        content.addView(Ui.section(this, theme, "Globe order"));
-        content.addView(Ui.body(this, theme, "Tap the globe to cycle through keyboards. Hold it to jump to one."));
+        boolean multiple = codes.size() > 1;
+        content.addView(Ui.section(this, theme, multiple ? "Globe order" : "Your keyboard"));
+        content.addView(Ui.body(this, theme, multiple
+                ? "Tap the globe to cycle through keyboards. Hold it to jump to one."
+                : "Tap the globe to open Languages and add another keyboard."));
         LinearLayout rows = card(content);
         for (String code : codes) {
             TypingLanguage l = TypingLanguage.get(code);
@@ -566,7 +573,7 @@ public final class SettingsActivity extends Activity {
             if (!support.isEmpty()) detail += (detail.isEmpty() ? "" : " · ") + support;
             if (!detail.isEmpty()) label.addView(Ui.text(this, theme, detail, 14, true));
             row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-            if (codes.size() > 1) {
+            if (multiple) {
                 row.addView(moveLanguage(codes, l, -1));
                 row.addView(moveLanguage(codes, l, 1));
             }

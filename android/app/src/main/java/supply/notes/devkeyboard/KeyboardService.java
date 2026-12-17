@@ -1045,10 +1045,14 @@ public final class KeyboardService extends InputMethodService
         } else session("toolbar", "action", action);
     }
 
-    boolean languageMenu(View anchor) {
+    boolean languageMenu() {
         dismissActionMenu();
-        if (handle == 0 || lastStatus == null || !anchor.isAttachedToWindow()) return false;
+        if (handle == 0 || lastStatus == null || strips == null) return false;
+        if (store.version() != configVersion) reloadConfig();
         session("cancel_all");
+        // A settings change can rebuild the toolbar, including the pressed button.
+        View anchor = strips.toolbarRow.findViewWithTag("language");
+        if (anchor == null || !anchor.isAttachedToWindow()) return true;
         final long owner = handle, field = fieldGeneration, request = actionMenuGeneration, version = configVersion;
         String selected = lastStatus.optString("language");
         BooleanSupplier current = () -> owner == handle && field == fieldGeneration && request == actionMenuGeneration

@@ -437,7 +437,10 @@ final class Strips {
             }
             IconButton b = new IconButton(ctx, it.optString("icon"), it.optString("spoken"), v -> host.toolbar(id));
             if (id.equals("paste")) b.setOnLongClickListener(v -> host.pasteShareLink());
-            if (id.equals("language")) b.setOnLongClickListener(host::languageMenu);
+            if (id.equals("language")) {
+                b.setTag(id);
+                b.setOnLongClickListener(v -> host.languageMenu());
+            }
             b.setTint(it.optBoolean("active") ? theme.accent : theme.stripText);
             b.setBadge(it.has("badge") ? it.optString("badge") : null);
             b.setActive(it.optBoolean("active"), theme);

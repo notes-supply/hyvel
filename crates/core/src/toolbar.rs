@@ -37,6 +37,7 @@ struct ToolItem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolState {
     pub language: &'static str,
+    pub multiple_languages: bool,
     pub private: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -51,13 +52,15 @@ impl Serialize for ToolState {
             let (badge, spoken) = match id {
                 "language" => {
                     let profile = crate::typing::profiles::lookup(self.language);
+                    let name = profile.map_or("automatic", |p| p.name);
+                    let hint = if self.multiple_languages {
+                        "Tap to switch. Hold to choose a language."
+                    } else {
+                        "Tap to open language settings."
+                    };
                     (
                         profile.map(|p| p.badge),
-                        format!(
-                            "Language: {}. Tap to switch. Hold to choose a language.",
-                            profile.map_or("automatic", |p| p.name)
-                        )
-                        .into(),
+                        format!("Language: {name}. {hint}").into(),
                     )
                 }
                 "private" if self.private => (None, "Private mode on".into()),
@@ -87,12 +90,13 @@ mod tests {
         }
         let st = ToolState {
             language: "sv",
+            multiple_languages: true,
             private: true,
             can_undo: false,
             can_redo: true,
             text_edit: false,
         };
-        let items = serde_json::to_value(st).unwrap();
+        let items = serde_json::to_value(&st).unwrap();
         let get = |id: &str| {
             items
                 .as_array()
@@ -102,6 +106,18 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(get("language")["badge"], "SV");
+        assert!(
+            get("language")["spoken"]
+                .as_str()
+                .unwrap()
+                .contains("Tap to switch")
+        );
+        let one = serde_json::to_string(&ToolState {
+            multiple_languages: false,
+            ..st
+        })
+        .unwrap();
+        assert!(one.contains("Tap to open language settings."));
         assert_eq!(get("undo")["dimmed"], true);
         assert_eq!(get("redo")["dimmed"], false);
         assert_eq!(get("private")["active"], true);

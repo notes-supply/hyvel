@@ -158,13 +158,18 @@ impl EditState {
     /// caller must also clear the host's candidate strip (see `clear_strip`).
     pub(super) fn reset_field(&mut self) {
         self.clear_history();
-        self.invalidate_prediction();
+        self.reset_language();
         self.shown.clear();
         self.rejected.clear();
-        self.finished = None;
         self.laid_out.clear();
         self.resume_blocked = false;
         self.guard = None;
+    }
+
+    /// The new model may read the context, but must not revise the old keyboard's last word.
+    pub(super) fn reset_language(&mut self) {
+        self.invalidate_prediction();
+        self.finished = None;
         self.last_space = None;
     }
 

@@ -109,6 +109,10 @@ final class UserSettings {
             JSONObject next = new JSONObject(values.toString());
             int dot = key.indexOf('.');
             (dot < 0 ? next : next.getJSONObject(key.substring(0, dot))).put(field(key), value);
+            // A lone predictive keyboard had no start-mode choice. Let Rust select
+            // Automatic if the new list can mix, keeping an explicit start otherwise.
+            if (key.equals("languages") && languages().size() == 1
+                    && !TypingLanguage.get(get("language")).model().isEmpty()) next.put("language", "auto");
             if (custom != null) next.put("theme_custom", custom);
             return store(next.toString(), ConfigStore.Discard.NONE);
         } catch (JSONException e) {
