@@ -78,17 +78,16 @@ const AUTO_BIAS_BITS: f64 = 2.0;
 
 /// Only selected languages participate. Evidence costs the less likely
 /// language up to two bits, without suppressing a change of language.
-pub fn weights_for(mode: LangMode, second_bias: f32) -> Vec<(&'static str, f64)> {
-    let base = |c: &'static str| profiles::model(c).unwrap_or(c);
+pub fn weights_for(mode: &LangMode) -> Vec<(&'static str, f64)> {
     match mode {
-        LangMode::Single(code) => vec![(base(code), 1.0)],
-        LangMode::Auto(first, second) => {
-            let b = f64::from(second_bias.clamp(-1.0, 1.0));
+        LangMode::Single(code) => vec![(profiles::model(code).unwrap_or(code), 1.0)],
+        LangMode::Auto(group) => {
+            let best = group.iter().map(|m| m.confidence).fold(0.0, f32::max);
             let k = AUTO_BIAS_BITS * std::f64::consts::LN_2;
-            vec![
-                (base(first), (-k * b.max(0.0)).exp()),
-                (base(second), (-k * (-b).max(0.0)).exp()),
-            ]
+            group
+                .iter()
+                .map(|m| (m.model, (-k * f64::from(best - m.confidence)).exp()))
+                .collect()
         }
     }
 }
@@ -111,7 +110,10 @@ pub fn load_dir(dir: &std::path::Path) -> Result<Languages, String> {
 }
 
 /// Android only keeps the user's selected models resident.
-pub fn load_selected(dir: &std::path::Path, codes: [&str; 2]) -> Result<Languages, String> {
+pub fn load_selected<'a>(
+    dir: &std::path::Path,
+    codes: impl IntoIterator<Item = &'a str>,
+) -> Result<Languages, String> {
     let mut models = Vec::new();
     let mut conversions = conversion::Dictionaries::default();
     for code in codes.into_iter().filter(|c| !c.is_empty()) {

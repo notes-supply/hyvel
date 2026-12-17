@@ -15,6 +15,76 @@ fn keys(code: &str) -> E {
 }
 
 #[test]
+fn active_languages_preserve_order_and_selected_start_and_have_no_pair_limit() {
+    let source = r#"{"languages":["ja","en-GB","es","ko","fr-CA","zh","en","es","unknown","fr","el"],"language":"zh"}"#;
+    let c = Config::parse(source).unwrap();
+    let mut e = E::with(c.clone(), TEXT);
+    assert_eq!(e.s.lang_mode().name(), "zh");
+    let clean: serde_json::Value = serde_json::from_str(&c.to_json()).unwrap();
+    assert_eq!(
+        clean["languages"],
+        serde_json::json!(["ja", "en-GB", "es", "ko", "fr-CA", "zh", "en", "fr", "el"])
+    );
+    assert_eq!(Config::parse(&c.to_json()).unwrap(), c);
+    for code in [
+        "en", "fr", "el", "auto", "ja", "en-GB", "es", "ko", "fr-CA", "zh",
+    ] {
+        let fx = e.s.toolbar_action("language", e.t + 1);
+        e.pump(fx);
+        assert_eq!(e.s.lang_mode().name(), code);
+        if code == "auto" {
+            assert_eq!(e.s.lang_mode().layout(), "en-GB");
+        }
+    }
+}
+
+#[test]
+fn direct_language_selection_finishes_script_input_and_rejects_stale_choices() {
+    let c = Config::parse(r#"{"languages":["en","ja","ko","zh"],"language":"ko"}"#).unwrap();
+    let mut e = E::with(c, TEXT);
+    assert_eq!(e.s.lang_mode().name(), "ko");
+    e.type_text("ㅎㅏㄴ");
+    let fx = e.s.toolbar_action("language:ja", e.t + 1);
+    assert!(fx.contains(&Effect::FinishComposing), "{fx:?}");
+    e.pump(fx);
+    assert!(
+        e.type_text("ka")
+            .contains(&Effect::SetComposing { text: "か".into() })
+    );
+    for action in ["language:es", "language:auto", "language:", "language:ja"] {
+        let fx = e.s.toolbar_action(action, e.t + 1);
+        assert!(edits(&fx).is_empty(), "{fx:?}");
+        assert_eq!(e.s.lang_mode().name(), "ja");
+    }
+    assert!(
+        e.key("backspace")
+            .contains(&Effect::SetComposing { text: "k".into() })
+    );
+}
+
+#[test]
+fn every_catalogue_language_can_be_enabled_at_once() {
+    let codes: Vec<_> = profiles::PROFILES.iter().map(|p| p.code).collect();
+    let config =
+        Config::parse(&serde_json::json!({"languages":codes,"language":"auto"}).to_string())
+            .unwrap();
+    let mut e = E::with(config, TEXT);
+    assert_eq!(e.s.lang_mode().name(), "auto");
+    for &code in &codes {
+        let fx = e.s.toolbar_action("language", e.t + 1);
+        e.pump(fx);
+        assert_eq!(e.s.lang_mode().name(), code);
+        assert!(
+            e.s.geometry()
+                .iter()
+                .all(|k| k.rect.w > 0.0 && k.rect.h > 0.0)
+        );
+    }
+    e.s.toolbar_action("language", e.t + 1);
+    assert_eq!(e.s.lang_mode().name(), "auto");
+}
+
+#[test]
 fn language_pairs_only_mix_different_prediction_models() {
     for (first, second, expected) in [
         ("en-GB", "en", "en-GB"),
@@ -67,7 +137,7 @@ fn every_language_has_reachable_keys_on_cover_and_unfolded_screens() {
         for number_row in [true, false] {
             for width in [810, 2076] {
                 let mut c = config(p.code, "");
-                assert_eq!(c.primary, p.code);
+                assert_eq!(c.languages, [p.code]);
                 assert_eq!(c.arrangement, "auto");
                 c.wide_layout = WideLayout::Split;
                 c.number_row = number_row;

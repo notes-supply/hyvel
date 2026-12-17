@@ -17,26 +17,7 @@ use personal::Personal;
 
 pub const DEV_VOCAB: &str = include_str!("../../data/dev-vocab.txt");
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LangMode {
-    Auto(&'static str, &'static str),
-    Single(&'static str),
-}
-
-impl LangMode {
-    pub fn layout(self) -> &'static str {
-        match self {
-            Self::Auto(first, _) | Self::Single(first) => first,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Auto(..) => "auto",
-            Self::Single(code) => code,
-        }
-    }
-}
+pub use language::LangMode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -171,8 +152,7 @@ impl Predictor {
                             fast: c.fast,
                             grid: c.grid.as_deref(),
                             personal: c.personal.clone(),
-                            mode: q.mode,
-                            second_bias: q.second_bias,
+                            mode: &q.mode,
                             correct: q.allow_autocorrect,
                             rejected: &q.rejected,
                             previous: c.previous.as_deref(),

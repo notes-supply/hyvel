@@ -12,14 +12,14 @@ pub enum English {
 }
 
 impl English {
-    pub fn for_mode(mode: LangMode) -> Option<Self> {
-        match mode {
-            LangMode::Single("en-GB") | LangMode::Auto("en-GB", _) | LangMode::Auto(_, "en-GB") => {
-                Some(Self::Uk)
-            }
-            LangMode::Single("en") | LangMode::Auto("en", _) | LangMode::Auto(_, "en") => {
-                Some(Self::Us)
-            }
+    pub fn for_mode(mode: &LangMode) -> Option<Self> {
+        let code = match mode {
+            LangMode::Single(code) => *code,
+            LangMode::Auto(group) => group.iter().find(|m| m.model == "en")?.code,
+        };
+        match code {
+            "en-GB" => Some(Self::Uk),
+            "en" => Some(Self::Us),
             _ => None,
         }
     }

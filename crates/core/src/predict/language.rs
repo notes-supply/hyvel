@@ -3,8 +3,123 @@
 //! language). Built when the load worker publishes the models; immutable,
 //! shared with every session; input only does exact lookups.
 
-use crate::typing::Languages;
+use crate::config::Config;
 use crate::typing::word::lookup;
+use crate::typing::{Languages, profiles};
+use std::sync::Arc;
+
+/// A request takes one immutable snapshot of the mode and its evidence.
+/// A field or language change can then reset the session independently.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LangMode {
+    Single(&'static str),
+    Auto(Arc<[WeightedLanguage]>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeightedLanguage {
+    pub code: &'static str,
+    pub model: &'static str,
+    pub(crate) confidence: f32,
+}
+
+impl LangMode {
+    pub fn initial(cfg: &Config) -> Self {
+        Self::select(cfg, &cfg.language).unwrap_or_else(|| Self::first(cfg))
+    }
+
+    fn first(cfg: &Config) -> Self {
+        Self::Single(
+            cfg.languages
+                .first()
+                .and_then(|c| profiles::language(c))
+                .unwrap_or("en"),
+        )
+    }
+
+    pub(crate) fn select(cfg: &Config, name: &str) -> Option<Self> {
+        if name == "auto" {
+            let group: Vec<_> = cfg
+                .automatic_languages()
+                .map(|(code, model)| WeightedLanguage {
+                    code,
+                    model,
+                    confidence: 0.0,
+                })
+                .collect();
+            return (group.len() > 1).then(|| Self::Auto(group.into()));
+        }
+        cfg.languages
+            .iter()
+            .find(|c| *c == name)
+            .and_then(|code| profiles::language(code))
+            .map(Self::Single)
+    }
+
+    pub(crate) fn next(&self, cfg: &Config) -> Self {
+        if let Self::Single(current) = self {
+            if let Some(i) = cfg.languages.iter().position(|c| c == current)
+                && let Some(code) = cfg.languages.get(i + 1)
+                && let Some(code) = profiles::language(code)
+            {
+                return Self::Single(code);
+            }
+            if let Some(auto) = Self::select(cfg, "auto") {
+                return auto;
+            }
+        }
+        Self::first(cfg)
+    }
+
+    pub fn layout(&self) -> &'static str {
+        match self {
+            Self::Auto(group) => group[0].code,
+            Self::Single(code) => code,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Auto(_) => "auto",
+            Self::Single(code) => code,
+        }
+    }
+
+    pub(crate) fn reset_evidence(&mut self) {
+        if let Self::Auto(group) = self {
+            for entry in Arc::make_mut(group) {
+                entry.confidence = 0.0;
+            }
+        }
+    }
+
+    /// Only unambiguous words shift the balance. With two models the
+    /// difference follows the original 0.8 × old bias ± 0.2 estimator.
+    pub(crate) fn observe(&mut self, known_in: &[String]) {
+        if let Self::Auto(group) = self
+            && let [known] = known_in
+            && group.iter().any(|entry| entry.model == known)
+        {
+            for entry in Arc::make_mut(group) {
+                entry.confidence *= 0.8;
+                if entry.model == known {
+                    entry.confidence = (entry.confidence + 0.2).min(1.0);
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bilingual(bias: f32) -> Self {
+        let mut mode = Self::initial(&Config::default());
+        if let Self::Auto(group) = &mut mode {
+            let entries = Arc::make_mut(group);
+            entries[0].confidence = (-bias).max(0.0);
+            entries[1].confidence = bias.max(0.0);
+        }
+        mode
+    }
+}
 
 /// A word counts for each language whose cost for it is within this many
 /// nats of its cheapest language (about 3.6 times as likely): common

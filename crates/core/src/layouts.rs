@@ -599,12 +599,11 @@ pub fn layers(number_row: bool, split: bool) -> Vec<Layer> {
 }
 
 pub fn configured(cfg: &crate::config::Config, split_halves: bool) -> Vec<Layer> {
-    let code = if cfg.language == "auto" {
-        &cfg.primary
-    } else {
-        &cfg.language
-    };
-    configured_for(cfg, split_halves, code)
+    configured_for(
+        cfg,
+        split_halves,
+        crate::predict::LangMode::initial(cfg).layout(),
+    )
 }
 
 pub(crate) fn configured_for(

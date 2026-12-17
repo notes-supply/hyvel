@@ -503,10 +503,10 @@ fn the_same_taps_read_as_the_likelier_language() {
         e.word.set_weights(weights);
         e.type_keys("fjn ", &[]).to_string()
     };
-    assert_eq!(read(&weights_for(LangMode::Single("en"), 0.0)), "fun ");
-    assert_eq!(read(&weights_for(LangMode::Single("sv"), 0.0)), "fin ");
-    assert_eq!(read(&weights_for(LangMode::Auto("en", "sv"), -1.0)), "fun ");
-    assert_eq!(read(&weights_for(LangMode::Auto("en", "sv"), 1.0)), "fin ");
+    assert_eq!(read(&weights_for(&LangMode::Single("en"))), "fun ");
+    assert_eq!(read(&weights_for(&LangMode::Single("sv"))), "fin ");
+    assert_eq!(read(&weights_for(&LangMode::bilingual(-1.0))), "fun ");
+    assert_eq!(read(&weights_for(&LangMode::bilingual(1.0))), "fin ");
 }
 
 #[test]
@@ -536,8 +536,7 @@ fn a_word_of_either_language_is_kept_in_mixed_typing() {
     );
     let mixed = |keys: &str| {
         let mut t = Text::with(Languages::new([english(), sv.clone()]));
-        t.word
-            .set_weights(&weights_for(LangMode::Auto("en", "sv"), 0.0));
+        t.word.set_weights(&weights_for(&LangMode::bilingual(0.0)));
         t.type_keys(keys, &[]).to_string()
     };
     assert_eq!(mixed("jag har en bok "), "jag har en bok ");
@@ -728,7 +727,7 @@ fn shipped_languages_work_alone_and_in_non_english_pairs() {
     let evidence = crate::predict::language::LanguageEvidence::new(&models);
     assert_eq!(evidence.known_in("bonjour"), ["fr"]);
     assert_eq!(evidence.known_in("heute"), ["de"]);
-    models.weigh(&weights_for(LangMode::Single("de"), -1.0));
+    models.weigh(&weights_for(&LangMode::Single("de")));
     assert_eq!(
         models
             .active()

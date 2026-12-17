@@ -137,8 +137,6 @@ pub(super) struct EditState {
     strip: u64,
     /// Corrections the user reverted (lowercase typed words), this session.
     rejected: Vec<String>,
-    /// −1 first language … +1 second language, from recently committed words.
-    pub(super) second_bias: f32,
     persist_scheduled: bool,
     /// A host which rejected region adoption is not retried in this field.
     resume_blocked: bool,
@@ -165,7 +163,6 @@ impl EditState {
         self.rejected.clear();
         self.finished = None;
         self.laid_out.clear();
-        self.second_bias = 0.0;
         self.resume_blocked = false;
         self.guard = None;
         self.last_space = None;
@@ -204,7 +201,6 @@ pub struct SuggestQuery {
     pub typed: String,
     pub word_packs: Vec<String>,
     pub mode: LangMode,
-    pub second_bias: f32,
     pub allow_autocorrect: bool,
     pub rejected: Vec<String>,
     pub extra: SuggestContext,
@@ -374,7 +370,7 @@ impl Session {
     /// so the number row, editing shortcuts and app key events stay literal.
     fn sentence_context(&self) -> Option<&str> {
         if self.cfg.writing_style != WritingStyle::Sentences
-            || matches!(self.lang_mode().layout(), "ar" | "ko" | "ja" | "zh")
+            || matches!(self.language.layout(), "ar" | "ko" | "ja" | "zh")
             || !self.field_corrects()
         {
             return None;
@@ -391,7 +387,7 @@ impl Session {
 
     pub(super) fn sync_sentence_shift(&mut self, fx: &mut Vec<Effect>) {
         let next = if let Some(before) = self.sentence_context()
-            && crate::typing::word::sentence_break(before, Some(self.lang_mode()))
+            && crate::typing::word::sentence_break(before, Some(&self.language))
         {
             if before.is_empty() || before.ends_with(char::is_whitespace) {
                 SentenceShift::Ready
@@ -462,7 +458,7 @@ impl Session {
     /// password and the keyboard's own query fields keep literal keys.
     pub(crate) fn conversion_field(&self) -> bool {
         !self.kana_abc
-            && matches!(self.lang_mode().layout(), "ja" | "zh")
+            && matches!(self.language.layout(), "ja" | "zh")
             && self
                 .editor
                 .as_ref()
@@ -494,7 +490,7 @@ impl Session {
         {
             let prediction = evidence
                 .conversions()
-                .predict(self.lang_mode().layout(), typed, raw);
+                .predict(self.language.layout(), typed, raw);
             fx.extend(self.suggestion_result(*request, prediction));
         }
         if self
@@ -537,7 +533,7 @@ impl Session {
             None
         };
         let gain = if fast { self.learning().gain() } else { 0.0 };
-        let code = self.lang_mode().layout();
+        let code = self.language.layout();
         let conversion = self.conversion_field();
         let compose_keys = conversion || matches!(code, "ko" | "el" | "cs" | "sk");
         let kana_modifier = conversion && code == "ja" && t == "゛";
@@ -1087,7 +1083,7 @@ impl Session {
         reason = "The correction branch checks a nonempty undo stack and applicable current editor before mutation"
     )]
     pub(super) fn backspace(&mut self, meta: u32, fx: &mut Vec<Effect>) {
-        let code = self.lang_mode().layout();
+        let code = self.language.layout();
         let Some(ed) = &mut self.editor else {
             fx.push(Effect::key(NamedKey::Del, meta));
             return;
@@ -1465,7 +1461,7 @@ impl Session {
         let reading = t
             .partial
             .as_ref()
-            .filter(|p| self.conversion_field() && self.lang_mode().layout() == p.code)
+            .filter(|p| self.conversion_field() && self.language.layout() == p.code)
             .and_then(|p| {
                 let raw = if replay == Replay::Redo {
                     &p.raw[p.split..]
@@ -1687,7 +1683,7 @@ impl Session {
     )]
     fn resume_editor_word(&mut self, fx: &mut Vec<Effect>) {
         if self.edit.resume_blocked
-            || crate::typing::profiles::model(self.lang_mode().layout()).is_none()
+            || crate::typing::profiles::model(self.language.layout()).is_none()
         {
             return;
         }
@@ -1862,7 +1858,7 @@ impl Session {
         }
         if !allowed
             || typed.chars().count() > 48
-            || (crate::typing::profiles::model(self.lang_mode().layout()).is_none()
+            || (crate::typing::profiles::model(self.language.layout()).is_none()
                 && self.cfg.word_packs.is_empty())
         {
             self.edit.pending_suggest = None;
@@ -1900,7 +1896,7 @@ impl Session {
         // Predictions shown for an earlier position never stay on screen.
         self.edit.invalidate_prediction();
         self.clear_strip(fx);
-        if crate::typing::profiles::model(self.lang_mode().layout()).is_none() {
+        if crate::typing::profiles::model(self.language.layout()).is_none() {
             return;
         }
         let allowed = self.editor.as_ref().is_some_and(|e| {
@@ -1978,7 +1974,6 @@ impl Session {
             typed: typed.clone(),
             word_packs: self.cfg.word_packs.clone(),
             mode: self.lang_mode(),
-            second_bias: self.edit.second_bias,
             allow_autocorrect: self.cfg.autocorrect
                 && !self.edit.pending_protected
                 && self.field_corrects()
@@ -2189,7 +2184,7 @@ impl Session {
         let converting = self.converting();
         let space = if text_kind && !converting { " " } else { "" };
         let text = format!("{}{space}", c.text);
-        let code = self.lang_mode().layout();
+        let code = self.language.layout();
         let suffix = if c.kind == "segment" {
             // Conversion cells have unique spellings. Only the exact active
             // prediction can grant permission to commit a partial reading.
@@ -2480,7 +2475,6 @@ impl Session {
             return Vec::new();
         }
         self.language_evidence = evidence;
-        self.edit.second_bias = 0.0;
         self.seed_language_context();
         let mut fx = Vec::new();
         // Publication precedes a host event, possibly a field switch. Only
@@ -2501,10 +2495,13 @@ impl Session {
     /// Replay at most eight completed tokens, oldest first, using exactly
     /// the commit estimator. Sentence punctuation does not reset language.
     pub(super) fn seed_language_context(&mut self) {
+        self.language.reset_evidence();
         let Some(evidence) = &self.language_evidence else {
             return;
         };
-        self.edit.second_bias = 0.0;
+        if !matches!(self.language, LangMode::Auto(_)) {
+            return;
+        }
         let Some(ed) = self
             .editor
             .as_ref()
@@ -2533,11 +2530,7 @@ impl Session {
         for word in
             crate::predict::language::context_words(context, self.mod_locked(Modifier::Shift))
         {
-            update_bias(
-                self.language_pair(),
-                &mut self.edit.second_bias,
-                &evidence.known_in(word),
-            );
+            self.language.observe(&evidence.known_in(word));
         }
     }
 
@@ -2547,12 +2540,10 @@ impl Session {
         {
             return;
         }
-        if let Some(evidence) = &self.language_evidence {
-            update_bias(
-                self.language_pair(),
-                &mut self.edit.second_bias,
-                &evidence.known_in(word),
-            );
+        if matches!(self.language, LangMode::Auto(_))
+            && let Some(evidence) = &self.language_evidence
+        {
+            self.language.observe(&evidence.known_in(word));
         }
     }
 }
@@ -2599,14 +2590,4 @@ fn steady(
         .collect();
     let autocorrect = fix.and_then(|f| out.iter().position(|c| *c == f));
     (out, autocorrect)
-}
-
-fn update_bias((first, second): (&str, &str), b: &mut f32, known_in: &[String]) {
-    let first = crate::typing::profiles::model(first).unwrap_or(first);
-    let second = crate::typing::profiles::model(second).unwrap_or(second);
-    match known_in {
-        [l] if l == second => *b = (*b * 0.8 + 0.2).min(1.0),
-        [l] if l == first => *b = (*b * 0.8 - 0.2).max(-1.0),
-        _ => {}
-    }
 }

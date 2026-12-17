@@ -1192,7 +1192,7 @@ pub fn starts_sentence(before: &str) -> bool {
 
 /// A swipe can supply the trailing space itself. Automatic Shift also
 /// distinguishes an English abbreviation from the end of a sentence.
-pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode>) -> bool {
+pub(crate) fn sentence_break(before: &str, mode: Option<&crate::predict::LangMode>) -> bool {
     let rest = before.trim_end_matches(|c: char| c.is_whitespace() && c != '\n');
     if rest.is_empty() || rest.ends_with('\n') {
         return true;

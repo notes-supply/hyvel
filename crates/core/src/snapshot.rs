@@ -108,16 +108,18 @@ pub fn snapshot(s: &Session) -> Snapshot {
             }
             if key.tap == Action::Space && key.label.is_none() {
                 let profile = crate::typing::profiles::lookup;
-                label = match mode {
-                    crate::predict::LangMode::Auto(a, b) => {
-                        format!(
-                            "{} · {}",
-                            profile(a).map_or(a, |p| p.badge),
-                            profile(b).map_or(b, |p| p.badge)
-                        )
+                label = match &mode {
+                    crate::predict::LangMode::Auto(group) => {
+                        let badge =
+                            |i: usize| profile(group[i].code).map_or(group[i].code, |p| p.badge);
+                        if group.len() == 2 {
+                            format!("{} · {}", badge(0), badge(1))
+                        } else {
+                            format!("{} +{}", badge(0), group.len() - 1)
+                        }
                     }
                     crate::predict::LangMode::Single(c) => {
-                        profile(c).map_or(c, |p| p.native).into()
+                        profile(c).map_or(*c, |p| p.native).into()
                     }
                 };
             }
@@ -164,11 +166,16 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 (_, Action::Text(_)) => label.clone(),
                 (_, tap) => tap.spoken(),
             };
-            if key.tap == Action::Space
-                && let crate::predict::LangMode::Single(c) = s.lang_mode()
-            {
-                a11y.push_str(", ");
-                a11y.push_str(crate::typing::profiles::lookup(c).map_or(c, |p| p.name));
+            if key.tap == Action::Space {
+                match &mode {
+                    crate::predict::LangMode::Single(c) => {
+                        a11y.push_str(", ");
+                        a11y.push_str(crate::typing::profiles::lookup(c).map_or(c, |p| p.name));
+                    }
+                    crate::predict::LangMode::Auto(group) => {
+                        a11y.push_str(&format!(", automatic, {} languages", group.len()));
+                    }
+                }
             }
             let mut style = match key.tap {
                 Action::Space if active_kana => 1,

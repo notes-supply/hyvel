@@ -318,7 +318,7 @@ fn apply_suppression(set: &mut std::collections::HashSet<String>, op: &VocabOp) 
 impl Session {
     pub fn new(cfg: Config) -> Session {
         // Before any bounds: compact.
-        let language = Self::initial_language(&cfg);
+        let language = LangMode::initial(&cfg);
         let layers = crate::layouts::configured_for(&cfg, false, language.layout());
         Session {
             cfg,
@@ -400,17 +400,15 @@ impl Session {
         let mut fx = self.cancel_all();
         self.bounds_gen = self.bounds_gen.wrapping_add(1);
         let was_private = self.is_private();
-        let languages_changed = cfg.language != self.cfg.language
-            || cfg.primary != self.cfg.primary
-            || cfg.secondary != self.cfg.secondary;
+        let languages_changed =
+            cfg.language != self.cfg.language || cfg.languages != self.cfg.languages;
         let keyboard_changed = cfg.kana_flick != self.cfg.kana_flick;
         if languages_changed || (keyboard_changed && self.language.layout() == "ja") {
             self.finalize_composition(&mut fx);
             self.kana_abc = false;
         }
         if languages_changed {
-            self.language = Self::initial_language(&cfg);
-            self.edit.second_bias = 0.0;
+            self.language = LangMode::initial(&cfg);
             self.edit.invalidate_prediction();
         }
         let style_changed = self.cfg.writing_style != cfg.writing_style;
@@ -559,29 +557,36 @@ impl Session {
 
     // ---- effective settings ------------------------------------------------
 
-    fn language_pair(&self) -> (&'static str, &'static str) {
-        (
-            crate::typing::language(&self.cfg.primary).unwrap_or("en"),
-            crate::typing::language(&self.cfg.secondary).unwrap_or(""),
-        )
-    }
-
-    fn initial_language(cfg: &Config) -> LangMode {
-        let first = crate::typing::language(&cfg.primary).unwrap_or("en");
-        let Some(second) = crate::typing::language(&cfg.secondary) else {
-            return LangMode::Single(first);
-        };
-        if let Some(code) = crate::typing::language(&cfg.language) {
-            LangMode::Single(code)
-        } else if crate::typing::profiles::can_mix(first, second) {
-            LangMode::Auto(first, second)
-        } else {
-            LangMode::Single(first)
+    fn switch_language(&mut self, next: LangMode, fx: &mut Vec<Effect>) {
+        if self.language.name() == next.name() {
+            return;
         }
+        fx.extend(self.cancel_all());
+        let layout_changed = self.language.layout() != next.layout();
+        if layout_changed {
+            self.finalize_composition(fx);
+            self.bounds_gen = self.bounds_gen.wrapping_add(1);
+            self.layers = crate::layouts::configured_for(
+                &self.cfg,
+                self.layers_mode == Mode::Split,
+                next.layout(),
+            );
+        }
+        self.kana_abc = false;
+        self.language = next;
+        self.refresh_sentence_shift(fx);
+        if layout_changed {
+            self.relayout(fx);
+        }
+        self.edit.invalidate_prediction();
+        self.refresh_suggestions(fx);
+        self.ds_policy();
+        fx.push(Effect::Redraw { layout: true });
+        self.push_status(fx);
     }
 
     pub fn lang_mode(&self) -> LangMode {
-        self.language
+        self.language.clone()
     }
 
     /// Private: manual mode, app incognito request, or a password field.
@@ -610,7 +615,7 @@ impl Session {
     }
 
     fn status(&self) -> Status {
-        let language = self.lang_mode().name();
+        let language = self.language.name();
         let private = self.is_private();
         Status {
             language,
@@ -796,11 +801,8 @@ impl Session {
         // lays out again) finds the mode current and does not re-enter this
         // transition.
         let latched_id = self.layers.get(self.latched_layer).map(|l| l.id.clone());
-        self.layers = crate::layouts::configured_for(
-            &self.cfg,
-            mode == Mode::Split,
-            self.lang_mode().layout(),
-        );
+        self.layers =
+            crate::layouts::configured_for(&self.cfg, mode == Mode::Split, self.language.layout());
         self.layers_mode = mode;
         self.latched_layer = latched_id
             .and_then(|id| self.layers.iter().position(|l| l.id == id))
@@ -1100,7 +1102,7 @@ impl Session {
             return fx; // nothing changed from our point of view
         }
         self.stats.external_selection_changes += 1;
-        self.edit.second_bias = 0.0;
+        self.language.reset_evidence();
         ed.cursor_relocated = (ed.sel_start != sel_start || ed.sel_end != sel_end)
             && sel_start == sel_end
             && !ed.key_edit_pending;
@@ -1168,6 +1170,17 @@ impl Session {
     pub fn toolbar_action(&mut self, name: &str, now_ms: u64) -> Vec<Effect> {
         let mut fx = Vec::new();
         self.dataset.set_clock(now_ms);
+        if let Some(code) = name.strip_prefix("language:") {
+            if let Some(next) = LangMode::select(&self.cfg, code)
+                && next.name() != self.language.name()
+            {
+                self.ds_toolbar(&Action::Language);
+                self.switch_language(next, &mut fx);
+                self.dataset.end_cause();
+                self.set_layer_state(&mut fx);
+            }
+            return fx;
+        }
         match Action::parse(name) {
             Ok(a) => {
                 self.ds_toolbar(&a);
@@ -1327,7 +1340,7 @@ impl Session {
         {
             return Action::Text(
                 match t.as_str() {
-                    "," if self.lang_mode().layout() == "ja" => "、",
+                    "," if self.language.layout() == "ja" => "、",
                     "," => "，",
                     "." => "。",
                     "!" => "！",
@@ -1397,41 +1410,12 @@ impl Session {
                 return;
             }
             Action::Language => {
-                let (a, b) = self.language_pair();
-                if b.is_empty() {
+                if self.cfg.languages.len() < 2 {
                     return fx.push(Effect::OpenSettings {
-                        page: "typing".into(),
+                        page: "languages".into(),
                     });
                 }
-                let previous = self.lang_mode().layout();
-                let next = match self.lang_mode() {
-                    LangMode::Auto(..) => LangMode::Single(a),
-                    LangMode::Single(c) if c == a => LangMode::Single(b),
-                    _ if crate::typing::profiles::can_mix(a, b) => LangMode::Auto(a, b),
-                    _ => LangMode::Single(a),
-                };
-                fx.extend(self.cancel_all());
-                if previous != next.layout() {
-                    self.finalize_composition(fx);
-                    self.bounds_gen = self.bounds_gen.wrapping_add(1);
-                    self.layers = crate::layouts::configured_for(
-                        &self.cfg,
-                        self.layers_mode == Mode::Split,
-                        next.layout(),
-                    );
-                }
-                self.kana_abc = false;
-                self.language = next;
-                self.refresh_sentence_shift(fx);
-                if previous != next.layout() {
-                    self.relayout(fx);
-                }
-                self.edit.invalidate_prediction();
-                self.edit.second_bias = 0.0;
-                self.refresh_suggestions(fx);
-                self.ds_policy();
-                fx.push(Effect::Redraw { layout: true });
-                return self.push_status(fx);
+                return self.switch_language(self.language.next(&self.cfg), fx);
             }
             Action::Private => {
                 let was_private = self.is_private();
@@ -1461,7 +1445,7 @@ impl Session {
                     self.key_event(NamedKey::Char(c), meta, fx);
                 } else {
                     let t = if self.shift_letters() {
-                        crate::typing::orthography::shifted(self.lang_mode().layout(), t)
+                        crate::typing::orthography::shifted(self.language.layout(), t)
                     } else {
                         t.clone()
                     };

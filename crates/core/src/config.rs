@@ -35,10 +35,15 @@ pub const THEMES: &[&str] = &[
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
-    /// Starting mode, plus the ordered pair the globe key cycles through.
+    /// Starting mode and the ordered keyboards on the globe.
     pub language: String,
-    pub primary: String,
-    pub secondary: String,
+    #[serde(default)]
+    pub languages: Vec<String>,
+    /// Read settings saved before the list replaced the two selectors.
+    #[serde(skip_serializing)]
+    pub(crate) primary: Option<String>,
+    #[serde(skip_serializing)]
+    pub(crate) secondary: Option<String>,
     pub arrangement: String,
     /// Direct Japanese kana entry in fields that support conversion.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -142,13 +147,14 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             language: "auto".into(),
-            primary: "en".into(),
+            languages: vec!["en".into(), "sv".into()],
+            primary: None,
+            secondary: None,
             arrangement: "qwerty".into(),
             kana_flick: false,
             word_packs: Vec::new(),
             writing_style: WritingStyle::Standard,
             shortcuts: Default::default(),
-            secondary: "sv".into(),
             autocorrect: true,
             swipe: true,
             learn_touch: true,
@@ -363,6 +369,19 @@ impl Config {
         }
     }
 
+    /// First selected region of each distinct prediction model, in globe order.
+    pub fn automatic_languages(&self) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+        use crate::typing::profiles;
+        self.languages.iter().enumerate().filter_map(|(i, code)| {
+            let profile = profiles::lookup(code)?;
+            let model = profile.model?;
+            (!self.languages[..i]
+                .iter()
+                .any(|c| profiles::model(c) == Some(model)))
+            .then_some((profile.code, model))
+        })
+    }
+
     fn sanitize(&mut self) {
         let keep = |v: &mut String, options: &[&str], default: &str| {
             if !options.contains(&v.as_str()) {
@@ -383,19 +402,34 @@ impl Config {
         self.word_packs.sort_unstable();
         self.word_packs.dedup();
         use crate::typing::profiles;
-        if profiles::lookup(&self.primary).is_none() {
-            self.primary = "en".into();
+        let (first, second) = (self.primary.take(), self.secondary.take());
+        if self.languages.is_empty() {
+            self.languages = vec![
+                first
+                    .filter(|s| profiles::lookup(s).is_some())
+                    .unwrap_or_else(|| "en".into()),
+                second.unwrap_or_else(|| "sv".into()),
+            ];
         }
-        if self.secondary == self.primary || profiles::lookup(&self.secondary).is_none() {
-            self.secondary.clear();
+        let mut seen = Vec::new();
+        self.languages.retain(|code| {
+            let Some(code) = profiles::language(code) else {
+                return false;
+            };
+            if seen.contains(&code) {
+                return false;
+            }
+            seen.push(code);
+            true
+        });
+        if self.languages.is_empty() {
+            self.languages.push("en".into());
         }
-        if self.secondary.is_empty()
-            || self.language != self.secondary && self.language != self.primary
-        {
-            self.language = if profiles::can_mix(&self.primary, &self.secondary) {
+        if !self.languages.contains(&self.language) {
+            self.language = if self.automatic_languages().nth(1).is_some() {
                 "auto".into()
             } else {
-                self.primary.clone()
+                self.languages[0].clone()
             };
         }
         keep(&mut self.theme, THEMES, "auto");

@@ -67,7 +67,3 @@ pub fn language(code: &str) -> Option<&'static str> {
 pub fn model(code: &str) -> Option<&'static str> {
     lookup(code)?.model
 }
-
-pub fn can_mix(a: &str, b: &str) -> bool {
-    matches!((model(a), model(b)), (Some(x), Some(y)) if x != y)
-}
