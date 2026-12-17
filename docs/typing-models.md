@@ -88,8 +88,10 @@ All five are optional and work offline.
 | Just One More YAML File | `k3`, `k8`, `tal` | k3s, k8s, Talos |
 | We Have Postgres at Home | `pit` | PITR |
 
-Start typing a term, then tap it in the suggestions. You can omit spaces
-in a phrase, so `t3c` offers **T3 Code**. Pressing Space keeps the spelling
+Start typing a term, then tap it in the suggestions. You can skip spaces
+and punctuation. Try `t3c` for **T3 Code**, `kubep` for **kube-proxy**
+or `cicd` for **CI/CD**. For **C++** and **C#**, type `cpp` and `csharp`.
+Pressing Space keeps the spelling
 of a complete pack term. Turning off a pack drops its suggestions without
 changing your saved words or your languages.
 

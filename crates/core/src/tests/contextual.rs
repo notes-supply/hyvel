@@ -107,6 +107,33 @@ fn pack_shorthand_is_pickable_and_space_keeps_the_typed_case() {
 }
 
 #[test]
+fn pack_completions_are_reachable_before_a_mark_ends_composition() {
+    let mut c = Config::parse(r#"{"primary":"nl","secondary":"","word_packs":["infra"]}"#).unwrap();
+    let mut e = E::with(c.clone(), TEXT);
+    e.type_text("kubea");
+    assert_eq!(
+        edits(&e.pick("kube-apiserver")),
+        [commit("kube-apiserver ")]
+    );
+
+    c.word_packs = crate::packs::PACKS.iter().map(|p| p.id.into()).collect();
+    let mut e = E::with(c, TEXT);
+    for (typed, pick) in [
+        ("onca", "on-call"),
+        ("kubep", "kube-proxy"),
+        ("cicd", "CI/CD"),
+        ("nextj", "Next.js"),
+        ("cpp", "C++"),
+        ("csharp", "C#"),
+        ("pgstatac", "pg_stat_activity"),
+    ] {
+        e.new_field();
+        e.type_text(typed);
+        assert_eq!(edits(&e.pick(pick)), [commit(&format!("{pick} "))]);
+    }
+}
+
+#[test]
 fn a_pack_term_preserves_corrections_to_prior_words() {
     let mut e = E::cfg(|c| {
         c.language = "en".into();

@@ -285,7 +285,7 @@ pub const PACKS: &[Pack] = &[
             "FoundationDB", "Firebolt", "KeyDB", "Memcached", "Mongo", "CouchDB", "Couchbase",
             "Chroma", "Pinecone", "Qdrant", "Milvus", "Weaviate", "FAISS", "LanceDB",
             "PK", "FK", "PKs", "FKs", "PK constraint", "DCL", "TCL", "DQL", "ERD",
-            "ORMs", "CRUD app", "UUIDv4", "UUIDv7", "ULID", "GUID", "CUID",
+            "ORMs", "N+1", "N+1 query", "CRUD app", "UUIDv4", "UUIDv7", "ULID", "GUID", "CUID",
             "int", "INT4", "INT8", "SERIAL", "BIGSERIAL", "TEXT", "BLOB", "CLOB", "JSON",
             "TEXT search", "TIMESTAMPTZ", "NOT NULL", "NULL", "COALESCE", "EXISTS", "LIMIT",
             "OFFSET", "UNION", "RIGHT JOIN", "CROSS JOIN", "LEFT OUTER JOIN", "LATERAL",
@@ -312,32 +312,46 @@ pub const PACKS: &[Pack] = &[
     },
 ];
 
-/// Match two or more characters from the start of an entry, ignoring ASCII
-/// case. Spaces between words may be omitted.
-/// Exact spellings come first, then prefixes in catalogue order, regardless
-/// of the order the packs were enabled in.
+/// A mark like the hyphen in kube-proxy ends composition. Let people keep
+/// narrowing the choices with just letters and digits. A literal spelling
+/// beats a compact one (eacc before e/acc), then come prefixes in pack order.
 fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
     let mut found = Vec::new();
     if enabled.is_empty() || prefix.len() < 2 {
         return found;
     }
+    let mut literal = 0;
     for pack in PACKS {
         if !enabled.iter().any(|id| id == pack.id) {
             continue;
         }
         for &entry in pack.entries {
-            let mut rest = entry.bytes().peekable();
-            let starts_with = prefix.bytes().all(|b| {
-                if b != b' ' {
-                    rest.next_if_eq(&b' ');
+            if !entry.as_bytes()[0].eq_ignore_ascii_case(&prefix.as_bytes()[0]) {
+                continue;
+            }
+            if entry.eq_ignore_ascii_case(prefix) {
+                if literal == 0 {
+                    found.insert(0, entry);
+                    literal = 1;
                 }
-                rest.next().is_some_and(|c| c.eq_ignore_ascii_case(&b))
+                continue;
+            }
+            // These names leave only one letter when the marks are omitted.
+            let key = match entry {
+                "C++" => "cpp",
+                "C#" => "csharp",
+                _ => entry,
+            };
+            let mut rest = key.bytes().skip(1);
+            let starts_with = prefix.bytes().skip(1).all(|b| {
+                rest.find(|c| !b.is_ascii_alphanumeric() || c.is_ascii_alphanumeric())
+                    .is_some_and(|c| c.eq_ignore_ascii_case(&b))
             });
             if starts_with && !found.contains(&entry) {
-                if rest.next().is_none() {
-                    found.insert(0, entry);
-                } else {
+                if rest.any(|b| b.is_ascii_alphanumeric()) {
                     found.push(entry);
+                } else {
+                    found.insert(literal, entry);
                 }
             }
         }
@@ -505,6 +519,7 @@ mod tests {
         let mut ids = ["agi".into(), "underclass".into(), "agi".into(), "db".into()];
         for _ in 0..2 {
             assert_eq!(matches(&ids, "jip"), ["jippity"]);
+            assert_eq!(matches(&ids, "eacc"), ["eacc", "e/acc"]);
             assert_eq!(matches(&ids, "agI"), ["AGI", "AGI when"]);
             assert!(matches(&ids, "sql").starts_with(&["SQL", "SQLite", "SQL Server"]));
             assert!(matches(&ids, "ai").starts_with(&["AI", "AI slop", "airdrop"]));
