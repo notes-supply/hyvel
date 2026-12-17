@@ -109,7 +109,8 @@ public final class KeyboardService extends InputMethodService
     EditorInfo currentEditor;
     volatile long fieldGeneration;
     private long actionMenuGeneration;
-    private android.widget.PopupMenu actionMenu;
+    private record ActionMenu(android.widget.PopupMenu popup, boolean forWord) {}
+    private ActionMenu actionMenu;
     private android.window.OnBackInvokedCallback panelBack;
     /** Autofill chips of an older request, field or strip are never shown. */
     private long inlineGeneration;
@@ -498,7 +499,9 @@ public final class KeyboardService extends InputMethodService
     @Override
     public void candidates(JSONArray items, int autocorrect, long strip) {
         if (candidateStrip != strip) {
-            dismissActionMenu();
+            // A fresh prediction retires pending and visible word actions.
+            // The globe is anchored to the toolbar, independent of the strip.
+            if (actionMenu == null || actionMenu.forWord()) dismissActionMenu();
             if (panels != null && panels.panel().equals("conversions")) panels.show("none", null);
         }
         candidateStrip = strip;
@@ -1070,7 +1073,7 @@ public final class KeyboardService extends InputMethodService
         BooleanSupplier current = () -> owner == handle && field == fieldGeneration && request == actionMenuGeneration
                 && version == configVersion && version == store.version() && anchor.isAttachedToWindow();
         String[] modes = TypingLanguage.selection(settingsJson).modes();
-        android.widget.PopupMenu menu = actionMenu(anchor);
+        android.widget.PopupMenu menu = actionMenu(anchor, false);
         for (int i = 0; i < modes.length; i += 2) {
             String code = modes[i];
             entry(menu, modes[i + 1], current, () -> toolbar("language:" + code))
@@ -1110,7 +1113,7 @@ public final class KeyboardService extends InputMethodService
         }
         String word = state.word;
         if (word.isEmpty()) return;
-        android.widget.PopupMenu menu = actionMenu(anchor);
+        android.widget.PopupMenu menu = actionMenu(anchor, true);
         menu.getMenu().add("“" + word + "”").setEnabled(false);
         final long owner = handle, field = fieldGeneration;
         BooleanSupplier current = () -> owner == handle && field == fieldGeneration && strip == candidateStrip
@@ -1138,12 +1141,13 @@ public final class KeyboardService extends InputMethodService
         });
     }
 
-    private android.widget.PopupMenu actionMenu(View anchor) {
+    private android.widget.PopupMenu actionMenu(View anchor, boolean forWord) {
         android.view.ContextThemeWrapper context = new android.view.ContextThemeWrapper(this,
                 theme.dark ? android.R.style.Theme_DeviceDefault : android.R.style.Theme_DeviceDefault_Light);
         android.widget.PopupMenu menu = new android.widget.PopupMenu(context, anchor);
-        actionMenu = menu;
-        menu.setOnDismissListener(m -> { if (actionMenu == m) actionMenu = null; });
+        ActionMenu opened = new ActionMenu(menu, forWord);
+        actionMenu = opened;
+        menu.setOnDismissListener(m -> { if (actionMenu == opened) actionMenu = null; });
         return menu;
     }
 
@@ -1169,7 +1173,7 @@ public final class KeyboardService extends InputMethodService
 
     private void dismissActionMenu() {
         actionMenuGeneration++;
-        if (actionMenu != null) actionMenu.dismiss();
+        if (actionMenu != null) actionMenu.popup().dismiss();
         actionMenu = null;
     }
 

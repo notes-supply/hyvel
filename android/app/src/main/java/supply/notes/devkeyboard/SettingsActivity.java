@@ -131,7 +131,7 @@ public final class SettingsActivity extends Activity {
         out.putInt("scroll", scroll.getScrollY());
         // A fold can recreate the activity mid-selection. Keep only the codes,
         // never the search text or a reference to the old activity.
-        if (languagePicker != null && languagePicker.isShowing() && languageDraft != null) {
+        if (editingLanguages()) {
             out.putStringArrayList("languageBase", new ArrayList<>(languageDraft.initial()));
             out.putStringArrayList("languageDraft", new ArrayList<>(languageDraft.selected()));
         }
@@ -157,9 +157,16 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (languagePicker != null) languagePicker.dismiss();
         setIntent(intent);
-        show(route(intent), 0);
+        Page destination = route(intent);
+        // The globe in the search field can open this very page again.
+        if (destination == Page.LANGUAGES && editingLanguages()) return;
+        if (languagePicker != null) languagePicker.dismiss();
+        show(destination, 0);
+    }
+
+    private boolean editingLanguages() {
+        return page == Page.LANGUAGES && languageDraft != null && languagePicker != null && languagePicker.isShowing();
     }
 
     @Override
