@@ -249,7 +249,7 @@ final class EmojiPicker extends LinearLayout {
 
     private void updateControls() {
         boolean variants = page == Page.VARIANTS, categories = page == Page.CATEGORIES;
-        boolean narrow = getOrientation() == HORIZONTAL && palette.getLayoutParams().width < 5 * dp(48);
+        boolean narrow = clear.getParent() == footer;
         String hint = narrow ? "" : getOrientation() == HORIZONTAL || palette.getOrientation() == HORIZONTAL
                 ? "Search" : "Search emoji";
         label(search, variants ? variantName : query.isEmpty() ? hint : query, variants
@@ -464,6 +464,10 @@ final class EmojiPicker extends LinearLayout {
         static final SearchLayout BROWSE = new SearchLayout(0, 0);
         static final SearchLayout STACKED = new SearchLayout(0, 3);
         static final SearchLayout INLINE = new SearchLayout(0, 1);
+
+        // A 320 dp phone has only 160 dp beside the keys. Keep two buttons
+        // and a readable query in the header, with three icons in the footer.
+        boolean clearInFooter(int row) { return sideWidth > 0 && sideWidth < 5 * row; }
     }
 
     static SearchLayout fit(int width, int height, int row, int smallestWidthDp, boolean landscape) {
@@ -492,7 +496,13 @@ final class EmojiPicker extends LinearLayout {
             label(back, side || inline ? "" : "Back", "Back to keyboard", "back");
             ((LayoutParams) back.getLayoutParams()).width = side || inline ? row : dp(88);
             ((LayoutParams) primary.getLayoutParams()).weight = side || inline ? 2 : 1;
-            int pad = side && width < 5 * row ? 0 : dp(8);
+            boolean narrow = layout.clearInFooter(row);
+            if (narrow != (clear.getParent() == footer)) {
+                ((ViewGroup) clear.getParent()).removeView(clear);
+                if (narrow) footer.addView(clear, 1);
+                else header.addView(clear, header.indexOfChild(delete));
+            }
+            int pad = narrow ? 0 : dp(8);
             search.setPadding(pad, 0, pad, 0);
             palette.setLayoutParams(new LayoutParams(width, height));
             LayoutParams keys = side ? new LayoutParams(0, MATCH, 1) : new LayoutParams(MATCH, 0, 1);

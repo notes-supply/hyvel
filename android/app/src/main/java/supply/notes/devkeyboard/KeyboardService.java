@@ -227,15 +227,13 @@ public final class KeyboardService extends InputMethodService
         // targetSdk 35+ draws the IME edge-to-edge; InputRoot keeps keys clear
         // of the system's bar under them. A changed inset only needs a new measure.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                // The IME's own measured window already depends on key height. Size
-                // against the display so repeated measurement cannot shrink the keys.
-                var screen = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics();
-                int bars = android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout();
-                int top = screen.getWindowInsets().getInsetsIgnoringVisibility(bars).top;
-                int available = screen.getBounds().height() - top - insets.getInsets(bars).bottom - overlayAbove();
-                root.keyboard.setHeightLimit(KeyboardView.landscapeLimit(Math.max(1, available), dp(48)));
-            } else root.keyboard.setHeightLimit(0);
+            // A short, nearly square display can run out of room in either orientation.
+            // Use the display bounds so the IME's own measured height cannot feed back.
+            var screen = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics();
+            int bars = android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout();
+            int top = screen.getWindowInsets().getInsetsIgnoringVisibility(bars).top;
+            int available = screen.getBounds().height() - top - insets.getInsets(bars).bottom - overlayAbove();
+            root.keyboard.setHeightLimit(KeyboardView.keyHeightLimit(Math.max(1, available), dp(48)));
             v.requestLayout();
             return insets;
         });

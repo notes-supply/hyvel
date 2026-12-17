@@ -216,7 +216,7 @@ final class KeyboardView extends View {
 
     /** Leave one editor line visible after bars and strips, keeping at least three
      * quarters of the remaining height for the keys on very short screens. */
-    static int landscapeLimit(int available, int line) {
+    static int keyHeightLimit(int available, int line) {
         return available - Math.min(line, available / 4);
     }
 

@@ -1,6 +1,8 @@
 package supply.notes.devkeyboard;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import android.content.ContextWrapper;
 import android.content.res.Resources;
@@ -39,10 +41,25 @@ public class KeyboardDrawTest {
     }
 
     @Test
-    public void shortLandscapeLeavesRoomForAnEditorRow() {
-        assertEquals(405, KeyboardView.landscapeLimit(522, 117));
-        assertEquals(300, KeyboardView.landscapeLimit(400, 117));
-        assertEquals(0, KeyboardView.landscapeLimit(0, 117));
+    public void compactSearchKeepsAFullCellForTheQuery() {
+        for (int width : new int[]{320, 360, 390, 479, 480, 576, 860}) {
+            for (boolean landscape : new boolean[]{true, false}) {
+                EmojiPicker.SearchLayout layout = EmojiPicker.fit(width, 151, 48, 320, landscape);
+                int buttons = layout.clearInFooter(48) ? 2 : 3;
+                assertTrue(layout.sideWidth() - buttons * 48 >= 48);
+                assertEquals(width < 480, layout.clearInFooter(48));
+            }
+        }
+        assertFalse(EmojiPicker.SearchLayout.STACKED.clearInFooter(48));
+        assertFalse(EmojiPicker.SearchLayout.INLINE.clearInFooter(48));
+        assertFalse(EmojiPicker.SearchLayout.BROWSE.clearInFooter(48));
+    }
+
+    @Test
+    public void shortDisplaysLeaveRoomForAnEditorRow() {
+        assertEquals(405, KeyboardView.keyHeightLimit(522, 117));
+        assertEquals(300, KeyboardView.keyHeightLimit(400, 117));
+        assertEquals(0, KeyboardView.keyHeightLimit(0, 117));
     }
 
     private static final float D = 2.625f; // the Fold7's density
