@@ -55,4 +55,43 @@ public class EngineDataTest {
         String[] left = other.list();
         assertEquals(0, left == null ? 0 : left.length);
     }
+
+    @Test
+    public void onlySelectedAssetsAreReadAndOrderDoesNotInvalidateThem() throws Exception {
+        File root = Files.createTempDirectory("selected").toFile();
+        Map<String, byte[]> files = new HashMap<>();
+        StringBuilder manifest = new StringBuilder();
+        for (String name : new String[] {"en.hextm", "en.valid", "en.spellings", "fr.hextm", "sv.hextm", "never-suggest.tsv"}) {
+            byte[] data = name.getBytes(StandardCharsets.UTF_8);
+            manifest.append(sha(data)).append("  ").append(name).append('\n');
+            if (!name.startsWith("sv.")) files.put(name, data);
+        }
+        files.put("SHA256SUMS", manifest.toString().getBytes(StandardCharsets.UTF_8));
+        File dir = EngineData.install(source(files), root, "SHA256SUMS", "en", "fr");
+        assertEquals(6, dir.list().length); // five assets and the completion marker
+        files.remove("en.hextm");
+        assertEquals(dir, EngineData.install(source(files), root, "SHA256SUMS", "fr", "en"));
+        File other = EngineData.install(source(files), root, "SHA256SUMS", "fr", "ko");
+        assertFalse(dir.exists());
+        assertEquals(3, other.list().length);
+        assertThrows(java.io.IOException.class, () -> EngineData.install(source(files), root, "SHA256SUMS", "sv"));
+        assertArrayEquals(files.get("fr.hextm"), Files.readAllBytes(new File(other, "fr.hextm").toPath()));
+    }
+
+    @Test
+    public void localesShareOnlyTheIntendedModels() throws Exception {
+        assertEquals("en-GB", TypingLanguage.localeCode(java.util.Locale.UK));
+        assertEquals("en", TypingLanguage.localeCode(java.util.Locale.US));
+        assertEquals("fr-CA", TypingLanguage.localeCode(java.util.Locale.CANADA_FRENCH));
+        assertEquals("nb", TypingLanguage.localeCode(java.util.Locale.forLanguageTag("no")));
+        var languages = TypingLanguage.parse(new org.json.JSONArray("""
+                [{"code":"ko","name":"Korean","native":"한국어","model":null},
+                 {"code":"en-GB","name":"English (UK)","native":"English (UK)","model":"en"},
+                 {"code":"es","name":"Spanish","native":"Español","model":"es"}]
+                """));
+        assertEquals("en", languages.get(0).asset());
+        assertEquals("ko", languages.get(1).asset());
+        assertFalse(languages.get(1).mixesWith(languages.get(0)));
+        assertEquals(true, languages.get(0).mixesWith(languages.get(2)));
+    }
 }

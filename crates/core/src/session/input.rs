@@ -699,31 +699,33 @@ impl Session {
             return false;
         }
         let shift = self.mod_active(Modifier::Shift);
-        let items: Vec<PopupItem> = key
-            .alts
-            .iter()
-            .map(|a| {
-                let action = match (a, shift) {
-                    (Action::Text(t), true) => Action::Text(t.to_uppercase()),
-                    (other, _) => other.clone(),
-                };
-                let label = action.label();
-                let spoken = match &action {
-                    Action::Text(t) => t.clone(),
-                    other => other.spoken(),
-                };
-                let icon = match &action {
-                    Action::Text(_) => None,
-                    other => other.icon(),
-                };
-                PopupItem {
-                    action,
-                    label,
-                    spoken,
-                    icon,
-                }
-            })
-            .collect();
+        let items: Vec<PopupItem> =
+            key.alts
+                .iter()
+                .map(|a| {
+                    let action = match (a, shift) {
+                        (Action::Text(t), true) => Action::Text(
+                            crate::typing::orthography::shifted(self.lang_mode().layout(), t),
+                        ),
+                        (other, _) => other.clone(),
+                    };
+                    let label = action.label();
+                    let spoken = match &action {
+                        Action::Text(t) => t.clone(),
+                        other => other.spoken(),
+                    };
+                    let icon = match &action {
+                        Action::Text(_) => None,
+                        other => other.icon(),
+                    };
+                    PopupItem {
+                        action,
+                        label,
+                        spoken,
+                        icon,
+                    }
+                })
+                .collect();
         let Some(b) = self.bounds else {
             return false;
         };

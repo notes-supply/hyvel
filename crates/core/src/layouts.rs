@@ -299,13 +299,15 @@ fn stock() -> Vec<(&'static str, Rows)> {
 /// Each half has room for four letters and a wide Shift or Backspace.
 fn split(layers: &mut [(&'static str, Rows)]) {
     let base = &mut layers[0].1;
-    for row in &mut base[1..3] {
+    for row in &mut base[..3] {
         if row.len() % 2 == 1 {
             let mid = row.len() / 2;
             row.insert(mid, row[mid].clone());
         }
     }
-    // Dvorak has five letters per thumb between Shift and Backspace.
+    fit(&mut base[0], 10.0);
+    fit(&mut base[1], 10.0);
+    // Keep room for Shift and Backspace even on longer rows.
     let lower = &mut base[2];
     let end = lower.len() - 1;
     for key in &mut lower[1..end] {
@@ -340,17 +342,117 @@ pub const ARRANGEMENTS: [&str; 7] = [
     "qwerty", "qwertz", "azerty", "spanish", "colemak", "workman", "dvorak",
 ];
 
-/// Move whole keys, including editing actions and accents. Keep the compact
-/// and split frames intact. Sources for the rows are in key-alternatives.md.
-fn arrange(rows: &mut Rows, name: &str) {
-    let order = match name {
-        "qwertz" => ["qwertzuiop", "asdfghjkl", "yxcvbnm"],
-        "azerty" => ["azertyuiop", "qsdfghjklm", "wxcvbn'"],
-        "spanish" => ["qwertyuiop", "asdfghjklñ", "zxcvbnm"],
-        "colemak" => ["qwfpgjluy;", "arstdhneio", "zxcvbkm"],
-        "workman" => ["qdrwbjfup;", "ashtgyneoi", "zxmcvkl"],
-        "dvorak" => ["',.pyfgcrl", "aoeuidhtns", "qjkxbmwvz"],
+/// Non-Latin writing systems always need their own keys. Latin layouts
+/// follow the language by default, with manual layouts still available.
+fn letter_rows(code: &str, arrangement: &str) -> Option<[&'static str; 3]> {
+    Some(match code {
+        "ru" => ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"],
+        "uk" => ["йцукенгшщзхї", "фівапролджєʼ", "ячсмитьбюґ"],
+        "el" => ["ςερτυθιοπ´", "ασδφγηξκλ", "ζχψωβνμ"],
+        "ar" => ["ضصثقفغعهخحج", "شسيبلاتنمكة", "ءظطذدزروى"],
+        "ko" => [
+            "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ",
+            "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ",
+            "ㅋㅌㅊㅍㅠㅜㅡ",
+        ],
+        "cs" | "sk" if arrangement == "qwerty" => ["qwertyuiop", "asdfghjkl´", "zxcvbnmˇ"],
+        _ => match if arrangement == "auto" {
+            code
+        } else {
+            arrangement
+        } {
+            "de" => ["qwertzuiopü", "asdfghjklöä", "yxcvbnm"],
+            "sv" => ["qwertyuiopå", "asdfghjklöä", "zxcvbnm"],
+            "nb" => ["qwertyuiopå", "asdfghjkløæ", "zxcvbnm"],
+            "tr" => ["qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç"],
+            "fr-CA" => ["qwertyuiop", "asdfghjkl'", "zxcvbnm"],
+            "fr-CH" => ["qwertzuiop", "asdfghjkl'", "yxcvbnm"],
+            "cs" | "sk" => ["qwertzuiop", "asdfghjkl´", "yxcvbnmˇ"],
+            "qwertz" | "hu" | "sr-Latn" => ["qwertzuiop", "asdfghjkl", "yxcvbnm"],
+            "azerty" | "fr" => ["azertyuiop", "qsdfghjklm", "wxcvbn'"],
+            "spanish" | "es" => ["qwertyuiop", "asdfghjklñ", "zxcvbnm"],
+            "colemak" => ["qwfpgjluy;", "arstdhneio", "zxcvbkm"],
+            "workman" => ["qdrwbjfup;", "ashtgyneoi", "zxmcvkl"],
+            "dvorak" => ["',.pyfgcrl", "aoeuidhtns", "qjkxbmwvz"],
+            _ => return None,
+        },
+    })
+}
+
+// Extra hold choices from Hex. Keep each existing quick symbol and edit
+// action. Menus are resolved once when building a keyboard.
+fn accents(rows: &mut Rows, code: &str) {
+    let choices = match code {
+        "pl" => "aą cć eę lł nń oó sś zżź",
+        "cs" | "sk" => "aáä cč dď eěé ií lľĺ nň oóô rřŕ sš tť uúů yý zž ˇ˚",
+        "hu" => "aá eé ií oóöő uúüű",
+        "ro" => "aăâ iî sș tț",
+        "sr-Latn" => "cčć dđ sš zž",
+        "nl" => "eëéè iïí oöó uüú",
+        "tr" => "cç gğ iıî ıi oö sş uüû aâ",
+        "ru" => "её ьъ",
+        "uk" => "ії гґ ʼ'’",
+        "el" => "εέ υύϋΰ ιίϊΐ οό αά σς ηή κϗ ωώ",
+        "ar" => "اأإآ يئ ىئ وؤ هة ءأإؤئ",
+        "de" => "aä oö uü sß",
+        "nb" => "aåæ oø",
         _ => return,
+    };
+    for key in rows[..3].iter_mut().flatten() {
+        let Action::Text(tap) = &key.tap else {
+            continue;
+        };
+        if code == "ar" && tap == "ل" {
+            key.alts.push(Action::Text("لا".into()));
+        }
+        let Some(options) = choices
+            .split(' ')
+            .find_map(|s| s.strip_prefix(tap.as_str()))
+        else {
+            continue;
+        };
+        let index = usize::from(!key.alts.is_empty());
+        for c in options.chars().rev() {
+            let item = Action::Text(c.into());
+            key.alts.retain(|a| a != &item);
+            key.alts.insert(index.min(key.alts.len()), item);
+        }
+    }
+}
+
+/// Eastern Arabic digits and punctuation. A hold still offers the Latin key.
+fn arabic(rows: &mut Rows) {
+    for key in rows.iter_mut().flatten() {
+        let Action::Text(s) = &key.tap else { continue };
+        let local = match s.as_str() {
+            "," => '،',
+            ";" => '؛',
+            "?" => '؟',
+            _ => {
+                let Some(i) = "0123456789".find(s.as_str()).filter(|_| s.len() == 1) else {
+                    continue;
+                };
+                char::from_u32('٠' as u32 + i as u32).unwrap_or('٠')
+            }
+        };
+        let old = std::mem::replace(&mut key.tap, Action::Text(local.into()));
+        key.alts.push(old);
+    }
+}
+
+fn fit(row: &mut [ResolvedKey], units: f32) {
+    if row.len() as f32 > units {
+        let width = units / row.len() as f32;
+        for key in row {
+            key.width = width;
+        }
+    }
+}
+
+/// Move whole keys, including editing actions and accents.
+fn arrange(rows: &mut Rows, code: &str, name: &str) {
+    let Some(order) = letter_rows(code, name) else {
+        return;
     };
     let stock = rows.clone();
     let key = |c: char| match c {
@@ -369,12 +471,9 @@ fn arrange(rows: &mut Rows, name: &str) {
     rows[0] = order[0].chars().map(key).collect();
     rows[1] = order[1].chars().map(key).collect();
     let mut bottom: Vec<_> = order[2].chars().map(key).collect();
-    if bottom.len() == 9 {
-        // Dvorak keeps Q and Z as taps. Preserve the width of Shift and Backspace.
-        for key in &mut bottom {
-            key.width = 7.0 / 9.0;
-        }
-    }
+    fit(&mut rows[0], 10.0);
+    fit(&mut rows[1], 10.0);
+    fit(&mut bottom, 7.0);
     let end = rows[2].len() - 1;
     rows[2].splice(1..end, bottom);
 }
@@ -451,9 +550,40 @@ pub fn layers(number_row: bool, split: bool) -> Vec<Layer> {
 }
 
 pub fn configured(cfg: &crate::config::Config, split_halves: bool) -> Vec<Layer> {
+    let code = if cfg.language == "auto" {
+        &cfg.primary
+    } else {
+        &cfg.language
+    };
+    configured_for(cfg, split_halves, code)
+}
+
+pub(crate) fn configured_for(
+    cfg: &crate::config::Config,
+    split_halves: bool,
+    code: &str,
+) -> Vec<Layer> {
     let number_row = cfg.number_row;
     let mut layers = stock();
-    arrange(&mut layers[0].1, &cfg.arrangement);
+    let base = &mut layers[0].1;
+    arrange(base, code, &cfg.arrangement);
+    accents(base, code);
+    if !number_row {
+        // Put the shortcuts on the original letters before duplicating a
+        // centre key, so each copy gets the same hold menu.
+        for (key, d) in base[0].iter_mut().zip("1234567890".chars()) {
+            let digit = Action::Text(d.into());
+            if let Some(first) = key
+                .alts
+                .first_mut()
+                .filter(|a| matches!(a, Action::Text(t) if t.is_ascii()))
+            {
+                *first = digit;
+            } else {
+                key.alts.insert(0, digit);
+            }
+        }
+    }
     if split_halves {
         split(&mut layers);
     }
@@ -471,11 +601,6 @@ pub fn configured(cfg: &crate::config::Config, split_halves: bool) -> Vec<Layer>
                     rows.insert(0, row);
                     source.insert(0, None);
                 }
-                "base" => {
-                    for (key, d) in rows[0].iter_mut().zip('1'..) {
-                        key.alts[0] = Action::Text(if d > '9' { '0' } else { d }.into());
-                    }
-                }
                 "sym" if !number_row => {
                     rows[0] = digits();
                     source[0] = None;
@@ -489,6 +614,9 @@ pub fn configured(cfg: &crate::config::Config, split_halves: bool) -> Vec<Layer>
                     source.remove(0);
                 }
                 _ => {}
+            }
+            if code == "ar" {
+                arabic(&mut rows);
             }
             if !cfg.shortcuts.is_empty() && matches!(id, "base" | "sym" | "sym2") {
                 let n = rows.len() - 1;

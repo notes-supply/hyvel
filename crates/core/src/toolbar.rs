@@ -26,7 +26,7 @@ struct ToolItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub badge: Option<&'static str>,
     /// Spoken description including state.
-    pub spoken: &'static str,
+    pub spoken: std::borrow::Cow<'static, str>,
     /// On (private mode, the text-editing layer).
     pub active: bool,
     /// Shown dimmed but still usable (undo/redo fall back to app chords).
@@ -49,19 +49,19 @@ impl Serialize for ToolState {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(TOOLS.iter().map(|&(id, icon, name)| {
             let (badge, spoken) = match id {
-                "language" => match self.language {
-                    "en" => (Some("EN"), "Language: English. Change language"),
-                    "de" => (Some("DE"), "Language: German. Change language"),
-                    "es" => (Some("ES"), "Language: Spanish. Change language"),
-                    "fr" => (Some("FR"), "Language: French. Change language"),
-                    "it" => (Some("IT"), "Language: Italian. Change language"),
-                    "nb" => (Some("NB"), "Language: Norwegian. Change language"),
-                    "pt" => (Some("PT"), "Language: Portuguese. Change language"),
-                    "sv" => (Some("SV"), "Language: Swedish. Change language"),
-                    _ => (None, "Language: automatic. Change language"),
-                },
-                "private" if self.private => (None, "Private mode on"),
-                _ => (None, name),
+                "language" => {
+                    let profile = crate::typing::profiles::lookup(self.language);
+                    (
+                        profile.map(|p| p.badge),
+                        format!(
+                            "Language: {}. Change language",
+                            profile.map_or("automatic", |p| p.name)
+                        )
+                        .into(),
+                    )
+                }
+                "private" if self.private => (None, "Private mode on".into()),
+                _ => (None, name.into()),
             };
             ToolItem {
                 id,

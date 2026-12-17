@@ -125,7 +125,7 @@ pub fn read(
                 cost: 0.0,
             })
             .collect();
-        return Prediction {
+        let mut p = Prediction {
             typed: String::new(),
             typed_known: false,
             candidates,
@@ -134,6 +134,8 @@ pub fn read(
             fix: None,
             decoded: None,
         };
+        super::regional::localize(&mut p, r, personal);
+        return p;
     }
     if let Some(p) = r.previous
         && (r.rejected.is_empty() || !r.rejected.contains(&p.typed.to_lowercase()))
@@ -210,6 +212,9 @@ pub fn read(
         .filter(|f| f.original == r.typed && shown.as_deref() == Some(f.replacement.as_str()))
         .and_then(|f| p.candidates.iter().position(|c| c.text == f.replacement));
     p.fix = fix;
+    if reads {
+        super::regional::localize(&mut p, r, personal);
+    }
     p
 }
 

@@ -24,6 +24,12 @@ pub enum LangMode {
 }
 
 impl LangMode {
+    pub fn layout(self) -> &'static str {
+        match self {
+            Self::Auto(first, _) | Self::Single(first) => first,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Auto(..) => "auto",
@@ -133,31 +139,33 @@ impl Predictor {
     ) -> Prediction {
         let c = &q.extra;
         let before = c.before.as_deref().unwrap_or("");
-        let mut result = models.map_or_else(
-            || Prediction::typed_only(&q.typed),
-            |models| {
-                crate::typing::query::read(
-                    models,
-                    self.typing_user_words(),
-                    &self.personal,
-                    &crate::typing::query::Request {
-                        typed: &q.typed,
-                        before,
-                        touches: &c.touches,
-                        fast: c.fast,
-                        grid: c.grid.as_deref(),
-                        personal: c.personal.clone(),
-                        mode: q.mode,
-                        second_bias: q.second_bias,
-                        correct: q.allow_autocorrect,
-                        rejected: &q.rejected,
-                        previous: c.previous.as_deref(),
-                        capitalize: c.capitalize,
-                        max_candidates: 5,
-                    },
-                )
-            },
-        );
+        let mut result = models
+            .filter(|_| crate::typing::profiles::model(q.mode.layout()).is_some())
+            .map_or_else(
+                || Prediction::typed_only(&q.typed),
+                |models| {
+                    crate::typing::query::read(
+                        models,
+                        self.typing_user_words(),
+                        &self.personal,
+                        &crate::typing::query::Request {
+                            typed: &q.typed,
+                            before,
+                            touches: &c.touches,
+                            fast: c.fast,
+                            grid: c.grid.as_deref(),
+                            personal: c.personal.clone(),
+                            mode: q.mode,
+                            second_bias: q.second_bias,
+                            correct: q.allow_autocorrect,
+                            rejected: &q.rejected,
+                            previous: c.previous.as_deref(),
+                            capitalize: c.capitalize,
+                            max_candidates: 5,
+                        },
+                    )
+                },
+            );
         if !q.word_packs.is_empty() && !q.typed.is_empty() {
             crate::packs::offer(&mut result, &q.word_packs, before, &self.personal);
         }

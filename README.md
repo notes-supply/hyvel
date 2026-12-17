@@ -11,10 +11,12 @@
   <a href="LICENSE">MIT</a>
 </p>
 
-Choose any one or two of [eight languages](docs/typing-models.md) for
-taps and swipes. To type `sorry jag är sen` without switching keyboards,
-choose English and Swedish in **Typing**. Set **Start typing in** to
-**Both, automatically**.
+Choose your [typing languages](docs/typing-models.md) by name in English or
+in their own script. Type Korean one consonant or vowel at a time, add
+Greek accents with a tap, or pick UK or US spellings. For bilingual
+prediction, choose English and Swedish and set **Start typing in** to
+**Both, automatically**. Now you can type `sorry jag är sen` without
+switching keyboards.
 
 Hyvel is in alpha for Android 12 and newer on arm64 and x86-64. The Rust
 typing engine runs on your phone. Android handles drawing, touch, audio
@@ -22,8 +24,9 @@ and storage.
 
 ## Try it
 
-- Open **Layout** and choose QWERTY, QWERTZ, AZERTY, QWERTY with Ñ,
-  Colemak, Workman or Dvorak. Changing the layout keeps your languages.
+- In **Layout**, choose **Follow typing language** to get local letter rows.
+  You can also keep QWERTY, QWERTZ, AZERTY, QWERTY with Ñ, Colemak,
+  Workman or Dvorak for Latin letters.
 - Unfold your phone to type with both thumbs. For one continuous keyboard,
   turn off **Split on wide screens** in **Layout**. The cover screen stays
   full width.

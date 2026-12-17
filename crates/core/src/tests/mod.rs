@@ -27,6 +27,7 @@ mod dictation_flow;
 mod emoji;
 mod hold_menu;
 mod keys_and_editing;
+mod languages;
 mod layouts;
 mod split;
 mod swipe;

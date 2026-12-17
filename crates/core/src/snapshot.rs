@@ -83,6 +83,7 @@ pub struct CellSnapshot {
 }
 
 pub fn snapshot(s: &Session) -> Snapshot {
+    let mode = s.lang_mode();
     let shift = s.modifier_state(Modifier::Shift) > 0;
     let active = s.active_layer();
     let keys = s
@@ -93,14 +94,21 @@ pub fn snapshot(s: &Session) -> Snapshot {
             let tap = s.tap_action(key);
             let mut label = key.label.clone().unwrap_or_else(|| tap.label());
             if shift && matches!(key.tap, Action::Text(_)) && key.label.is_none() {
-                label = label.to_uppercase();
+                label = crate::typing::orthography::shifted(mode.layout(), &label);
             }
             if key.tap == Action::Space && key.label.is_none() {
-                label = match s.lang_mode() {
+                let profile = crate::typing::profiles::lookup;
+                label = match mode {
                     crate::predict::LangMode::Auto(a, b) => {
-                        format!("{a} · {b}").to_ascii_uppercase()
+                        format!(
+                            "{} · {}",
+                            profile(a).map_or(a, |p| p.badge),
+                            profile(b).map_or(b, |p| p.badge)
+                        )
                     }
-                    crate::predict::LangMode::Single(c) => crate::typing::title(c).into(),
+                    crate::predict::LangMode::Single(c) => {
+                        profile(c).map_or(c, |p| p.native).into()
+                    }
                 };
             }
             let icon = if key.label.is_none() {
@@ -124,11 +132,7 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 && let crate::predict::LangMode::Single(c) = s.lang_mode()
             {
                 a11y.push_str(", ");
-                a11y.push_str(if c == "sv" {
-                    "Swedish"
-                } else {
-                    crate::typing::title(c)
-                });
+                a11y.push_str(crate::typing::profiles::lookup(c).map_or(c, |p| p.name));
             }
             let mut style = match key.tap {
                 Action::Text(_) | Action::Space => 0,

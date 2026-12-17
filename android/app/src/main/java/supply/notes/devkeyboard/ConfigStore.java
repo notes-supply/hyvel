@@ -23,14 +23,17 @@ final class ConfigStore {
     ConfigStore(Context context) {
         this(context.getFilesDir(), old -> NativeCore.read("settings_carry_over", "old", old));
         // A fresh install follows the phone. Stored bilingual settings keep their old pair.
-        String code = java.util.Locale.getDefault().getLanguage();
-        if (code.equals("no")) code = "nb";
+        String code = TypingLanguage.localeCode(java.util.Locale.getDefault());
         String speech = switch (code) {
             case "en", "sv", "fr", "it", "de", "pt", "es" -> code;
             case "nb" -> "no";
+            case "en-GB" -> "en";
+            case "fr-CA", "fr-CH" -> "fr";
             default -> "auto";
         };
-        defaults = "{\"voice\":{\"engine\":\"tiny\",\"languages\":\"" + speech + "\"},\"primary\":\"" + code + "\",\"secondary\":\"en\"}";
+        String second = code.equals("en-GB") ? "" : "en";
+        defaults = "{\"arrangement\":\"auto\",\"voice\":{\"engine\":\"tiny\",\"languages\":\"" + speech
+                + "\"},\"primary\":\"" + code + "\",\"secondary\":\"" + second + "\"}";
     }
 
     ConfigStore(File dir, UnaryOperator<String> carryOver) {

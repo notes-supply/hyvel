@@ -2,17 +2,39 @@
 
 ## Choose your languages
 
-In **Typing**, choose one or two languages. Hyvel supports English,
-French, German, Italian, Norwegian Bokmål, Portuguese, Spanish and
-Swedish. To use one language, set **Second language** to **None**.
+Open **Typing** and search by the English name, local name or language code.
+Choose one or two languages. To use one language, set **Second language**
+to **None**. The space bar shows the active language. Tap the globe to
+switch, or to open **Typing** when only one language is selected.
 
-With **Both, automatically**, recent words determine how much weight each
-language gets. Tap the globe to cycle through automatic mode and each
-language on its own. With one language, the globe opens **Typing**.
+| Typing support | Languages |
+|---|---|
+| Corrections, predictions and swipe | English (UK and US), French (Canada, France and Switzerland), German, Italian, Norwegian Bokmål, Portuguese, Spanish and Swedish |
+| Local keys and composition | Czech, Greek, Korean and Slovak |
+| Local keys or extra long-press letters | Arabic, Dutch, Hungarian, Polish, Romanian, Russian, Serbian (Latin), Turkish and Ukrainian |
 
-Fresh installs use the phone's language plus English. If the phone uses
-English or an unsupported language, Hyvel starts with English alone.
-Upgrades preserve the existing language pair and starting mode.
+**Both, automatically** is available for two different prediction models.
+The first language sets the keys and recent words weight the two models.
+The globe cycles through the pair and each language on its own. For
+other pairs it switches directly between them.
+
+**Layout → Letter layout → Follow typing language** enables local rows
+such as German QWERTZ with Ü, Ö and Ä. Other Latin arrangements are
+available. Greek, Korean, Arabic and Cyrillic always use their own keys.
+
+- English shares one model across both regions. Suggestions and swipe
+  results use common local spellings such as *colour* and *color*. A
+  complete spelling from either region stays as typed on Space.
+- For Greek, tap ´ after a vowel for tonos. A final sigma changes back
+  to σ when you continue a word. Czech and Slovak also have ˇ.
+- Korean uses 두벌식. Use Shift for double consonants and ㅒ or ㅖ.
+  Backspace undoes one keystroke, so 한글 becomes 한그, then 한ㄱ.
+- Hold letters to see their alternatives, including Polish ł, Hungarian
+  ő and ű, Romanian ș and ț, and Russian ё and ъ.
+
+Fresh installs follow the phone's language and include English as a
+second language on supported non-English phones. Existing installations
+keep their saved layout and languages.
 
 ## Add vocabulary
 
@@ -29,10 +51,10 @@ changing your saved words or your languages.
 ## How Hyvel loads the models
 
 The APK includes all eight packs in `android/app/src/main/assets/typing/`.
-`EngineData` checks each file against `SHA256SUMS` when it unpacks the
-files into a versioned directory that Android excludes from backups.
-A worker loads only the selected models and publishes them together with
-the data for language detection.
+A worker unpacks only the selected model files and shared filter,
+verifying their hashes against `SHA256SUMS`. Android excludes this
+directory from backups. The worker publishes the data together with
+language detection. Switching the order of the pair reuses its files.
 
 Each model uses Hex's HXTM v3 format. It stores sorted lowercase words,
 their costs and the costs of selected word pairs. The Rust code in
@@ -40,6 +62,11 @@ their costs and the costs of selected word pairs. The Rust code in
 next-word suggestions and language detection.
 
 ## Model sources and coverage
+
+The [Hex keyboard](https://github.com/anomalyco/hex/tree/b8c538f81349583cc2b8ccc72a35692011a74c99/ios/HEXShared/FullKeyboard)
+and its Android layouts supplied the additional letter rows and rules
+for Hangul, Greek, Czech and Slovak under the [MIT licence](../licenses/hex-MIT.txt).
+The regional English spelling list is maintained here.
 
 The [typing gate](typing-gate.md) measures sentence accuracy for English
 and Swedish. The other six languages have smoke tests. Hyvel does not

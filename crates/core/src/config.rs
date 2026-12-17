@@ -321,30 +321,34 @@ impl Config {
                 *v = default.into();
             }
         };
-        keep(
-            &mut self.arrangement,
-            &crate::layouts::ARRANGEMENTS,
-            "qwerty",
-        );
+        if self.arrangement != "auto" {
+            keep(
+                &mut self.arrangement,
+                &crate::layouts::ARRANGEMENTS,
+                "qwerty",
+            );
+        }
         self.shortcuts
             .retain(|key, text| crate::layouts::valid_shortcut(key, text));
         self.word_packs
             .retain(|id| crate::packs::PACKS.iter().any(|p| p.id == id));
         self.word_packs.sort_unstable();
         self.word_packs.dedup();
-        keep(&mut self.primary, &crate::typing::LANGUAGES, "en");
-        keep(&mut self.secondary, &crate::typing::LANGUAGES, "");
-        if self.secondary == self.primary {
+        use crate::typing::profiles;
+        if profiles::lookup(&self.primary).is_none() {
+            self.primary = "en".into();
+        }
+        if self.secondary == self.primary || profiles::lookup(&self.secondary).is_none() {
             self.secondary.clear();
         }
-        if self.secondary.is_empty() {
-            self.language.clone_from(&self.primary);
-        } else if self.language != "auto" {
-            keep(
-                &mut self.language,
-                &[&self.primary, &self.secondary],
-                "auto",
-            );
+        if self.secondary.is_empty()
+            || self.language != self.secondary && self.language != self.primary
+        {
+            self.language = if profiles::can_mix(&self.primary, &self.secondary) {
+                "auto".into()
+            } else {
+                self.primary.clone()
+            };
         }
         keep(&mut self.theme, THEMES, "auto");
         self.theme_custom

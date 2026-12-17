@@ -1,6 +1,7 @@
 # Layouts, hold menus and the space bar
 
-Open **Layout** and choose a **Letter layout**. Your typing languages stay
+Open **Layout** and choose a **Letter layout**. Use **Follow typing
+language** to change rows with the globe. Your typing languages stay
 the same. Accents and shortcuts move with their letters, even when you
 split the keyboard. If you hide the number row, hold a top-row key for
 its digit.

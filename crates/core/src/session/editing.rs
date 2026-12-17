@@ -382,6 +382,19 @@ impl Session {
             None
         };
         let gain = if fast { self.learning().gain() } else { 0.0 };
+        let code = self.lang_mode().layout();
+        let compose_keys = matches!(code, "ko" | "el" | "cs" | "sk");
+        // Bound recomposition of runs without a separator.
+        if compose_keys
+            && self
+                .editor
+                .as_ref()
+                .and_then(|e| e.composing.as_ref())
+                .and_then(|c| c.raw.as_ref())
+                .is_some_and(|s| s.chars().count() >= 128)
+        {
+            self.finalize_composition(fx);
+        }
         let Some(ed) = &mut self.editor else {
             fx.push(Effect::CommitText {
                 text: t.to_string(),
@@ -399,8 +412,14 @@ impl Session {
                 .as_ref()
                 .and_then(|c| c.text.chars().last())
                 .is_some_and(char::is_alphabetic);
-        if composes && (text::is_word_text(t) || inner_apostrophe) && ed.sel_start == ed.sel_end {
+        if composes
+            && (text::is_word_text(t)
+                || inner_apostrophe
+                || crate::typing::orthography::accepts(code, t))
+            && ed.sel_start == ed.sel_end
+        {
             let comp = ed.composing.get_or_insert_with(|| Composing {
+                raw: compose_keys.then(String::new),
                 text: String::new(),
                 original: None,
                 start: ed.sel_start,
@@ -409,8 +428,17 @@ impl Session {
             });
             let aligned = comp.touches.len() == comp.text.chars().count();
             let adopted = comp.original.is_some();
-            comp.text.push_str(t);
-            if aligned {
+            let previous = if let Some(raw) = &mut comp.raw {
+                raw.push_str(t);
+                Some(std::mem::replace(
+                    &mut comp.text,
+                    crate::typing::orthography::compose(code, raw),
+                ))
+            } else {
+                comp.text.push_str(t);
+                None
+            };
+            if aligned && previous.is_none() {
                 let none = (NOT_A_COORDINATE, NOT_A_COORDINATE);
                 for (i, _) in t.chars().enumerate() {
                     if self.cfg.fast_taps {
@@ -422,8 +450,13 @@ impl Session {
                 }
             }
             let comp_text = comp.text.clone();
-            ed.append(t);
-            ed.sel_start = ed.sel_start + Utf16::of(t);
+            if let Some(previous) = previous {
+                ed.sel_start = comp.start + Utf16::of(&comp_text);
+                ed.replace_end(&previous, &previous, &comp_text);
+            } else {
+                ed.append(t);
+                ed.sel_start = ed.sel_start + Utf16::of(t);
+            }
             ed.sel_end = ed.sel_start;
             self.push_expected();
             fx.push(Effect::SetComposing {
@@ -867,6 +900,7 @@ impl Session {
         reason = "The correction branch checks a nonempty undo stack and applicable current editor before mutation"
     )]
     pub(super) fn backspace(&mut self, meta: u32, fx: &mut Vec<Effect>) {
+        let code = self.lang_mode().layout();
         let Some(ed) = &mut self.editor else {
             fx.push(Effect::key(NamedKey::Del, meta));
             return;
@@ -879,22 +913,31 @@ impl Session {
             && ed.sel_start == ed.sel_end
             && let Some(comp) = &mut ed.composing
         {
-            let removed = text::last_grapheme(&comp.text).map(str::to_string);
-            text::pop_grapheme(&mut comp.text);
+            let (removed, previous) = if let Some(raw) = &mut comp.raw {
+                let key = raw.pop().map(|c| c.to_string());
+                let rendered = crate::typing::orthography::compose(code, raw);
+                (key, Some(std::mem::replace(&mut comp.text, rendered)))
+            } else {
+                let removed = text::last_grapheme(&comp.text).map(str::to_string);
+                text::pop_grapheme(&mut comp.text);
+                (removed, None)
+            };
             let n = comp.text.chars().count();
             let erased = comp.touches.get(n).copied();
             if comp.touches.len() > n {
                 comp.touches.truncate(n);
             }
-            if let Some(b) = &mut ed.before {
-                text::pop_grapheme(b);
-            } else {
-                text::pop_grapheme(&mut ed.tail);
-            }
             let remaining = comp.text.clone();
             let original = comp.original.clone();
             ed.sel_start = comp.start + Utf16::of(&remaining);
             ed.sel_end = ed.sel_start;
+            if let Some(previous) = previous {
+                ed.replace_end(&previous, &previous, &remaining);
+            } else if let Some(b) = &mut ed.before {
+                text::pop_grapheme(b);
+            } else {
+                text::pop_grapheme(&mut ed.tail);
+            }
             let restore_recorded = self.ds_word_recorded();
             self.ds_compose_delete(removed.as_deref(), &remaining);
             self.letter_erased(n, removed.as_deref(), erased);
@@ -1390,7 +1433,9 @@ impl Session {
         reason = "An eligible editor is borrowed above; nothing removes it before installing the composition"
     )]
     fn resume_editor_word(&mut self, fx: &mut Vec<Effect>) {
-        if self.edit.resume_blocked {
+        if self.edit.resume_blocked
+            || crate::typing::profiles::model(self.lang_mode().layout()).is_none()
+        {
             return;
         }
         // A larger initial context read must settle before region adoption;
@@ -1461,6 +1506,7 @@ impl Session {
             })
             .collect();
         self.editor.as_mut().unwrap().composing = Some(Composing {
+            raw: None,
             text: word.clone(),
             original: Some(word.clone()),
             start,
@@ -1530,7 +1576,11 @@ impl Session {
                 );
             }
         }
-        if !allowed || typed.chars().count() > 48 {
+        if !allowed
+            || typed.chars().count() > 48
+            || (crate::typing::profiles::model(self.lang_mode().layout()).is_none()
+                && self.cfg.word_packs.is_empty())
+        {
             self.edit.pending_suggest = None;
             return;
         }
@@ -1566,6 +1616,9 @@ impl Session {
         // Predictions shown for an earlier position never stay on screen.
         self.edit.invalidate_prediction();
         self.clear_strip(fx);
+        if crate::typing::profiles::model(self.lang_mode().layout()).is_none() {
+            return;
+        }
         let allowed = self.editor.as_ref().is_some_and(|e| {
             e.profile.kind == EditorKind::Text && e.composing.is_none() && e.sel_start == e.sel_end
         });
@@ -2189,6 +2242,8 @@ fn steady(
 }
 
 fn update_bias((first, second): (&str, &str), b: &mut f32, known_in: &[String]) {
+    let first = crate::typing::profiles::model(first).unwrap_or(first);
+    let second = crate::typing::profiles::model(second).unwrap_or(second);
     match known_in {
         [l] if l == second => *b = (*b * 0.8 + 0.2).min(1.0),
         [l] if l == first => *b = (*b * 0.8 - 0.2).max(-1.0),

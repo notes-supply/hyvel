@@ -27,7 +27,10 @@ pub mod adaptive;
 pub mod decoder;
 mod english;
 pub mod model;
+pub mod orthography;
+pub mod profiles;
 pub mod query;
+mod regional;
 pub mod swipe;
 mod user;
 pub mod word;
@@ -72,38 +75,21 @@ const AUTO_BIAS_BITS: f64 = 2.0;
 /// Only selected languages participate. Evidence costs the less likely
 /// language up to two bits, without suppressing a change of language.
 pub fn weights_for(mode: LangMode, second_bias: f32) -> Vec<(&'static str, f64)> {
+    let base = |c: &'static str| profiles::model(c).unwrap_or(c);
     match mode {
-        LangMode::Single(code) => vec![(code, 1.0)],
+        LangMode::Single(code) => vec![(base(code), 1.0)],
         LangMode::Auto(first, second) => {
             let b = f64::from(second_bias.clamp(-1.0, 1.0));
             let k = AUTO_BIAS_BITS * std::f64::consts::LN_2;
             vec![
-                (first, (-k * b.max(0.0)).exp()),
-                (second, (-k * (-b).max(0.0)).exp()),
+                (base(first), (-k * b.max(0.0)).exp()),
+                (base(second), (-k * (-b).max(0.0)).exp()),
             ]
         }
     }
 }
 
-pub const LANGUAGES: [&str; 8] = ["en", "sv", "de", "es", "fr", "it", "nb", "pt"];
-
-pub fn language(code: &str) -> Option<&'static str> {
-    LANGUAGES.into_iter().find(|&c| c == code)
-}
-
-pub fn title(code: &str) -> &'static str {
-    match code {
-        "en" => "English",
-        "sv" => "Svenska",
-        "de" => "Deutsch",
-        "es" => "Español",
-        "fr" => "Français",
-        "it" => "Italiano",
-        "nb" => "Norsk",
-        "pt" => "Português",
-        _ => "Automatic",
-    }
-}
+pub use profiles::language;
 
 /// The original pair used by the bilingual benchmark and offline tools.
 pub fn load_dir(dir: &std::path::Path) -> Result<Languages, String> {
@@ -124,7 +110,14 @@ pub fn load_dir(dir: &std::path::Path) -> Result<Languages, String> {
 pub fn load_selected(dir: &std::path::Path, codes: [&str; 2]) -> Result<Languages, String> {
     let mut models = Vec::new();
     for code in codes.into_iter().filter(|c| !c.is_empty()) {
-        let lang = language(code).ok_or("Unknown typing language")?;
+        let profile = profiles::lookup(code).ok_or("Unknown typing language")?;
+        let Some(lang) = profile.model else { continue };
+        if models
+            .iter()
+            .any(|m: &Arc<TypingModel>| m.language() == lang)
+        {
+            continue;
+        }
         let files = ModelFiles::read_dir(dir, lang)?;
         models.push(Arc::new(TypingModel::new(lang, files)?));
     }

@@ -1157,7 +1157,16 @@ pub fn read_scored(
         ) {
             let name = rare_name(model, user, &c.text);
             let cost = c.cost + P.lm_weight * penalty + if name { NAME_COST } else { 0.0 };
-            found.push((cased(model, user, &c.text), cost));
+            let mut display = cased(model, user, &c.text);
+            if model.language() == "en"
+                && !personal.is_known(&display)
+                && !personal.is_suppressed(&display)
+                && let Some(local) =
+                    super::regional::English::for_mode(q.mode).and_then(|e| e.form(&display))
+            {
+                display = local;
+            }
+            found.push((display, cost));
         }
     }
     found.sort_by(|a, b| a.1.total_cmp(&b.1));

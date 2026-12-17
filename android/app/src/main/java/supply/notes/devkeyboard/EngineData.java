@@ -12,6 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 
 /**
  * Model data shipped in the APK, unpacked once per version into no-backup
@@ -43,15 +45,16 @@ final class EngineData {
     static void loadTyping(Context app) {
         UserSettings settings = new UserSettings(new ConfigStore(app));
         File dir;
+        String first = settings.get("primary"), second = settings.get("secondary");
         try {
             dir = install(p -> app.getAssets().open("typing/" + p), new File(app.getNoBackupFilesDir(), "typing"),
-                    "SHA256SUMS");
+                    "SHA256SUMS", TypingLanguage.get(first).asset(), TypingLanguage.get(second).asset());
         } catch (IOException e) {
             Log.w(TAG, "typing models not installed; typing goes without suggestions", e);
             return;
         }
         Log.i(TAG, "typing: " + NativeCore.ask("load_typing", "dir", dir.getAbsolutePath(),
-                "primary", settings.get("primary"), "secondary", settings.get("secondary")));
+                "primary", first, "secondary", second));
     }
 
     /**
@@ -60,10 +63,19 @@ final class EngineData {
      * versions removed. Throws if the manifest is missing or a file does
      * not match it (nothing half-written is left to load).
      */
-    static File install(Source src, File root, String manifestName) throws IOException {
+    static File install(Source src, File root, String manifestName, String... models) throws IOException {
         String manifest = new String(AppData.readAll(src.open(manifestName)), StandardCharsets.UTF_8);
         List<Entry> entries = parse(manifest);
-        String version = sha256(manifest.getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+        // Keep only the selected models and shared sidecars. Hash the subset
+        // in manifest order so swapping the same two languages is a cache hit.
+        if (models.length != 0) {
+            Set<String> selected = new HashSet<>(java.util.Arrays.asList(models));
+            entries.removeIf(e -> !e.path.equals("never-suggest.tsv")
+                    && !selected.contains(e.path.split("\\.", 2)[0]));
+        }
+        StringBuilder selectedManifest = new StringBuilder();
+        for (Entry e : entries) selectedManifest.append(e.sha256).append("  ").append(e.path).append('\n');
+        String version = sha256(selectedManifest.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
         File dir = new File(root, version);
         File done = new File(dir, ".complete");
         if (!done.exists()) unpack(src, entries, dir, done);

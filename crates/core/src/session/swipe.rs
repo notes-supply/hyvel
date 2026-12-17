@@ -141,6 +141,7 @@ impl Session {
 
     fn swipe_allowed(&self) -> bool {
         self.cfg.swipe
+            && crate::typing::profiles::model(self.lang_mode().layout()).is_some()
             && self
                 .editor
                 .as_ref()
@@ -456,6 +457,7 @@ impl Session {
         ed.key_edit_pending = false;
         let start = ed.sel_start;
         ed.composing = Some(Composing {
+            raw: None,
             text: word.clone(),
             original: None,
             start,
