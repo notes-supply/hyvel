@@ -60,6 +60,7 @@ final class EditorPolicy {
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS) return 6;
         if (variation == InputType.TYPE_TEXT_VARIATION_URI) return 7;
         if (variation == InputType.TYPE_TEXT_VARIATION_FILTER
+                || variation == InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS
                 || (inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0) return 5;
         return 0;
     }

@@ -578,6 +578,21 @@ impl Session {
             && self
                 .shortcut_start()
                 .is_some_and(|(dictionary, typed)| dictionary.continues(&self.language, typed, t));
+        // A paired closing quote can finish a shortcut. An unpaired
+        // apostrophe still belongs to the word, as in "omw's".
+        let close_quote = matches!(t, "'" | "’")
+            && self.edit.prediction.as_ref().is_some_and(|p| {
+                p.is_shortcut()
+                    && self
+                        .text_before_composing(&p.typed)
+                        .is_some_and(|s| s.ends_with(if t == "'" { '\'' } else { '‘' }))
+            });
+        let compose_selection = compose_keys
+            || (self
+                .editor
+                .as_ref()
+                .is_some_and(|ed| ed.sel_start != ed.sel_end)
+                && self.android_words().is_some());
         let direct = self.cfg.android_dictionary && !self.is_private();
         let share = self.sharing_allowed();
         let Some(ed) = &mut self.editor else {
@@ -589,9 +604,9 @@ impl Session {
         ed.cursor_relocated = false;
         ed.key_edit_pending = false;
         let composes = ed.profile.kind.composes();
-        // An apostrophe right after a letter continues the word (`don't`,
-        // `it’s`); anywhere else it is punctuation (an opening quote).
+        // An apostrophe after a letter normally continues the word.
         let inner_apostrophe = (t == "'" || t == "’")
+            && !close_quote
             && ed
                 .composing
                 .as_ref()
@@ -602,7 +617,7 @@ impl Session {
             || inner_apostrophe
             || shortcut_mark
             || (compose_keys && crate::typing::orthography::accepts(code, t));
-        if composes && word && (ed.sel_start == ed.sel_end || compose_keys) {
+        if composes && word && (ed.sel_start == ed.sel_end || compose_selection) {
             let replaced = ed.sel_start != ed.sel_end;
             if replaced {
                 self.edit.clear_history();
@@ -873,6 +888,13 @@ impl Session {
             }
         };
         self.push_expected(fx);
+        let origin = if shortcut && fix.is_some() {
+            Origin::Shortcut
+        } else if fix.is_some() {
+            Origin::Correction
+        } else {
+            Origin::Typing
+        };
         let word_id = self.dataset.open_word();
         let restore_recorded = self.ds_word_recorded();
         self.ds_commit(
@@ -880,7 +902,7 @@ impl Session {
             &word,
             &text,
             sep,
-            (fix.is_some(), untouched, protected),
+            (origin, untouched, protected),
             prefix.as_deref().map(|p| (p, revised_word.as_deref())),
             prediction.as_ref().and_then(|p| p.decoded.clone()),
         );
@@ -891,13 +913,7 @@ impl Session {
                 inserted: text,
                 restore,
                 partial: None,
-                origin: if shortcut && fix.is_some() {
-                    Origin::Shortcut
-                } else if fix.is_some() {
-                    Origin::Correction
-                } else {
-                    Origin::Typing
-                },
+                origin,
                 typed: fix.as_ref().map(|f| f.original.clone()),
                 speed: if self.cfg.fast_taps && fix.is_some() && prefix.is_none() {
                     comp.fast.mean(comp.touches.len())
@@ -1225,7 +1241,10 @@ impl Session {
             let start = ed.sel_start.min(ed.sel_end);
             ed.sel_start = start;
             ed.sel_end = start;
-            ed.before = None;
+            // Deleting a selection leaves its known prefix in place.
+            if start == Utf16(0) && ed.profile.kind.composes() {
+                ed.before = Some(String::new());
+            }
             ed.tail.clear();
             ed.expected.clear();
             self.edit.clear_history();
@@ -1826,11 +1845,8 @@ impl Session {
         if !c.direct || !self.field_corrects() || c.text.len() > 192 {
             return None;
         }
-        let before = ed
-            .before
-            .as_deref()
-            .unwrap_or(&ed.tail)
-            .strip_suffix(&c.text)?;
+        // The short no-context tail cannot guarantee guarded Undo.
+        let before = ed.before.as_deref()?.strip_suffix(&c.text)?;
         let boundary = match before.chars().next_back() {
             None => c.start.0 == 0,
             Some(ch) => ch.is_whitespace() || ch == ',' || OPENERS.contains(&ch),
@@ -1885,14 +1901,13 @@ impl Session {
         self.dictionary = words.filter(|_| self.cfg.android_dictionary);
         let mut fx = Vec::new();
         if before || self.android_words().is_some() {
+            self.swipe_dictionary_changed(&mut fx);
             self.refresh_dictionary(&mut fx);
         }
         fx
     }
 
     pub(super) fn refresh_dictionary(&mut self, fx: &mut Vec<Effect>) {
-        self.swipe_cancel(fx);
-        self.edit.finished = None;
         self.edit.laid_out.clear();
         if self.editor.as_ref().is_some_and(|e| e.composing.is_some()) && !self.converting() {
             self.refresh_suggestions(fx);
@@ -1981,7 +1996,6 @@ impl Session {
         if allowed && let Some(p) = self.shortcut_prediction() {
             self.edit.pending_suggest = None;
             self.edit.prediction = Some(p);
-            self.dataset.redact_word();
             self.render_candidates(fx);
             return;
         }

@@ -27,7 +27,9 @@ refreshes suggestions when Android reports an edit.
   `On my way`. Backspace immediately after automatic expansion restores
   the shortcut. Enter, switching fields and moving the cursor leave it
   as typed. Hyvel checks the entire shortcut, including digits and internal
-  dots, so `ad2` and `s.o` work and `xomw` stays literal.
+  dots, so `ad2` and `s.o` work and `xomw` stays literal. When Hyvel
+  has too little editor context to undo an expansion, it leaves the
+  shortcut as typed.
 - Search, addresses, private fields and private mode skip the Android
   dictionary. Japanese and Chinese conversion keep their own candidates.
   You can still type when the phone has no dictionary provider.
@@ -49,8 +51,8 @@ refreshes suggestions when Android reports an edit.
   key the app handles takes the word as typed. Cursor keys, a field change
   or an app edit do too.
 - **Fields.** Search fields (`IME_ACTION_SEARCH`) and address fields (URL,
-  e-mail, filter, `NO_SUGGESTIONS`: `EditorKind::Address`) show suggestions
-  but never correct. Address fields are also never learned or recorded.
+  email, postal address, filter or `NO_SUGGESTIONS`) show suggestions
+  but never correct. Hyvel skips learning and recording in address fields.
   Password, private and raw fields are as before: no composing in password
   and raw fields; incognito corrects but learns nothing.
 - **Tokens.** A code-like token (`/path`, `foo_bar`, `v1.2`), a word whose

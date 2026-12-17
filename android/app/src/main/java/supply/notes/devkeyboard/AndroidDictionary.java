@@ -134,6 +134,14 @@ final class AndroidDictionary {
         return s == null ? "" : NativeCore.wellFormed(s);
     }
 
+    /** Android returns locales such as en_GB, en-US or null (all languages). */
+    static boolean covers(String locale, String language) {
+        if (locale == null || locale.trim().isEmpty()) return true;
+        String saved = Locale.forLanguageTag(locale.trim().replace('_', '-')).getLanguage();
+        String target = Locale.forLanguageTag(language).getLanguage();
+        return saved.equals(target) || (saved.equals("no") && target.equals("nb"));
+    }
+
     /** Insert only. Hyvel never overwrites a shortcut or removes provider entries. */
     void share(String word, String language) {
         if (!sharing) return;
@@ -141,10 +149,12 @@ final class AndroidDictionary {
         worker.execute(() -> {
             if (ticket != consent) return;
             try {
-                try (Cursor c = resolver.query(Words.CONTENT_URI, new String[]{Words._ID},
+                try (Cursor c = resolver.query(Words.CONTENT_URI, new String[]{Words.LOCALE},
                         Words.WORD + " = ? COLLATE NOCASE", new String[]{word}, null)) {
                     if (c == null) throw new IllegalStateException();
-                    if (c.moveToFirst()) return;
+                    while (c.moveToNext()) {
+                        if (ticket != consent || covers(c.getString(0), language)) return;
+                    }
                 }
                 ContentValues values = new ContentValues();
                 values.put(Words.WORD, word);

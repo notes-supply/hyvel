@@ -1466,6 +1466,7 @@ impl Session {
                 self.privacy_transition(was_private, fx);
                 self.ds_policy();
                 if self.dictionary.is_some() {
+                    self.swipe_cancel(fx);
                     self.refresh_dictionary(fx);
                 }
                 fx.push(Effect::Notice {

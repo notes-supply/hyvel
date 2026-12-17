@@ -31,7 +31,9 @@
 own worker reads up to 20,000 rows and one million UTF-16 units, highest
 frequency first. `prepare_dictionary` builds a per-handle snapshot off
 the input thread. The main thread publishes only the current generation.
-The session drops stale suggestions on a provider change. The tap and
+The session drops stale suggestions on a provider change. It keeps an
+active swipe and reissues a pending final read with the same editor
+anchor and the new dictionary. The tap and
 swipe workers share a lexicon cached by language order and local vocabulary
 revision. Exact shortcuts are available synchronously before Space.
 An opt-in `share_word` effect waits for the editor batch to succeed and

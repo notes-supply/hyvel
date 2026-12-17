@@ -341,6 +341,27 @@ impl Session {
         }
     }
 
+    /// A dictionary change invalidates a read, not the gesture. Keep the
+    /// original editor anchor and shift state on a new request. An active
+    /// finger will supply its next preview or final read on its own.
+    pub(super) fn swipe_dictionary_changed(&mut self, fx: &mut Vec<Effect>) {
+        let Some(mut pending) = self.swipe.pending.take() else {
+            return;
+        };
+        if pending.query.live {
+            fx.push(Effect::SwipeTrail {
+                active: true,
+                preview: None,
+            });
+            return;
+        }
+        let request = self.next_id();
+        pending.request = request;
+        pending.query.dictionary = self.android_words().cloned();
+        self.swipe.pending = Some(pending);
+        fx.push(Effect::Swipe { request });
+    }
+
     /// The newest swipe request, for the worker (`None` once superseded).
     pub fn swipe_query(&self, request: u64) -> Option<SwipeQuery> {
         self.swipe

@@ -69,6 +69,8 @@ public class EditorPolicyTest {
     }
 
     @Test public void genuinePasswordsAndIncognitoKeepTheirGuards() {
+        assertEquals(5, EditorPolicy.kind(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS | InputType.TYPE_TEXT_FLAG_MULTI_LINE));
         for (int variation : new int[] {InputType.TYPE_TEXT_VARIATION_PASSWORD,
                 InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD}) {
             EditorInfo info = new EditorInfo();

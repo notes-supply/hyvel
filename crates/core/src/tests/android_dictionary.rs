@@ -5,6 +5,7 @@ use crate::config::Config;
 use crate::effect::Effect;
 use crate::predict::dictionary::Dictionary;
 use crate::session::{EditorKind, EditorProfile};
+use crate::text::Utf16;
 use std::sync::Arc;
 
 fn dictionary() -> Option<Arc<Dictionary>> {
@@ -20,6 +21,7 @@ fn dictionary() -> Option<Arc<Dictionary>> {
         ["hej", "omw", "sv"],
         ["all languages", "omw", ""],
         ["meet at four", "ad2", ""],
+        ["be right back", "br", "en"],
         ["see you soon", "s.o", "en"],
         ["no control\ncharacters", "ncc", ""],
     ];
@@ -150,10 +152,16 @@ fn android_sharing_never_reaches_back_across_consent_changes() {
 
 #[test]
 fn shortcut_phrases_do_not_leak_into_the_opt_in_typing_log() {
-    for pick in [true, false] {
-        let mut e = with_words(E::with_lang("en"));
+    for (pick, reload) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut e = with_words(E::new());
         e.s.dataset_configure(Some("android".into()));
         e.type_text("omw");
+        if reload {
+            let mut cfg = Config::default_config();
+            cfg.number_row = !cfg.number_row;
+            let fx = e.s.set_config(cfg);
+            e.pump(fx);
+        }
         if pick {
             e.pick("on my way from Hyvel");
         } else {
@@ -167,6 +175,102 @@ fn shortcut_phrases_do_not_leak_into_the_opt_in_typing_log() {
         let json = serde_json::to_string(&records).unwrap();
         assert!(!json.contains("my way from"), "{json}");
     }
+}
+
+#[test]
+fn typing_past_a_shortcut_still_records_the_ordinary_word() {
+    let mut e = with_words(E::new());
+    e.s.dataset_configure(Some("android".into()));
+    e.type_text("br");
+    assert!(e.strip().contains(&"be right back".into()));
+    e.type_text("own ");
+    e.key("enter");
+    let json = serde_json::to_string(&e.s.take_dataset_records()).unwrap();
+    assert!(!json.contains("be right back"), "{json}");
+    assert!(json.contains(r#""committed":"brown""#), "{json}");
+}
+
+#[test]
+fn shortcuts_replace_a_selection_from_the_first_key() {
+    for (a, b) in [(3, 6), (6, 3)] {
+        let mut e = with_words(E::new());
+        let fx = e.s.start_input(
+            TEXT,
+            Utf16(a),
+            Utf16(b),
+            Some("Hi ".into()),
+            Some("!".into()),
+            false,
+        );
+        e.pump(fx);
+        assert_eq!(commits(&e.type_text("omw ")), "on my way from Hyvel ");
+        assert_eq!(
+            edits(&e.key("backspace")),
+            [rb("on my way from Hyvel ", "omw ")]
+        );
+    }
+}
+
+#[test]
+fn after_deleting_a_selection_shortcut_expansion_can_be_reversed() {
+    let mut e = with_words(E::new());
+    let fx = e.s.start_input(
+        TEXT,
+        Utf16(0),
+        Utf16(4),
+        Some(String::new()),
+        Some(String::new()),
+        false,
+    );
+    e.pump(fx);
+    e.key("backspace");
+    assert_eq!(commits(&e.type_text("omw ")), "on my way from Hyvel ");
+    assert_eq!(
+        edits(&e.key("backspace")),
+        [rb("on my way from Hyvel ", "omw ")]
+    );
+}
+
+#[test]
+fn unsupported_editor_context_cannot_trigger_an_irreversible_expansion() {
+    let mut e = with_words(E::new());
+    let fx =
+        e.s.start_input(TEXT, Utf16(19), Utf16(19), None, None, false);
+    e.pump(fx);
+    assert_eq!(commits(&e.type_text(" omw ")), " omw ");
+}
+
+#[test]
+fn quoted_shortcuts_distinguish_closing_quotes_from_apostrophes() {
+    for (open, close) in [("‘", "’"), ("'", "'")] {
+        let mut e = with_words(E::new());
+        let fx = super::open(&mut e.s, TEXT, open);
+        e.pump(fx);
+        e.type_text("omw");
+        assert_eq!(
+            commits(&e.key_toolbar(close)),
+            format!("on my way from Hyvel{close}")
+        );
+        e.new_field();
+        e.type_text("omw");
+        assert!(commits(&e.key_toolbar(close)).is_empty());
+        e.type_text("s");
+        assert_eq!(commits(&e.key("space")), format!("omw{close}s "));
+    }
+}
+
+#[test]
+fn android_dictionary_refresh_keeps_context_for_the_previous_word() {
+    let mut e = with_words(E::with_lang("en"));
+    e.type_text("its ");
+    let fx = e.s.set_dictionary(None);
+    e.pump(fx);
+    let fx = e.s.set_dictionary(dictionary());
+    e.pump(fx);
+    assert!(
+        e.type_text("fine ")
+            .contains(&rb("its fine ", "it's fine "))
+    );
 }
 
 #[test]

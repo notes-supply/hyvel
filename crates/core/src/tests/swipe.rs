@@ -997,10 +997,46 @@ fn android_dictionary_swipe_uses_stored_case_and_retires_a_removed_reading() {
         read.words
     );
     let fx = s.h.s.set_dictionary(None);
-    s.host(fx);
+    let retry = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::Swipe { request } => Some(*request),
+            _ => None,
+        })
+        .unwrap();
+    assert!(s.h.s.swipe_query(retry).unwrap().dictionary.is_none());
     let fx = s.h.s.swipe_result(id, read);
     s.host(fx);
     assert_eq!(s.text(), "");
+    let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+        "HyVel".into(),
+        "".into(),
+        "en".into(),
+    ]]);
+    let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+    assert!(s.h.s.swipe_query(retry).is_none());
+    s.host(fx);
+    assert_eq!(s.text(), "HyVel");
+}
+
+#[test]
+fn android_dictionary_refresh_keeps_the_finger_down() {
+    let mut s = S::new();
+    let path = synth_swipe(&s.letters(), "hello", 0.0, &mut s.noise);
+    let mid = path.len() / 2;
+    s.drag(&path[..mid]);
+    let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+        "Quivora".into(),
+        "".into(),
+        "en".into(),
+    ]]);
+    let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+    s.host(fx);
+    s.moves(&path[mid..]);
+    let (x, y) = *path.last().unwrap();
+    let fx = s.h.s.pointer_up(0, x, y, 300);
+    s.host(fx);
+    assert_eq!(s.text(), "hello");
 }
 
 #[test]
