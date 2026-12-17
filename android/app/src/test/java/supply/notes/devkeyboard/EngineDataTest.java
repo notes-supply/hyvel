@@ -110,6 +110,15 @@ public class EngineDataTest {
     }
 
     @Test
+    public void languageSearchKeepsNativeNamesAndPutsAnExactCodeFirst() {
+        String[] pairs = {"nl", "Dutch · Nederlands", "de", "German · Deutsch", "ko", "Korean · 한국어"};
+        assertEquals(java.util.List.of(0, 2, 4), TypingLanguage.matchingRows(pairs, ""));
+        assertEquals(java.util.List.of(2, 0), TypingLanguage.matchingRows(pairs, " DE "));
+        assertEquals(java.util.List.of(4), TypingLanguage.matchingRows(pairs, "한국"));
+        assertEquals(java.util.List.of(), TypingLanguage.matchingRows(pairs, "xyz"));
+    }
+
+    @Test
     public void localesShareOnlyTheIntendedModels() throws Exception {
         assertEquals("ja", TypingLanguage.localeCode(java.util.Locale.JAPAN));
         assertEquals("zh", TypingLanguage.localeCode(java.util.Locale.SIMPLIFIED_CHINESE));

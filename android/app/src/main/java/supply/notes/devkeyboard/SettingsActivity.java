@@ -446,10 +446,12 @@ public final class SettingsActivity extends Activity {
                 ? android.R.layout.simple_list_item_multiple_choice : android.R.layout.simple_list_item_single_choice);
         List<String> values = new ArrayList<>();
         list.setAdapter(rows);
-        box.addView(list, new LinearLayout.LayoutParams(-1, -2, 1));
+        // Keep the search and first result fixed as the list shrinks, even with the IME open.
+        int height = Ui.dp(this, 432);
+        box.addView(list, new LinearLayout.LayoutParams(-1, height, 1));
         TextView empty = Ui.label(this, "No matching languages", 15, theme.text);
         empty.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), 0, Ui.dp(this, 12));
-        box.addView(empty);
+        box.addView(empty, new LinearLayout.LayoutParams(-1, height, 1));
         list.setEmptyView(empty);
         var builder = new AlertDialog.Builder(this).setTitle(title).setView(box).setNegativeButton("Cancel", null);
         if (multiple) builder.setPositiveButton("Save", (d, i) -> pick.accept(List.copyOf(checked)));
@@ -476,11 +478,8 @@ public final class SettingsActivity extends Activity {
                 values.clear();
                 rows.clear();
                 list.clearChoices();
-                String q = query.trim().toLowerCase(java.util.Locale.ROOT);
-                for (int i = 0; i < pairs.length; i += 2) {
-                    if (!pairs[i+1].toLowerCase(java.util.Locale.ROOT).contains(q)
-                            && !pairs[i].equalsIgnoreCase(q)) continue;
-                    rows.add(pairs[i+1]);
+                for (int i : TypingLanguage.matchingRows(pairs, query)) {
+                    rows.add(pairs[i + 1]);
                     values.add(pairs[i]);
                 }
                 rows.notifyDataSetChanged();
@@ -535,10 +534,16 @@ public final class SettingsActivity extends Activity {
                 searchChoices("Typing languages", TypingLanguage.options(), codes, true,
                         chosen -> saveLanguages(codes, chosen))));
         if (codes.size() > 1) choice(card, "language", "Start typing in", selection.modes());
+        if (codes.contains("ja")) {
+            Ui.switchRow(this, theme, card, "12-key kana flick input",
+                    "Tap あ, or slide left for い, up for う, right for え and down for お. Tap 小゛゜ to change the last kana.",
+                    settings.bool("kana_flick"), on -> set("kana_flick", on, true));
+        }
         if (selection.automatic().size() > 1) {
-            String first = TypingLanguage.get(selection.automatic().get(0)).name();
-            content.addView(Ui.body(this, theme, "Automatic uses the " + first
-                    + " keys and suggests words from the languages marked below. The first region of each language is used."));
+            String keys = settings.get("arrangement").equals("auto")
+                    ? " uses " + TypingLanguage.get(selection.automatic().get(0)).name() + " keys and" : "";
+            content.addView(Ui.body(this, theme, "Automatic" + keys + " suggests words in "
+                    + selection.automatic().size() + " languages."));
         }
         content.addView(Ui.section(this, theme, "Globe order"));
         content.addView(Ui.body(this, theme, "Tap the globe to cycle through keyboards. Hold it to jump to one."));
@@ -549,8 +554,15 @@ public final class SettingsActivity extends Activity {
             LinearLayout label = Ui.padded(this, 12, 12);
             label.addView(Ui.text(this, theme, l.name(), 16, false));
             String detail = l.nativeName().equals(l.name()) ? "" : l.nativeName();
-            if (selection.automatic().size() > 1 && selection.automatic().contains(code))
-                detail += (detail.isEmpty() ? "" : " · ") + "Automatic";
+            String support = "";
+            if (selection.automatic().size() > 1 && selection.automatic().contains(code)) support = "Automatic";
+            else if (l.model().isEmpty()) support = switch (code) {
+                case "ja" -> settings.bool("kana_flick") ? "Kana flick" : "Romaji";
+                case "zh" -> "Pinyin";
+                case "ko" -> "두벌식";
+                default -> "Tap typing";
+            };
+            if (!support.isEmpty()) detail += (detail.isEmpty() ? "" : " · ") + support;
             if (!detail.isEmpty()) label.addView(Ui.text(this, theme, detail, 14, true));
             row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
             if (codes.size() > 1) {
@@ -558,11 +570,6 @@ public final class SettingsActivity extends Activity {
                 row.addView(moveLanguage(codes, l, 1));
             }
             rows.addView(row);
-        }
-        if (codes.contains("ja")) {
-            Ui.switchRow(this, theme, rows, "12-key kana flick input",
-                    "Tap あ, or slide left for い, up for う, right for え and down for お. Tap 小゛゜ to change the last kana.",
-                    settings.bool("kana_flick"), on -> set("kana_flick", on, true));
         }
         for (String code : codes) {
             String help = typingHelp(code);
@@ -611,9 +618,7 @@ public final class SettingsActivity extends Activity {
             case "ko" -> "Type in 두벌식. Shift gives tense consonants and ㅒ or ㅖ. Backspace undoes one key at a time.";
             case "el" -> "Tap ´ after a vowel for tonos. Sigma changes to ς at the end of a word.";
             case "cs", "sk" -> "Tap ´ or ˇ after a letter to add an accent.";
-            default -> TypingLanguage.get(code).model().isEmpty()
-                    ? TypingLanguage.get(code).name() + " uses its own keys without automatic corrections or swipe."
-                    : "";
+            default -> "";
         };
     }
 

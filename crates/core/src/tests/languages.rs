@@ -79,6 +79,23 @@ fn active_languages_preserve_order_and_selected_start_and_have_no_pair_limit() {
 }
 
 #[test]
+fn switching_from_symbols_shows_the_chosen_keyboard() {
+    let c = Config::parse(r#"{"languages":["en","es","ko"]}"#).unwrap();
+    let mut e = E::with(c, TEXT);
+    for (action, mode) in [("language", "en"), ("language:ko", "ko")] {
+        e.key("?123");
+        assert_ne!(e.s.active_layer(), 0);
+        e.key_toolbar(action);
+        assert_eq!(e.s.lang_mode().name(), mode);
+        assert_eq!(e.s.active_layer(), 0);
+    }
+    assert!(
+        e.type_text("ㅎㅏㄴ")
+            .contains(&Effect::SetComposing { text: "한".into() })
+    );
+}
+
+#[test]
 fn direct_language_selection_finishes_script_input_and_rejects_stale_choices() {
     let c = Config::parse(r#"{"languages":["en","ja","ko","zh"],"language":"ko"}"#).unwrap();
     let mut e = E::with(c, TEXT);

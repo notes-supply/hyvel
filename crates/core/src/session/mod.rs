@@ -572,6 +572,8 @@ impl Session {
                 next.layout(),
             );
         }
+        // Choosing a keyboard also leaves symbols and navigation.
+        self.latched_layer = 0;
         self.kana_abc = false;
         self.language = next;
         self.refresh_sentence_shift(fx);

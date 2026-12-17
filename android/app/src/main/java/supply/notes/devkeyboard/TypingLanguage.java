@@ -38,6 +38,17 @@ record TypingLanguage(String code, String name, String nativeName, String model)
         return codes;
     }
 
+    /** Row offsets into the code/label pairs, with an exact code before incidental matches. */
+    static List<Integer> matchingRows(String[] pairs, String query) {
+        String q = query.trim().toLowerCase(Locale.ROOT);
+        List<Integer> rows = new ArrayList<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            if (pairs[i].equalsIgnoreCase(q)) rows.add(0, i);
+            else if (pairs[i + 1].toLowerCase(Locale.ROOT).contains(q)) rows.add(i);
+        }
+        return rows;
+    }
+
     static String[] options() {
         List<String> pairs = new ArrayList<>();
         for (TypingLanguage language : Catalog.ALL) {

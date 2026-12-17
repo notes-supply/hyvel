@@ -1058,8 +1058,9 @@ public final class KeyboardService extends InputMethodService
         for (int i = 0; i < modes.length; i += 2) {
             String code = modes[i];
             entry(menu, modes[i + 1], current, () -> toolbar("language:" + code))
-                    .setCheckable(true).setChecked(code.equals(selected));
+                    .setChecked(code.equals(selected));
         }
+        menu.getMenu().setGroupCheckable(android.view.Menu.NONE, true, true);
         entry(menu, "Manage languages", current, () -> openSettings("languages"));
         menu.show();
         return true;
