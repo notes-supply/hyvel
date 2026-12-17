@@ -196,10 +196,11 @@ final class KeyboardView extends View {
 
     /** The parsed snapshot is immutable to consumers; panel geometry shares this owner. */
     JSONObject presentation() { return presentation; }
-    /** The keys' natural height, also before the first measure (a panel can open before the keys are shown). */
+    /** Panels share the keys' height limit, even if they open before the first measure. */
     int panelKeyHeight() {
         if (naturalHeight <= 0 && host.handle() != 0) naturalHeight = naturalHeight(getMeasuredWidth());
-        return naturalHeight > 0 ? naturalHeight : getHeight();
+        int height = naturalHeight > 0 ? naturalHeight : getHeight();
+        return heightLimit > 0 ? Math.min(height, heightLimit) : height;
     }
 
     @Override
@@ -211,6 +212,12 @@ final class KeyboardView extends View {
                 ? MeasureSpec.getSize(heightSpec) : Integer.MAX_VALUE;
         int width = MeasureSpec.getSize(widthSpec);
         setMeasuredDimension(width, desiredHeight(width));
+    }
+
+    /** Leave one editor line visible after bars and strips, keeping at least three
+     * quarters of the remaining height for the keys on very short screens. */
+    static int landscapeLimit(int available, int line) {
+        return available - Math.min(line, available / 4);
     }
 
     @Override

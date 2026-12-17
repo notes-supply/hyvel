@@ -17,6 +17,13 @@ import org.junit.Test;
  * allocates and its cost. Drawing itself (Skia) needs the phone.
  */
 public class KeyboardDrawTest {
+    @Test
+    public void shortLandscapeLeavesRoomForAnEditorRow() {
+        assertEquals(405, KeyboardView.landscapeLimit(522, 117));
+        assertEquals(300, KeyboardView.landscapeLimit(400, 117));
+        assertEquals(0, KeyboardView.landscapeLimit(0, 117));
+    }
+
     private static final float D = 2.625f; // the Fold7's density
 
     /** The cover screen's letters with the number row: 5 rows, 43 keys, hints on the letters. */

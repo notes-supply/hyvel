@@ -226,6 +226,15 @@ public final class KeyboardService extends InputMethodService
         // targetSdk 35+ draws the IME edge-to-edge; InputRoot keeps keys clear
         // of the system's bar under them. A changed inset only needs a new measure.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                // The IME's own measured window already depends on key height. Size
+                // against the display so repeated measurement cannot shrink the keys.
+                var screen = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics();
+                int bars = android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout();
+                int top = screen.getWindowInsets().getInsetsIgnoringVisibility(bars).top;
+                int available = screen.getBounds().height() - top - insets.getInsets(bars).bottom - overlayAbove();
+                root.keyboard.setHeightLimit(KeyboardView.landscapeLimit(Math.max(1, available), dp(48)));
+            } else root.keyboard.setHeightLimit(0);
             v.requestLayout();
             return insets;
         });
@@ -1018,7 +1027,10 @@ public final class KeyboardService extends InputMethodService
 
     void toolbarVisibilityChanged(boolean visible) {
         getSharedPreferences("hyvel-ui", MODE_PRIVATE).edit().putBoolean("toolbar_hidden", !visible).apply();
-        if (keyboard != null) keyboard.overlayChanged();
+        if (keyboard != null) {
+            keyboard.overlayChanged();
+            keyboard.requestApplyInsets();
+        }
     }
 
     @Override
