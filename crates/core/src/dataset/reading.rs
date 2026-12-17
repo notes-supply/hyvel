@@ -1065,10 +1065,12 @@ impl Reading {
                     // Erasing past the remaining keys belongs to the prefix
                     // now present, never to the reading that just left.
                     if origin == "candidate" && p.word_index.contains_key(w) {
-                        p.last_committed = if redo {
-                            Some(*w)
-                        } else {
-                            p.word(*w).before_pick
+                        p.last_committed = match inserted.as_deref() {
+                            // Only a reopened reading leaves no committed
+                            // text. A full pick restores its own typed word.
+                            Some("") => p.word(*w).before_pick,
+                            Some(_) => Some(*w),
+                            None => None,
                         };
                     }
                     let wv = p.word(*w);

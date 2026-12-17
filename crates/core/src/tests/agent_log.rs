@@ -507,6 +507,26 @@ fn a_rolled_space_releases_only_after_lift_and_keeps_later_keys_private() {
 }
 
 #[test]
+fn undoing_a_full_conversion_keeps_erasure_on_the_restored_word() {
+    let mut e = super::languages::converting("zh");
+    e.s.dataset_configure(Some("conversion".into()));
+    e.type_text("nihaozh");
+    e.pick("你好");
+    e.type_text("ongguo ");
+    e.key_toolbar("undo");
+    e.key("backspace");
+    e.s.dataset_configure(None);
+    let lines = reading(&e.s.take_dataset_records());
+    let row = passages(&lines)[0];
+    assert_eq!(row["text"], "你好zhonggu");
+    let words = row["words"].as_array().unwrap();
+    assert_eq!(words[0]["result"], "你好");
+    assert!(words[0]["erased_after_commit"].is_null());
+    assert_eq!(words[1]["result"], "中国");
+    assert_eq!(words[1]["erased_after_commit"], 1);
+}
+
+#[test]
 fn erasing_after_conversion_replay_targets_the_picked_word() {
     for (lang, keys, pick, tail, left) in [
         ("ja", "kanjikyo", "漢字", 3, "漢"),
