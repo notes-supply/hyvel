@@ -370,10 +370,24 @@ pub fn ordered(priority: &[String]) -> Vec<&'static Pack> {
     packs
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Match {
+    Literal,
+    Compact,
+    Ending,
+    Prefix,
+}
+
+struct Hit {
+    term: &'static str,
+    source: &'static str,
+    kind: Match,
+}
+
 /// A mark like the hyphen in kube-proxy ends composition. Let people keep
 /// narrowing the choices with just letters and digits. A literal spelling
 /// beats a compact one (eacc before e/acc), then come prefixes in pack order.
-fn ranked(enabled: &[String], prefix: &str, previous: &[String]) -> Vec<&'static str> {
+fn ranked(enabled: &[String], prefix: &str, previous: &[String]) -> Vec<Hit> {
     let mut found = Vec::new();
     if prefix.is_empty() || (prefix.len() < 2 && previous.is_empty()) {
         return found;
@@ -396,13 +410,21 @@ fn ranked(enabled: &[String], prefix: &str, previous: &[String]) -> Vec<&'static
             })
         });
         let direct = if prefix.len() >= 2 { pack.entries } else { &[] };
-        for entry in endings.chain(direct.iter().copied()) {
+        let options = endings
+            .map(|s| (s, Match::Ending))
+            .chain(direct.iter().map(|&s| (s, Match::Prefix)));
+        for (entry, kind) in options {
             if !entry.as_bytes()[0].eq_ignore_ascii_case(&prefix.as_bytes()[0]) {
                 continue;
             }
+            let hit = |kind| Hit {
+                term: entry,
+                source: pack.id,
+                kind,
+            };
             if entry.eq_ignore_ascii_case(prefix) {
                 if literal == 0 {
-                    found.insert(0, entry);
+                    found.insert(0, hit(Match::Literal));
                     literal = 1;
                 }
                 continue;
@@ -418,11 +440,11 @@ fn ranked(enabled: &[String], prefix: &str, previous: &[String]) -> Vec<&'static
                 rest.find(|c| !b.is_ascii_alphanumeric() || c.is_ascii_alphanumeric())
                     .is_some_and(|c| c.eq_ignore_ascii_case(&b))
             });
-            if starts_with && !found.contains(&entry) {
+            if starts_with && !found.iter().any(|hit| hit.term == entry) {
                 if rest.any(|b| b.is_ascii_alphanumeric()) {
-                    found.push(entry);
+                    found.push(hit(kind));
                 } else {
-                    found.insert(literal + compact, entry);
+                    found.insert(literal + compact, hit(Match::Compact));
                     compact += 1;
                 }
             }
@@ -437,6 +459,7 @@ pub(crate) fn offer(
     p: &mut crate::predict::Prediction,
     enabled: &[String],
     before: &str,
+    caps_locked: bool,
     personal: &crate::predict::personal::Personal,
 ) {
     use crate::predict::{Candidate, Kind};
@@ -453,11 +476,8 @@ pub(crate) fn offer(
             previous.push(format!("{word} {tail}"));
         }
     }
-    let terms = ranked(enabled, &p.typed, &previous);
-    if terms
-        .first()
-        .is_some_and(|s| s.eq_ignore_ascii_case(&p.typed))
-    {
+    let mut terms = ranked(enabled, &p.typed, &previous);
+    if terms.first().is_some_and(|hit| hit.kind == Match::Literal) {
         p.typed_known = true;
         // A two-word edit may correct only the preceding word ("its where").
         if p.fix
@@ -468,29 +488,49 @@ pub(crate) fn offer(
             p.autocorrect = None;
         }
     }
-    // Some slang is also in other packs. Honor Shift for the same chat
-    // spelling wherever it ranked, leaving commands and brands intact.
+    // Both slang packs can offer the same chat spelling. A higher-ranked
+    // technical pack still owns the casing of its command (e.g. nvm).
     let chat = PACKS.iter().find(|pack| {
         pack.id == "chat"
-            && p.typed.starts_with(char::is_uppercase)
+            && (caps_locked || p.typed.starts_with(char::is_uppercase))
             && enabled.iter().any(|id| id == pack.id)
     });
     let mut at = p.autocorrect.unwrap_or(0) + 1;
-    for term in terms {
+    // Keep the first choice in priority order, but don't lose the only
+    // completion of a phrase like "model context pr" to a full strip.
+    let room = 4usize.saturating_sub(at);
+    let blocked = |term: &str| term.split(' ').any(|w| personal.is_suppressed(w));
+    if room > 1
+        && !previous.is_empty()
+        && let Some(i) = terms
+            .iter()
+            .position(|hit| hit.kind == Match::Ending && !blocked(hit.term))
+        && i >= room
+        && terms[room - 1].kind == Match::Prefix
+    {
+        terms[room - 1..=i].rotate_right(1);
+    }
+    let mut last = None;
+    for Hit { term, source, kind } in terms {
         if at >= 4 || at > p.candidates.len() {
             break;
         }
-        if term.split(' ').any(|w| personal.is_suppressed(w)) {
+        if blocked(term) {
             continue;
         }
+        let chat_case = chat.is_some_and(|pack| {
+            source == pack.id || (source == "underclass" && pack.entries.contains(&term))
+        });
         let text = term
             .split(' ')
             .map(|w| {
                 personal.display(w).unwrap_or_else(|| {
-                    if w == term && chat.is_some_and(|p| p.entries.contains(&w)) {
-                        crate::typing::word::match_case(&p.typed, w)
-                    } else {
+                    if !chat_case || w != term {
                         w.to_owned()
+                    } else if caps_locked {
+                        w.to_ascii_uppercase()
+                    } else {
+                        crate::typing::word::match_case(&p.typed, w)
                     }
                 })
             })
@@ -507,11 +547,13 @@ pub(crate) fn offer(
         {
             p.candidates.remove(at + other);
         }
+        let tied = last == Some((source, kind));
+        last = Some((source, kind));
         p.candidates.insert(
             at,
             Candidate {
                 text,
-                kind: Kind::Pack,
+                kind: if tied { Kind::PackTie } else { Kind::Pack },
                 score: 0.0,
                 cost: 0.0,
             },
@@ -527,6 +569,9 @@ mod tests {
 
     fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
         ranked(enabled, prefix, &[])
+            .into_iter()
+            .map(|hit| hit.term)
+            .collect()
     }
 
     #[test]

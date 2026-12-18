@@ -65,8 +65,7 @@ fn vocabulary_packs_are_optional_manual_completions() {
     e.type_text("claude op");
     assert!(e.strip().contains(&"Opus".into()), "{:?}", e.strip());
     e.new_field();
-    // Narrow past the higher-priority Underclass terms.
-    e.type_text("model context proto");
+    e.type_text("model context pr");
     assert_eq!(edits(&e.pick("Protocol")), [commit("Protocol ")]);
     e.new_field();
     e.type_text("grokb");
@@ -221,7 +220,7 @@ fn pack_phrase_endings_respect_exact_matches_and_priority() {
     ).unwrap();
     let mut e = E::with(cfg, TEXT);
     e.type_text("model context pr");
-    assert_eq!(e.strip()[1], "PR");
+    assert_eq!(&e.strip()[1..], ["PR", "probs", "Protocol"]);
     // Switch the pack order while the reading is still open. Even then
     // literal PR comes first, with Protocol ahead of longer Dev terms.
     let cfg = Config::parse(
@@ -264,6 +263,56 @@ fn texting_picks_respect_shift_and_preferred_spelling() {
     e.key("shift");
     e.type_text("Tb");
     assert_eq!(edits(&e.pick("tBh")), [commit("tBh ")]);
+}
+
+#[test]
+fn the_winning_pack_controls_casing_for_dual_use_words() {
+    for (first, spelling) in [("dev", "nvm"), ("chat", "Nvm")] {
+        let cfg = Config::parse(&format!(
+            r#"{{"languages":["en"],"word_packs":["dev","chat"],"pack_order":["{first}"]}}"#
+        ))
+        .unwrap();
+        let mut e = E::with(cfg, TEXT);
+        e.key("shift");
+        e.type_text("Nv");
+        assert_eq!(edits(&e.pick(spelling)), [commit(&format!("{spelling} "))]);
+    }
+}
+
+#[test]
+fn caps_lock_applies_to_chat_words_with_digits() {
+    for (typed, pick) in [("G2", "G2G"), ("2D", "2DAY")] {
+        let mut e = E::cfg(|cfg| {
+            cfg.word_packs = vec!["chat".into()];
+            cfg.number_row = true;
+        });
+        e.key("shift");
+        e.key("shift");
+        e.type_text(typed);
+        assert_eq!(edits(&e.pick(pick)), [commit(&format!("{pick} "))]);
+    }
+}
+
+#[test]
+fn equal_rank_pack_choices_stay_under_the_same_finger() {
+    let cfg = Config::parse(r#"{"languages":["nl"],"word_packs":["chat"]}"#).unwrap();
+    let mut e = E::with(cfg, TEXT);
+    e.type_text("lo");
+    assert_eq!(e.strip(), ["lo", "loml", "lol", "lolz"]);
+    e.key("l");
+    assert_eq!(e.strip()[3], "lolz");
+    assert_eq!(edits(&e.pick("lolz")), [commit("lolz ")]);
+
+    // An old slot never lets a lower pack jump the queue.
+    let cfg = Config::parse(
+        r#"{"languages":["nl"],"word_packs":["underclass","chat"],"pack_order":["chat"]}"#,
+    )
+    .unwrap();
+    let mut e = E::with(cfg, TEXT);
+    e.type_text("cop");
+    assert_eq!(e.strip()[1], "copium");
+    e.key("backspace");
+    assert_eq!(e.strip(), ["co", "cos", "compute", "copium"]);
 }
 
 #[test]

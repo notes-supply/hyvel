@@ -234,6 +234,8 @@ pub struct SuggestContext {
     pub anchor: Option<(Utf16, String)>,
     /// Next words take a capital (a sentence's start, or shift).
     pub capitalize: bool,
+    /// A prefix containing digits cannot reliably convey Caps Lock.
+    pub(crate) caps_locked: bool,
     /// The text before the word (before the cursor for next words), as
     /// mirrored; `None` when unknown.
     pub before: Option<String>,
@@ -2030,6 +2032,7 @@ impl Session {
         self.edit.pending_context = Some(SuggestContext {
             touches,
             fast,
+            caps_locked: self.mod_locked(Modifier::Shift),
             before,
             grid: self.typing_grid.clone(),
             personal: self.personal_grid(),
@@ -2192,7 +2195,7 @@ impl Session {
     pub(super) fn render_candidates(&mut self, fx: &mut Vec<Effect>) {
         let mut items: Vec<CandidateItem> = Vec::new();
         let mut autocorrect = None;
-        let mut fixed = 1;
+        let mut groups = [0; MAX_SHOWN];
         let converting = self.converting();
         let max = if converting {
             crate::typing::conversion::LIMIT + 1
@@ -2208,17 +2211,23 @@ impl Session {
                 if p.autocorrect == Some(i) {
                     autocorrect = Some(items.len());
                 }
+                // Only equal-ranked choices may trade places. Keep ordinary
+                // suggestions before and after the packs in separate groups.
+                let at = items.len();
+                if !converting && at > 0 {
+                    let previous = groups[at - 1];
+                    groups[at] = match c.kind {
+                        Kind::Pack => at,
+                        Kind::PackTie => previous,
+                        _ if previous != 0 => MAX_SHOWN,
+                        _ => 0,
+                    };
+                }
                 let kind = match c.kind {
                     Kind::Typed => "typed",
                     Kind::Shortcut => "shortcut",
                     Kind::Correction => "correction",
-                    Kind::Completion => "completion",
-                    Kind::Pack => {
-                        // Keep the worker's exact matches and pack order, including
-                        // any marked correction ahead of them.
-                        fixed = items.len() + 1;
-                        "completion"
-                    }
+                    Kind::Completion | Kind::Pack | Kind::PackTie => "completion",
                     Kind::Prediction => "prediction",
                     Kind::Conversion(n) if n < p.typed.len() => "segment",
                     Kind::Conversion(_) => "conversion",
@@ -2234,7 +2243,7 @@ impl Session {
             self.set_candidates(items, None, fx);
             return;
         }
-        let (items, autocorrect) = steady(&self.edit.laid_out, items, autocorrect, fixed);
+        let (items, autocorrect) = steady(&self.edit.laid_out, items, autocorrect, &groups);
         self.edit.laid_out = items.clone();
         self.set_candidates(items, autocorrect, fx);
     }
@@ -2733,13 +2742,13 @@ impl Session {
 
 /// The strip for the same word a letter later (or earlier): a word already
 /// shown keeps its slot, so a finger on its way to it still lands on it
-/// (Hex's steady strip). Reserve the typed word and any ranked pack slots
-/// first. Another word, or next words, lay out afresh.
+/// (Hex's steady strip). Keep the typed word first and preserve the order
+/// between priority groups. Another word, or next words, lay out afresh.
 fn steady(
     shown: &[CandidateItem],
     items: Vec<CandidateItem>,
     autocorrect: Option<usize>,
-    fixed: usize,
+    groups: &[usize; MAX_SHOWN],
 ) -> (Vec<CandidateItem>, Option<usize>) {
     let typed = |list: &[CandidateItem]| {
         list.first()
@@ -2750,22 +2759,24 @@ fn steady(
         (Some(a), Some(b)) => a.starts_with(&b) || b.starts_with(&a),
         _ => false,
     };
-    if !same_word || fixed >= items.len() {
+    if !same_word {
         return (items, autocorrect);
     }
     let fix = autocorrect.and_then(|i| items.get(i)).cloned();
     let mut slots: Vec<Option<CandidateItem>> = vec![None; items.len()];
     let mut rest = Vec::new();
     for (i, item) in items.into_iter().enumerate() {
-        if i < fixed {
-            slots[i] = Some(item);
+        if i == 0 {
+            slots[0] = Some(item);
             continue;
         }
         let was = shown
             .iter()
             .position(|s| s.kind != "typed" && s.text.to_lowercase() == item.text.to_lowercase());
         match was {
-            Some(w) if w > 0 && w < slots.len() && slots[w].is_none() => slots[w] = Some(item),
+            Some(w) if w > 0 && w < slots.len() && groups[i] == groups[w] && slots[w].is_none() => {
+                slots[w] = Some(item)
+            }
             _ => rest.push(item),
         }
     }
