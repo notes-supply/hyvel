@@ -248,11 +248,14 @@ fn preview_options_open_only_the_requested_public_link_and_never_type_it() {
     h.s.dataset_configure(Some("synthetic".into()));
     let raw = "https://github.com/o/r/blob/main/test.rs?private=ignored#L4-L8";
     let url = "https://sharing.sh/gh/o/r/b/main/test.rs?L4-L8";
-    let open = [Effect::PreviewLink { url: url.into() }];
+    let open = [Effect::PreviewLink { url: raw.into() }];
     let id = chip(&h.copy(raw, 0)).unwrap().id;
     assert_eq!(h.s.clipboard_paste(id, 1, PreviewShortcut), open);
     assert_eq!(h.s.clipboard_share(raw, 2, true), open);
-    assert_eq!(h.s.clipboard_share(url, 3, true), open);
+    assert_eq!(
+        h.s.clipboard_share(url, 3, true),
+        [Effect::PreviewLink { url: url.into() }]
+    );
     h.copy("unrelated", 4);
     assert!(h.s.clipboard_paste(id, 5, PreviewShortcut).is_empty());
     assert_eq!(h.s.clipboard_paste(id, 6, PreviewSaved), open);
@@ -270,6 +273,43 @@ fn preview_options_open_only_the_requested_public_link_and_never_type_it() {
     h.s.dataset_configure(None);
     let log = String::from_utf8(crate::dataset::to_jsonl(&h.s.take_dataset_records())).unwrap();
     assert!(!log.contains("test.rs") && !log.contains("sharing.sh"));
+}
+
+#[test]
+fn preview_actions_keep_direct_links_and_open_existing_pins_by_id() {
+    use ClipPaste::{PreviewSaved, PreviewShortcut};
+    let mut h = history();
+    for raw in [
+        "https://github.com/o/r/blob/main/README.md?plain=1#L2",
+        "https://raw.githubusercontent.com/o/r/main/test.rs#L2-L5",
+        "https://sharing.sh/sv,es/x/jack/20",
+    ] {
+        let copy = h.copy(raw, 0);
+        let current = chip(&copy).unwrap();
+        let expected = [Effect::PreviewLink { url: raw.into() }];
+        if raw.contains("sharing.sh") {
+            assert!(current.link.is_none());
+            assert!(
+                h.s.clipboard_paste(current.id, 0, PreviewShortcut)
+                    .is_empty()
+            );
+        } else {
+            assert_eq!(
+                h.s.clipboard_paste(current.id, 0, PreviewShortcut),
+                expected
+            );
+        }
+        assert_eq!(h.s.clipboard_share(raw, 0, true), expected);
+        h.s.clipboard_edit(current.id, "pin", 0);
+        h.copy("unrelated", 1);
+        let saved = panel(&mut h)
+            .pinned
+            .into_iter()
+            .find(|p| p.id == current.id)
+            .unwrap();
+        assert!(saved.editable);
+        assert_eq!(h.s.clipboard_paste(saved.id, 2, PreviewSaved), expected);
+    }
 }
 
 #[test]

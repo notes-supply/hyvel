@@ -30,6 +30,8 @@ pub struct ClipItem {
     pub dictation: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<&'static str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub editable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -230,7 +232,7 @@ pub enum Effect {
     OpenSettings {
         page: String,
     },
-    /// Open our own editor for an explicitly selected, canonical sharing.sh link.
+    /// Open our own editor with the explicitly selected, validated source URL.
     PreviewLink {
         url: String,
     },

@@ -41,10 +41,6 @@ def main(base, *, fetch_base=False):
     if not re.fullmatch(r"[0-9a-f]{40}", base):
         raise ValueError("Base must be a full Git commit SHA")
     subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=ROOT, check=True)
-    if fetch_base:
-        lock = "tools/perf/Cargo.lock"
-        if subprocess.check_output(["git", "show", f"{base}:{lock}"], cwd=ROOT) == (ROOT / lock).read_bytes():
-            return  # perf:fetch has already fetched this dependency set.
     reports = ROOT / ".reports/performance"
     reports.mkdir(parents=True, exist_ok=True)
     if not fetch_base:
@@ -59,13 +55,17 @@ def main(base, *, fetch_base=False):
         archive = subprocess.check_output(["git", "archive", base], cwd=ROOT)
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(source, filter="data")
-        # Compare with the same harness. The base core can pin a different
-        # dependency revision, so keep its own locked graph for both steps.
-        shutil.copytree(ROOT / "tools/perf", source / "tools/perf", dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("target", "Cargo.lock"))
+        # A core upgrade needs the old production pins. A harness upgrade
+        # instead needs the matching new manifest and lock on both sides.
+        harness = ROOT / "tools/perf"
+        previous = source / "tools/perf"
+        same = (previous / "Cargo.toml").read_bytes() == (harness / "Cargo.toml").read_bytes()
+        exclude = ("target", "Cargo.lock") if same else ("target",)
+        shutil.copytree(harness, previous, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*exclude))
         if fetch_base:
-            subprocess.run(["cargo", "fetch", "--manifest-path", "tools/perf/Cargo.toml", "--locked"],
-                           cwd=source, env=env, check=True)
+            if (previous / "Cargo.lock").read_bytes() != (harness / "Cargo.lock").read_bytes():
+                subprocess.run(["cargo", "fetch", "--manifest-path", "tools/perf/Cargo.toml", "--locked"],
+                               cwd=source, env=env, check=True)
             return
         # Identical input corpus even when the PR changes the packaged catalogue.
         shutil.copyfile(ROOT / "android/app/src/main/assets/emoji.tsv",

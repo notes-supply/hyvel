@@ -598,6 +598,7 @@ impl Session {
                 age_ms: t.at_ms.map(|at| now_ms.saturating_sub(at)),
                 dictation: true,
                 link: None,
+                editable: false,
             })
     }
 

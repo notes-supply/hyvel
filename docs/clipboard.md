@@ -17,7 +17,8 @@ MIT).
   hides the address or only exposes a search field, use **Share**.
 - **In an app or browser**, choose **Share → Clean link** in Android's
   app list. Select the same action on highlighted text where supported.
-  Review the link and choose **Copy link** or **Share…**. Back cancels.
+  Tap **Copy clean link** or its Share icon. Hold the row to read a long
+  address in full. Back cancels.
   Only the URL goes to the chosen app. A title can accompany the incoming
   link, but sharing several links together is ambiguous and gets declined.
 - **Just copied a URL?** Tap **sharing.sh** beside the original paste chip
@@ -40,15 +41,15 @@ still identify you through its path, other parameters or a redirect.
 
 ### Chat previews
 
-Choose **Share → Clean link** and turn on **Chat preview**. Hyvel shows
-the [sharing.sh](https://sharing.sh/index.md) URL before you copy or share
-it. A direct link starts with the switch off. When you open a recognized
-sharing.sh link, the switch starts on. Turn it off to see the destination.
+Choose **Share → Clean link**. For a supported public link, tap **Copy
+public preview** or the Share icon in that row. The [sharing.sh](https://sharing.sh/index.md)
+URL and the direct link have separate actions. The link you started with
+comes first. Tap the code or globe icon to change lines or translations.
 
 You can also **hold the sharing.sh chip** or choose **Preview options…**
 from a saved link’s menu. The clipboard header’s ⋯ menu uses the current
-copy, even with history off. These actions open the same sheet with the
-preview selected. Back cancels without pasting or copying.
+copy, even with history off. These actions go straight to editing when
+available. Back leaves the clipboard and the app’s text alone.
 
 - **X, Instagram, YouTube and Bluesky** keep post and media selections.
   A YouTube playlist, comment, end time or conflicting video ID keeps the
@@ -57,7 +58,7 @@ preview selected. Back cancels without pasting or copying.
   threads and diff anchors. Share a pull request’s **Files changed** URL
   for a diff. On a GitHub file, **Choose lines** sets a start and optional
   end. A selection like `#L4-L8` becomes `?L4-L8` so chat apps can see it.
-- **Hugging Face** supports Hub models, datasets, Spaces, papers, posts
+- **Hugging Face** supports Hub models, datasets, Spaces, papers, blogs, posts
   and other public pages. You can choose lines on file pages. Viewer rows,
   sections and download choices travel with the link.
 - **Claude and ChatGPT** support public Claude Artifacts, shared ChatGPT
@@ -66,7 +67,7 @@ preview selected. Back cancels without pasting or copying.
   the title or part of the first answer. A chat app can retain the preview
   even if you stop sharing the original.
 
-On supported posts, videos and shared apps, **Translate preview** offers
+On supported posts, blogs, videos and shared apps, **Translate preview** offers
 up to two languages in selection order. Choose **Original** to remove
 translations. Opening the link still goes to the original page. When a
 chat requests a translation, sharing.sh may send public preview text to
@@ -145,7 +146,7 @@ tab. Each icon has a 48 dp touch target.
   returns one to Recent for an hour. The panel opens on Pinned only when
   pins are all that remain. A tap on an expired clip refreshes
   the list and types nothing, even when sleep delayed the chip's timer.
-- The header menu offers **Paste via sharing.sh** and clipboard settings,
+- The header menu offers **Paste via sharing.sh**, **Preview options…** and clipboard settings,
   also with history off. **Clear recent copies** leaves pinned clips and
   dictations alone.
 - **Voice** filters a mixed list to [recent dictations](dictation.md).

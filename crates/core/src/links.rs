@@ -67,6 +67,18 @@ pub(crate) fn preview_url(text: &str) -> Option<String> {
     Some(format!("{SERVICE}{}", preview?.share_path))
 }
 
+/// Existing previews can be edited in history without another paste chip.
+pub(crate) fn existing_preview(text: &str) -> bool {
+    text.trim().starts_with("https://sharing.sh/") && preview_url(text).is_some()
+}
+
+fn selected_file(url: &str) -> bool {
+    let Some((path, anchor)) = url.split_once('#') else {
+        return false;
+    };
+    !path.ends_with(char::is_whitespace) && Lines::parse(anchor).is_some()
+}
+
 fn resolve(text: &str, shared: bool, edit_existing: bool) -> Option<(String, Option<Preview>)> {
     let url = if shared {
         let mut urls = text.split_whitespace().filter(|s| s.contains("://"));
@@ -80,10 +92,7 @@ fn resolve(text: &str, shared: bool, edit_existing: bool) -> Option<(String, Opt
         let line = text[text.find(one)?..].lines().next()?.trim_end();
         if line != one
             && !one.contains(['#', '?'])
-            && line
-                .split_once('#')
-                .and_then(|(_, s)| Lines::parse(s))
-                .is_some()
+            && selected_file(line)
             && Preview::parse(line).as_ref().is_some_and(file)
         {
             line
@@ -103,11 +112,7 @@ fn resolve(text: &str, shared: bool, edit_existing: bool) -> Option<(String, Opt
         let path = tail.get(tail.find('/')?..)?.split(['?', '#']).next()?;
         if !path.contains(['[', ']', ' '])
             || path.contains("://")
-            || path.contains(' ')
-                && url
-                    .split_once('#')
-                    .and_then(|(_, s)| Lines::parse(s))
-                    .is_none()
+            || path.contains(' ') && !selected_file(url)
             || !matches!(
                 Preview::parse(url)?.post,
                 Post::GitHub(GitHub::File | GitHub::Directory, _) | Post::HuggingFace(..)
@@ -292,7 +297,7 @@ pub fn share(
     }
     let translate = match p.post {
         Post::GitHub(..) => false,
-        Post::HuggingFace(kind, _) => kind == Hub::Post,
+        Post::HuggingFace(kind, _) => matches!(kind, Hub::Post | Hub::Blog),
         _ => true,
     };
     if let Some(codes) = languages {
@@ -421,6 +426,30 @@ fn preview_controls_follow_content_and_preserve_the_selection() {
     ] {
         assert!(share(url, None, Some([first.into(), last.into()])).is_none());
     }
+}
+
+#[test]
+fn sharing_a_file_never_joins_trailing_words_to_a_separate_anchor() {
+    let title = "https://github.com/o/r/blob/main/a.rs see #L5";
+    let direct = parse(title, true).unwrap();
+    assert_eq!(direct.clean, "https://github.com/o/r/blob/main/a.rs");
+    assert_eq!(
+        direct.embed.as_deref(),
+        Some("https://sharing.sh/gh/o/r/b/main/a.rs")
+    );
+    assert!(parse(title, false).is_none());
+}
+
+#[test]
+fn translated_hub_blog_links_are_editable() {
+    let input = "https://sharing.sh/sv/hf/blog/smolagents";
+    let translated = share(input, None, None).unwrap();
+    assert_eq!(translated.languages, Some(vec!["sv"]));
+    let original = share(input, Some(Vec::new()), None).unwrap();
+    assert_eq!(
+        original.embed.as_deref(),
+        Some("https://sharing.sh/hf/blog/smolagents")
+    );
 }
 
 #[test]

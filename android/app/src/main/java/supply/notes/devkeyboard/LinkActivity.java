@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -36,6 +38,7 @@ import java.util.function.Supplier;
 /** Android Share and selected text. An incoming intent alone never writes the clipboard. */
 public final class LinkActivity extends Activity {
     static final int LIMIT = 10_000;
+    static final String EDIT = "supply.notes.devkeyboard.EDIT_PREVIEW";
 
     static JSONObject link(CharSequence text, boolean shared) {
         return text == null || text.length() > LIMIT ? new JSONObject()
@@ -56,10 +59,7 @@ public final class LinkActivity extends Activity {
     private Theme theme;
     private String source;
     private JSONObject link;
-    private boolean preview;
-    private TextView url;
-    private LinearLayout controls;
-    private View options;
+    private LinearLayout actions;
     private boolean file;
     private String[] selection;
     private AlertDialog editor;
@@ -81,52 +81,29 @@ public final class LinkActivity extends Activity {
         }
         source = text.toString();
         theme = Ui.theme(this);
-        LinearLayout sheet = Ui.padded(this, 0, 16);
-        LinearLayout body = Ui.column(this);
-        body.addView(Ui.heading(this, theme, "Clean link"));
-        url = Ui.body(this, theme, "");
-        url.setTextDirection(View.TEXT_DIRECTION_LTR);
-        url.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        body.addView(url);
-        if (!link.isNull("embed")) {
-            preview = state == null ? link.optBoolean("wrapped") : state.getBoolean("preview");
-            controls = Ui.card(this, theme);
-            body.addView(controls, Ui.margins(this, 0, 12, 0, 0));
-            Ui.switchRow(this, theme, controls, "Chat preview", "Use sharing.sh for public links only", preview,
-                    on -> { preview = on; display(); });
-            file = !link.isNull("lines");
-            if (state != null && state.containsKey("selection")) change(state.getStringArray("selection"));
-        }
+        file = !link.isNull("lines");
+        if (state != null && state.containsKey("selection")) change(state.getStringArray("selection"));
+        actions = Ui.column(this);
+        actions.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         display();
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(body);
-        sheet.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
-        LinearLayout actions = Ui.row(this);
-        actions.addView(Ui.button(this, theme, "Share…", false, v -> {
-            Intent out = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, url.getText().toString());
-            startActivity(Intent.createChooser(out, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
-                    new ComponentName[]{getComponentName()}));
-            finish();
-        }), new LinearLayout.LayoutParams(0, -2, 1));
-        actions.addView(new View(this), Ui.dp(this, 10), 1);
-        actions.addView(Ui.button(this, theme, "Copy link", true, v -> {
-            if (copy(this, url.getText().toString())) finish();
-        }), new LinearLayout.LayoutParams(0, -2, 1));
-        sheet.addView(actions, Ui.margins(this, 0, 12, 0, 0));
-        getWindow().setBackgroundDrawable(Ui.rounded(theme.page, 0, Ui.dp(this, 24), 0));
+        scroll.addView(actions);
+        getWindow().setGravity(Gravity.BOTTOM);
+        getWindow().setDimAmount(.12f);
+        getWindow().setBackgroundDrawable(Ui.rounded(theme.page, 0, Ui.dp(this, 20), 0));
         setFinishOnTouchOutside(true);
-        setContentView(sheet);
-        if (state != null && preview && state.containsKey("draft")) {
+        setContentView(scroll);
+        if (state != null && state.containsKey("draft")) {
             String[] pending = state.getStringArray("draft");
             if (file) lines(pending[0], pending[1]);
             else translate(new ArrayList<>(Arrays.asList(pending)));
+        } else if (state == null && input.getBooleanExtra(EDIT, false)) {
+            editPreview();
         }
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("preview", preview);
         if (selection != null) state.putStringArray("selection", selection);
         if (editor != null && editor.isShowing()) state.putStringArray("draft", draft.get());
     }
@@ -146,22 +123,64 @@ public final class LinkActivity extends Activity {
     }
 
     private void display() {
-        url.setText(link.optString(preview ? "embed" : "clean"));
-        if (options != null) controls.removeView(options);
-        if (!preview) return;
+        actions.removeAllViews();
+        if (link.optBoolean("wrapped")) action(true);
+        action(false);
+        if (!link.optBoolean("wrapped") && !link.isNull("embed")) action(true);
+    }
+
+    private void action(boolean preview) {
+        String target = link.optString(preview ? "embed" : "clean");
+        String label = preview ? "public preview" : "clean link";
+        LinearLayout row = Ui.row(this);
+        actions.addView(row);
+        LinearLayout pick = Ui.padded(this, 8, 8);
+        pick.setMinimumHeight(Ui.dp(this, 48));
+        String title = "Copy " + label;
+        TextView heading = Ui.leading(Ui.text(this, theme, title, 16, false), "copy", theme.control);
+        heading.setCompoundDrawablePadding(Ui.dp(this, 8));
+        pick.addView(heading);
+        TextView url = Ui.text(this, theme, target, 13, true);
+        url.setTextDirection(View.TEXT_DIRECTION_LTR);
+        url.setSingleLine();
+        url.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        pick.addView(url);
+        Ui.tap(pick, title + ". " + target, v -> {
+            if (copy(this, target)) finish();
+        });
+        pick.setOnLongClickListener(v -> {
+            url.setSingleLine(false);
+            url.setEllipsize(null);
+            return true;
+        });
+        row.addView(pick, new LinearLayout.LayoutParams(0, -2, 1));
+        if (preview && (file || !link.isNull("languages"))) {
+            row.addView(icon(file ? "code" : "globe", file ? "Choose lines" : "Translate preview", v -> editPreview()));
+        }
+        row.addView(icon("share", "Share " + label, v -> {
+            Intent out = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, target);
+            startActivity(Intent.createChooser(out, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+                    new ComponentName[]{getComponentName()}));
+            finish();
+        }));
+    }
+
+    private View icon(String token, String label, View.OnClickListener tap) {
+        TextView button = Ui.action(this, "", 16, theme.control, label, tap);
+        button.setTooltipText(label);
+        return Ui.leading(button, token, theme.control);
+    }
+
+    private void editPreview() {
         JSONArray lines = link.optJSONArray("lines");
         JSONArray languages = link.optJSONArray("languages");
-        if (file) {
-            String from = lines.optString(0), to = lines.optString(1);
-            String summary = from.isEmpty() ? "Whole file" : to.isEmpty() ? "Line " + from : "Lines " + from + "–" + to;
-            options = Ui.navRow(this, theme, "code", "Choose lines", summary, null, v -> lines(from, to));
+        if (lines != null) {
+            lines(lines.optString(0), lines.optString(1));
         } else if (languages != null) {
             List<String> selected = new ArrayList<>();
             for (int i = 0; i < languages.length(); i++) selected.add(languages.optString(i));
-            options = Ui.navRow(this, theme, "globe", "Translate preview", names(selected), null,
-                    v -> translate(new ArrayList<>(selected)));
-        } else return;
-        controls.addView(options);
+            translate(selected);
+        }
     }
 
     private AlertDialog.Builder dialog() {

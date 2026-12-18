@@ -755,7 +755,7 @@ public final class SettingsActivity extends Activity {
         });
         content.addView(Ui.section(this, theme, "Clean links"));
         content.addView(Ui.body(this, theme, "Choose Share → Clean link in another app, or tap Copy clean link in a browser address bar. "
-                + "Hyvel removes known tracking tags on this phone. Chat preview supports public posts, videos, "
+                + "Hyvel removes known tracking tags on this phone. Public previews support posts, videos, "
                 + "GitHub, Hugging Face, Claude Artifacts and shared ChatGPT pages. Tap sharing.sh to paste, "
                 + "or hold it to choose lines or translations. Opening or previewing the link contacts sharing.sh."));
     }

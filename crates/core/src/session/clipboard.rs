@@ -56,16 +56,20 @@ struct Clip {
     at_ms: u64,
     /// Derived once per copy or pin restore. Only the original is saved.
     link: Option<(&'static str, String)>,
+    editable: bool,
 }
 
 impl Clip {
     fn new(id: u64, text: String, at_ms: u64) -> Self {
         let link = crate::links::shortcut(&text);
+        let editable =
+            matches!(link, Some(("sharing.sh", _))) || crate::links::existing_preview(&text);
         Self {
             id,
             text,
             at_ms,
             link,
+            editable,
         }
     }
 
@@ -76,6 +80,7 @@ impl Clip {
             age_ms: now_ms.map(|now| now.saturating_sub(self.at_ms)),
             dictation: false,
             link: self.link.as_ref().map(|l| l.0),
+            editable: self.editable,
         }
     }
 }
@@ -290,8 +295,14 @@ impl Session {
             ClipPaste::Original => Some(&clip.text),
             ClipPaste::Shortcut | ClipPaste::SavedLink => clip.link.as_ref().map(|l| &l.1),
             ClipPaste::PreviewShortcut | ClipPaste::PreviewSaved => {
-                if let Some(("sharing.sh", url)) = &clip.link {
-                    fx.push(Effect::PreviewLink { url: url.clone() });
+                if clip.editable
+                    && (kind == ClipPaste::PreviewSaved
+                        || matches!(clip.link, Some(("sharing.sh", _))))
+                {
+                    // A preview alone cannot recover a raw URL or explicit Markdown mode.
+                    fx.push(Effect::PreviewLink {
+                        url: clip.text.trim().into(),
+                    });
                 }
                 return fx;
             }
@@ -312,7 +323,9 @@ impl Session {
             return Vec::new();
         }
         match crate::links::preview_url(text) {
-            Some(url) if options => vec![Effect::PreviewLink { url }],
+            Some(_) if options => vec![Effect::PreviewLink {
+                url: text.trim().into(),
+            }],
             Some(url) => self.insert_text(&url, Origin::Clipboard),
             None => vec![Effect::Notice {
                 text: "Copy one public link supported by sharing.sh first.".into(),

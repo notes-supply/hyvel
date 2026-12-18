@@ -863,6 +863,7 @@ public final class KeyboardService extends InputMethodService
         // Keep the preview in its own transient task, away from Settings and Recents.
         startActivity(new Intent(this, LinkActivity.class).setAction(Intent.ACTION_SEND)
                 .setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+                .putExtra(LinkActivity.EDIT, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
                         | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_NO_HISTORY));
     }

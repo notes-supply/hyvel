@@ -85,8 +85,10 @@ scenario. Shared-runner wall-clock jitter is not a pass/fail metric.
 
 Both source revisions run on **the same runner**, with the candidate's identical
 harness, corpus, Rust toolchain and production-like release optimisation.
-Each core uses its own committed benchmark lockfile so a dependency update
-is measured against the version it replaces. Run `mise run perf:fetch <full-base-sha>`
+For a core dependency update, each revision keeps its own committed
+benchmark lockfile. A changed benchmark manifest takes its matching
+lockfile to both builds. If the pins are incompatible the comparison fails.
+Run `mise run perf:fetch <full-base-sha>`
 to fetch both locked dependency sets before the offline comparison.
 The isolated bench profile includes full debug symbols (`debug = true`), as
 required by Gungraun for reliable measured-region collection. Line-table-only

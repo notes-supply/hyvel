@@ -268,11 +268,12 @@ final class ClipboardPanel extends LinearLayout {
             long id = getItemId();
             boolean pinned = page == PINNED;
             PopupMenu popup = popup(anchor);
-            String link = rows.optJSONObject(getBindingAdapterPosition()).optString("link");
-            if (!link.isEmpty() && !host.privateContext()) {
-                option(popup, link.equals("sharing.sh") ? "Paste via sharing.sh" : "Paste clean link",
+            JSONObject item = rows.optJSONObject(getBindingAdapterPosition());
+            String link = item.optString("link");
+            if (!host.privateContext()) {
+                if (!link.isEmpty()) option(popup, link.equals("sharing.sh") ? "Paste via sharing.sh" : "Paste clean link",
                         () -> host.clipboardPaste(id, "saved_link"));
-                if (link.equals("sharing.sh")) option(popup, "Preview options…",
+                if (item.optBoolean("editable")) option(popup, "Preview options…",
                         () -> host.clipboardPaste(id, "preview_saved"));
             }
             option(popup, pinned ? "Unpin" : "Pin", () -> host.session("clipboard_edit", "id", id,
