@@ -1,7 +1,8 @@
 //! Offline link sharing. Keep the spelling of everything we don't remove,
 //! including repeated parameters, percent escapes, '+' and the fragment.
 use iri_string::types::IriStr;
-use sharing_links::{GitHub, Hub, Language, Link as Preview, Post, github::Lines};
+pub use sharing_links::MAX_LANGUAGES;
+use sharing_links::{GitHub, Language, Lines, Link as Preview, Post};
 
 const SERVICE: &str = "https://sharing.sh";
 
@@ -102,7 +103,7 @@ fn incoming(text: &str) -> Option<(&str, Option<&str>)> {
             && selected_file(candidate)
             && Preview::parse(candidate)
                 .as_ref()
-                .is_some_and(|p| file(p) || matches!(hub_route(p), Some("raw" | "resolve")))
+                .is_some_and(|p| p.file.is_some())
         {
             return Some((candidate, Some(one)));
         }
@@ -262,20 +263,9 @@ pub struct Share {
     lines: Option<[String; 2]>,
 }
 
-/// Discover the service's two-letter language codes only when opening the
-/// picker. The parser supplies both the accepted codes and their native names.
+/// Use the translation list bundled with the parser. Opening the picker stays offline.
 pub fn preview_languages() -> Vec<(&'static str, &'static str)> {
-    let mut list = Vec::new();
-    for a in b'a'..=b'z' {
-        for b in b'a'..=b'z' {
-            if let Ok(code) = str::from_utf8(&[a, b])
-                && let Some(l) = Language::parse(code)
-            {
-                list.push((l.code, l.name));
-            }
-        }
-    }
-    list
+    Language::all().map(|l| (l.code, l.name)).collect()
 }
 
 pub fn share(
@@ -309,13 +299,12 @@ pub fn share(
         sheet.wrapped = true;
         sheet.clean.clone_from(&p.original);
     }
-    let translate = match p.post {
-        Post::GitHub(..) => false,
-        Post::HuggingFace(kind, _) => matches!(kind, Hub::Post | Hub::Blog),
-        _ => true,
-    };
+    let translate = p.post.can_translate();
     if let Some(codes) = languages {
-        if !translate || codes.len() > 2 || codes.iter().any(|c| Language::parse(c).is_none()) {
+        if !translate
+            || codes.len() > MAX_LANGUAGES
+            || codes.iter().any(|c| Language::parse(c).is_none())
+        {
             return None;
         }
         // Rebuild from the target so an existing language prefix is replaced.
@@ -333,7 +322,7 @@ pub fn share(
         sheet.languages = Some(p.languages.iter().map(|l| l.code).collect());
     }
     if let Some([from, to]) = lines {
-        if !file(&p) || !from.bytes().chain(to.bytes()).all(|b| b.is_ascii_digit()) {
+        if !p.can_select_lines() || !from.bytes().chain(to.bytes()).all(|b| b.is_ascii_digit()) {
             return None;
         }
         let base = p.original.split('#').next()?;
@@ -354,11 +343,8 @@ pub fn share(
         }
         p = Preview::parse(&target)?;
     }
-    if file(&p) {
-        let selection = p
-            .original
-            .split_once('#')
-            .and_then(|(_, s)| Lines::parse(s));
+    if p.can_select_lines() {
+        let selection = p.lines;
         sheet.lines = Some(selection.map_or_else(Default::default, |range| {
             [
                 range.first.to_string(),
@@ -374,29 +360,10 @@ pub fn share(
     Some(sheet)
 }
 
-fn file(p: &Preview) -> bool {
-    matches!(p.post, Post::GitHub(GitHub::File, _)) || hub_route(p) == Some("blob")
-}
-
-// Raw files and downloads can have spaces too. Only blob pages show the line editor.
-fn hub_route(p: &Preview) -> Option<&str> {
-    let Post::HuggingFace(kind, _) = p.post else {
-        return None;
-    };
-    if !kind.repository() {
-        return None;
-    }
-    p.original
-        .strip_prefix("https://huggingface.co/")?
-        .strip_prefix(kind.prefix())?
-        .split('/')
-        .nth(2)
-}
-
 #[test]
 fn preview_controls_follow_content_and_preserve_the_selection() {
     let languages = preview_languages();
-    assert_eq!(languages.len(), 37);
+    assert!(languages.iter().any(|&(code, _)| code == "sv"));
     for (code, _) in languages {
         let short = format!("{SERVICE}/{code}/p/test?i=2");
         let link = share(

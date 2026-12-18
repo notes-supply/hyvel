@@ -80,8 +80,10 @@ chat requests a translation, sharing.sh may send public preview text to
 Google Translate. GitHub and Hugging Face repository previews stay in
 the original language.
 
-Hyvel uses [sharing.sh’s Rust parser](https://github.com/notes-supply/sharing-is-caring/tree/07a59ae185a10722e67bdcd7f9bfb161e8f4e2c9/links)
-on the phone. Hyvel never fetches the content, checks whether it is public
+Hyvel uses [sharing.sh’s Rust parser](https://github.com/notes-supply/sharing-is-caring/tree/5e629b09cbd7b83b2503db089956e98f00386e13/links)
+on the phone, including its language list and file controls. Those rules
+arrive in [signed app updates](ci.md#keeping-sharingsh-current). Hyvel
+never fetches the content, checks whether it is public
 or sends a URL to a shortening service. Unrecognized links and URLs over
 the parser’s 4,096-byte limit only get the ordinary cleanup. Opening or
 previewing a sharing.sh link contacts that service. Anyone with the link
