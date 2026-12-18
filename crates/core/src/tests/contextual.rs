@@ -245,6 +245,26 @@ fn pack_phrase_endings_respect_exact_matches_and_priority() {
 }
 
 #[test]
+fn overlapping_packs_keep_the_phrase_and_the_winning_spelling() {
+    let cfg = Config::parse(
+        r#"{"languages":["nl"],"android_dictionary":false,"word_packs":["db","agi"],"pack_order":["db"]}"#,
+    ).unwrap();
+    let mut e = E::with(cfg, TEXT);
+    e.type_text("context co");
+    assert_eq!(
+        e.strip(),
+        ["co", "CockroachDB", "composite index", "compaction"]
+    );
+    assert_eq!(edits(&e.pick("compaction")), [commit("compaction ")]);
+    e.new_field();
+    e.type_text("rate li");
+    assert_eq!(e.strip(), ["li", "libpq", "libSQL", "LIMIT"]);
+    e.key("m");
+    assert_eq!(e.strip(), ["lim", "LIMIT"]);
+    assert_eq!(edits(&e.pick("LIMIT")), [commit("LIMIT ")]);
+}
+
+#[test]
 fn texting_picks_respect_shift_and_preferred_spelling() {
     use crate::predict::personal::VocabOp;
     let mut e = E::with(

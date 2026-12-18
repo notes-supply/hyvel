@@ -151,6 +151,10 @@ shortcut for `on my way`, Space still expands it. Your preferred spellings
 and blocked words still apply. Changing pack order leaves your personal
 vocabulary and keyboard languages alone.
 
+If you go back to build 114 with app data intact, saving settings there
+clears the custom order and texting pack choice. After upgrading again,
+you can restore both in **Typing → Vocabulary packs**.
+
 ## How Hyvel loads the models
 
 The APK includes eight prediction models and two conversion dictionaries

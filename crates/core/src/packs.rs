@@ -440,13 +440,23 @@ fn ranked(enabled: &[String], prefix: &str, previous: &[String]) -> Vec<Hit> {
                 rest.find(|c| !b.is_ascii_alphanumeric() || c.is_ascii_alphanumeric())
                     .is_some_and(|c| c.eq_ignore_ascii_case(&b))
             });
-            if starts_with && !found.iter().any(|hit| hit.term == entry) {
-                if rest.any(|b| b.is_ascii_alphanumeric()) {
-                    found.push(hit(kind));
-                } else {
-                    found.insert(literal + compact, hit(Match::Compact));
-                    compact += 1;
+            if !starts_with {
+                continue;
+            }
+            if let Some(first) = found
+                .iter_mut()
+                .find(|h| h.term.eq_ignore_ascii_case(entry))
+            {
+                // Keep the winning pack's position and spelling, but a later
+                // pack may also know this word completes the current phrase.
+                if first.kind == Match::Prefix && kind == Match::Ending {
+                    first.kind = Match::Ending;
                 }
+            } else if rest.any(|b| b.is_ascii_alphanumeric()) {
+                found.push(hit(kind));
+            } else {
+                found.insert(literal + compact, hit(Match::Compact));
+                compact += 1;
             }
         }
     }
