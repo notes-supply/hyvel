@@ -5,14 +5,39 @@ import static org.junit.Assert.*;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.util.Base64;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 public class AppUpdateTest {
     private static final byte[] APK = {1, 2, 3};
+
+    private static KeyPair key;
+
+    @BeforeClass public static void makeTestKey() throws Exception {
+        key = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+    }
+
+    private static AppUpdate newer(JSONArray releases, long installed) throws Exception {
+        return AppUpdate.newer(releases, installed, key.getPublic());
+    }
+
+    private static String notice(JSONObject asset) throws Exception {
+        String message = "Hyvel Android release v1\nsupply.notes.devkeyboard.dev\n"
+                + asset.getString("name") + " " + asset.getLong("size") + " " + asset.getString("digest") + "\n";
+        Signature proof = Signature.getInstance("SHA256withRSA");
+        proof.initSign(key.getPrivate());
+        proof.update(message.getBytes(StandardCharsets.UTF_8));
+        return "<!-- hyvel-android-v1:" + Base64.getEncoder().encodeToString(proof.sign()) + " -->";
+    }
 
     private static JSONObject release(int build) throws Exception {
         String name = "hyvel-0.7.54-alpha-" + build + ".apk";
@@ -20,22 +45,45 @@ public class AppUpdateTest {
                 .put("size", APK.length).put("digest", "sha256:" + EngineData.hex(EngineData.sha256().digest(APK)))
                 .put("browser_download_url", "https://github.com/notes-supply/hyvel/releases/download/v0.7.54-alpha/" + name);
         return new JSONObject().put("tag_name", "v0.7.54-alpha").put("draft", false).put("prerelease", true)
+                .put("body", "Release notes.\r\n\r\n" + notice(asset) + "\r\n")
                 .put("assets", new JSONArray().put(new JSONObject().put("name", "manifest.json")).put(asset));
     }
 
     @Test public void offersOnlyTheHighestPublicBuildAboveTheInstalledCode() throws Exception {
         JSONArray releases = new JSONArray().put(release(99)).put(release(113).put("draft", true))
                 .put(release(112)).put(release(111));
-        assertEquals(112, AppUpdate.newer(releases, 99).code());
-        assertNull(AppUpdate.newer(releases, 112));
-        assertNull(AppUpdate.newer(releases, 113));
+        assertEquals(112, newer(releases, 99).code());
+        assertNull(newer(releases, 112));
+        assertNull(newer(releases, 113));
+    }
+
+    @Test public void authenticatesTheReleaseBeforeOfferingToDownload() throws Exception {
+        JSONObject next = release(116);
+        JSONArray feed = new JSONArray().put(next).put(release(115).put("body", "Unsigned history"));
+        assertEquals(116, newer(feed, 115).code());
+        var otherKey = KeyPairGenerator.getInstance("RSA").generateKeyPair().getPublic();
+        assertThrows(SecurityException.class, () -> AppUpdate.newer(feed, 115, otherKey));
+        String valid = next.getString("body");
+        for (String invalid : List.of("", valid + valid, valid.replace(" -->", "! -->"),
+                release(117).getString("body"), "<!-- hyvel-android-v1:AA== -->")) {
+            next.put("body", invalid);
+            assertThrows(SecurityException.class, () -> newer(feed, 115));
+        }
+        next.put("body", valid);
+        JSONObject asset = next.getJSONArray("assets").getJSONObject(1);
+        asset.put("size", APK.length + 1);
+        assertThrows(SecurityException.class, () -> newer(feed, 115));
+        asset.put("size", APK.length).put("digest", "sha256:" + "a".repeat(64));
+        assertThrows(SecurityException.class, () -> newer(feed, 115));
+        // A provider can tamper with both fields at once. The trusted key still decides.
+        assertEquals(116, newer(new JSONArray().put(next.put("body", notice(asset))), 115).code());
     }
 
     @Test public void missingOrUntrustedAssetsAreNotAnUpToDateResult() throws Exception {
         JSONObject other = release(112);
         other.getJSONArray("assets").getJSONObject(1).put("browser_download_url", "https://example.org/hyvel.apk");
         JSONArray invalid = new JSONArray().put(other).put(release(111).put("tag_name", "v0.7.53-alpha"));
-        assertThrows(IOException.class, () -> AppUpdate.newer(invalid, 100));
+        assertThrows(IOException.class, () -> newer(invalid, 100));
     }
 
     @Test public void incompleteNewestBuildNeverClaimsWeAreUpToDateOrOffersAnOlderDownload() throws Exception {
@@ -43,20 +91,33 @@ public class AppUpdateTest {
             JSONObject incomplete = release(113);
             incomplete.getJSONArray("assets").getJSONObject(1).remove(field);
             JSONArray feed = new JSONArray().put(incomplete).put(release(112));
-            assertThrows(IOException.class, () -> AppUpdate.newer(feed, 111));
-            assertThrows(IOException.class, () -> AppUpdate.newer(feed, 112));
+            assertThrows(IOException.class, () -> newer(feed, 111));
+            assertThrows(IOException.class, () -> newer(feed, 112));
         }
+    }
+
+    @Test public void aMismatchedTagOnTheNewestApkIsAnIncompleteRelease() throws Exception {
+        JSONArray releases = new JSONArray().put(release(112)).put(release(113).put("tag_name", "v0.7.53-alpha"));
+        assertThrows(IOException.class, () -> newer(releases, 112));
+    }
+
+    @Test public void theCacheBindsAllReleaseFieldsEvenIfTwoOffersClaimTheSameBytes() throws Exception {
+        AppUpdate first = newer(new JSONArray().put(release(115)), 114);
+        AppUpdate other = newer(new JSONArray().put(release(116)), 114);
+        assertNotEquals(first.cacheName(), other.cacheName());
+        assertNotEquals(first.cacheName(), new AppUpdate(first.version(), first.code(), 4, first.digest()).cacheName());
+        assertNotEquals(first.cacheName(), new AppUpdate("0.8.0", first.code(), first.size(), first.digest()).cacheName());
     }
 
     @Test public void conflictingCopiesOfANewerBuildAreNotAValidOffer() throws Exception {
         JSONObject other = release(113);
         other.getJSONArray("assets").getJSONObject(1).put("size", APK.length + 1);
         JSONArray feed = new JSONArray().put(release(113)).put(other);
-        assertThrows(IOException.class, () -> AppUpdate.newer(feed, 111));
+        assertThrows(IOException.class, () -> newer(feed, 111));
     }
 
     @Test public void cachedOfferKeepsTheExactAssetAndExpiresOnUpgrade() throws Exception {
-        AppUpdate offer = AppUpdate.newer(new JSONArray().put(release(112)), 111);
+        AppUpdate offer = newer(new JSONArray().put(release(112)), 111);
         assertEquals(offer, AppUpdate.restore(offer.saved(), 111));
         assertNull(AppUpdate.restore(offer.saved(), 112));
         assertNull(AppUpdate.restore(offer.saved(), 119));
@@ -68,7 +129,7 @@ public class AppUpdateTest {
     }
 
     @Test public void checksBothLengthAndDigestOnDownloadAndBeforeOpeningTheInstaller() throws Exception {
-        AppUpdate update = AppUpdate.newer(new JSONArray().put(release(112)), 111);
+        AppUpdate update = newer(new JSONArray().put(release(112)), 111);
         for (byte[] bad : new byte[][]{{1, 2}, {1, 2, 3, 4}, {1, 2, 4}}) {
             for (var out : new ByteArrayOutputStream[]{null, new ByteArrayOutputStream()}) {
                 assertThrows(IOException.class, () -> update.transfer(new ByteArrayInputStream(bad), out,
@@ -84,7 +145,7 @@ public class AppUpdateTest {
     }
 
     @Test public void anAssetReplacementCannotReuseThePreviousVerifiedDownload() throws Exception {
-        AppUpdate first = AppUpdate.newer(new JSONArray().put(release(115)), 114);
+        AppUpdate first = newer(new JSONArray().put(release(115)), 114);
         AppUpdate changed = new AppUpdate(first.version(), first.code(), first.size(), "sha256:" + "f".repeat(64));
         assertEquals(first.name(), changed.name());
         assertNotEquals(first.cacheName(), changed.cacheName());
@@ -108,7 +169,7 @@ public class AppUpdateTest {
                 return super.read(b, off, 1);
             }
         };
-        AppUpdate update = AppUpdate.newer(new JSONArray().put(release(112)), 111);
+        AppUpdate update = newer(new JSONArray().put(release(112)), 111);
         assertThrows(java.io.InterruptedIOException.class, () -> update.transfer(stream, output, request, p -> request.cancel()));
         assertEquals(1, output.size());
     }

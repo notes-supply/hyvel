@@ -10,6 +10,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -22,7 +23,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.cert.CertificateFactory;
+import java.util.Base64;
 import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
 
@@ -33,7 +38,9 @@ record AppUpdate(String version, long code, long size, String digest) {
     private static final Pattern APK = Pattern.compile("hyvel-([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?)-([1-9][0-9]{0,9})\\.apk");
 
     String name() { return "hyvel-" + version + "-" + code + ".apk"; }
-    String cacheName() { return digest.substring("sha256:".length()) + ".apk"; }
+    String cacheName() {
+        return EngineData.hex(EngineData.sha256().digest(saved().getBytes(StandardCharsets.UTF_8))) + ".apk";
+    }
     String notes() { return REPO + "tag/v" + version; }
     String url() { return REPO + "download/v" + version + "/" + name(); }
     String saved() { return name() + " " + size + " " + digest; }
@@ -53,7 +60,35 @@ record AppUpdate(String version, long code, long size, String digest) {
         } catch (NumberFormatException e) { return null; }
     }
 
-    static AppUpdate newer(JSONArray releases, long installed) throws JSONException, IOException {
+    // A feed digest alone is not proof of origin. Verify the release with the APK signer
+    // Android already trusts, without downloading a manifest or accepting a key from GitHub.
+    private void authenticate(String body, PublicKey key) {
+        String marker = "<!-- hyvel-android-v1:";
+        int start = body.indexOf(marker);
+        if (start < 0 || start != body.lastIndexOf(marker)) throw new SecurityException();
+        start += marker.length();
+        int end = body.indexOf(" -->", start);
+        if (end < 0 || end - start > 1024) throw new SecurityException();
+        try {
+            var verifier = java.security.Signature.getInstance("SHA256withRSA");
+            verifier.initVerify(key);
+            String message = "Hyvel Android release v1\nsupply.notes.devkeyboard.dev\n" + saved() + "\n";
+            verifier.update(message.getBytes(StandardCharsets.UTF_8));
+            if (!verifier.verify(Base64.getDecoder().decode(body.substring(start, end))))
+                throw new SecurityException();
+        } catch (GeneralSecurityException | IllegalArgumentException e) { throw new SecurityException(e); }
+    }
+
+    private static PublicKey installedKey(Context app) {
+        try {
+            var info = app.getPackageManager().getPackageInfo(app.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+            var certificate = new ByteArrayInputStream(signer(info).toByteArray());
+            return CertificateFactory.getInstance("X.509").generateCertificate(certificate).getPublicKey();
+        } catch (GeneralSecurityException | PackageManager.NameNotFoundException e) { throw new SecurityException(e); }
+    }
+
+    static AppUpdate newer(JSONArray releases, long installed, PublicKey key) throws JSONException, IOException {
+        String body = "";
         AppUpdate best = null;
         boolean incomplete = false;
         for (int i = 0; i < releases.length(); i++) {
@@ -64,19 +99,23 @@ record AppUpdate(String version, long code, long size, String digest) {
             for (int j = 0; j < assets.length(); j++) {
                 JSONObject asset = assets.getJSONObject(j);
                 var match = APK.matcher(asset.getString("name"));
-                if (!match.matches() || !tag.equals("v" + match.group(1))) continue;
+                if (!match.matches()) continue;
                 long code = Long.parseLong(match.group(2));
                 if (best != null && code < best.code) continue;
                 AppUpdate next = new AppUpdate(match.group(1), code, asset.optLong("size"), asset.optString("digest"));
                 if (best == null || code > best.code) incomplete = false;
                 else if (!best.equals(next)) incomplete = true;
                 best = next;
-                if (!next.valid() || !next.url().equals(asset.optString("browser_download_url"))
+                body = release.optString("body", "");
+                if (!next.valid() || !tag.equals("v" + next.version)
+                        || !next.url().equals(asset.optString("browser_download_url"))
                         || !"uploaded".equals(asset.optString("state"))) incomplete = true;
             }
         }
         if (best == null || incomplete) throw new IOException("No complete public APK");
-        return best.code > installed ? best : null;
+        if (best.code <= installed) return null;
+        best.authenticate(body, key);
+        return best;
     }
 
     /** One request, including GitHub's single redirect to its asset storage. */
@@ -116,12 +155,13 @@ record AppUpdate(String version, long code, long size, String digest) {
             return c;
         }
 
-        AppUpdate releases(Network network, long installed) throws IOException, JSONException {
+        AppUpdate releases(Context app, Network network, long installed) throws IOException, JSONException {
             try {
                 var c = open(network, new URL(FEED));
                 if (c.getResponseCode() != 200) throw new IOException();
                 try (var in = c.getInputStream()) {
-                    return newer(new JSONArray(new String(AppData.readBounded(in, 2 << 20), StandardCharsets.UTF_8)), installed);
+                    var releases = new JSONArray(new String(AppData.readBounded(in, 2 << 20), StandardCharsets.UTF_8));
+                    return newer(releases, installed, installedKey(app));
                 }
             } finally { close(); }
         }

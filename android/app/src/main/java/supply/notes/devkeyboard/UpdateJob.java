@@ -57,10 +57,11 @@ public final class UpdateJob extends JobService {
     static void restore(SettingsActivity a) {
         if (!enabled(a)) return;
         if (!allowed(a)) {
-            a.getSystemService(JobScheduler.class).cancel(ID);
             Updates.get(a).cancel(true);
             dismiss(a);
-        } else if (a.getSystemService(JobScheduler.class).getPendingJob(ID) == null && !schedule(a)) {
+        }
+        // Keep the schedule while blocked. onStartJob checks permission before any request.
+        if (a.getSystemService(JobScheduler.class).getPendingJob(ID) == null && !schedule(a)) {
             a.status("Couldn’t restore update checks. Turn notifications off and on to retry.");
         }
     }

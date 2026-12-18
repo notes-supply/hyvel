@@ -96,7 +96,15 @@ For Android updates, test with two builds signed by the same test key.
 Check the installed version and copy diagnostics. Expect no request on
 first launch. Deny alerts, allow them, run the scheduled check twice and
 expect one notice for a newer build. Reopen after force-stop, then turn
-off alerts and check that the job is gone. Cancel a download, retry,
+off alerts and check that the job is gone. When Android blocks alerts,
+run the job and confirm it makes no request. Allow alerts in Android
+without reopening Hyvel and check that the next job works. Withdraw a
+newer build and confirm its notification goes away.
+
+Use `mise run release:notice` with the test key and the signed APK.
+Try a missing or duplicated notice and change the advertised digest.
+None should offer a new download. Hold **Cancel download** until the
+download completes. Lifting must leave you on About. Cancel normally, retry,
 resize the display and return to the saved download. Reject a bad digest
 and a differently signed APK. Confirm only a tap on **Install update**
 opens Android’s installer. Cancel once before upgrading and verify the

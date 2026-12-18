@@ -20,7 +20,7 @@
     <string name="update_title">App updates</string>
     <string name="update_last_check">Last checked %1$s</string>
     <string name="update_hint">Check GitHub for new public releases, including alphas.</string>
-    <string name="update_version">Hyvel %1$s</string>
+    <string name="update_version">Update to %1$s</string>
     <string name="update_available">Build %1$d is available on GitHub.</string>
     <string name="update_allow">Build %1$d downloaded. Allow this source in Android settings, then return to install.</string>
     <string name="update_ready">Build %1$d downloaded. Android will ask you to confirm installation.</string>

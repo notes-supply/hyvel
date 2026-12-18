@@ -56,7 +56,7 @@ final class Updates {
     }
 
     String build() { return version + " · Build " + installed; }
-    boolean ready() { return offer != null && offer.file(app).isFile(); }
+    boolean ready() { return offer != null && offer.file(app).length() == offer.size(); }
 
     // Only this serial worker writes the update cache. A cancelled download cannot replace a retry.
     private void retireFiles(AppUpdate keep) {
@@ -105,19 +105,24 @@ final class Updates {
         io.execute(() -> {
             AppUpdate found;
             try {
-                found = request.releases(network, installed);
+                found = request.releases(app, network, installed);
             } catch (Exception e) {
-                main.execute(() -> finish(request, "Couldn’t check GitHub. Try again later.", jobDone));
+                String message = e instanceof SecurityException
+                        ? "Couldn’t verify this release with your installed app’s signing key."
+                        : "Couldn’t check GitHub. Try again later.";
+                main.execute(() -> finish(request, jobDone == null ? message : null, jobDone));
                 return;
             }
             main.execute(() -> {
                 if (request != active) return;
                 checked = System.currentTimeMillis();
-                if (!java.util.Objects.equals(offer, found)) retireFiles(found);
+                if (!java.util.Objects.equals(offer, found)) {
+                    UpdateJob.dismiss(app);
+                    retireFiles(found);
+                }
                 offer = found;
                 prefs.edit().putLong("checked", checked).putLong("installed", installed)
                         .putString("offer", found == null ? "" : found.saved()).apply();
-                if (found == null) UpdateJob.dismiss(app);
                 finish(request, null, null);
                 // Open About screens have already acknowledged the result in changed().
                 if (jobDone != null && found != null && unseen() && UpdateJob.notify(app, found)) {

@@ -8,6 +8,7 @@ import android.text.format.DateUtils;
 import android.text.format.Formatter;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -18,11 +19,11 @@ import androidx.core.content.FileProvider;
 final class UpdateCard {
     private final SettingsActivity activity;
     private final Updates updates;
-    private final TextView title, detail, action, problem, notes, retry;
+    private final TextView title, detail, problem, notes, retry;
+    private final FrameLayout primary;
     private final ProgressBar progress;
     private final LinearLayout notification;
     private final Theme theme;
-    private Runnable onTap;
     private boolean downloading;
 
     UpdateCard(SettingsActivity a, Theme theme, LinearLayout card) {
@@ -31,7 +32,7 @@ final class UpdateCard {
         this.theme = theme;
         LinearLayout body = Ui.padded(a, 12, 12);
         card.addView(body);
-        TextView installed = Ui.text(a, theme, "Hyvel " + updates.build(), 15, true);
+        TextView installed = Ui.text(a, theme, "Installed · " + updates.build(), 15, true);
         Ui.leading(installed, "keyboard", theme.control).setCompoundDrawablePadding(Ui.dp(a, 10));
         body.addView(installed);
         title = Ui.heading(a, theme, "");
@@ -48,12 +49,15 @@ final class UpdateCard {
         progress = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
         progress.setProgressTintList(android.content.res.ColorStateList.valueOf(theme.control));
         body.addView(progress, -1, Ui.dp(a, 24));
-        action = Ui.button(a, theme, "", true, v -> { if (onTap != null) onTap.run(); });
-        body.addView(action, -1, -2);
+        primary = new FrameLayout(a);
+        body.addView(primary, -1, -2);
         LinearLayout links = Ui.row(a);
         body.addView(links);
         notes = Ui.action(a, "Release notes", 14, theme.control, "Release notes on GitHub",
-                v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse(updates.offer.notes()))));
+                v -> {
+                    AppUpdate offer = updates.offer;
+                    if (offer != null && updates.step == null) open(new Intent(Intent.ACTION_VIEW, Uri.parse(offer.notes())));
+                });
         retry = Ui.action(a, "Check again", 14, theme.control, "Check again", v -> updates.check(null, null));
         for (TextView link : new TextView[]{notes, retry}) {
             link.setGravity(Gravity.CENTER);
@@ -145,12 +149,14 @@ final class UpdateCard {
         progress.setProgress(updates.percent);
     }
 
-    // Bind the action that was displayed. Evicting a cached APK must never turn Install into Download.
+    // A finger held on Cancel must never release on Install when verification finishes.
     private void button(String label, Runnable tap) {
-        action.setText(label);
-        action.setContentDescription(label);
-        onTap = tap;
+        primary.removeAllViews();
+        TextView action = Ui.button(activity, theme, label, true, tap == null ? null : v -> {
+            if (v.isAttachedToWindow()) tap.run();
+        });
         Ui.enable(action, tap != null);
+        primary.addView(action, -1, -2);
     }
 
     private void install(AppUpdate update) {

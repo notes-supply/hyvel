@@ -103,8 +103,10 @@ version, keyboard timings and pack count. You can read it before sharing.
 
 Tap **Check for updates** or turn on **Notify about updates** for a quiet
 alert when a new build is available. Android schedules a check about once
-a day when connected. The feed includes alpha builds. Tap the alert to
-see the version, size and release notes in **About**.
+a day when connected. The feed includes alpha builds. Before offering a
+download, Hyvel verifies the release notice with the signing key of your
+installed app. Tap the alert to see the version, size and a link to the
+release notes in **About**.
 
 Tap **Download** to save the APK. Hyvel checks the release digest,
 package, build and signing certificate. If Android asks, allow updates
