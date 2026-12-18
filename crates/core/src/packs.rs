@@ -61,6 +61,52 @@ pub const PACKS: &[Pack] = &[
         ],
     },
     Pack {
+        id: "chat",
+        name: "My Thumbs Are on Strike",
+        description: "Everyday texting, quick replies and group chat slang.",
+        entries: &[
+            "tbf", "tbh", "wth", "wtf", "tf", "tbqh", "tbch", "tbvh", "tbr", "tbt", "tba", "tbd",
+            "ngl", "icl", "fwiw", "imo", "imho", "afaik", "afaict", "afaic", "afaics", "iirc",
+            "ianal", "ymmv", "icymi", "fyi", "psa", "til", "tldr", "tl;dr", "eli5", "cmv", "ftr",
+            "jsyk", "jic", "iydm", "iykyk", "iykwim", "ykwim", "ykwis", "yk", "ykw", "ygm",
+            "yfm",
+            "idk", "idc", "idm", "idek", "idrk", "idrc", "idts", "idgi", "idr", "idky", "idgaf",
+            "idgaff", "idfk", "idfc", "ik", "ikr", "ikwym", "ikyk", "ilyk", "dk", "dw", "dwai",
+            "wdym", "wym", "wyd", "wydtn", "wydrn", "wydt", "wyu2", "wyw", "wya", "wbu", "hbu",
+            "hru", "hyd", "hyb", "hby", "wys", "wsg", "sup", "nm", "nmu", "wtw", "wtv", "wtvr",
+            "wthh",
+            "brb", "bbl", "bbs", "bbiab", "bbiaf", "afk", "gtg", "g2g", "g2b", "g2k", "g2s",
+            "gn", "gnn", "gnite", "gm", "hmu", "hml", "lmk", "omw", "otw", "otwh", "eta", "eod",
+            "asap", "rn", "atm", "irl", "ootd", "ooo", "oos", "nvm", "nvrm", "ttyl", "ttyt",
+            "ttfn", "ttys", "ttul", "ttytm", "tmr", "tmrw", "tmo", "tdy", "yday", "ytd", "l8r",
+            "cya", "cu", "tc", "gl", "hf", "glhf", "gg", "ggs", "ggwp", "wp", "nt", "gz",
+            "grats", "gratz", "glty",
+            "ty", "tysm", "tyvm", "thx", "thnx", "tnx", "tyty", "tyia", "tia", "np", "nps", "nw",
+            "yw", "yvw", "mb", "myb", "sry", "srry", "soz", "pls", "plz", "plss", "plsss",
+            "plspls", "ily", "ilysm", "ilyt", "ily2", "ilu", "imy", "imysm", "imu", "hbd", "hny",
+            "hth", "xoxo", "xx", "xox", "bff", "bffs", "bbg", "bae", "ly", "ly2", "luv", "luvya",
+            "loml",
+            "lol", "lolz", "lols", "loll", "lolll", "lul", "lmao", "lmaoo", "lmaooo", "lmfao",
+            "rofl", "roflmao", "ijbol", "omg", "omfg", "omgg", "istg", "stg", "smh", "smfh",
+            "ffs", "fml", "jfc", "wtaf", "tfw", "mfw", "mrw", "btw", "bfr", "bffr", "fr", "frfr",
+            "ong", "rly", "rlly", "srs", "srsly", "jk", "jkjk", "jks", "nty", "kthx", "kthxbye",
+            "kk", "alr", "aight", "ight", "bet", "fs", "fsr", "fsfs", "nbd", "ofc", "obv",
+            "obvi", "probs", "prolly", "prbly", "def", "defo",
+            "abt", "smth", "smtg", "sth", "smn", "sb", "sumn", "som1", "ppl", "ppls", "msg",
+            "msgs", "dm", "dms", "pm", "pms", "gc", "gcs", "ss", "pic", "pics", "vid", "vids",
+            "vc", "vcs", "bday", "txt", "txts", "pov", "otp", "rt", "qrt", "pfp", "acc", "alt",
+            "tw", "cw", "nsfw", "sfw", "oomf", "oomfs", "moots", "fyp", "grwm", "ama", "tmi",
+            "bts", "fb", "ig", "yt", "dc", "tt", "dp",
+            "tho", "thru", "cuz", "cos", "bc", "bcz", "bcs", "bcuz", "w/e", "w/o", "s/o", "b/c",
+            "fomo", "fym", "gtfo", "gtfoh", "stfu", "af", "asf", "asl", "icb", "nfw", "bruh",
+            "bruv", "fam", "bestie", "lowkey", "highkey", "lowk", "highk", "sus", "delulu",
+            "rizz",
+            "2day", "2nite", "2moro", "2morrow", "2mrw", "b4", "b4n", "b4u", "gr8", "m8", "w8",
+            "4u", "u2", "ur", "urs", "o7", "143", "24/7", "n/a", "brt", "btdt", "dnd", "tgif",
+            "tysfm", "naur",
+        ],
+    },
+    Pack {
         id: "agi",
         name: "AGI Starter Pack",
         description: "AI models, coding assistants, labs and machine learning terms.",
@@ -312,26 +358,73 @@ pub const PACKS: &[Pack] = &[
     },
 ];
 
+/// Rank saved IDs once, keeping the catalogue order for new or unranked packs.
+pub fn ordered(priority: &[String]) -> Vec<&'static Pack> {
+    let mut packs: Vec<_> = PACKS.iter().collect();
+    packs.sort_by_key(|pack| {
+        priority
+            .iter()
+            .position(|id| id == pack.id)
+            .unwrap_or(usize::MAX)
+    });
+    packs
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Match {
+    Literal,
+    Compact,
+    Ending,
+    Prefix,
+}
+
+struct Hit {
+    term: &'static str,
+    source: &'static str,
+    kind: Match,
+}
+
 /// A mark like the hyphen in kube-proxy ends composition. Let people keep
 /// narrowing the choices with just letters and digits. A literal spelling
 /// beats a compact one (eacc before e/acc), then come prefixes in pack order.
-fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
+fn ranked(enabled: &[String], prefix: &str, previous: &[String]) -> Vec<Hit> {
     let mut found = Vec::new();
-    if enabled.is_empty() || prefix.len() < 2 {
+    if prefix.is_empty() || (prefix.len() < 2 && previous.is_empty()) {
         return found;
     }
     let mut literal = 0;
-    for pack in PACKS {
-        if !enabled.iter().any(|id| id == pack.id) {
-            continue;
-        }
-        for &entry in pack.entries {
+    let mut compact = 0;
+    for pack in enabled
+        .iter()
+        .filter_map(|id| PACKS.iter().find(|pack| pack.id == id))
+    {
+        // A phrase ending competes at its pack's priority. Within the
+        // same pack and rank, prefer the longest matching context.
+        let endings = previous.iter().rev().flat_map(|lead| {
+            pack.entries.iter().filter_map(move |phrase| {
+                if !phrase.as_bytes()[0].eq_ignore_ascii_case(&lead.as_bytes()[0]) {
+                    return None;
+                }
+                let (head, end) = phrase.split_at_checked(lead.len())?;
+                (!end.is_empty() && head.eq_ignore_ascii_case(lead)).then_some(end)
+            })
+        });
+        let direct = if prefix.len() >= 2 { pack.entries } else { &[] };
+        let options = endings
+            .map(|s| (s, Match::Ending))
+            .chain(direct.iter().map(|&s| (s, Match::Prefix)));
+        for (entry, kind) in options {
             if !entry.as_bytes()[0].eq_ignore_ascii_case(&prefix.as_bytes()[0]) {
                 continue;
             }
+            let hit = |kind| Hit {
+                term: entry,
+                source: pack.id,
+                kind,
+            };
             if entry.eq_ignore_ascii_case(prefix) {
                 if literal == 0 {
-                    found.insert(0, entry);
+                    found.insert(0, hit(Match::Literal));
                     literal = 1;
                 }
                 continue;
@@ -347,12 +440,23 @@ fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
                 rest.find(|c| !b.is_ascii_alphanumeric() || c.is_ascii_alphanumeric())
                     .is_some_and(|c| c.eq_ignore_ascii_case(&b))
             });
-            if starts_with && !found.contains(&entry) {
-                if rest.any(|b| b.is_ascii_alphanumeric()) {
-                    found.push(entry);
-                } else {
-                    found.insert(literal, entry);
+            if !starts_with {
+                continue;
+            }
+            if let Some(first) = found
+                .iter_mut()
+                .find(|h| h.term.eq_ignore_ascii_case(entry))
+            {
+                // Keep the winning pack's position and spelling, but a later
+                // pack may also know this word completes the current phrase.
+                if first.kind == Match::Prefix && kind == Match::Ending {
+                    first.kind = Match::Ending;
                 }
+            } else if rest.any(|b| b.is_ascii_alphanumeric()) {
+                found.push(hit(kind));
+            } else {
+                found.insert(literal + compact, hit(Match::Compact));
+                compact += 1;
             }
         }
     }
@@ -365,15 +469,25 @@ pub(crate) fn offer(
     p: &mut crate::predict::Prediction,
     enabled: &[String],
     before: &str,
+    caps_locked: bool,
     personal: &crate::predict::personal::Personal,
 ) {
     use crate::predict::{Candidate, Kind};
 
-    let mut terms = matches(enabled, &p.typed);
-    if terms
-        .first()
-        .is_some_and(|s| s.eq_ignore_ascii_case(&p.typed))
-    {
+    // At most two earlier words for a three-word term. Never suggest the
+    // remainder of a phrase containing a blocked word.
+    let mut previous = Vec::new();
+    if let Some(prev) = before.strip_suffix(' ') {
+        for word in prev.split_whitespace().rev().take(2) {
+            if !word.is_ascii() || word.len() > 32 || personal.is_suppressed(word) {
+                break;
+            }
+            let tail = previous.last().map_or("", String::as_str);
+            previous.push(format!("{word} {tail}"));
+        }
+    }
+    let terms = ranked(enabled, &p.typed, &previous);
+    if terms.first().is_some_and(|hit| hit.kind == Match::Literal) {
         p.typed_known = true;
         // A two-word edit may correct only the preceding word ("its where").
         if p.fix
@@ -384,55 +498,79 @@ pub(crate) fn offer(
             p.autocorrect = None;
         }
     }
-    // The longest phrases have three words. Match their already committed
-    // prefix, offering only "Protocol" after "model context ".
-    if let Some(prev) = before.strip_suffix(' ') {
-        let mut prefix = String::new();
-        for word in prev.split_whitespace().rev().take(2) {
-            if !word.is_ascii() || word.len() > 32 || personal.is_suppressed(word) {
-                break;
-            }
-            prefix.insert(0, ' ');
-            prefix.insert_str(0, word);
-            for phrase in matches(enabled, &format!("{prefix}{}", p.typed))
-                .into_iter()
-                .rev()
-            {
-                if phrase[..prefix.len()].eq_ignore_ascii_case(&prefix) {
-                    terms.insert(0, &phrase[prefix.len()..]);
-                }
-            }
-        }
-    }
-    let mut at = p.autocorrect.unwrap_or(0) + 1;
-    for term in terms {
-        if at >= 4 || at > p.candidates.len() {
-            break;
-        }
+    // Both slang packs can offer the same chat spelling. A higher-ranked
+    // technical pack still owns the casing of its command (e.g. nvm).
+    let chat = PACKS.iter().find(|pack| {
+        pack.id == "chat"
+            && (caps_locked || p.typed.starts_with(char::is_uppercase))
+            && enabled.iter().any(|id| id == pack.id)
+    });
+    let display = |hit: Hit, shown: &[Candidate]| {
+        let Hit { term, source, .. } = hit;
         if term.split(' ').any(|w| personal.is_suppressed(w)) {
-            continue;
+            return None;
         }
+        let chat_case = chat.is_some_and(|pack| {
+            source == pack.id || (source == "underclass" && pack.entries.contains(&term))
+        });
         let text = term
             .split(' ')
-            .map(|w| personal.display(w).unwrap_or_else(|| w.to_owned()))
+            .map(|w| {
+                personal.display(w).unwrap_or_else(|| {
+                    if !chat_case || w != term {
+                        w.to_owned()
+                    } else if caps_locked {
+                        w.to_ascii_uppercase()
+                    } else {
+                        crate::typing::word::match_case(&p.typed, w)
+                    }
+                })
+            })
             .collect::<Vec<_>>()
             .join(" ");
-        if p.candidates[..at].iter().any(|c| {
+        if shown.iter().any(|c| {
             c.text == text || (c.kind != Kind::Typed && c.text.eq_ignore_ascii_case(&text))
         }) {
-            continue;
+            return None;
         }
+        Some((hit, text))
+    };
+    let mut terms = terms.into_iter();
+    let mut at = p.autocorrect.unwrap_or(0) + 1;
+    let mut need_ending = at < 3 && !previous.is_empty();
+    let mut last = None;
+    while at < 4 && at <= p.candidates.len() {
+        let eligible = |hit| display(hit, &p.candidates[..at]);
+        let Some((mut hit, mut text)) = terms.find_map(eligible) else {
+            break;
+        };
+        // Only the last visible prefix slot may yield to a phrase ending.
+        // Blocked terms and duplicates don't use a slot.
+        if at == 3
+            && need_ending
+            && hit.kind == Match::Prefix
+            && let Some(ending) = terms
+                .by_ref()
+                .filter(|h| h.kind == Match::Ending)
+                .find_map(eligible)
+        {
+            (hit, text) = ending;
+        }
+        let Hit { source, kind, .. } = hit;
+        need_ending &= kind != Match::Ending;
         if let Some(other) = p.candidates[at..]
             .iter()
             .position(|c| c.text.eq_ignore_ascii_case(&text))
         {
             p.candidates.remove(at + other);
         }
+        let tied = last == Some((source, kind));
+        last = Some((source, kind));
         p.candidates.insert(
             at,
             Candidate {
                 text,
-                kind: Kind::Completion,
+                kind: if tied { Kind::PackTie } else { Kind::Pack },
                 score: 0.0,
                 cost: 0.0,
             },
@@ -446,6 +584,13 @@ pub(crate) fn offer(
 mod tests {
     use super::*;
 
+    fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
+        ranked(enabled, prefix, &[])
+            .into_iter()
+            .map(|hit| hit.term)
+            .collect()
+    }
+
     #[test]
     fn previews_offer_the_promised_spellings() {
         let expected = [
@@ -453,6 +598,11 @@ mod tests {
                 "underclass",
                 "How to Escape the Permanent Underclass",
                 "AGI|ASI|SGI|SSI|NGMI|WAGMI|jippity|copium|IIRC|frfr|iykwim",
+            ),
+            (
+                "chat",
+                "My Thumbs Are on Strike",
+                "tbf|tbh|wth|wdym|fwiw|iirc|idk|brb|omw|btw|ngl|lmk|tysm|afk|smh|iykyk",
             ),
             (
                 "agi",
@@ -515,14 +665,14 @@ mod tests {
     }
 
     #[test]
-    fn exact_first_then_catalogue_order_without_repeats() {
-        let mut ids = ["agi".into(), "underclass".into(), "agi".into(), "db".into()];
-        for _ in 0..2 {
+    fn exact_first_then_pack_priority_without_repeats() {
+        let mut ids = ["agi".into(), "underclass".into(), "db".into()];
+        for expected in [["AI", "Aider", "AIME"], ["AI", "Airflow", "AI slop"]] {
             assert_eq!(matches(&ids, "jip"), ["jippity"]);
             assert_eq!(matches(&ids, "eacc"), ["eacc", "e/acc"]);
             assert_eq!(matches(&ids, "agI"), ["AGI", "AGI when"]);
             assert!(matches(&ids, "sql").starts_with(&["SQL", "SQLite", "SQL Server"]));
-            assert!(matches(&ids, "ai").starts_with(&["AI", "AI slop", "airdrop"]));
+            assert!(matches(&ids, "ai").starts_with(&expected));
             ids.reverse();
         }
     }

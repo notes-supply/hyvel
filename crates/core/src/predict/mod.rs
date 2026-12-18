@@ -30,6 +30,12 @@ pub enum Kind {
     Shortcut,
     Correction,
     Completion,
+    /// Ordered with other pack results. Hosts see an ordinary completion.
+    #[serde(rename = "completion")]
+    Pack,
+    /// Same pack and match quality as the preceding visible choice.
+    #[serde(rename = "completion")]
+    PackTie,
     /// A next word, offered with nothing typed.
     Prediction,
     /// Number of bytes consumed from the start of the displayed reading.
@@ -205,7 +211,13 @@ impl Predictor {
                 },
             );
         if !q.word_packs.is_empty() && !q.typed.is_empty() {
-            crate::packs::offer(&mut result, &q.word_packs, before, &self.personal);
+            crate::packs::offer(
+                &mut result,
+                &q.word_packs,
+                before,
+                c.caps_locked,
+                &self.personal,
+            );
         }
         result
     }

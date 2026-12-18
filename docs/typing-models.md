@@ -123,11 +123,16 @@ and some names and uncommon characters are missing.
 ## Add vocabulary
 
 Open **Typing → Vocabulary packs** to preview a pack or switch it on.
-All five are optional and work offline.
+All six are optional and work offline. Use the up and down arrows to
+choose which pack gets the first suggestion when several match. Moving
+a pack also moves its preferred spelling ahead of lower packs. For
+example, put **My Thumbs Are on Strike** first to see `tbf` before `tbh`
+when you type `tb`. Turning a pack off keeps its place.
 
 | Pack | Try typing | Tap to insert |
 |---|---|---|
 | How to Escape the Permanent Underclass | `copi` | copium |
+| My Thumbs Are on Strike | `tb`, `wt`, `wdy` | tbf, tbh, wth, wdym |
 | AGI Starter Pack | `grp` | GRPO |
 | It Works on My Machine | `lgt` | LGTM |
 | Just One More YAML File | `k3`, `k8`, `tal` | k3s, k8s, Talos |
@@ -136,9 +141,19 @@ All five are optional and work offline.
 Start typing a term, then tap it in the suggestions. You can skip spaces
 and punctuation. Try `t3c` for **T3 Code**, `kubep` for **kube-proxy**
 or `cicd` for **CI/CD**. For **C++** and **C#**, type `cpp` and `csharp`.
-Pressing Space keeps the spelling
-of a complete pack term. Turning off a pack drops its suggestions without
-changing your saved words or your languages.
+Exact matches beat longer completions. With the developer and AI packs
+on, `model context pr` offers **PR** first and keeps **Protocol** available.
+Shift and Caps Lock apply to chat suggestions like `Tbh` and `G2G`.
+Put the developer pack first to keep `nvm` lowercase even after Shift.
+Space keeps a complete term as you typed it, so `wth` stays `wth`.
+If you saved `omw` as an Android
+shortcut for `on my way`, Space still expands it. Your preferred spellings
+and blocked words still apply. Changing pack order leaves your personal
+vocabulary and keyboard languages alone.
+
+If you go back to build 114 with app data intact, saving settings there
+clears the custom order and texting pack choice. After upgrading again,
+you can restore both in **Typing → Vocabulary packs**.
 
 ## How Hyvel loads the models
 

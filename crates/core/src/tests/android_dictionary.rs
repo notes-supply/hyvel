@@ -310,6 +310,19 @@ fn android_dictionary_refresh_keeps_context_for_the_previous_word() {
 }
 
 #[test]
+fn a_saved_shortcut_wins_over_the_same_texting_abbreviation() {
+    let cfg = Config::parse(r#"{"languages":["en"],"word_packs":["chat"]}"#).unwrap();
+    let mut e = with_words(E::with(cfg, TEXT));
+    e.type_text("omw");
+    assert_eq!(e.strip(), ["omw", "on my way from Hyvel"]);
+    assert_eq!(commits(&e.key("space")), "on my way from Hyvel ");
+    assert_eq!(
+        edits(&e.key("Backspace")),
+        [rb("on my way from Hyvel ", "omw ")]
+    );
+}
+
+#[test]
 fn shortcut_respects_local_blocks_enter_and_token_boundaries() {
     let mut e = with_words(E::new());
     for left in ["user@", "https://", "foo/", "prefix_"] {

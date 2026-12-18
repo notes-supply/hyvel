@@ -429,10 +429,14 @@ impl Session {
             self.edit.reset_language();
         }
         let style_changed = self.cfg.writing_style != cfg.writing_style;
+        let packs_changed = cfg.word_packs != self.cfg.word_packs;
+        if packs_changed {
+            self.edit.reset_suggestion_order();
+        }
         let correction_changed = self.cfg.arrangement != cfg.arrangement
             || style_changed
             || languages_changed
-            || cfg.word_packs != self.cfg.word_packs
+            || packs_changed
             || cfg.android_dictionary != self.cfg.android_dictionary
             || cfg.autocorrect != self.cfg.autocorrect
             || cfg.fast_taps != self.cfg.fast_taps;
