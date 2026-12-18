@@ -364,7 +364,7 @@ final class Strips {
         controlState = nextControlState;
         // What was just copied (never in a password field), or there the
         // password manager, before the candidates; autofill chips replace it.
-        String label = copy != null ? copy.optString("label") : managerLabel;
+        String label = copy != null ? copy.optString("label", null) : managerLabel;
         boolean available = !showInline && !panelMode && !voiceMode;
         boolean shortcut = address || copy != null && copy.has("link");
         offer.setMaxWidth(dp(shortcut ? 108 : 200));
@@ -373,15 +373,21 @@ final class Strips {
         if (shortcut) {
             String name = address ? "Copy clean link" : copy.optString("link");
             link.setText(name);
-            link.setContentDescription(address ? name : "Paste " + name);
+            boolean preview = name.equals("sharing.sh");
+            link.setContentDescription(address ? name : "Paste " + name + (preview ? ". Hold for preview options" : ""));
             long id = address ? 0 : copy.optLong("id");
+            link.setOnLongClickListener(preview ? v -> {
+                host.clipboardPaste(id, "preview_shortcut");
+                return true;
+            } : null);
+            link.setLongClickable(preview);
             link.setOnClickListener(v -> {
                 if (address) host.copyAddress();
                 else host.clipboardPaste(id, "shortcut");
             });
         }
         offer.setText(label);
-        offer.setContentDescription(copy != null ? "Paste what you copied: " + label : "Open " + label);
+        offer.setContentDescription(label == null ? null : (copy != null ? "Paste what you copied: " : "Open ") + label);
         Ui.leading(offer, copy != null ? "paste" : "key", theme.stripText);
         privateMark.setVisibility(priv ? View.VISIBLE : View.GONE);
         // Visible whenever recording is on, also where it is paused (private,
@@ -526,32 +532,57 @@ final class Strips {
         if (panelMode) return;
         boolean conversions = ConversionPanel.hasChoices(candidates);
         int available = slotScroll.getWidth() - slotScroll.getPaddingLeft() - slotScroll.getPaddingRight();
-        float[] want = new float[slots.getChildCount()];
-        float shared = 0;
+        int[] widths = new int[slots.getChildCount()];
+        int[] minimum = new int[3];
+        int tapWidth = dp(conversions ? 48 : 56);
         int words = 0, dividers = 0;
-        for (int i = 0; i < want.length; i++) {
+        for (int i = 0; i < slots.getChildCount(); i++) {
             View child = slots.getChildAt(i);
             if (!(child instanceof FrameLayout)) {
                 if (words < 3) dividers += child.getLayoutParams().width;
                 continue;
             }
-            want[i] = Math.max(((Word) ((FrameLayout) child).getChildAt(0)).natural(), dp(conversions ? 48 : 56));
-            if (words++ < 3) shared += want[i];
+            Word word = (Word) ((FrameLayout) child).getChildAt(0);
+            widths[words] = Math.max((int) Math.ceil(word.natural()), tapWidth);
+            if (!conversions && words < 3) {
+                minimum[words] = Math.max((int) Math.ceil(word.smallest()), tapWidth);
+            }
+            words++;
         }
-        // Before the first layout the words take their own widths.
-        // A phrase is one choice. Keep its full width and let the next
-        // choice scroll into view instead of shrinking several to ellipses.
-        float k = !conversions && available > 0 && shared > 0 ? (available - dividers) / shared : 1f;
+        if (!conversions) fitSuggestions(available - dividers, widths, minimum, Math.min(3, words));
         words = 0;
-        for (int i = 0; i < want.length; i++) {
+        for (int i = 0; i < slots.getChildCount(); i++) {
             View child = slots.getChildAt(i);
             if (!(child instanceof FrameLayout)) continue;
-            int width = conversions ? (int) Math.ceil(want[i]) : Math.round(words++ < 3 ? want[i] * k : want[i]);
+            int width = widths[words++];
             ViewGroup.LayoutParams lp = child.getLayoutParams();
             if (lp.width != width) {
                 lp.width = width;
                 child.setLayoutParams(lp);
             }
+        }
+    }
+
+    // Scroll at natural widths if the words can't all fit. Otherwise shrink
+    // only the space above each minimum, or expand in proportion to width.
+    static void fitSuggestions(int room, int[] widths, int[] minimum, int count) {
+        int natural = 0, required = 0;
+        for (int i = 0; i < count; i++) {
+            natural += widths[i];
+            required += minimum[i];
+        }
+        if (room < required) return;
+        boolean shrink = room < natural;
+        int total = shrink ? natural - required : natural;
+        if (shrink) room -= required;
+        for (int i = 0; i < count; i++) {
+            int base = shrink ? minimum[i] : 0;
+            int weight = widths[i] - base;
+            if (weight == 0) continue;
+            int share = Math.round(room * ((float) weight / total));
+            widths[i] = base + share;
+            room -= share;
+            total -= weight;
         }
     }
 
@@ -593,9 +624,11 @@ final class Strips {
             measure.setTypeface(getTypeface());
         }
 
-        /** The word's width at the full size, padding included (px). */
-        float natural() {
-            measure.setTextSize(SIZE * density);
+        float natural() { return widthAt(SIZE); }
+        float smallest() { return widthAt(MIN); }
+
+        private float widthAt(float size) {
+            measure.setTextSize(size * density);
             return measure.measureText(getText().toString()) + getPaddingLeft() + getPaddingRight();
         }
 

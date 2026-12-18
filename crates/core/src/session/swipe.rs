@@ -200,7 +200,7 @@ impl Session {
         if let Some(q) = self.pointers.iter_mut().find(|q| q.id == p.id) {
             q.phase = Phase::Swiping;
         }
-        self.copied_passed(fx);
+        self.copied_edited(self.swipe.clock_ms as u64, fx);
         self.dataset.touch_phase(p.id, "swiping");
         let down_ms = self
             .swipe

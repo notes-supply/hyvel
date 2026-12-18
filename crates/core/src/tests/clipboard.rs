@@ -163,7 +163,7 @@ fn pins_outlive_clear_expiry_and_a_restart() {
     let pin = &panel(&mut restarted).pinned[0];
     assert_eq!(pin.link, Some("sharing.sh"));
     let id = pin.id;
-    let short = [commit("https://sharing.sh/x/42")];
+    let short = [commit("https://sharing.sh/x/demo/42")];
     assert_eq!(restarted.paste(id, 4, SavedLink), short);
     assert_eq!(restarted.paste(id, 5, Original), [commit(post)]);
     assert_eq!(
@@ -193,7 +193,7 @@ fn a_plain_paste_or_typing_retires_the_two_minute_offer() {
     super::deadline(&fx, 120_000);
     let copy = chip(&fx).unwrap();
     let id = copy.id;
-    assert_eq!(copy.label, "hello there");
+    assert_eq!(copy.label.as_deref(), Some("hello there"));
     // The chip is hidden while a password field is active.
     assert!(chip(&field(&mut h, EditorKind::Password)).is_none());
     assert_eq!(chip(&field(&mut h, EditorKind::Text)).unwrap().id, id);
@@ -212,7 +212,7 @@ fn link_shortcuts_are_temporary_private_safe_and_redacted() {
     let mut h = history();
     let raw = "https://x.com/demo/status/42?s=20&t=private";
     h.s.dataset_configure(Some("synthetic".into()));
-    let short = [commit("https://sharing.sh/x/42")];
+    let short = [commit("https://sharing.sh/x/demo/42")];
     let fx = h.copy(raw, 1);
     let id = chip(&fx).unwrap().id;
     assert_eq!(chip(&fx).unwrap().link, Some("sharing.sh"));
@@ -221,7 +221,7 @@ fn link_shortcuts_are_temporary_private_safe_and_redacted() {
     h.key_toolbar("private");
     assert!(h.paste(id, 4, Shortcut).is_empty());
     assert!(h.paste(id, 4, SavedLink).is_empty());
-    assert!(h.s.clipboard_share(raw, 4).is_empty());
+    assert!(h.s.clipboard_share(raw, 4, false).is_empty());
     h.key_toolbar("private");
     h.copy("https://youtu.be/123?si=private&t=45", 5);
     assert!(h.paste(id, 6, Shortcut).is_empty());
@@ -233,11 +233,86 @@ fn link_shortcuts_are_temporary_private_safe_and_redacted() {
     assert_eq!(h.paste(id, 120_007, SavedLink), short);
     assert_eq!(h.paste(id, 120_008, Original), [commit(raw)]);
     assert!(h.paste(id, HOUR + 1, SavedLink).is_empty());
-    assert_eq!(edits(&h.s.clipboard_share(raw, HOUR + 2)), short);
+    assert_eq!(edits(&h.s.clipboard_share(raw, HOUR + 2, false)), short);
     h.s.dataset_configure(None);
     let log = String::from_utf8(crate::dataset::to_jsonl(&h.s.take_dataset_records())).unwrap();
     for secret in ["https", "youtu", "status/42", "sharing.sh"] {
         assert!(!log.contains(secret), "clipboard content in typing log");
+    }
+}
+
+#[test]
+fn preview_options_open_only_the_requested_public_link_and_never_type_it() {
+    use ClipPaste::{PreviewSaved, PreviewShortcut};
+    let mut h = history();
+    h.s.dataset_configure(Some("synthetic".into()));
+    let raw = "https://github.com/o/r/blob/main/test.rs?private=ignored#L4-L8";
+    let url = "https://sharing.sh/gh/o/r/b/main/test.rs?L4-L8";
+    let open = [Effect::PreviewLink { url: raw.into() }];
+    let id = chip(&h.copy(raw, 0)).unwrap().id;
+    assert_eq!(h.s.clipboard_paste(id, 1, PreviewShortcut), open);
+    assert_eq!(h.s.clipboard_share(raw, 2, true), open);
+    assert_eq!(
+        h.s.clipboard_share(url, 3, true),
+        [Effect::PreviewLink { url: url.into() }]
+    );
+    h.copy("unrelated", 4);
+    assert!(h.s.clipboard_paste(id, 5, PreviewShortcut).is_empty());
+    assert_eq!(h.s.clipboard_paste(id, 6, PreviewSaved), open);
+    h.key_toolbar("private");
+    assert!(h.s.clipboard_paste(id, 7, PreviewSaved).is_empty());
+    assert!(h.s.clipboard_share(raw, 8, true).is_empty());
+    h.key_toolbar("private");
+    let expired = h.s.clipboard_paste(id, HOUR, PreviewSaved);
+    assert!(chip(&expired).is_none());
+    assert!(
+        !expired
+            .iter()
+            .any(|e| matches!(e, Effect::PreviewLink { .. }))
+    );
+    h.s.dataset_configure(None);
+    let log = String::from_utf8(crate::dataset::to_jsonl(&h.s.take_dataset_records())).unwrap();
+    assert!(!log.contains("test.rs") && !log.contains("sharing.sh"));
+}
+
+#[test]
+fn preview_actions_keep_direct_links_and_open_existing_pins_by_id() {
+    use ClipPaste::{PreviewSaved, PreviewShortcut};
+    let mut h = history();
+    for raw in [
+        "https://github.com/o/r/blob/main/README.md?plain=1#L2",
+        "https://raw.githubusercontent.com/o/r/main/test.rs#L2-L5",
+        "https://github.com/o/r/blob/v1.2/日本の (案).md?utm_source=xyz#L11-L19",
+        "https://hf.co/o/r/raw/main/model config.json#L5",
+        "https://sharing.sh/sv,es/x/jack/20",
+    ] {
+        let copy = h.copy(raw, 0);
+        let current = chip(&copy).unwrap();
+        let expected = [Effect::PreviewLink {
+            url: raw.replace(' ', "%20"),
+        }];
+        if raw.contains("sharing.sh") {
+            assert!(current.link.is_none());
+            assert!(
+                h.s.clipboard_paste(current.id, 0, PreviewShortcut)
+                    .is_empty()
+            );
+        } else {
+            assert_eq!(
+                h.s.clipboard_paste(current.id, 0, PreviewShortcut),
+                expected
+            );
+        }
+        assert_eq!(h.s.clipboard_share(raw, 0, true), expected);
+        h.s.clipboard_edit(current.id, "pin", 0);
+        h.copy("unrelated", 1);
+        let saved = panel(&mut h)
+            .pinned
+            .into_iter()
+            .find(|p| p.id == current.id)
+            .unwrap();
+        assert!(saved.editable);
+        assert_eq!(h.s.clipboard_paste(saved.id, 2, PreviewSaved), expected);
     }
 }
 
@@ -250,17 +325,159 @@ fn explicit_link_paste_needs_no_history_and_never_uses_a_previous_copy() {
         assert!(chip(&h.s.clipboard_changed("secret", !own, own, 1)).is_none());
         assert!(h.paste(id, 2, Shortcut).is_empty());
     }
-    assert!(edits(&h.s.clipboard_share("plain text", 2)).is_empty());
+    assert!(edits(&h.s.clipboard_share("plain text", 2, false)).is_empty());
     assert_eq!(
-        edits(&h.s.clipboard_share(raw, 3)),
-        [commit("https://sharing.sh/x/42")]
+        edits(&h.s.clipboard_share(raw, 3, false)),
+        [commit("https://sharing.sh/x/demo/42")]
     );
     assert!(panel(&mut h).recent.is_empty());
-    let id = chip(&h.copy(raw, 4)).unwrap().id;
-    assert!(chip(&h.type_word("a")).is_none());
-    assert!(h.paste(id, 5, Shortcut).is_empty());
     field(&mut h, EditorKind::Password);
-    assert!(h.s.clipboard_share(raw, 4).is_empty());
+    assert!(h.s.clipboard_share(raw, 4, false).is_empty());
     h.s.finish_input();
-    assert!(h.s.clipboard_share(raw, 4).is_empty());
+    assert!(h.s.clipboard_share(raw, 4, false).is_empty());
+}
+
+#[test]
+fn link_paste_survives_typing_without_extending_the_copy_deadline() {
+    let raw = "https://x.com/demo/status/42";
+    let wrapped = "https://sharing.sh/x/demo/42";
+    for (url, name, paste) in [
+        (raw, "sharing.sh", wrapped),
+        (wrapped, "sharing.sh", wrapped),
+        (
+            "https://example.org/a?utm_source=demo",
+            "Clean link",
+            "https://example.org/a",
+        ),
+    ] {
+        let mut h = H::new();
+        let fx = h.copy(url, 20);
+        let id = chip(&fx).unwrap().id;
+        let alarm = super::deadline(&fx, 120_000);
+        let fx = h.type_word("hey");
+        let retained = chip(&fx).unwrap();
+        assert_eq!((retained.id, retained.link), (id, Some(name)));
+        assert!(retained.label.is_none());
+        assert!(h.strip().contains(&"hey".to_owned()));
+        h.key("Backspace");
+        h.key_toolbar("backspace");
+        h.key("space");
+        assert!(chip(&field(&mut h, EditorKind::Password)).is_none());
+        assert!(h.paste(id, 1000, Shortcut).is_empty());
+        assert_eq!(chip(&field(&mut h, EditorKind::Text)).unwrap().id, id);
+        if name == "sharing.sh" {
+            assert_eq!(
+                h.s.clipboard_paste(id, 1100, ClipPaste::PreviewShortcut),
+                [Effect::PreviewLink { url: url.into() }]
+            );
+        }
+        assert_eq!(h.paste(id, 2000, Shortcut), [commit(paste)]);
+        h.type_word(" ok ");
+        assert_eq!(h.paste(id, 120_019, Shortcut), [commit(paste)]);
+        assert!(chip(&h.s.timer(alarm, 120_020)).is_none());
+        assert!(h.paste(id, 120_021, Shortcut).is_empty());
+        assert!(panel(&mut h).recent.is_empty());
+    }
+}
+
+#[test]
+fn a_hold_alternative_keeps_the_link_but_a_control_paste_retires_it() {
+    let mut h = H::new();
+    let id = chip(&h.copy("https://x.com/demo/status/42", 1)).unwrap().id;
+    let alt = h.alt("e", "é");
+    let offered = chip(&alt).unwrap();
+    assert_eq!(offered.id, id);
+    assert!(offered.label.is_none());
+    h.key_toolbar("text-edit");
+    h.key("Control");
+    h.key("abc");
+    assert!(chip(&h.key("v")).is_none());
+    assert!(h.paste(id, h.t, Shortcut).is_empty());
+}
+
+#[test]
+fn an_edit_retires_the_offer_even_if_sleep_delayed_its_timer() {
+    for already_compact in [false, true] {
+        for toolbar in [false, true] {
+            let mut h = H::new();
+            let id = chip(&h.copy("https://x.com/demo/status/42", 1)).unwrap().id;
+            if already_compact {
+                assert_eq!(chip(&h.type_word("hi")).unwrap().id, id);
+            }
+            h.t = 120_001;
+            let fx = if toolbar {
+                h.key_toolbar("backspace")
+            } else {
+                h.key("a")
+            };
+            assert!(chip(&fx).is_none());
+            assert!(h.paste(id, h.t, Shortcut).is_empty());
+        }
+    }
+}
+
+#[test]
+fn dragging_space_checks_the_link_deadline_at_the_cursor_step() {
+    for (time, fresh) in [(120_000, true), (120_001, false)] {
+        let mut h = H::new();
+        let id = chip(&h.copy("https://x.com/demo/status/42", 1)).unwrap().id;
+        let (x, y) = super::centre(&h.s, "space");
+        h.s.pointer_down(0, x, y, h.s.bounds_generation(), time - 250);
+        let fx = h.s.pointer_up(0, x - 50.0, y, time);
+        assert!(
+            fx.iter()
+                .any(|e| matches!(e, Effect::Key { key, .. } if key == "left"))
+        );
+        assert_eq!(chip(&fx).map(|offer| offer.id), fresh.then_some(id));
+    }
+}
+
+#[test]
+fn surrounding_whitespace_does_not_replace_a_preview_with_clean_link() {
+    let mut h = H::new();
+    let url = "https://sharing.sh/sv,es/x/jack/20";
+    let fx = h.copy(&format!("  {url}\n"), 1);
+    let original = chip(&fx).unwrap();
+    assert!(original.link.is_none());
+    assert_eq!(chip(&h.type_word("hi")).unwrap().link, Some("sharing.sh"));
+    assert_eq!(
+        h.s.clipboard_paste(original.id, h.t, ClipPaste::PreviewShortcut),
+        [Effect::PreviewLink { url: url.into() }]
+    );
+    assert_eq!(
+        h.paste(original.id, h.t, Shortcut),
+        [Effect::FinishComposing, commit(url)]
+    );
+}
+
+#[test]
+fn a_retained_link_retires_on_plain_paste_clear_or_replacement() {
+    let mut h = history();
+    for action in ["paste", "clear", "sensitive", "replace", "expire"] {
+        let id = chip(&h.copy("https://x.com/demo/status/42", 1)).unwrap().id;
+        assert_eq!(chip(&h.type_word("a")).unwrap().id, id);
+        match action {
+            "paste" => {
+                h.key_toolbar("paste");
+            }
+            "clear" => {
+                h.s.clipboard_clear(2);
+            }
+            "sensitive" => {
+                h.s.clipboard_changed("", true, false, 2);
+            }
+            "replace" => {
+                assert!(chip(&h.copy("next clip", 2)).unwrap().link.is_none());
+            }
+            _ => {
+                assert!(h.paste(id, 120_001, Shortcut).is_empty());
+            }
+        }
+        assert!(h.paste(id, 120_000, Shortcut).is_empty(), "{action}");
+        assert!(
+            h.s.clipboard_paste(id, 120_000, ClipPaste::PreviewShortcut)
+                .is_empty(),
+            "{action}"
+        );
+    }
 }

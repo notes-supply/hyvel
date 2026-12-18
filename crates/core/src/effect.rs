@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 36;
+pub const PROTOCOL_VERSION: u32 = 38;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -30,6 +30,8 @@ pub struct ClipItem {
     pub dictation: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<&'static str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub editable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -117,8 +119,9 @@ pub struct Copied {
     pub id: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<&'static str>,
-    /// The clip's first nonblank line.
-    pub label: String,
+    /// Omitted once typing leaves only the link shortcut beside suggestions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -229,6 +232,10 @@ pub enum Effect {
     },
     OpenSettings {
         page: String,
+    },
+    /// Open our own editor with the explicitly selected, validated source URL.
+    PreviewLink {
+        url: String,
     },
     SwitchIme,
     /// Ask the owner of the emoji picker to delete in the original editor.
@@ -455,6 +462,9 @@ impl Effect {
             Effect::Notice { text: "n".into() },
             Effect::OpenSettings {
                 page: "voice".into(),
+            },
+            Effect::PreviewLink {
+                url: "https://sharing.sh/gh/o/r".into(),
             },
             Effect::SwitchIme,
             Effect::AppBackspace,

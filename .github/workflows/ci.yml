@@ -118,7 +118,6 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update -o Acquire::Retries=3
       - run: mise bootstrap packages apply --manager apt --yes
-      - run: mise run perf:fetch
       - name: Compare base and candidate
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -129,6 +128,7 @@ jobs:
           if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then
             base="$(git rev-parse HEAD)"
           fi
+          mise run perf:fetch "$base"
           mise run perf:compare "$base"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}

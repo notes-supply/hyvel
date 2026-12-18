@@ -310,6 +310,8 @@ enum Command {
     },
     /// A negative selection: the editor reported none.
     StartInput {
+        #[serde(default)]
+        time: u64,
         kind: i32,
         multiline: bool,
         enter_action: bool,
@@ -418,6 +420,8 @@ enum Command {
     ClipboardShare {
         text: String,
         time: u64,
+        #[serde(default)]
+        options: bool,
     },
     /// pin | unpin | delete (a held clip's menu).
     ClipboardEdit {
@@ -510,6 +514,7 @@ impl Command {
                 })
             }
             StartInput {
+                time,
                 kind,
                 multiline,
                 enter_action,
@@ -540,6 +545,7 @@ impl Command {
                 } else {
                     (before, after)
                 };
+                s.expire_clipboard_offer(time);
                 s.start_input(
                     profile,
                     utf16(sel_start),
@@ -609,7 +615,11 @@ impl Command {
                 time,
             } => s.clipboard_changed(&text, sensitive, own, time),
             ClipboardPaste { id, time, kind } => s.clipboard_paste(id, time, kind),
-            ClipboardShare { text, time } => s.clipboard_share(&text, time),
+            ClipboardShare {
+                text,
+                time,
+                options,
+            } => s.clipboard_share(&text, time, options),
             ClipboardEdit { id, action, time } => s.clipboard_edit(id, &action, time),
             ClipboardRefresh { time } => vec![s.clipboard_view(time)],
             ClipboardClear { time } => s.clipboard_clear(time),
@@ -796,7 +806,10 @@ enum Query {
     CleanLink {
         text: String,
         shared: bool,
+        languages: Option<Vec<String>>,
+        lines: Option<[String; 2]>,
     },
+    PreviewLanguages,
     /// The settings as stored: every default filled in, or an error
     /// (nothing is stored then).
     Settings {
@@ -919,14 +932,20 @@ impl Query {
         use Query::*;
         let parsed = |settings: &str| Config::parse(settings);
         let value = match self {
-            CleanLink { text, shared } => {
-                let link = if shared {
-                    hyvel_core::links::parse(&text, true)
+            CleanLink {
+                text,
+                shared,
+                languages,
+                lines,
+            } => {
+                if shared {
+                    hyvel_core::links::share(&text, languages, lines)
+                        .map_or_else(|| json!({}), |link| json!(link))
                 } else {
-                    hyvel_core::links::address(&text)
-                };
-                link.map_or_else(|| json!({}), |link| json!(link))
+                    hyvel_core::links::address(&text).map_or_else(|| json!({}), |link| json!(link))
+                }
             }
+            PreviewLanguages => json!({"languages": hyvel_core::links::preview_languages()}),
             Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
             TypingLanguages => json!({"languages": hyvel_core::typing::profiles::PROFILES}),
             TypingModes { settings } => ok_json(
@@ -1845,6 +1864,99 @@ mod tests {
     }
 
     #[test]
+    fn shared_text_cannot_silently_extend_a_filename_past_the_url() {
+        let ask = |text: &str| {
+            let request = json!({"op":"clean_link","text":text,"shared":true});
+            serde_json::from_str::<Value>(&query(&request.to_string())).unwrap()
+        };
+        let file = "https://github.com/o/r/blob/main/a.rs";
+        for caption in [" see more#L5", " see more#L5 via App"] {
+            let sheet = ask(&format!("Notes {file}{caption}"));
+            assert_eq!(sheet["url_only"], file);
+            assert_eq!(sheet["clean"], format!("{file}%20see%20more#L5"));
+            assert!(ask(sheet["url_only"].as_str().unwrap())["url_only"].is_null());
+        }
+        let model = ask("https://hf.co/o/r/raw/main/model config.json#L5 via App");
+        assert_eq!(model["url_only"], "https://hf.co/o/r/raw/main/model");
+        assert_eq!(
+            model["clean"],
+            "https://hf.co/o/r/raw/main/model%20config.json#L5"
+        );
+        for caption in [" see #L5", "#L5 via App", " see more\n#L5", "%20more#L5"] {
+            let sheet = ask(&format!("{file}{caption}"));
+            assert!(sheet["url_only"].is_null(), "{caption}");
+            assert!(sheet["clean"].is_string());
+        }
+    }
+
+    #[test]
+    fn share_dialog_keeps_the_direct_link_and_only_edits_the_preview() {
+        let ask = |text, options: Value| {
+            let mut request = json!({"op":"clean_link","text":text,"shared":true});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(options.as_object().unwrap().clone());
+            serde_json::from_str::<Value>(&query(&request.to_string())).unwrap()
+        };
+        let file = "https://github.com/o/r/blob/main/a.rs#L3C5-L7C3";
+        let code = ask(file, json!({}));
+        assert_eq!(code["lines"], json!(["3", "7"]));
+        assert!(code["languages"].is_null());
+        let changed = ask(file, json!({"lines":["5","9"]}));
+        assert_eq!(changed["clean"], file);
+        assert_eq!(
+            changed["embed"],
+            "https://sharing.sh/gh/o/r/b/main/a.rs?L5-L9"
+        );
+        let video = "https://youtu.be/ABC_d3FZ-01?t=85";
+        let translated = ask(video, json!({"languages":["sv","es"]}));
+        assert_eq!(translated["clean"], video);
+        assert_eq!(
+            translated["embed"],
+            "https://sharing.sh/sv,es/ABC_d3FZ-01?t=85"
+        );
+        let wrapped = ask(translated["embed"].as_str().unwrap(), json!({}));
+        assert_eq!(wrapped["languages"], json!(["sv", "es"]));
+        assert_eq!(wrapped["wrapped"], true);
+        let reset = ask(
+            translated["embed"].as_str().unwrap(),
+            json!({"languages":[]}),
+        );
+        assert_eq!(reset["embed"], "https://sharing.sh/ABC_d3FZ-01?t=85");
+        for (text, edit) in [
+            (file, json!({"languages":["sv"]})),
+            (file, json!({"lines":["4","2"]})),
+            (video, json!({"lines":["4",""]})),
+            (video, json!({"languages":["en","en"]})),
+            (video, json!({"languages":["sv","en","es"]})),
+            (video, json!({"languages":["zh/gh/other/repo"]})),
+        ] {
+            assert!(ask(text, edit)["embed"].is_null());
+        }
+    }
+
+    #[test]
+    fn reopening_a_field_after_sleep_retires_a_link_before_the_first_key() {
+        let _serial = serial();
+        let h = new_session();
+        let send = |op: Value| fx_of(&command(h, &op.to_string()));
+        send(
+            json!({"op":"clipboard_changed","text":"https://x.com/demo/status/42","time":1,"sensitive":false,"own":false}),
+        );
+        for time in [120_000, 120_001] {
+            let fx = send(
+                json!({"op":"start_input","kind":0,"multiline":false,"enter_action":false,
+                "private":false,"search":false,"sel_start":0,"sel_end":0,"before":"","after":"",
+                "restarting":true,"time":time}),
+            );
+            let status = fx.iter().rev().find_map(|e| e.get("status")).unwrap();
+            assert_eq!(status["copied"].is_null(), time == 120_001);
+        }
+        SESSIONS.remove(h);
+    }
+
+    #[test]
     fn a_shared_post_and_the_optional_clipboard_shortcut_agree() {
         let _serial = serial();
         let text = "https://x.com/demo/status/42?s=20&t=share";
@@ -1860,6 +1972,12 @@ mod tests {
             .iter()
             .find_map(|e| e["status"]["copied"]["id"].as_u64())
             .unwrap();
+        let edited = type_keys(h, "hey");
+        let retained = edited.iter().rev().find_map(|e| e.get("status")).unwrap();
+        assert_eq!(retained["copied"]["id"], id);
+        assert_eq!(retained["copied"]["link"], "sharing.sh");
+        assert!(retained["copied"]["label"].is_null());
+        press(h, "Space");
         for op in [
             json!({"op":"clipboard_paste","id":id,"kind":"shortcut","time":2}),
             json!({"op":"clipboard_paste","id":id,"kind":"shortcut","time":3}),

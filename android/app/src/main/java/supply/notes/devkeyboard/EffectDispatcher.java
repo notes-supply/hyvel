@@ -33,7 +33,7 @@ final class EffectDispatcher {
     /** Everything else a host handles. */
     static final Set<String> HOST_OPS = Set.of(
             "read_context", "schedule_timer", "cancel_timer", "redraw", "haptic", "candidates", "suggest", "swipe",
-            "swipe_trail", "persist_vocab", "share_word", "notice", "open_settings", "switch_ime", "paste", "app_backspace", "save_clips",
+            "swipe_trail", "persist_vocab", "share_word", "notice", "open_settings", "preview_link", "switch_ime", "paste", "app_backspace", "save_clips",
             "show_panel", "dictation", "status", "voice_record", "voice_pause", "voice_transcribe", "voice_clean", "voice_save",
             "voice_cancel", "voice_insert", "voice_insert_check", "copy_transcript", "session_reset");
 
@@ -77,6 +77,7 @@ final class EffectDispatcher {
         default void shareWord(String word, String language) {}
         default void notice(String text) {}
         default void openSettings(String page) {}
+        default void previewLink(String url) {}
         default void switchIme() {}
         default void appBackspace() {}
         /** Paste into a raw editor, which has no paste of its own. */
@@ -226,6 +227,7 @@ final class EffectDispatcher {
                         }
                         case "notice": t.notice(e.getString("text")); break;
                         case "open_settings": t.openSettings(e.optString("page")); break;
+                        case "preview_link": t.previewLink(e.getString("url")); break;
                         case "switch_ime": t.switchIme(); break;
                         case "save_clips": t.saveClips(e.getString("pinned")); break;
                         case "show_panel": t.showPanel(e.getString("panel"), e); break;

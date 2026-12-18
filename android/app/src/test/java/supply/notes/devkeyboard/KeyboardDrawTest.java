@@ -1,5 +1,6 @@
 package supply.notes.devkeyboard;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -19,6 +20,32 @@ import org.junit.Test;
  * allocates and its cost. Drawing itself (Skia) needs the phone.
  */
 public class KeyboardDrawTest {
+    @Test
+    public void shortSuggestionsKeepTheirTapWidthWhileLongerNeighboursShrink() {
+        int[] minimum = {56, 72, 80};
+        for (int room = 0; room <= 420; room++) {
+            int[] widths = {56, 90, 100, 84};
+            Strips.fitSuggestions(room, widths, minimum, 3);
+            if (room < 208) {
+                assertArrayEquals(new int[]{56, 90, 100, 84}, widths);
+            } else {
+                assertEquals(room, widths[0] + widths[1] + widths[2]);
+                for (int i = 0; i < 3; i++) assertTrue(widths[i] >= minimum[i]);
+                if (room <= 246) assertEquals(56, widths[0]);
+                assertEquals(84, widths[3]);
+            }
+        }
+    }
+
+    @Test
+    public void oneOrTwoSuggestionsCanFillTheRowEvenWhenBothAreAtMinimum() {
+        int[] widths = {56, 56};
+        Strips.fitSuggestions(175, widths, new int[]{56, 56}, 2);
+        assertArrayEquals(new int[]{88, 87}, widths);
+        Strips.fitSuggestions(175, widths, new int[]{56}, 1);
+        assertArrayEquals(new int[]{175, 87}, widths);
+    }
+
     @Test
     public void shortLandscapeSharesWidthBetweenEmojiResultsAndKeys() {
         assertEquals(840, EmojiPicker.fit(2100, 522, 117, 390, true).sideWidth());

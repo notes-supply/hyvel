@@ -716,6 +716,45 @@ fn writing_style_distinguishes_continuations_from_sentence_endings_on_swipe() {
 }
 
 #[test]
+fn a_swipe_keeps_the_copied_link_next_to_its_alternatives() {
+    let mut s = S::new();
+    let fx =
+        s.h.s
+            .clipboard_changed("https://x.com/demo/status/42", false, false, 1);
+    let id = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::Status { status } => Some(status.copied.as_ref()?.id),
+            _ => None,
+        })
+        .unwrap();
+    s.swipe("hello");
+    assert_eq!(s.text(), "hello");
+    assert!(s.strip().unwrap().0.len() > 1);
+    s.key("space");
+    let fx =
+        s.h.s
+            .clipboard_paste(id, 15_000, crate::session::ClipPaste::Shortcut);
+    s.host(fx);
+    assert_eq!(s.text(), "hello https://sharing.sh/x/demo/42");
+}
+
+#[test]
+fn a_swipe_retires_a_link_after_sleep_even_before_its_timer() {
+    let mut s = S::new();
+    s.h.s
+        .clipboard_changed("https://x.com/demo/status/42", false, false, 1);
+    s.t = 120_001;
+    s.swipe("hello");
+    assert_eq!(s.text(), "hello");
+    assert!(
+        s.seen
+            .iter()
+            .any(|e| matches!(e, Effect::Status {status} if status.copied.is_none()))
+    );
+}
+
+#[test]
 fn a_swipe_types_its_word_and_the_next_swipe_adds_the_space() {
     let mut s = S::new();
     s.swipe("hello");

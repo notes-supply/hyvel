@@ -847,6 +847,7 @@ impl Session {
             Action::Text(t) => {
                 // Already in the shift state shown; ctrl/alt chords as keys.
                 let meta = self.meta();
+                self.copied_action(&item.action, meta, now_ms, fx);
                 let ctrl_or_alt = meta & (Modifier::Ctrl.bit() | Modifier::Alt.bit()) != 0;
                 if let Some(c) = single_ascii_alnum(t).filter(|_| ctrl_or_alt) {
                     self.finalize_composition(fx);
@@ -1221,7 +1222,7 @@ impl Session {
         };
         for _ in 0..(target - done).unsigned_abs() {
             self.ds_cause(p.id, &Action::Key(key), Via::Scrub);
-            self.perform(&Action::Key(key), 0, fx);
+            self.perform(&Action::Key(key), now_ms as u64, fx);
             self.dataset.end_cause();
         }
     }

@@ -841,17 +841,31 @@ public final class KeyboardService extends InputMethodService
 
     /** Hold Paste or choose the explicit action in the clipboard panel. */
     boolean pasteShareLink() {
+        shareClipboard(false);
+        return true;
+    }
+
+    void shareClipboard(boolean options) {
         long field = fieldGeneration;
-        if (currentEditor == null || privateContext() || !isInputViewShown()) return true;
+        if (currentEditor == null || privateContext() || !isInputViewShown()) return;
         try {
             String text = clipboardText(clipboard.getPrimaryClipDescription(), true);
             if (field == fieldGeneration && !privateContext() && isInputViewShown()) {
                 int before = commits;
-                session("clipboard_share", "text", text);
+                session("clipboard_share", "text", text, "options", options);
                 if (commits != before && panels != null && panels.panel().equals("clipboard")) panels.show("none", null);
             }
         } catch (SecurityException denied) { notice("Clipboard unavailable."); }
-        return true;
+    }
+
+    @Override public void previewLink(String url) {
+        if (currentEditor == null || privateContext() || !isInputViewShown()) return;
+        // Keep the preview in its own transient task, away from Settings and Recents.
+        startActivity(new Intent(this, LinkActivity.class).setAction(Intent.ACTION_SEND)
+                .setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+                .putExtra(LinkActivity.EDIT, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                        | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_NO_HISTORY));
     }
 
     void refreshClipboard() {

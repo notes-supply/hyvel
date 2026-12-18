@@ -59,35 +59,21 @@ permissive allowlist.
 | equivalent | 1.0.2 | Apache-2.0 OR MIT |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 |
-| icu_collections | 2.4.0 | Unicode-3.0 |
-| icu_locale_core | 2.4.0 | Unicode-3.0 |
-| icu_normalizer | 2.4.0 | Unicode-3.0 |
-| icu_normalizer_data | 2.4.0 | Unicode-3.0 |
-| icu_properties | 2.4.0 | Unicode-3.0 |
-| icu_properties_data | 2.4.0 | Unicode-3.0 |
-| icu_provider | 2.4.0 | Unicode-3.0 |
-| idna | 1.1.0 | MIT OR Apache-2.0 |
-| idna_adapter | 1.2.2 | Apache-2.0 OR MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | iri-string | 0.7.10 | MIT OR Apache-2.0 |
 | itoa | 1.0.18 | MIT OR Apache-2.0 |
 | jni | 0.21.1 | MIT/Apache-2.0 |
 | jni-sys | 0.3.1 | MIT OR Apache-2.0 |
 | jni-sys | 0.4.1 | MIT OR Apache-2.0 |
-| litemap | 0.8.3 | Unicode-3.0 |
 | log | 0.4.34 | MIT OR Apache-2.0 |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
-| potential_utf | 0.1.6 | Unicode-3.0 |
 | serde | 1.0.229 | MIT OR Apache-2.0 |
 | serde_core | 1.0.229 | MIT OR Apache-2.0 |
 | serde_json | 1.0.151 | MIT OR Apache-2.0 |
 | serde_spanned | 1.1.1 | MIT OR Apache-2.0 |
 | sharing-links | 0.1.0 | MIT |
-| smallvec | 1.16.6 | MIT OR Apache-2.0 |
-| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 |
-| tinystr | 0.8.5 | Unicode-3.0 |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
 | toml | 1.1.6+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_datetime | 1.1.1+spec-1.1.0 | MIT OR Apache-2.0 |
@@ -96,15 +82,7 @@ permissive allowlist.
 | unicode-general-category | 1.1.0 | Apache-2.0 |
 | unicode-normalization | 0.1.25 | MIT OR Apache-2.0 |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 |
-| url | 2.5.9 | MIT OR Apache-2.0 |
-| utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
-| utf_types | 1.0.0 | Apache-2.0 OR MIT |
 | winnow | 1.0.4 | MIT |
-| writeable | 0.6.4 | Unicode-3.0 |
-| yoke | 0.8.4 | Unicode-3.0 |
-| zerofrom | 0.1.8 | Unicode-3.0 |
-| zerotrie | 0.2.5 | Unicode-3.0 |
-| zerovec | 0.11.9 | Unicode-3.0 |
 | zmij | 1.0.23 | MIT |
 
 ### Java libraries

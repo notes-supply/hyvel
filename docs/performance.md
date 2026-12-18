@@ -84,7 +84,12 @@ The gate rejects an increase of **more than 10% executed instructions** in any
 scenario. Shared-runner wall-clock jitter is not a pass/fail metric.
 
 Both source revisions run on **the same runner**, with the candidate's identical
-harness, lockfile, corpus, Rust toolchain and production-like release optimisation.
+harness, corpus, Rust toolchain and production-like release optimisation.
+For a core dependency update, each revision keeps its own committed
+benchmark lockfile. A changed benchmark manifest takes its matching
+lockfile to both builds. If the pins are incompatible the comparison fails.
+Run `mise run perf:fetch <full-base-sha>`
+to fetch both locked dependency sets before the offline comparison.
 The isolated bench profile includes full debug symbols (`debug = true`), as
 required by Gungraun for reliable measured-region collection. Line-table-only
 information is insufficient for this harness on the hosted runner. This does

@@ -7,7 +7,7 @@
 //! each for an hour, in memory); the user can pin one (20, kept until
 //! unpinned, saved by the host where no backup or export reaches). Either
 //! way it is offered as a chip in the suggestion row for two minutes,
-//! never in a private or password field, until a plain paste or typing
+//! never in a private or password field. Typing keeps just the link shortcut
 //! (after the idea in hex's `ClipboardHistory.kt` and `JustCopied.kt`, MIT).
 
 use std::cmp::Reverse;
@@ -35,6 +35,8 @@ pub struct ClipHistory {
     pinned: Vec<Clip>,
     /// The copy the suggestion row offers (with history on, also in `recent`).
     copied: Option<Clip>,
+    /// The first edit makes room for suggestions without changing the deadline.
+    compact: bool,
 }
 
 /// Only a deliberate panel action can use an older link. An expired
@@ -45,6 +47,8 @@ pub enum ClipPaste {
     Original,
     Shortcut,
     SavedLink,
+    PreviewShortcut,
+    PreviewSaved,
 }
 
 #[derive(Clone)]
@@ -54,16 +58,20 @@ struct Clip {
     at_ms: u64,
     /// Derived once per copy or pin restore. Only the original is saved.
     link: Option<(&'static str, String)>,
+    editable: bool,
 }
 
 impl Clip {
     fn new(id: u64, text: String, at_ms: u64) -> Self {
         let link = crate::links::shortcut(&text);
+        let editable =
+            matches!(link, Some(("sharing.sh", _))) || crate::links::existing_preview(&text);
         Self {
             id,
             text,
             at_ms,
             link,
+            editable,
         }
     }
 
@@ -74,6 +82,7 @@ impl Clip {
             age_ms: now_ms.map(|now| now.saturating_sub(self.at_ms)),
             dictation: false,
             link: self.link.as_ref().map(|l| l.0),
+            editable: self.editable,
         }
     }
 }
@@ -158,6 +167,7 @@ impl Session {
         }
         self.schedule(TimerPurpose::Copied(clip.id), COPIED_MS, &mut fx);
         self.clips.copied = Some(clip);
+        self.clips.compact = false;
         self.push_status(&mut fx);
         fx
     }
@@ -171,7 +181,11 @@ impl Session {
         Some(Copied {
             id: clip.id,
             link: clip.link.as_ref().map(|l| l.0),
-            label: preview(&clip.text).lines().next()?.into(),
+            label: if self.clips.compact {
+                None
+            } else {
+                Some(preview(&clip.text).lines().next()?.into())
+            },
         })
     }
 
@@ -181,7 +195,38 @@ impl Session {
         }
     }
 
-    /// The user typed (or pasted) past the chip: it is not offered again.
+    /// Handler timers pause in deep sleep. Check elapsed time before
+    /// showing or using the offer again. The caller publishes the status.
+    pub fn expire_clipboard_offer(&mut self, now_ms: u64) -> bool {
+        self.clips
+            .copied
+            .take_if(|c| now_ms.saturating_sub(c.at_ms) >= u64::from(COPIED_MS))
+            .is_some()
+    }
+
+    /// A link often follows a typed message. Keep the original ID and timer.
+    pub(super) fn copied_edited(&mut self, now_ms: u64, fx: &mut Vec<Effect>) {
+        if self.expire_clipboard_offer(now_ms) {
+            return self.push_status(fx);
+        }
+        let Some(clip) = self.clips.copied.as_mut() else {
+            return;
+        };
+        if self.clips.compact {
+            return;
+        }
+        if clip.link.is_none() {
+            if !clip.editable {
+                return self.copied_passed(fx);
+            }
+            // An existing sharing.sh URL starts with just the original chip.
+            clip.link = Some(("sharing.sh", clip.text.trim().to_owned()));
+        }
+        self.clips.compact = true;
+        self.push_status(fx);
+    }
+
+    /// A plain paste, replacement, removal or expiry retires the whole offer.
     pub(super) fn copied_passed(&mut self, fx: &mut Vec<Effect>) {
         if self.clips.copied.take().is_some() {
             self.push_status(fx);
@@ -263,25 +308,40 @@ impl Session {
     pub fn clipboard_paste(&mut self, id: u64, now_ms: u64, kind: ClipPaste) -> Vec<Effect> {
         let mut fx = Vec::new();
         self.dataset_clock(now_ms);
-        // Handler timers pause in deep sleep. An expired panel item must
-        // never be found again via the chip's copy of that same id.
-        if let Some(chip) = &self.clips.copied
-            && now_ms.saturating_sub(chip.at_ms) >= u64::from(COPIED_MS)
-        {
-            self.copied_passed(&mut fx);
+        if self.expire_clipboard_offer(now_ms) {
+            self.push_status(&mut fx);
         }
         self.clips.prune(now_ms);
         let clips = &self.clips;
         let current = clips.copied.as_ref().filter(|c| c.id == id);
         let history = || clips.pinned.iter().chain(&clips.recent);
         let saved = || history().find(|c| c.id == id);
-        let text = match kind {
-            ClipPaste::Original => current.or_else(saved).map(|c| &c.text),
-            _ if self.is_private() => None,
-            ClipPaste::Shortcut => current.and_then(|c| c.link.as_ref()).map(|l| &l.1),
-            ClipPaste::SavedLink => saved().and_then(|c| c.link.as_ref()).map(|l| &l.1),
+        if self.clip_blocked().is_some() || kind != ClipPaste::Original && self.is_private() {
+            return fx;
+        }
+        let clip = match kind {
+            ClipPaste::Original => current.or_else(saved),
+            ClipPaste::Shortcut | ClipPaste::PreviewShortcut => current,
+            ClipPaste::SavedLink | ClipPaste::PreviewSaved => saved(),
         };
-        if let Some(text) = text.filter(|_| self.clip_blocked().is_none()).cloned() {
+        let Some(clip) = clip else { return fx };
+        let text = match kind {
+            ClipPaste::Original => Some(&clip.text),
+            ClipPaste::Shortcut | ClipPaste::SavedLink => clip.link.as_ref().map(|l| &l.1),
+            ClipPaste::PreviewShortcut | ClipPaste::PreviewSaved => {
+                if clip.editable
+                    && (kind == ClipPaste::PreviewSaved
+                        || matches!(clip.link, Some(("sharing.sh", _))))
+                {
+                    // A preview alone cannot recover a raw URL or explicit Markdown mode.
+                    fx.push(Effect::PreviewLink {
+                        url: clip.text.trim().replace(' ', "%20"),
+                    });
+                }
+                return fx;
+            }
+        };
+        if let Some(text) = text.cloned() {
             if kind == ClipPaste::Original {
                 self.copied_passed(&mut fx);
             }
@@ -291,15 +351,18 @@ impl Session {
     }
 
     /// Explicit paste from a fresh Android clipboard read. No history or chip.
-    pub fn clipboard_share(&mut self, text: &str, now_ms: u64) -> Vec<Effect> {
+    pub fn clipboard_share(&mut self, text: &str, now_ms: u64, options: bool) -> Vec<Effect> {
         self.dataset_clock(now_ms);
         if self.editor.is_none() || self.is_private() {
             return Vec::new();
         }
-        match crate::links::parse(text, false).and_then(|link| link.embed) {
+        match crate::links::preview_url(text) {
+            Some(_) if options => vec![Effect::PreviewLink {
+                url: text.trim().replace(' ', "%20"),
+            }],
             Some(url) => self.insert_text(&url, Origin::Clipboard),
             None => vec![Effect::Notice {
-                text: "Copy a public X, YouTube, Instagram or Bluesky link first.".into(),
+                text: "Copy one public link supported by sharing.sh first.".into(),
             }],
         }
     }

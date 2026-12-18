@@ -181,4 +181,9 @@ description = "Verify 16 KB ZIP and ELF alignment in a built APK"
 run = "python tools/ci/check_apk.py"
 
 [tasks."perf:fetch"]
-run = "cargo fetch --manifest-path tools/perf/Cargo.toml --locked"
+description = "Fetch locked benchmark dependencies for this checkout and an optional base"
+usage = 'arg "[base]" help="Full Git commit to compare"'
+run = [
+  "cargo fetch --manifest-path tools/perf/Cargo.toml --locked",
+  'if [ -n "${usage_base:-}" ]; then python tools/ci/perf_compare.py "$usage_base" --fetch-base; fi',
+]

@@ -268,10 +268,13 @@ final class ClipboardPanel extends LinearLayout {
             long id = getItemId();
             boolean pinned = page == PINNED;
             PopupMenu popup = popup(anchor);
-            String link = rows.optJSONObject(getBindingAdapterPosition()).optString("link");
-            if (!link.isEmpty() && !host.privateContext()) {
-                option(popup, link.equals("sharing.sh") ? "Paste via sharing.sh" : "Paste clean link",
+            JSONObject item = rows.optJSONObject(getBindingAdapterPosition());
+            String link = item.optString("link");
+            if (!host.privateContext()) {
+                if (!link.isEmpty()) option(popup, link.equals("sharing.sh") ? "Paste via sharing.sh" : "Paste clean link",
                         () -> host.clipboardPaste(id, "saved_link"));
+                if (item.optBoolean("editable")) option(popup, "Preview options…",
+                        () -> host.clipboardPaste(id, "preview_saved"));
             }
             option(popup, pinned ? "Unpin" : "Pin", () -> host.session("clipboard_edit", "id", id,
                     "action", pinned ? "unpin" : "pin"));
@@ -282,7 +285,10 @@ final class ClipboardPanel extends LinearLayout {
 
     private void options(View anchor) {
         PopupMenu popup = popup(anchor);
-        if (!host.privateContext()) option(popup, "Paste via sharing.sh", host::pasteShareLink);
+        if (!host.privateContext()) {
+            option(popup, "Paste via sharing.sh", host::pasteShareLink);
+            option(popup, "Preview options…", () -> host.shareClipboard(true));
+        }
         option(popup, "Clipboard settings", () -> host.openSettings("clipboard-settings"));
         if (recent.length() > voice.length()) {
             option(popup, "Clear recent copies", () -> host.session("clipboard_clear"));
