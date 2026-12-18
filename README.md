@@ -91,6 +91,10 @@ settings. Return to Hyvel and tap **Choose keyboard**.
 Hyvel doesn't require a restart. After a reboot, Hyvel becomes available
 once you unlock the phone for the first time.
 
+For updates, open **About** and tap **Check for updates**. Tap **Download**
+to get the signed APK from GitHub, then **Install** to confirm in Android.
+Hyvel only checks when you ask.
+
 Public alpha builds update one another. Android cannot install them over
 a private or self-built copy signed with another key. Uninstalling clears
 your local data.
