@@ -476,7 +476,7 @@ pub(crate) fn offer(
             previous.push(format!("{word} {tail}"));
         }
     }
-    let mut terms = ranked(enabled, &p.typed, &previous);
+    let terms = ranked(enabled, &p.typed, &previous);
     if terms.first().is_some_and(|hit| hit.kind == Match::Literal) {
         p.typed_known = true;
         // A two-word edit may correct only the preceding word ("its where").
@@ -495,28 +495,10 @@ pub(crate) fn offer(
             && (caps_locked || p.typed.starts_with(char::is_uppercase))
             && enabled.iter().any(|id| id == pack.id)
     });
-    let mut at = p.autocorrect.unwrap_or(0) + 1;
-    // Keep the first choice in priority order, but don't lose the only
-    // completion of a phrase like "model context pr" to a full strip.
-    let room = 4usize.saturating_sub(at);
-    let blocked = |term: &str| term.split(' ').any(|w| personal.is_suppressed(w));
-    if room > 1
-        && !previous.is_empty()
-        && let Some(i) = terms
-            .iter()
-            .position(|hit| hit.kind == Match::Ending && !blocked(hit.term))
-        && i >= room
-        && terms[room - 1].kind == Match::Prefix
-    {
-        terms[room - 1..=i].rotate_right(1);
-    }
-    let mut last = None;
-    for Hit { term, source, kind } in terms {
-        if at >= 4 || at > p.candidates.len() {
-            break;
-        }
-        if blocked(term) {
-            continue;
+    let display = |hit: Hit, shown: &[Candidate]| {
+        let Hit { term, source, .. } = hit;
+        if term.split(' ').any(|w| personal.is_suppressed(w)) {
+            return None;
         }
         let chat_case = chat.is_some_and(|pack| {
             source == pack.id || (source == "underclass" && pack.entries.contains(&term))
@@ -536,11 +518,36 @@ pub(crate) fn offer(
             })
             .collect::<Vec<_>>()
             .join(" ");
-        if p.candidates[..at].iter().any(|c| {
+        if shown.iter().any(|c| {
             c.text == text || (c.kind != Kind::Typed && c.text.eq_ignore_ascii_case(&text))
         }) {
-            continue;
+            return None;
         }
+        Some((hit, text))
+    };
+    let mut terms = terms.into_iter();
+    let mut at = p.autocorrect.unwrap_or(0) + 1;
+    let mut need_ending = at < 3 && !previous.is_empty();
+    let mut last = None;
+    while at < 4 && at <= p.candidates.len() {
+        let eligible = |hit| display(hit, &p.candidates[..at]);
+        let Some((mut hit, mut text)) = terms.find_map(eligible) else {
+            break;
+        };
+        // Only the last visible prefix slot may yield to a phrase ending.
+        // Blocked terms and duplicates don't use a slot.
+        if at == 3
+            && need_ending
+            && hit.kind == Match::Prefix
+            && let Some(ending) = terms
+                .by_ref()
+                .filter(|h| h.kind == Match::Ending)
+                .find_map(eligible)
+        {
+            (hit, text) = ending;
+        }
+        let Hit { source, kind, .. } = hit;
+        need_ending &= kind != Match::Ending;
         if let Some(other) = p.candidates[at..]
             .iter()
             .position(|c| c.text.eq_ignore_ascii_case(&text))

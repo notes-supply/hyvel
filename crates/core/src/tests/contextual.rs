@@ -221,6 +221,14 @@ fn pack_phrase_endings_respect_exact_matches_and_priority() {
     let mut e = E::with(cfg, TEXT);
     e.type_text("model context pr");
     assert_eq!(&e.strip()[1..], ["PR", "probs", "Protocol"]);
+    e.p.personal
+        .apply(&crate::predict::personal::VocabOp::Suppress {
+            word: "probs".into(),
+        })
+        .unwrap();
+    e.new_field();
+    e.type_text("model context pr");
+    assert_eq!(&e.strip()[1..], ["PR", "prolly", "Protocol"]);
     // Switch the pack order while the reading is still open. Even then
     // literal PR comes first, with Protocol ahead of longer Dev terms.
     let cfg = Config::parse(
