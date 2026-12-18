@@ -417,6 +417,22 @@ fn an_edit_retires_the_offer_even_if_sleep_delayed_its_timer() {
 }
 
 #[test]
+fn dragging_space_checks_the_link_deadline_at_the_cursor_step() {
+    for (time, fresh) in [(120_000, true), (120_001, false)] {
+        let mut h = H::new();
+        let id = chip(&h.copy("https://x.com/demo/status/42", 1)).unwrap().id;
+        let (x, y) = super::centre(&h.s, "space");
+        h.s.pointer_down(0, x, y, h.s.bounds_generation(), time - 250);
+        let fx = h.s.pointer_up(0, x - 50.0, y, time);
+        assert!(
+            fx.iter()
+                .any(|e| matches!(e, Effect::Key { key, .. } if key == "left"))
+        );
+        assert_eq!(chip(&fx).map(|offer| offer.id), fresh.then_some(id));
+    }
+}
+
+#[test]
 fn surrounding_whitespace_does_not_replace_a_preview_with_clean_link() {
     let mut h = H::new();
     let url = "https://sharing.sh/sv,es/x/jack/20";

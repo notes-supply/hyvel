@@ -532,37 +532,57 @@ final class Strips {
         if (panelMode) return;
         boolean conversions = ConversionPanel.hasChoices(candidates);
         int available = slotScroll.getWidth() - slotScroll.getPaddingLeft() - slotScroll.getPaddingRight();
-        float[] want = new float[slots.getChildCount()];
-        float shared = 0, minScale = 0;
+        int[] widths = new int[slots.getChildCount()];
+        int[] minimum = new int[3];
         int tapWidth = dp(conversions ? 48 : 56);
         int words = 0, dividers = 0;
-        for (int i = 0; i < want.length; i++) {
+        for (int i = 0; i < slots.getChildCount(); i++) {
             View child = slots.getChildAt(i);
             if (!(child instanceof FrameLayout)) {
                 if (words < 3) dividers += child.getLayoutParams().width;
                 continue;
             }
             Word word = (Word) ((FrameLayout) child).getChildAt(0);
-            want[i] = Math.max(word.natural(), tapWidth);
-            if (words++ < 3) {
-                shared += want[i];
-                if (!conversions) minScale = Math.max(minScale, Math.max(word.smallest(), tapWidth) / want[i]);
+            widths[words] = Math.max((int) Math.ceil(word.natural()), tapWidth);
+            if (!conversions && words < 3) {
+                minimum[words] = Math.max((int) Math.ceil(word.smallest()), tapWidth);
             }
+            words++;
         }
-        // A long word can squeeze a short neighbour below its tap target.
-        // Scroll at natural widths if even one label would have to be cut.
-        float k = !conversions && shared > 0 ? (available - dividers) / shared : 1f;
-        if (k < minScale) k = 1f;
+        if (!conversions) fitSuggestions(available - dividers, widths, minimum, Math.min(3, words));
         words = 0;
-        for (int i = 0; i < want.length; i++) {
+        for (int i = 0; i < slots.getChildCount(); i++) {
             View child = slots.getChildAt(i);
             if (!(child instanceof FrameLayout)) continue;
-            int width = conversions ? (int) Math.ceil(want[i]) : Math.round(words++ < 3 ? want[i] * k : want[i]);
+            int width = widths[words++];
             ViewGroup.LayoutParams lp = child.getLayoutParams();
             if (lp.width != width) {
                 lp.width = width;
                 child.setLayoutParams(lp);
             }
+        }
+    }
+
+    // Scroll at natural widths if the words can't all fit. Otherwise shrink
+    // only the space above each minimum, or expand in proportion to width.
+    static void fitSuggestions(int room, int[] widths, int[] minimum, int count) {
+        int natural = 0, required = 0;
+        for (int i = 0; i < count; i++) {
+            natural += widths[i];
+            required += minimum[i];
+        }
+        if (room < required) return;
+        boolean shrink = room < natural;
+        int total = shrink ? natural - required : natural;
+        if (shrink) room -= required;
+        for (int i = 0; i < count; i++) {
+            int base = shrink ? minimum[i] : 0;
+            int weight = widths[i] - base;
+            if (weight == 0) continue;
+            int share = Math.round(room * ((float) weight / total));
+            widths[i] = base + share;
+            room -= share;
+            total -= weight;
         }
     }
 

@@ -1222,7 +1222,7 @@ impl Session {
         };
         for _ in 0..(target - done).unsigned_abs() {
             self.ds_cause(p.id, &Action::Key(key), Via::Scrub);
-            self.perform(&Action::Key(key), 0, fx);
+            self.perform(&Action::Key(key), now_ms as u64, fx);
             self.dataset.end_cause();
         }
     }
