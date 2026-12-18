@@ -93,7 +93,9 @@ fn resolve(text: &str, shared: bool, edit_existing: bool) -> Option<(String, Opt
         if line != one
             && !one.contains(['#', '?'])
             && selected_file(line)
-            && Preview::parse(line).as_ref().is_some_and(file)
+            && Preview::parse(line)
+                .as_ref()
+                .is_some_and(|p| file(p) || matches!(hub_route(p), Some("raw" | "resolve")))
         {
             line
         } else {
@@ -361,15 +363,22 @@ pub fn share(
 }
 
 fn file(p: &Preview) -> bool {
-    match p.post {
-        Post::GitHub(GitHub::File, _) => true,
-        Post::HuggingFace(kind, _) if kind.repository() => p
-            .original
-            .strip_prefix("https://huggingface.co/")
-            .and_then(|s| s.strip_prefix(kind.prefix()))
-            .is_some_and(|s| s.split('/').nth(2) == Some("blob")),
-        _ => false,
+    matches!(p.post, Post::GitHub(GitHub::File, _)) || hub_route(p) == Some("blob")
+}
+
+// Raw files and downloads can have spaces too. Only blob pages show the line editor.
+fn hub_route(p: &Preview) -> Option<&str> {
+    let Post::HuggingFace(kind, _) = p.post else {
+        return None;
+    };
+    if !kind.repository() {
+        return None;
     }
+    p.original
+        .strip_prefix("https://huggingface.co/")?
+        .strip_prefix(kind.prefix())?
+        .split('/')
+        .nth(2)
 }
 
 #[test]
@@ -425,6 +434,23 @@ fn preview_controls_follow_content_and_preserve_the_selection() {
         ("1#x", ""),
     ] {
         assert!(share(url, None, Some([first.into(), last.into()])).is_none());
+    }
+}
+
+#[test]
+fn selected_hub_files_keep_spaces_in_both_clipboard_and_share() {
+    for (path, query) in [
+        ("o/r/raw/main/model config.json", ""),
+        ("datasets/o/r/resolve/v3/val split.json", "?download=true"),
+        ("spaces/o/r/blob/main/demo app.py", ""),
+    ] {
+        let url = format!("https://huggingface.co/{path}{query}#L5");
+        let expected = url.replace(' ', "%20");
+        let clip = preview_url(&url).unwrap();
+        let sheet = share(&url, None, None).unwrap();
+        assert_eq!(sheet.clean, expected);
+        assert_eq!(sheet.embed, Some(clip));
+        assert_eq!(sheet.lines.is_some(), path.contains("/blob/"));
     }
 }
 
