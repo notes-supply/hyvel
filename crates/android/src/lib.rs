@@ -948,8 +948,16 @@ impl Query {
                     hyvel_core::links::address(&text).map_or_else(|| json!({}), |link| json!(link))
                 }
             }
-            PreviewLanguages => json!({"languages": hyvel_core::links::preview_languages()}),
-            Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
+            PreviewLanguages => json!({
+                "languages": hyvel_core::links::preview_languages(),
+                "max_languages": hyvel_core::links::MAX_LANGUAGES,
+            }),
+            Settings { settings } => {
+                let mut reply = ok_json("settings", parsed(&settings).map(|c| c.to_json()));
+                // Empty pack_order means catalogue order. Don't materialize it in saved settings.
+                reply["pack_count"] = json!(hyvel_core::packs::PACKS.len());
+                reply
+            }
             TypingLanguages => json!({"languages": hyvel_core::typing::profiles::PROFILES}),
             TypingModes { settings } => ok_json(
                 "modes",
@@ -1893,6 +1901,29 @@ mod tests {
     }
 
     #[test]
+    fn preview_picker_and_shared_links_follow_the_bundled_parser() {
+        let options: Value = serde_json::from_str(&query(r#"{"op":"preview_languages"}"#)).unwrap();
+        let languages = options["languages"].as_array().unwrap();
+        let limit = usize::try_from(options["max_languages"].as_u64().unwrap()).unwrap();
+        assert!(limit > 0 && languages.len() > limit);
+        let selected: Vec<_> = languages.iter().take(limit).map(|p| &p[0]).collect();
+        let ask =
+            |request: Value| serde_json::from_str::<Value>(&query(&request.to_string())).unwrap();
+        let blog = ask(
+            json!({"op":"clean_link","text":"https://hf.co/blog/smolagents",
+            "shared":true,"languages":selected}),
+        );
+        assert_eq!(blog["languages"], json!(selected));
+        let code = ask(
+            json!({"op":"clean_link","text":"https://sharing.sh/sv/gh/o/r/b/main/a.rs?L5-L7",
+            "shared":true}),
+        );
+        assert_eq!(code["embed"], "https://sharing.sh/gh/o/r/b/main/a.rs?L5-L7");
+        assert_eq!(code["lines"], json!(["5", "7"]));
+        assert!(code["languages"].is_null());
+    }
+
+    #[test]
     fn share_dialog_keeps_the_direct_link_and_only_edits_the_preview() {
         let ask = |text, options: Value| {
             let mut request = json!({"op":"clean_link","text":text,"shared":true});
@@ -2229,6 +2260,19 @@ mod tests {
         assert!(c.iter().all(|t| t != "Hyvelboard "), "{c:?}");
         vocab_apply(&VocabOp::Clear).unwrap();
         SESSIONS.remove(h);
+    }
+
+    #[test]
+    fn settings_count_installed_packs_independently_of_saved_priorities() {
+        for settings in [
+            json!({}),
+            json!({"word_packs":["chat"]}),
+            json!({"pack_order":["db","chat"],"word_packs":["chat"]}),
+        ] {
+            let request = json!({"op":"settings","settings":settings.to_string()});
+            let response: Value = serde_json::from_str(&query(&request.to_string())).unwrap();
+            assert_eq!(response["pack_count"], hyvel_core::packs::PACKS.len());
+        }
     }
 
     #[test]

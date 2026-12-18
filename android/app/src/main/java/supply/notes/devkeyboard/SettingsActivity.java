@@ -44,7 +44,7 @@ import org.json.JSONObject;
  */
 public final class SettingsActivity extends Activity {
     private static final int REQ_SPEECH_FILE = 10;
-    static final int REQ_MIC = 3, REQ_DATASET_EXPORT = 4, REQ_DATASET_HEX_EXPORT = 5;
+    static final int REQ_UPDATES = 6, REQ_MIC = 3, REQ_DATASET_EXPORT = 4, REQ_DATASET_HEX_EXPORT = 5;
     static final String DISCLOSURE =
             "Cloud voice input sends your recorded audio to the provider at the endpoint you configure, "
             + "after you stop recording. Surrounding typed text is never sent. API usage may be billed by the "
@@ -73,6 +73,15 @@ public final class SettingsActivity extends Activity {
     private TextView sample;
     private android.window.OnBackInvokedCallback back;
     private TextView status;
+    private Updates updates;
+    private UpdateCard updateCard;
+    private boolean resumed, packsFromHome;
+    private final Runnable updateListener = () -> {
+        if (updateCard != null) {
+            if (updates.step == null) updates.seen();
+            updateCard.render();
+        }
+    };
     private android.app.Dialog languagePicker;
     private record LanguageDraft(List<String> initial, java.util.Set<String> selected) {}
     private LanguageDraft languageDraft;
@@ -88,6 +97,8 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        updates = Updates.get(this);
+        packsFromHome = saved != null && saved.getBoolean("packsFromHome");
         if (getActionBar() != null) getActionBar().hide();
         getWindow().setDecorFitsSystemWindows(false);
         if (saved != null) layer = saved.getString("layer", "base");
@@ -128,6 +139,7 @@ public final class SettingsActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putString("section", page.name());
         out.putString("layer", layer);
+        out.putBoolean("packsFromHome", packsFromHome);
         out.putInt("scroll", scroll.getScrollY());
         // A fold can recreate the activity mid-selection. Keep only the codes,
         // never the search text or a reference to the old activity.
@@ -141,7 +153,8 @@ public final class SettingsActivity extends Activity {
         return switch (page) {
             case HOME -> null;
             case EDIT -> Page.THEME;
-            case LANGUAGES, PACKS -> Page.TYPING;
+            case LANGUAGES -> Page.TYPING;
+            case PACKS -> packsFromHome ? (wide ? null : Page.HOME) : Page.TYPING;
             case KEYS, THEME -> Page.LAYOUT;
             default -> wide ? null : Page.HOME;
         };
@@ -172,6 +185,13 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        UpdateJob.restore(this);
+        updates.observe(updateListener);
+        if (updateCard != null) {
+            updates.seen();
+            updateCard.refresh();
+        }
         InputMethodManager imm = getSystemService(InputMethodManager.class);
         boolean available = imm != null && imm.getEnabledInputMethodList().stream()
                 .anyMatch(i -> i.getPackageName().equals(getPackageName()));
@@ -185,9 +205,11 @@ public final class SettingsActivity extends Activity {
 
     @Override
     protected void onPause() {
+        resumed = false;
+        updates.detach(updateListener);
         // A text field being edited stores what it shows (its focus-loss path).
         View focused = getCurrentFocus();
-        if (focused != null) focused.clearFocus();
+        if (focused instanceof EditText) focused.clearFocus();
         super.onPause();
     }
 
@@ -204,6 +226,7 @@ public final class SettingsActivity extends Activity {
         if (s == null) return Page.HOME;
         if (s.startsWith("voice") || s.equals("cleanup-prompt")) return Page.VOICE;
         return switch (s) {
+            case "about" -> Page.ABOUT;
             case "typing" -> Page.TYPING;
             case "languages" -> Page.LANGUAGES;
             case "dataset" -> Page.LOG;
@@ -266,6 +289,7 @@ public final class SettingsActivity extends Activity {
         index.setVisibility(wide && page != Page.EDIT && page != Page.KEYS || page == Page.HOME ? View.VISIBLE : View.GONE);
         if (index.getVisibility() == View.VISIBLE && menu.getChildCount() == 0) overview();
         if (wide) highlight(page, true);
+        updateCard = null;
         content.removeAllViews();
         detail.setVisibility(page == Page.HOME ? View.GONE : View.VISIBLE);
         if (page == Page.HOME) return;
@@ -338,7 +362,8 @@ public final class SettingsActivity extends Activity {
         }
         menu.addView(Ui.section(this, theme, "Keyboard"));
         LinearLayout c = card(menu);
-        link(c, Page.TYPING, "globe", languageSummary() + " · Vocabulary packs");
+        link(c, Page.TYPING, "globe", languageSummary());
+        link(c, Page.PACKS, "book", "Texting (omw, tbh), AI and code");
         link(c, Page.LAYOUT, "grid", "Size, split and theme");
         link(c, Page.FEEL, "clock", "Sound, vibration and backspace");
         link(c, Page.VOICE, "mic", settings.bool("voice.enabled")
@@ -350,17 +375,20 @@ public final class SettingsActivity extends Activity {
                 null, v -> startActivity(new Intent(this, VocabActivity.class))));
         link(c, Page.CLIPS, "clipboard", settings.bool("clipboard_history") ? "History on" : "History off");
         link(c, Page.LOG, "record", DatasetRecorder.get(this).enabled() ? "Recording enabled" : "Recording off");
-        link(menu, Page.ABOUT, "info", "Licences and diagnostics");
+        link(menu, Page.ABOUT, "info", updates.build() + " · Updates");
     }
 
     private void link(LinearLayout card, Page to, String icon, String summary) {
-        View row = Ui.navRow(this, theme, icon, to.title, summary, null, v -> show(to, 0));
+        View row = Ui.navRow(this, theme, icon, to.title, summary, null, v -> {
+            if (to == Page.PACKS) packsFromHome = menu.findViewWithTag(Page.PACKS) == v;
+            show(to, 0);
+        });
         row.setTag(to);
         card.addView(row);
     }
 
     private void highlight(Page section, boolean selected) {
-        View row = menu.findViewWithTag(section == Page.THEME ? Page.LAYOUT : (section == Page.PACKS || section == Page.LANGUAGES) ? Page.TYPING : section);
+        View row = menu.findViewWithTag(section == Page.THEME ? Page.LAYOUT : section == Page.LANGUAGES ? Page.TYPING : section);
         if (row == null) return;
         row.setSelected(selected);
         row.setBackground(selected ? Ui.rounded(theme.cardStroke, 0, Ui.dp(this, 12), 0) : null);
@@ -681,8 +709,7 @@ public final class SettingsActivity extends Activity {
             toggle(c, "autocorrect", "Auto-correct", "Press Backspace to undo a correction");
             toggle(c, "swipe", "Swipe typing", "Slide across the letters to type a word");
         }
-        int count = settings.packs().size();
-        link(c, Page.PACKS, "book", count == 0 ? "Texting, AI, developer tools and more" : count + " enabled");
+        link(c, Page.PACKS, "book", settings.packSummary());
         content.addView(Ui.section(this, theme, "Learning on this phone"));
         c = card(content);
         toggle(c, "learn_touch", "Learn from my typing", "Adapt to where you tap each key");
@@ -1355,8 +1382,18 @@ public final class SettingsActivity extends Activity {
     }
 
     private void about(LinearLayout c) {
+        updateCard = new UpdateCard(this, theme, c);
+        if (resumed) updates.seen();
+        content.addView(Ui.section(this, theme, "Troubleshooting"));
+        c = card(content);
+        c.addView(Ui.navRow(this, theme, "list", "View diagnostics",
+                "Build details, keyboard timings and recent events", null, v -> diagnostics()));
+        c.addView(Ui.navRow(this, theme, "backup", "Share a diagnostic report",
+                "No typed text, audio or API keys", null, v -> Diagnostics.share(this)));
+        content.addView(Ui.section(this, theme, "Credits"));
+        c = card(content);
         c.addView(Ui.navRow(this, theme, "info", "About Hyvel", "Data sources and licences", null, v ->
-                dialog("About", "Hyvel, development alpha, MIT licence. Offline typing and dictation. Cloud voice is optional.\n\n"
+                dialog("About", "Hyvel " + updates.build() + ", MIT licence. Offline typing and dictation. Cloud voice is optional.\n\n"
                         + "Typing, corrections and swipe typing: a port of Hex's typing core (github.com/anomalyco/hex, "
                         + "MIT licence). English typing model: Hex's, from Google Books Ngram (CC BY 3.0), SCOWL and the "
                         + "Leipzig Corpora Collection (CC BY 4.0). Swedish typing model: Språkbanken Text word statistics "
@@ -1366,8 +1403,26 @@ public final class SettingsActivity extends Activity {
                         + "Kanagawa and Everforest palettes (MIT). "
                         + "Icons are original line art made for Hyvel.", false)
                         .setNeutralButton("Third-party notices", (d, w) -> notices()).show()));
-        c.addView(Ui.navRow(this, theme, "info", "Share a diagnostic report",
-                "Timings and events; no typed text, audio or keys", null, v -> Diagnostics.share(this)));
+    }
+
+    boolean showing(UpdateCard card) {
+        return updateCard == card && resumed && !isFinishing() && !isDestroyed();
+    }
+
+    private void diagnostics() {
+        String summary = Diagnostics.summary(this) + "\n\nVocabulary packs · " + settings.packSummary();
+        dialog("Diagnostics", summary, false)
+                .setNeutralButton("Copy details", (d, w) -> {
+                    var clip = android.content.ClipData.newPlainText("Hyvel diagnostics", summary);
+                    var extras = new android.os.PersistableBundle();
+                    extras.putBoolean(KeyboardService.OWN_COPY, true);
+                    extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                    clip.getDescription().setExtras(extras);
+                    try {
+                        getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
+                        status("Diagnostic details copied");
+                    } catch (SecurityException e) { status("Couldn’t copy details"); }
+                }).show();
     }
 
     /** The notices shipped in the APK (assets/licenses/NOTICES.txt, generated by tools/licenses/gen.py). */
@@ -1425,5 +1480,11 @@ public final class SettingsActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_MIC) rebuild();
+        if (requestCode == REQ_UPDATES) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            getPreferences(0).edit().putBoolean("notificationsDeclined", !granted).apply();
+            if (granted) UpdateCard.enable(this);
+            if (updateCard != null) updateCard.refresh();
+        }
     }
 }

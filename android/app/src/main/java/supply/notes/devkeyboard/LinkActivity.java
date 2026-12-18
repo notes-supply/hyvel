@@ -322,12 +322,16 @@ public final class LinkActivity extends Activity {
 
     private static String names(List<String> codes) {
         if (codes.isEmpty()) return "Original language";
-        return name(codes.get(0)) + (codes.size() == 1 ? "" : ", " + name(codes.get(1)));
+        List<String> names = new ArrayList<>();
+        for (String code : codes) names.add(name(code));
+        return String.join(", ", names);
     }
 
     private void translate(List<String> chosen) {
-        JSONArray list = NativeCore.ask("preview_languages").optJSONArray("languages");
-        if (list == null) return;
+        JSONObject options = NativeCore.ask("preview_languages");
+        JSONArray list = options.optJSONArray("languages");
+        int limit = options.optInt("max_languages", 0);
+        if (list == null || limit < 1) return;
         draft = () -> chosen.toArray(new String[0]);
         Map<String, String> labels = new HashMap<>();
         for (int i = 0; i < list.length(); i++) {
@@ -352,7 +356,7 @@ public final class LinkActivity extends Activity {
         ListView choices = new ListView(builder.getContext());
         choices.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
         choices.setBackgroundColor(theme.page);
-        TextView note = Ui.body(this, theme, "Choose up to two languages in order. When a chat requests a translation, "
+        TextView note = Ui.body(this, theme, "Choose up to " + limit + " languages in order. When a chat requests a translation, "
                 + "sharing.sh sends public preview text to Google Translate.");
         note.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
         choices.addHeaderView(note, null, false);
@@ -361,7 +365,7 @@ public final class LinkActivity extends Activity {
         choices.setOnItemClickListener((parent, view, position, id) -> {
             String code = codes.get(position - 1);
             if (!choices.isItemChecked(position)) chosen.remove(code);
-            else if (chosen.size() < 2) chosen.add(code);
+            else if (chosen.size() < limit) chosen.add(code);
             else {
                 choices.setItemChecked(position, false);
                 Toast.makeText(this, "Deselect a language first", Toast.LENGTH_SHORT).show();

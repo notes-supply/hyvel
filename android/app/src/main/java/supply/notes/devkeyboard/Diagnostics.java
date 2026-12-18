@@ -80,7 +80,12 @@ final class Diagnostics {
             JSONObject report = new JSONObject(report(context));
             JSONObject current = report.getJSONObject("current_process"), app = current.getJSONObject("app");
             StringBuilder text = new StringBuilder("Hyvel ").append(app.optString("version"))
-                    .append(app.optBoolean("debuggable") ? " · debug build" : " · optimized release build");
+                    .append(" · Build ").append(app.optLong("version_code"))
+                    .append(app.optBoolean("debuggable") ? " · debug" : " · release")
+                    .append("\n").append(app.optString("package"))
+                    .append("\nAndroid ").append(Build.VERSION.RELEASE).append(" · API ").append(Build.VERSION.SDK_INT)
+                    .append("\n").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                    .append(" · ").append(android.os.Process.is64Bit() ? "64-bit" : "32-bit");
             JSONObject source = current;
             JSONObject prior = report.optJSONObject("last_checkpoint");
             if (current.getJSONArray("events").length() == 0 && prior != null) {

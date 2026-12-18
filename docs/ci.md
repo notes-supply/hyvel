@@ -89,11 +89,50 @@ jq -e --arg apk "$apk" --arg digest "$(cut -d' ' -f1 SHA256SUMS)" \
    versionCode: $build, versionName: $version}' ci-manifest.json > manifest.json
 ```
 
+From the repository root, sign the notice offline with the same RSA
+key that signed the APK. Supply file paths only. The optional fifth
+argument names a separate key password file if the passwords differ.
+
+```bash
+mise run release:notice "$release_dir/$apk" "$keystore" "$alias" "$store_password_file" >> "$release_dir/notes.md"
+```
+
+Keep the generated HTML comment in the GitHub release body, exactly
+once, including when you edit the notes later. The tool checks the APK
+signature, package, filename and signing certificate. It signs the UTF-8
+string `Hyvel Android release v1\nsupply.notes.devkeyboard.dev\n<filename> <bytes> sha256:<lowercase hex>\n`
+with SHA256withRSA. The app verifies the notice using the certificate
+on the installed app before offering a newer build. The prose is outside
+the signature. An intermediary can still withhold a release. The app
+checks the downloaded APK separately before handing it to Android.
+
 If using the workflow draft, remove `app-release-unsigned.apk` and the
 unsigned `manifest.json`, then replace the unsigned title and notes.
 Otherwise create a draft prerelease for the verified tag. Upload only
 the signed APK, `SHA256SUMS` and the new `manifest.json`. Check the draft
 asset names and digests against the local files before publishing.
+
+The Android updater reads the 30 most recent public releases, including
+prereleases. Keep the tag, APK name and actual package version in sync.
+Hyvel looks for the highest build code and requires a complete upload at
+the matching repository URL with a size and SHA-256 digest. If that entry
+is incomplete or ambiguous, the check fails. Verify the public feed and
+download after publication. Check that the release body still contains
+the exact notice and that a previous updater build offers this version.
+
+## Keeping sharing.sh current
+
+`mise run sharing:check` compares the pinned public commit with upstream
+`main`. Release verification also runs this check on the tagged source.
+A change to the parser, languages or preview rules prompts a maintainer
+to review the diff. A partial comparison or network failure also warns.
+This advisory step never updates or executes upstream code.
+
+Review the new revision, pin its full commit in `crates/core/Cargo.toml`
+and update the root, performance and dictionary generator lockfiles
+together. Run the link, clipboard and release checks before publishing.
+The keyboard receives the new library inside the signed APK. It never
+fetches preview rules or sends copied URLs to check for support.
 
 No automatic installation, app-store deployment, GitHub Pages site or
 credential upload is part of CI.

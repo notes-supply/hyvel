@@ -49,9 +49,11 @@ and storage.
   to another device.
 - In **Typing → Manage Android dictionary**, save `on my way` with the
   shortcut `omw`. Type `omw` and press Space. Backspace restores `omw`.
-- In **Typing → Vocabulary packs**, turn on **AGI Starter Pack**. Type
-  `t3c` and tap **T3 Code** or type `grokb` and pick **Grok Build**.
-  Try **My Thumbs Are on Strike** for `tbf`, `tbh` and `wth`.
+- Open **Vocabulary packs** on the home screen and turn on **My Thumbs
+  Are on Strike** for `omw`, `tbf`, `tbh` and `wth`. The pack suggests the
+  short spelling. Any Android shortcut you set above still takes priority.
+  With **AGI Starter Pack**, type `t3c` and tap **T3 Code** or type `grokb`
+  and pick **Grok Build**.
   Move a pack up to see its suggestions first.
 
 ## What leaves your phone?
@@ -78,6 +80,10 @@ transcript and available details about the app's package name, the
 field type and whether you're writing prose or code. Hyvel leaves out
 surrounding text.
 
+Update checks contact GitHub for the public release list. They send no
+typing, clipboard contents or diagnostic report. **Notify about updates**
+is off by default. Hyvel downloads an APK only when you tap **Download**.
+
 Clipboard history and the [typing log](docs/personal-dataset.md) are off
 by default. A log export can reconstruct what you typed. Keep it private.
 [Report security issues privately](SECURITY.md).
@@ -90,6 +96,22 @@ settings. Return to Hyvel and tap **Choose keyboard**.
 
 Hyvel doesn't require a restart. After a reboot, Hyvel becomes available
 once you unlock the phone for the first time.
+
+Open **About** to see your version and build number. For help with a
+problem, **View diagnostics → Copy details** copies the build, Android
+version, keyboard timings and pack count. You can read it before sharing.
+
+Tap **Check for updates** or turn on **Notify about updates** for a quiet
+alert when a new build is available. Android schedules a check about once
+a day when connected. The feed includes alpha builds. Before offering a
+download, Hyvel verifies the release notice with the signing key of your
+installed app. Tap the alert to see the version, size and a link to the
+release notes in **About**.
+
+Tap **Download** to save the APK. Hyvel checks the release digest,
+package, build and signing certificate. If Android asks, allow updates
+from Hyvel, then return to **About**. Tap **Install update** and confirm
+in Android. You can still check manually if notifications are blocked.
 
 Public alpha builds update one another. Android cannot install them over
 a private or self-built copy signed with another key. Uninstalling clears

@@ -122,7 +122,9 @@ and some names and uncommon characters are missing.
 
 ## Add vocabulary
 
-Open **Typing → Vocabulary packs** to preview a pack or switch it on.
+Open **Vocabulary packs** from the home screen or **Typing** to preview
+a pack or switch it on. **My Thumbs Are on Strike** first shipped in
+build 115. **About** shows the installed build from build 116 onward.
 All six are optional and work offline. Use the up and down arrows to
 choose which pack gets the first suggestion when several match. Moving
 a pack also moves its preferred spelling ahead of lower packs. For

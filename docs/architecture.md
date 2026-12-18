@@ -126,6 +126,7 @@ can keep its two groups of actions near the edges.
 | Subsystem | Threads | Cancellation | Failure behaviour |
 |---|---|---|---|
 | Hold/repeat/popup timers | main `Handler` | token cancel; all cancelled by `cancel_all` | stale tokens ignored by the session |
+| Android updates | The About page and the opt-in Android job share one serial worker in `Updates`. | An active request owns its completion. Only a resumed About page that requested installation can open the system installer. | A failed check keeps the last offer. A damaged download is discarded. The keyboard never starts update requests. |
 | Settings reload | main thread at `onStartInputView` | n/a | unreadable or rejected settings → the defaults |
 | Suggestions | one worker, latest request only; the typing models are an immutable snapshot published by the load worker | request ticket + composing text check; a fix reaching the word before also needs the text before the cursor to end with both words, and is applied as one guarded replacement | no suggestions / no auto-correct until the result arrives or while the models are not loaded; typing never waits |
 | Swipe decoding | its own worker (`hyvel-swipe`), latest request only; reads the published typing models, nothing built ahead | request ticket + field, cursor and composing text at release; cancellation drops the swipe | a late or empty result types nothing (`stale_swipes`); typing never waits ([swipe typing](swipe-typing.md)) |

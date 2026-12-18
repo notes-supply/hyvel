@@ -165,6 +165,16 @@ run = ["scripts/lint-rust.sh", "python tools/licenses/gen.py --check"]
 [tasks.apk]
 depends = ["release"]
 
+[tasks."sharing:check"]
+description = "Check upstream sharing.sh changes without updating the pinned parser"
+tools.gh = "2.102.0"
+run = "python tools/ci/sharing_check.py"
+
+[tasks."release:notice"]
+description = "Sign the About update notice for an already signed release APK offline"
+tools.java = "temurin-21.0.12+8.0.LTS"
+run = "java tools/ci/SignUpdate.java"
+
 [tasks."release:verify"]
 description = "Verify an existing CI run and tag for artifact promotion"
 tools.gh = "2.102.0"
