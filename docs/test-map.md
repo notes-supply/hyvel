@@ -92,23 +92,76 @@ phone.
 | Copies and dictations share one timeline, including ties, restored history and clearing copies | `dictation_flow::recent_interleaves_copies_and_dictations_before_restored_history` |
 | Emoji search in both languages, tones, recents; private picks never remembered | `emoji::*`; JVM `EmojiHistoryTest` |
 
-For Android updates, test with two builds signed by the same test key.
-Check the installed version and copy diagnostics. Expect no request on
-first launch. Deny alerts, allow them, run the scheduled check twice and
-expect one notice for a newer build. Reopen after force-stop, then turn
-off alerts and check that the job is gone. When Android blocks alerts,
-run the job and confirm it makes no request. Allow alerts in Android
-without reopening Hyvel and check that the next job works. Withdraw a
-newer build and confirm its notification goes away.
-
-Use `mise run release:notice` with the test key and the signed APK.
-Try a missing or duplicated notice and change the advertised digest.
-None should offer a new download. Hold **Cancel download** until the
-download completes. Lifting must leave you on About. Cancel normally, retry,
-resize the display and return to the saved download. Reject a bad digest
-and a differently signed APK. Confirm only a tap on **Install update**
-opens Android’s installer. Cancel once before upgrading and verify the
-new build number and retained settings. Keep test releases private.
-
 Regenerate the cross-language fixtures after a deliberate format change with
 `mise run protocol:update`.
+
+## Testing Android updates privately
+
+The shipping app reads public GitHub releases. To test without publishing,
+build the updater twice with the same [development key](getting-started.md#apk-signing)
+and `mise run release`. Use a disposable checkout for the older build.
+Lower its `versionCode` in `android/app/build.gradle` and change only this
+build’s [AppUpdate.java](../android/app/src/main/java/supply/notes/devkeyboard/AppUpdate.java)
+to use `http://127.0.0.1:19091/feed.json` for `FEED` and
+`http://127.0.0.1:19091/releases/` for `REPO`. Keep the trailing slash.
+Export `ANDROID_SERIAL` for a clean emulator and install the older APK.
+
+In Bash, set `version` and `build` to the newer APK’s version name and code.
+Name that APK `hyvel-<version>-<build>.apk` and set `apk` to its path.
+Use the test key with [`mise run release:notice`](ci.md#release-promotion)
+and save its output to the file named by `notice`. Keep both builds
+private. The server below exposes only the feed and APK on loopback.
+
+```bash
+set -eu
+root=$(mktemp -d)
+name="hyvel-${version}-${build}.apk"
+path="releases/download/v$version/$name"
+mkdir -p "$root/$(dirname "$path")"
+cp "$apk" "$root/$path"
+jq -n --arg name "$name" --arg tag "v$version" --rawfile body "$notice" \
+  --arg url "http://127.0.0.1:19091/$path" --argjson size "$(wc -c < "$apk")" \
+  --arg hash "$(sha256sum "$apk" | cut -d' ' -f1)" \
+  '[{draft:false, tag_name:$tag, body:$body, assets:[{name:$name, state:"uploaded",
+    browser_download_url:$url, size:$size, digest:("sha256:"+$hash)}]}]' > "$root/feed.json"
+adb reverse --no-rebind tcp:19091 tcp:19091
+echo "Test feed in $root/feed.json"
+python3 -m http.server 19091 --bind 127.0.0.1 --directory "$root"
+```
+
+### Check alerts, downloads and installation
+
+Keep the emulator online and watch the server log for requests. On first
+launch, check the installed version and copy diagnostics. Expect no request.
+On Android 13 or later, deny notification permission, then grant it.
+Enable alerts and leave About so Hyvel won’t mark the update as seen.
+From another terminal targeting the same emulator, run the scheduled check
+twice, waiting for each to finish. Expect one notification.
+In this command, 115 is `UpdateJob.ID`.
+
+```bash
+adb shell cmd jobscheduler run -f supply.notes.devkeyboard.dev 115
+```
+
+To withdraw the update, replace the feed with one describing the installed
+build. Run the job again and confirm the notification disappears. An empty
+feed counts as a failed check. Block alerts in Android and confirm the job
+makes no request. Allow alerts without reopening Hyvel and check that the
+next job makes a request. Force-stop Hyvel, reopen it and check that the
+job returns. Turn off alerts in Hyvel and confirm Android drops the job.
+
+With the offer gone, test the newer feed with a missing notice, a
+duplicate notice and a changed digest, one at a time. Each manual check
+should fail. Restore the original feed and check again. Replace just the
+served APK with corrupt or differently signed bytes. Expect a failed
+download. Restore the original APK before continuing.
+
+Cancel a download, then retry. Hold **Cancel download** until verification
+finishes. Lifting must leave you on About. Resize the display and confirm
+the download is still ready. If **Allow updates from Hyvel** appears,
+grant that permission and return to About. Only **Install update** should
+open Android’s installer. Cancel once in the installer, then upgrade and
+verify the new build number and retained settings.
+
+Stop the server with Ctrl+C, remove the mapping with
+`adb reverse --remove tcp:19091` and delete the temporary directory.
