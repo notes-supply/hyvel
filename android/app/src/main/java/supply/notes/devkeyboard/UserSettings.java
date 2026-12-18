@@ -13,6 +13,7 @@ final class UserSettings {
     private final ConfigStore store;
     private JSONObject values;
     private long version;
+    private int packCount;
 
     UserSettings(ConfigStore store) {
         this.store = store;
@@ -28,9 +29,10 @@ final class UserSettings {
     }
 
     /** Every default filled in, or null when the model rejects them. */
-    private static JSONObject canonical(String json) {
+    private JSONObject canonical(String json) {
         try {
             JSONObject r = NativeCore.ask("settings", "settings", json);
+            packCount = r.optInt("pack_count");
             return r.getBoolean("ok") ? new JSONObject(r.getString("settings")) : null;
         } catch (JSONException e) {
             return null;
@@ -63,6 +65,10 @@ final class UserSettings {
 
     java.util.List<String> languages() {
         return TypingLanguage.codes(values.optJSONArray("languages"));
+    }
+
+    String packSummary() {
+        return packs().size() + " of " + packCount + " enabled";
     }
 
     java.util.List<String> packOrder() {

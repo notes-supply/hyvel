@@ -84,10 +84,23 @@ phone.
 | Personal words survive the startup load, imports and stale previews; each rule removable and kept across a restart; the word list | JNI `personal_words_survive_a_late_startup_load_an_import_and_a_stale_preview`; `personal::tests::*`, `browse::tests::*`; JVM `VocabFilesTest` |
 | Language evidence published with the typing models; models installed verified | JNI `bilingual_evidence_is_published_with_the_typing_models`; JVM `EngineDataTest` |
 | Password and incognito guards; a replaced session adopts the editor | JVM `EditorPolicyTest`, `EditorObservationTest` |
+| Complete suggestions stay readable beside the clipboard chip. | JVM `KeyboardDrawTest.shortSuggestionsKeepTheirTapWidthWhileLongerNeighboursShrink`. On a narrow display type `tremendo`, scroll and pick `tremendously`. |
+| Vocabulary pack count is independent of the saved order. | JNI `settings_count_installed_packs_independently_of_saved_priorities` and `pack_preview_follows_the_saved_order_including_disabled_packs` |
+| Android updates reject conflicting releases and incomplete or changed downloads. Cancellation and publication are exclusive. | JVM `AppUpdateTest` and the device checks below |
 | Settings round trip, the old file carried over once, the toolbar's tools | `config::tests::*`, `toolbar::tests::every_tool_is_an_action_and_shows_its_state`; JVM `ConfigStoreTest` |
 | Paste is the editor's own except in a terminal; history keeps nothing sensitive, Hyvel's own or from a private or password field; pins outlive clear, expiry and a restart, and go with history; the two-minute chip and its repeatable link action, never in password fields; which password manager a password field offers | `clipboard::*`; JVM `PasswordManagerTest` |
 | Copies and dictations share one timeline, including ties, restored history and clearing copies | `dictation_flow::recent_interleaves_copies_and_dictations_before_restored_history` |
 | Emoji search in both languages, tones, recents; private picks never remembered | `emoji::*`; JVM `EmojiHistoryTest` |
+
+For Android updates, test with two builds signed by the same test key.
+Check the installed version and copy diagnostics. Expect no request on
+first launch. Deny alerts, allow them, run the scheduled check twice and
+expect one notice for a newer build. Reopen after force-stop, then turn
+off alerts and check that the job is gone. Cancel a download, retry,
+resize the display and return to the saved download. Reject a bad digest
+and a differently signed APK. Confirm only a tap on **Install update**
+opens Android’s installer. Cancel once before upgrading and verify the
+new build number and retained settings. Keep test releases private.
 
 Regenerate the cross-language fixtures after a deliberate format change with
 `mise run protocol:update`.

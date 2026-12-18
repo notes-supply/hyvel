@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Manual update checks and downloads, speech models and optional cloud dictation. -->
+    <!-- Explicit update checks, optional daily notifications, speech models and cloud dictation. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Opt-in persisted JobScheduler task, constrained to connected networks. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Dictation only; requested from the settings screen when voice is enabled. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -30,6 +34,9 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>
+
+        <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
 
         <service android:name=".Whistle" android:exported="false"
             android:isolatedProcess="true" android:process=":whistle" />

@@ -3,68 +3,59 @@ package supply.notes.devkeyboard;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.Network;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
-import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
 
-/** Public releases include prereleases. The signed APK name carries Android's version code (docs/ci.md). */
-record AppUpdate(String version, long code, String url, long size, String digest) {
-    private static final String RELEASES = "https://api.github.com/repos/notes-supply/hyvel/releases";
-    private static final String DOWNLOAD = "https://github.com/notes-supply/hyvel/releases/download/";
-    private static final Pattern APK = Pattern.compile("hyvel-([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?)-([0-9]{1,10})\\.apk");
+/** Only public releases in the Android distribution format documented in docs/ci.md. */
+record AppUpdate(String version, long code, long size, String digest) {
+    private static final String REPO = "https://github.com/notes-supply/hyvel/releases/";
+    private static final String FEED = "https://api.github.com/repos/notes-supply/hyvel/releases?per_page=30";
+    private static final Pattern APK = Pattern.compile("hyvel-([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?)-([1-9][0-9]{0,9})\\.apk");
 
-    /** Main-thread state retained across settings recreation. Only the current screen observes it. */
-    static final class Session {
-        AppUpdate release;
-        File apk;
-        boolean running;
-        private Consumer<String> changed;
+    String name() { return "hyvel-" + version + "-" + code + ".apk"; }
+    String cacheName() { return digest.substring("sha256:".length()) + ".apk"; }
+    String notes() { return REPO + "tag/v" + version; }
+    String url() { return REPO + "download/v" + version + "/" + name(); }
+    String saved() { return name() + " " + size + " " + digest; }
 
-        static Session attach(Object retained, Consumer<String> changed) {
-            Session session = retained instanceof Session previous ? previous : new Session();
-            session.changed = changed;
-            return session;
-        }
-
-        void detach() { changed = null; }
-
-        boolean begin() {
-            if (running || apk != null) return false;
-            running = true;
-            return true;
-        }
-
-        void finish(AppUpdate release, File apk, String message) {
-            running = false;
-            this.release = release;
-            this.apk = apk;
-            if (changed != null) changed.accept(message);
-        }
+    private boolean valid() {
+        return size > 0 && size <= 256L << 20 && digest.matches("sha256:[0-9a-f]{64}");
     }
 
-    static AppUpdate check(Context app) throws IOException, JSONException, PackageManager.NameNotFoundException {
-        long installed = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).getLongVersionCode();
-        try (InputStream in = open(RELEASES)) {
-            return newer(new JSONArray(new String(AppData.readBounded(in, 2 << 20), StandardCharsets.UTF_8)), installed);
-        }
+    // Only keep the signed asset's identity. Never follow a URL from disk or a release description.
+    static AppUpdate restore(String saved, long installed) {
+        String[] parts = saved.split(" ", 3);
+        var match = APK.matcher(parts[0]);
+        if (parts.length != 3 || !match.matches()) return null;
+        try {
+            var a = new AppUpdate(match.group(1), Long.parseLong(match.group(2)), Long.parseLong(parts[1]), parts[2]);
+            return a.valid() && a.code > installed ? a : null;
+        } catch (NumberFormatException e) { return null; }
     }
 
     static AppUpdate newer(JSONArray releases, long installed) throws JSONException, IOException {
         AppUpdate best = null;
+        boolean incomplete = false;
         for (int i = 0; i < releases.length(); i++) {
             JSONObject release = releases.getJSONObject(i);
             if (release.getBoolean("draft")) continue;
@@ -72,64 +63,153 @@ record AppUpdate(String version, long code, String url, long size, String digest
             JSONArray assets = release.getJSONArray("assets");
             for (int j = 0; j < assets.length(); j++) {
                 JSONObject asset = assets.getJSONObject(j);
-                String name = asset.getString("name");
-                var match = APK.matcher(name);
+                var match = APK.matcher(asset.getString("name"));
                 if (!match.matches() || !tag.equals("v" + match.group(1))) continue;
                 long code = Long.parseLong(match.group(2));
-                String url = DOWNLOAD + tag + "/" + name;
-                long size = asset.optLong("size");
-                String digest = asset.optString("digest");
-                if (!url.equals(asset.optString("browser_download_url")) || !"uploaded".equals(asset.optString("state"))
-                        || size <= 0 || !digest.matches("sha256:[0-9a-f]{64}")) continue;
-                if (best == null || code > best.code) best = new AppUpdate(match.group(1), code, url, size, digest);
+                if (best != null && code < best.code) continue;
+                AppUpdate next = new AppUpdate(match.group(1), code, asset.optLong("size"), asset.optString("digest"));
+                if (best == null || code > best.code) incomplete = false;
+                else if (!best.equals(next)) incomplete = true;
+                best = next;
+                if (!next.valid() || !next.url().equals(asset.optString("browser_download_url"))
+                        || !"uploaded".equals(asset.optString("state"))) incomplete = true;
             }
         }
-        if (best == null) throw new IOException("No public APK");
+        if (best == null || incomplete) throw new IOException("No complete public APK");
         return best.code > installed ? best : null;
     }
 
-    private static InputStream open(String url) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(30000);
-        c.setUseCaches(false);
-        if (c.getResponseCode() == 200 && "https".equals(c.getURL().getProtocol())) return c.getInputStream();
-        c.disconnect();
-        throw new IOException();
-    }
+    /** One request, including GitHub's single redirect to its asset storage. */
+    static final class Call {
+        private volatile boolean cancelled;
+        private volatile HttpURLConnection connection;
 
-    File download(Context app) throws IOException {
-        File dir = new File(app.getCacheDir(), "updates");
-        if (!dir.mkdirs() && !dir.isDirectory()) throw new IOException();
-        File apk = File.createTempFile("hyvel-", ".apk", dir);
-        try (InputStream in = open(url)) {
-            copy(in, apk);
-            PackageManager pm = app.getPackageManager();
-            PackageInfo info = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
-            if (info == null || !app.getPackageName().equals(info.packageName) || info.getLongVersionCode() != code
-                    || info.signingInfo == null || info.signingInfo.hasMultipleSigners()
-                    || !pm.hasSigningCertificate(info.packageName, info.signingInfo.getApkContentsSigners()[0].toByteArray(),
-                            PackageManager.CERT_INPUT_RAW_X509)) throw new SecurityException();
-            // Repeated downloads replace only a complete, verified copy of this build.
-            return Files.move(apk.toPath(), new File(dir, code + ".apk").toPath(), StandardCopyOption.ATOMIC_MOVE).toFile();
-        } catch (IOException | RuntimeException e) {
-            apk.delete();
-            throw e;
+        private boolean publishing;
+
+        // Only the decision is locked. Network and disk operations never block a UI cancellation.
+        synchronized boolean cancel() {
+            if (publishing) return false;
+            cancelled = true;
+            HttpURLConnection current = connection;
+            if (current != null) new Thread(current::disconnect, "hyvel-stop-update").start();
+            return true;
+        }
+
+        synchronized void beginPublish() throws InterruptedIOException {
+            check();
+            publishing = true;
+        }
+
+        void check() throws InterruptedIOException {
+            if (cancelled) throw new InterruptedIOException();
+        }
+
+        private HttpURLConnection open(Network network, URL url) throws IOException {
+            HttpURLConnection c = (HttpURLConnection) (network == null ? url.openConnection() : network.openConnection(url));
+            connection = c;
+            check();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            c.setRequestProperty("User-Agent", "Hyvel");
+            c.setUseCaches(false);
+            return c;
+        }
+
+        AppUpdate releases(Network network, long installed) throws IOException, JSONException {
+            try {
+                var c = open(network, new URL(FEED));
+                if (c.getResponseCode() != 200) throw new IOException();
+                try (var in = c.getInputStream()) {
+                    return newer(new JSONArray(new String(AppData.readBounded(in, 2 << 20), StandardCharsets.UTF_8)), installed);
+                }
+            } finally { close(); }
+        }
+
+        private InputStream asset(String url) throws IOException {
+            var c = open(null, new URL(url));
+            int status = c.getResponseCode();
+            if (status == 302 || status == 307) {
+                String location = c.getHeaderField("Location");
+                close();
+                if (location == null || !location.startsWith("https://release-assets.githubusercontent.com/"))
+                    throw new IOException("Unexpected asset host");
+                c = open(null, new URL(location));
+            }
+            if (c.getResponseCode() != 200) throw new IOException();
+            return c.getInputStream();
+        }
+
+        private void close() {
+            if (connection != null) connection.disconnect();
+            connection = null;
         }
     }
 
-    void copy(InputStream in, File apk) throws IOException {
+    File file(Context app) { return new File(new File(app.getCacheDir(), "updates"), cacheName()); }
+
+    void download(Context app, Call call, IntConsumer progress) throws IOException {
+        File apk = file(app), dir = apk.getParentFile();
+        if (!dir.mkdirs() && !dir.isDirectory()) throw new IOException();
+        // The staging file is outside the directory exposed by FileProvider.
+        File part = new File(app.getCacheDir(), "hyvel-update.part");
+        try {
+            try (InputStream in = call.asset(url()); var out = new FileOutputStream(part)) {
+                transfer(in, out, call, progress);
+            }
+            checkPackage(app, part);
+            call.beginPublish();
+            Files.move(part.toPath(), apk.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            call.close();
+            part.delete();
+        }
+    }
+
+    /** A cache entry can survive process death. Verify again immediately before granting Android access. */
+    void verify(Context app, Call call) throws IOException {
+        File apk = file(app);
+        try (InputStream in = new FileInputStream(apk)) {
+            transfer(in, null, call, ignored -> {});
+        }
+        checkPackage(app, apk);
+    }
+
+    private void checkPackage(Context app, File apk) {
+        PackageManager pm = app.getPackageManager();
+        PackageInfo archive = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
+        try {
+            PackageInfo installed = pm.getPackageInfo(app.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+            if (archive == null || !installed.packageName.equals(archive.packageName)
+                    || !version.equals(archive.versionName) || archive.getLongVersionCode() != code
+                    || installed.getLongVersionCode() >= code || !signer(installed).equals(signer(archive)))
+                throw new SecurityException();
+        } catch (PackageManager.NameNotFoundException e) { throw new SecurityException(e); }
+    }
+
+    private static Signature signer(PackageInfo info) {
+        if (info.signingInfo == null || info.signingInfo.hasMultipleSigners()) throw new SecurityException();
+        Signature[] signatures = info.signingInfo.getApkContentsSigners();
+        if (signatures == null || signatures.length != 1) throw new SecurityException();
+        return signatures[0];
+    }
+
+    static final class BadDownload extends IOException {}
+
+    void transfer(InputStream in, OutputStream out, Call call, IntConsumer progress) throws IOException {
         MessageDigest hash = EngineData.sha256();
         byte[] buffer = new byte[65536];
         long total = 0;
-        try (var out = new FileOutputStream(apk)) {
-            for (int n; (n = in.read(buffer)) != -1;) {
-                total += n;
-                if (total > size) throw new IOException();
-                hash.update(buffer, 0, n);
-                out.write(buffer, 0, n);
-            }
+        int previous = 0;
+        for (int n; (n = in.read(buffer)) != -1;) {
+            call.check();
+            total += n;
+            if (total > size) throw new BadDownload();
+            hash.update(buffer, 0, n);
+            if (out != null) out.write(buffer, 0, n);
+            int percent = (int) (total * 100 / size);
+            if (percent != previous) progress.accept(previous = percent);
         }
-        if (total != size || !digest.equals("sha256:" + EngineData.hex(hash.digest()))) throw new IOException();
+        if (total != size || !digest.equals("sha256:" + EngineData.hex(hash.digest()))) throw new BadDownload();
     }
 }

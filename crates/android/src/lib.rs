@@ -949,7 +949,12 @@ impl Query {
                 }
             }
             PreviewLanguages => json!({"languages": hyvel_core::links::preview_languages()}),
-            Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
+            Settings { settings } => {
+                let mut reply = ok_json("settings", parsed(&settings).map(|c| c.to_json()));
+                // Empty pack_order means catalogue order. Don't materialize it in saved settings.
+                reply["pack_count"] = json!(hyvel_core::packs::PACKS.len());
+                reply
+            }
             TypingLanguages => json!({"languages": hyvel_core::typing::profiles::PROFILES}),
             TypingModes { settings } => ok_json(
                 "modes",
@@ -2229,6 +2234,19 @@ mod tests {
         assert!(c.iter().all(|t| t != "Hyvelboard "), "{c:?}");
         vocab_apply(&VocabOp::Clear).unwrap();
         SESSIONS.remove(h);
+    }
+
+    #[test]
+    fn settings_count_installed_packs_independently_of_saved_priorities() {
+        for settings in [
+            json!({}),
+            json!({"word_packs":["chat"]}),
+            json!({"pack_order":["db","chat"],"word_packs":["chat"]}),
+        ] {
+            let request = json!({"op":"settings","settings":settings.to_string()});
+            let response: Value = serde_json::from_str(&query(&request.to_string())).unwrap();
+            assert_eq!(response["pack_count"], hyvel_core::packs::PACKS.len());
+        }
     }
 
     #[test]

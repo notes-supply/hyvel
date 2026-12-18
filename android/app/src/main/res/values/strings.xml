@@ -9,4 +9,19 @@
     <string name="vocab_counts">Shown: %1$d · Search matches: %2$d · categories overlap</string>
     <string name="vocab_loading">Loading vocabulary…</string>
     <string name="vocab_unavailable">Vocabulary unavailable. Reopen to retry.</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_checking_detail">Looking for public releases on GitHub.</string>
+    <string name="update_download_title">Downloading %1$s</string>
+    <string name="update_progress">%1$d%% of %2$s</string>
+    <string name="update_download_check">Checking the app and its signature…</string>
+    <string name="update_verify_title">Verifying update…</string>
+    <string name="update_verify_detail">Checking the saved file before opening Android’s installer.</string>
+    <string name="update_current">You’re up to date</string>
+    <string name="update_title">App updates</string>
+    <string name="update_last_check">Last checked %1$s</string>
+    <string name="update_hint">Check GitHub for new public releases, including alphas.</string>
+    <string name="update_version">Hyvel %1$s</string>
+    <string name="update_available">Build %1$d is available on GitHub.</string>
+    <string name="update_allow">Build %1$d downloaded. Allow this source in Android settings, then return to install.</string>
+    <string name="update_ready">Build %1$d downloaded. Android will ask you to confirm installation.</string>
 </resources>

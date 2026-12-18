@@ -3,9 +3,8 @@ package supply.notes.devkeyboard;
 import static org.junit.Assert.*;
 
 import java.io.ByteArrayInputStream;
-import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
@@ -39,37 +38,78 @@ public class AppUpdateTest {
         assertThrows(IOException.class, () -> AppUpdate.newer(invalid, 100));
     }
 
-    @Test public void rotatingDuringDownloadKeepsOneRequestAndDeliversTheApkToTheNewScreen() throws Exception {
-        AppUpdate release = AppUpdate.newer(new JSONArray().put(release(112)), 111);
-        File apk = new File("112.apk");
-        var notified = new ArrayList<String>();
-        var job = AppUpdate.Session.attach(null, message -> notified.add("original"));
-        job.finish(release, null, "");
-        notified.clear();
-        assertTrue(job.begin());
-        Runnable complete = () -> job.finish(release, apk, "");
-
-        job.detach();
-        var rotated = AppUpdate.Session.attach(job, message -> notified.add("rotated"));
-        assertEquals(release, rotated.release);
-        assertTrue(rotated.running);
-        assertFalse(rotated.begin());
-        complete.run();
-        assertEquals(List.of("rotated"), notified);
-        assertFalse(rotated.running);
-        assertEquals(release, rotated.release);
-        assertEquals(apk, rotated.apk);
+    @Test public void incompleteNewestBuildNeverClaimsWeAreUpToDateOrOffersAnOlderDownload() throws Exception {
+        for (String field : List.of("size", "digest", "browser_download_url", "state")) {
+            JSONObject incomplete = release(113);
+            incomplete.getJSONArray("assets").getJSONObject(1).remove(field);
+            JSONArray feed = new JSONArray().put(incomplete).put(release(112));
+            assertThrows(IOException.class, () -> AppUpdate.newer(feed, 111));
+            assertThrows(IOException.class, () -> AppUpdate.newer(feed, 112));
+        }
     }
 
-    @Test public void checksBothLengthAndDigestBeforeOpeningTheInstaller() throws Exception {
+    @Test public void conflictingCopiesOfANewerBuildAreNotAValidOffer() throws Exception {
+        JSONObject other = release(113);
+        other.getJSONArray("assets").getJSONObject(1).put("size", APK.length + 1);
+        JSONArray feed = new JSONArray().put(release(113)).put(other);
+        assertThrows(IOException.class, () -> AppUpdate.newer(feed, 111));
+    }
+
+    @Test public void cachedOfferKeepsTheExactAssetAndExpiresOnUpgrade() throws Exception {
+        AppUpdate offer = AppUpdate.newer(new JSONArray().put(release(112)), 111);
+        assertEquals(offer, AppUpdate.restore(offer.saved(), 111));
+        assertNull(AppUpdate.restore(offer.saved(), 112));
+        assertNull(AppUpdate.restore(offer.saved(), 119));
+        assertNull(AppUpdate.restore("", 1));
+        assertNull(AppUpdate.restore("not an offer", 1));
+        assertNull(AppUpdate.restore("../" + offer.saved(), 111));
+        assertNull(AppUpdate.restore(offer.saved().replace(offer.digest(), "sha256:abcd"), 111));
+        assertNull(AppUpdate.restore(offer.saved().replace(" 3 ", " -1 "), 111));
+    }
+
+    @Test public void checksBothLengthAndDigestOnDownloadAndBeforeOpeningTheInstaller() throws Exception {
         AppUpdate update = AppUpdate.newer(new JSONArray().put(release(112)), 111);
-        var file = Files.createTempFile("update", ".apk");
-        try {
-            for (byte[] bad : new byte[][]{{1, 2}, {1, 2, 3, 4}, {1, 2, 4}}) {
-                assertThrows(IOException.class, () -> update.copy(new ByteArrayInputStream(bad), file.toFile()));
+        for (byte[] bad : new byte[][]{{1, 2}, {1, 2, 3, 4}, {1, 2, 4}}) {
+            for (var out : new ByteArrayOutputStream[]{null, new ByteArrayOutputStream()}) {
+                assertThrows(IOException.class, () -> update.transfer(new ByteArrayInputStream(bad), out,
+                        new AppUpdate.Call(), ignored -> {}));
             }
-            update.copy(new ByteArrayInputStream(APK), file.toFile());
-            assertArrayEquals(APK, Files.readAllBytes(file));
-        } finally { Files.delete(file); }
+        }
+        var progress = new ArrayList<Integer>();
+        var output = new ByteArrayOutputStream();
+        update.transfer(new ByteArrayInputStream(APK), output, new AppUpdate.Call(), progress::add);
+        assertArrayEquals(APK, output.toByteArray());
+        assertEquals(List.of(100), progress);
+        update.transfer(new ByteArrayInputStream(APK), null, new AppUpdate.Call(), ignored -> {});
+    }
+
+    @Test public void anAssetReplacementCannotReuseThePreviousVerifiedDownload() throws Exception {
+        AppUpdate first = AppUpdate.newer(new JSONArray().put(release(115)), 114);
+        AppUpdate changed = new AppUpdate(first.version(), first.code(), first.size(), "sha256:" + "f".repeat(64));
+        assertEquals(first.name(), changed.name());
+        assertNotEquals(first.cacheName(), changed.cacheName());
+        assertEquals(first.cacheName(), AppUpdate.restore(first.saved(), 114).cacheName());
+    }
+
+    @Test public void aCancellationAndAPublishCannotBothSucceed() throws Exception {
+        var before = new AppUpdate.Call();
+        assertTrue(before.cancel());
+        assertThrows(java.io.InterruptedIOException.class, before::beginPublish);
+        var after = new AppUpdate.Call();
+        after.beginPublish();
+        assertFalse(after.cancel());
+    }
+
+    @Test public void cancellationStopsEvenIfTheStreamReturnsMoreData() throws Exception {
+        var request = new AppUpdate.Call();
+        var output = new ByteArrayOutputStream();
+        var stream = new ByteArrayInputStream(APK) {
+            @Override public int read(byte[] b, int off, int len) {
+                return super.read(b, off, 1);
+            }
+        };
+        AppUpdate update = AppUpdate.newer(new JSONArray().put(release(112)), 111);
+        assertThrows(java.io.InterruptedIOException.class, () -> update.transfer(stream, output, request, p -> request.cancel()));
+        assertEquals(1, output.size());
     }
 }

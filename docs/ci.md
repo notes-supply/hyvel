@@ -95,6 +95,13 @@ Otherwise create a draft prerelease for the verified tag. Upload only
 the signed APK, `SHA256SUMS` and the new `manifest.json`. Check the draft
 asset names and digests against the local files before publishing.
 
+The Android updater reads the 30 most recent public releases, including
+prereleases. Keep the tag, APK name and actual package version in sync.
+Hyvel looks for the highest build code and requires a complete upload at
+the matching repository URL with a size and SHA-256 digest. If that entry
+is incomplete or ambiguous, the check fails. Verify the public feed and
+download after publication.
+
 No automatic installation, app-store deployment, GitHub Pages site or
 credential upload is part of CI.
 
