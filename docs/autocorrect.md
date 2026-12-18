@@ -160,10 +160,12 @@ letter uncorrected). A word with no tap at all is read as typed.
 
 ## The strip
 
-Typed word first, then what space will put in (marked) and the readings and
-completions the core offers, up to five. A word
-already shown for the same word keeps its slot as letters are typed or
-deleted (hex's steady strip). Hex's 100 ms pause before the decoder's
+The strip shows up to five choices. Your spelling comes first, followed by
+any marked correction that Space will apply. Optional vocabulary packs get
+up to three of the remaining slots. Exact terms and the saved pack order
+determine their positions again after each edit. Other suggestions keep
+their slots when possible as you type or delete letters (Hex's steady
+strip). Hex's 100 ms pause before the decoder's
 readings is not used: the worker already keeps keys from waiting, and the
 strip arrives in one piece. Between words the strip offers next words
 (sentence and clause starters, the models' word pairs).

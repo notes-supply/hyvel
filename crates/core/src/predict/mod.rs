@@ -30,6 +30,9 @@ pub enum Kind {
     Shortcut,
     Correction,
     Completion,
+    /// Ordered with other pack results. Hosts see an ordinary completion.
+    #[serde(rename = "completion")]
+    Pack,
     /// A next word, offered with nothing typed.
     Prediction,
     /// Number of bytes consumed from the start of the displayed reading.

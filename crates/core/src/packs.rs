@@ -373,9 +373,9 @@ pub fn ordered(priority: &[String]) -> Vec<&'static Pack> {
 /// A mark like the hyphen in kube-proxy ends composition. Let people keep
 /// narrowing the choices with just letters and digits. A literal spelling
 /// beats a compact one (eacc before e/acc), then come prefixes in pack order.
-fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
+fn ranked(enabled: &[String], prefix: &str, previous: &[String]) -> Vec<&'static str> {
     let mut found = Vec::new();
-    if enabled.is_empty() || prefix.len() < 2 {
+    if prefix.is_empty() || (prefix.len() < 2 && previous.is_empty()) {
         return found;
     }
     let mut literal = 0;
@@ -384,7 +384,19 @@ fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
         .iter()
         .filter_map(|id| PACKS.iter().find(|pack| pack.id == id))
     {
-        for &entry in pack.entries {
+        // A phrase ending competes at its pack's priority. Within the
+        // same pack and rank, prefer the longest matching context.
+        let endings = previous.iter().rev().flat_map(|lead| {
+            pack.entries.iter().filter_map(move |phrase| {
+                if !phrase.as_bytes()[0].eq_ignore_ascii_case(&lead.as_bytes()[0]) {
+                    return None;
+                }
+                let (head, end) = phrase.split_at_checked(lead.len())?;
+                (!end.is_empty() && head.eq_ignore_ascii_case(lead)).then_some(end)
+            })
+        });
+        let direct = if prefix.len() >= 2 { pack.entries } else { &[] };
+        for entry in endings.chain(direct.iter().copied()) {
             if !entry.as_bytes()[0].eq_ignore_ascii_case(&prefix.as_bytes()[0]) {
                 continue;
             }
@@ -429,7 +441,19 @@ pub(crate) fn offer(
 ) {
     use crate::predict::{Candidate, Kind};
 
-    let mut terms = matches(enabled, &p.typed);
+    // At most two earlier words for a three-word term. Never suggest the
+    // remainder of a phrase containing a blocked word.
+    let mut previous = Vec::new();
+    if let Some(prev) = before.strip_suffix(' ') {
+        for word in prev.split_whitespace().rev().take(2) {
+            if !word.is_ascii() || word.len() > 32 || personal.is_suppressed(word) {
+                break;
+            }
+            let tail = previous.last().map_or("", String::as_str);
+            previous.push(format!("{word} {tail}"));
+        }
+    }
+    let terms = ranked(enabled, &p.typed, &previous);
     if terms
         .first()
         .is_some_and(|s| s.eq_ignore_ascii_case(&p.typed))
@@ -444,26 +468,13 @@ pub(crate) fn offer(
             p.autocorrect = None;
         }
     }
-    // The longest phrases have three words. Match their already committed
-    // prefix, offering only "Protocol" after "model context ".
-    if let Some(prev) = before.strip_suffix(' ') {
-        let mut prefix = String::new();
-        for word in prev.split_whitespace().rev().take(2) {
-            if !word.is_ascii() || word.len() > 32 || personal.is_suppressed(word) {
-                break;
-            }
-            prefix.insert(0, ' ');
-            prefix.insert_str(0, word);
-            for phrase in matches(enabled, &format!("{prefix}{}", p.typed))
-                .into_iter()
-                .rev()
-            {
-                if phrase[..prefix.len()].eq_ignore_ascii_case(&prefix) {
-                    terms.insert(0, &phrase[prefix.len()..]);
-                }
-            }
-        }
-    }
+    // Some slang is also in other packs. Honor Shift for the same chat
+    // spelling wherever it ranked, leaving commands and brands intact.
+    let chat = PACKS.iter().find(|pack| {
+        pack.id == "chat"
+            && p.typed.starts_with(char::is_uppercase)
+            && enabled.iter().any(|id| id == pack.id)
+    });
     let mut at = p.autocorrect.unwrap_or(0) + 1;
     for term in terms {
         if at >= 4 || at > p.candidates.len() {
@@ -474,7 +485,15 @@ pub(crate) fn offer(
         }
         let text = term
             .split(' ')
-            .map(|w| personal.display(w).unwrap_or_else(|| w.to_owned()))
+            .map(|w| {
+                personal.display(w).unwrap_or_else(|| {
+                    if w == term && chat.is_some_and(|p| p.entries.contains(&w)) {
+                        crate::typing::word::match_case(&p.typed, w)
+                    } else {
+                        w.to_owned()
+                    }
+                })
+            })
             .collect::<Vec<_>>()
             .join(" ");
         if p.candidates[..at].iter().any(|c| {
@@ -492,7 +511,7 @@ pub(crate) fn offer(
             at,
             Candidate {
                 text,
-                kind: Kind::Completion,
+                kind: Kind::Pack,
                 score: 0.0,
                 cost: 0.0,
             },
@@ -505,6 +524,10 @@ pub(crate) fn offer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
+        ranked(enabled, prefix, &[])
+    }
 
     #[test]
     fn previews_offer_the_promised_spellings() {

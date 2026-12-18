@@ -141,8 +141,11 @@ when you type `tb`. Turning a pack off keeps its place.
 Start typing a term, then tap it in the suggestions. You can skip spaces
 and punctuation. Try `t3c` for **T3 Code**, `kubep` for **kube-proxy**
 or `cicd` for **CI/CD**. For **C++** and **C#**, type `cpp` and `csharp`.
-Exact matches beat longer completions. Space keeps a complete term as
-you typed it, so `wth` stays `wth`. If you saved `omw` as an Android
+Exact matches beat longer completions, including phrase endings. If
+`PR` comes first after `model context pr`, keep typing `proto` to narrow
+the choices to **Protocol**. Shift and Caps Lock apply to chat suggestions
+like `Tbh` and `TBH`. Space keeps a complete term as you typed it, so
+`wth` stays `wth`. If you saved `omw` as an Android
 shortcut for `on my way`, Space still expands it. Your preferred spellings
 and blocked words still apply. Changing pack order leaves your personal
 vocabulary and keyboard languages alone.

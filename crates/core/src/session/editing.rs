@@ -2192,6 +2192,7 @@ impl Session {
     pub(super) fn render_candidates(&mut self, fx: &mut Vec<Effect>) {
         let mut items: Vec<CandidateItem> = Vec::new();
         let mut autocorrect = None;
+        let mut fixed = 1;
         let converting = self.converting();
         let max = if converting {
             crate::typing::conversion::LIMIT + 1
@@ -2212,6 +2213,12 @@ impl Session {
                     Kind::Shortcut => "shortcut",
                     Kind::Correction => "correction",
                     Kind::Completion => "completion",
+                    Kind::Pack => {
+                        // Keep the worker's exact matches and pack order, including
+                        // any marked correction ahead of them.
+                        fixed = items.len() + 1;
+                        "completion"
+                    }
                     Kind::Prediction => "prediction",
                     Kind::Conversion(n) if n < p.typed.len() => "segment",
                     Kind::Conversion(_) => "conversion",
@@ -2227,7 +2234,7 @@ impl Session {
             self.set_candidates(items, None, fx);
             return;
         }
-        let (items, autocorrect) = steady(&self.edit.laid_out, items, autocorrect);
+        let (items, autocorrect) = steady(&self.edit.laid_out, items, autocorrect, fixed);
         self.edit.laid_out = items.clone();
         self.set_candidates(items, autocorrect, fx);
     }
@@ -2726,13 +2733,13 @@ impl Session {
 
 /// The strip for the same word a letter later (or earlier): a word already
 /// shown keeps its slot, so a finger on its way to it still lands on it
-/// (hex's steady strip). What was typed keeps the first slot; the others
-/// fill the free slots in their own order. Another word, or next words,
-/// lay out afresh.
+/// (Hex's steady strip). Reserve the typed word and any ranked pack slots
+/// first. Another word, or next words, lay out afresh.
 fn steady(
     shown: &[CandidateItem],
     items: Vec<CandidateItem>,
     autocorrect: Option<usize>,
+    fixed: usize,
 ) -> (Vec<CandidateItem>, Option<usize>) {
     let typed = |list: &[CandidateItem]| {
         list.first()
@@ -2743,18 +2750,21 @@ fn steady(
         (Some(a), Some(b)) => a.starts_with(&b) || b.starts_with(&a),
         _ => false,
     };
-    if !same_word {
+    if !same_word || fixed >= items.len() {
         return (items, autocorrect);
     }
     let fix = autocorrect.and_then(|i| items.get(i)).cloned();
     let mut slots: Vec<Option<CandidateItem>> = vec![None; items.len()];
     let mut rest = Vec::new();
     for (i, item) in items.into_iter().enumerate() {
+        if i < fixed {
+            slots[i] = Some(item);
+            continue;
+        }
         let was = shown
             .iter()
             .position(|s| s.kind != "typed" && s.text.to_lowercase() == item.text.to_lowercase());
         match was {
-            _ if i == 0 => slots[0] = Some(item),
             Some(w) if w > 0 && w < slots.len() && slots[w].is_none() => slots[w] = Some(item),
             _ => rest.push(item),
         }

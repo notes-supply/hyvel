@@ -65,7 +65,8 @@ fn vocabulary_packs_are_optional_manual_completions() {
     e.type_text("claude op");
     assert!(e.strip().contains(&"Opus".into()), "{:?}", e.strip());
     e.new_field();
-    e.type_text("model context pr");
+    // Narrow past the higher-priority Underclass terms.
+    e.type_text("model context proto");
     assert_eq!(edits(&e.pick("Protocol")), [commit("Protocol ")]);
     e.new_field();
     e.type_text("grokb");
@@ -198,6 +199,71 @@ fn pack_priority_rejects_late_answers_and_leaves_personal_spelling_first() {
         1
     );
     assert_eq!(edits(&e.pick("tBf")), [commit("tBf ")]);
+}
+
+#[test]
+fn pack_order_survives_backspacing_across_an_exact_match() {
+    let cfg = Config::parse(
+        r#"{"languages":["nl"],"android_dictionary":false,"word_packs":["chat","agi"],"pack_order":["chat","agi"]}"#,
+    ).unwrap();
+    let mut e = E::with(cfg, TEXT);
+    e.type_text("aid");
+    assert_eq!(e.strip(), ["aid", "Aider"]);
+    e.key("backspace");
+    assert_eq!(e.strip(), ["ai", "AI", "aight", "Aider"]);
+    assert_eq!(edits(&e.pick("AI")), [commit("AI ")]);
+}
+
+#[test]
+fn pack_phrase_endings_respect_exact_matches_and_priority() {
+    let cfg = Config::parse(
+        r#"{"languages":["nl"],"android_dictionary":false,"word_packs":["chat","agi","dev"],"pack_order":["chat","dev","agi"]}"#,
+    ).unwrap();
+    let mut e = E::with(cfg, TEXT);
+    e.type_text("model context pr");
+    assert_eq!(e.strip()[1], "PR");
+    // Switch the pack order while the reading is still open. Even then
+    // literal PR comes first, with Protocol ahead of longer Dev terms.
+    let cfg = Config::parse(
+        r#"{"languages":["nl"],"android_dictionary":false,"word_packs":["chat","agi","dev"],"pack_order":["agi","dev","chat"]}"#,
+    ).unwrap();
+    let fx = e.s.set_config(cfg);
+    e.pump(fx);
+    assert_eq!(&e.strip()[1..3], ["PR", "Protocol"]);
+    assert_eq!(edits(&e.pick("Protocol")), [commit("Protocol ")]);
+    e.new_field();
+    e.type_text("open we");
+    assert_eq!(e.strip()[1], "w/e");
+    assert_eq!(edits(&e.pick("w/e")), [commit("w/e ")]);
+}
+
+#[test]
+fn texting_picks_respect_shift_and_preferred_spelling() {
+    use crate::predict::personal::VocabOp;
+    let mut e = E::with(
+        Config::parse(r#"{"languages":["en"],"word_packs":["chat","underclass","infra"]}"#)
+            .unwrap(),
+        TEXT,
+    );
+    for (typed, pick) in [("Tb", "Tbh"), ("TB", "TBH"), ("Kubec", "kubectl")] {
+        e.new_field();
+        e.key("shift");
+        if typed == "TB" {
+            e.key("shift");
+        }
+        e.type_text(typed);
+        assert_eq!(edits(&e.pick(pick)), [commit(&format!("{pick} "))]);
+    }
+    e.p.personal
+        .apply(&VocabOp::Prefer {
+            word: "tbh".into(),
+            form: "tBh".into(),
+        })
+        .unwrap();
+    e.new_field();
+    e.key("shift");
+    e.type_text("Tb");
+    assert_eq!(edits(&e.pick("tBh")), [commit("tBh ")]);
 }
 
 #[test]
