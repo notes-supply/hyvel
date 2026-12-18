@@ -157,6 +157,11 @@ pub(super) struct Guard {
 }
 
 impl EditState {
+    /// Only preserve a suggestion's slot while the user keeps the same priorities.
+    pub(super) fn reset_suggestion_order(&mut self) {
+        self.laid_out.clear();
+    }
+
     /// New field: history, predictions and per-field rejections reset. The
     /// caller must also clear the host's candidate strip (see `clear_strip`).
     pub(super) fn reset_field(&mut self) {

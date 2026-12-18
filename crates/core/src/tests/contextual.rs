@@ -41,7 +41,7 @@ static EVIDENCE: LazyLock<Arc<LanguageEvidence>> =
 #[test]
 fn vocabulary_packs_are_optional_manual_completions() {
     let cfg = Config::parse(r#"{"word_packs":["agi","underclass","agi","gone"]}"#).unwrap();
-    assert_eq!(cfg.word_packs, ["agi", "underclass"]);
+    assert_eq!(cfg.word_packs, ["underclass", "agi"]);
     let mut e = E::with(cfg, TEXT);
     for (typed, word) in [
         ("t3c", "T3 Code"),
@@ -76,6 +76,128 @@ fn vocabulary_packs_are_optional_manual_completions() {
     let state = e.p.personal.word_state("Mythos");
     assert_eq!(state.observations, 0);
     assert!(!state.saved && !state.learned && !state.display_known);
+}
+
+#[test]
+fn texting_pack_keeps_shorthand_literal_and_offers_lowercase_picks() {
+    let mut e = E::with(
+        Config::parse(r#"{"languages":["en"],"word_packs":["chat"]}"#).unwrap(),
+        TEXT,
+    );
+    for (prefix, term) in [("tb", "tbf"), ("tb", "tbh"), ("wt", "wth"), ("wdy", "wdym")] {
+        e.new_field();
+        e.type_text(prefix);
+        assert_eq!(edits(&e.pick(term)), [commit(&format!("{term} "))]);
+    }
+    let chat = crate::packs::PACKS.iter().find(|p| p.id == "chat").unwrap();
+    for language in ["en", "en-GB"] {
+        let mut cfg = Config::parse(&format!(
+            r#"{{"languages":["{language}"],"word_packs":["chat"]}}"#
+        ))
+        .unwrap();
+        cfg.number_row = true;
+        let mut e = E::with(cfg, TEXT);
+        for &term in chat.entries {
+            e.new_field();
+            let typed: String = term.chars().filter(char::is_ascii_alphanumeric).collect();
+            e.type_text(&typed);
+            let fx = if typed == term {
+                e.key("space")
+            } else {
+                e.pick(term)
+            };
+            assert_eq!(
+                edits(&fx),
+                [commit(&format!("{term} "))],
+                "{language} {term}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pack_order_survives_toggles_and_refreshes_the_current_strip() {
+    // Older builds stored enabled IDs alphabetically, but ranked by catalogue.
+    let old = Config::parse(r#"{"word_packs":["agi","underclass"]}"#).unwrap();
+    assert_eq!(old.word_packs, ["underclass", "agi"]);
+    let mut e = E::with(
+        Config::parse(r#"{"word_packs":["chat","underclass"]}"#).unwrap(),
+        TEXT,
+    );
+    e.type_text("tb");
+    assert!(
+        e.strip()
+            .starts_with(&["tb".into(), "tbh".into(), "TBF".into()]),
+        "{:?}",
+        e.strip()
+    );
+
+    let first = Config::parse(
+        r#"{"word_packs":["underclass","chat"],"pack_order":["gone","chat","chat","dev"]}"#,
+    )
+    .unwrap();
+    assert_eq!(first.word_packs, ["chat", "underclass"]);
+    let mut stored: serde_json::Value = serde_json::from_str(&first.to_json()).unwrap();
+    assert_eq!(
+        stored["pack_order"],
+        serde_json::json!(["chat", "dev", "underclass", "agi", "infra", "db"])
+    );
+    let fx = e.s.set_config(first);
+    e.pump(fx);
+    assert!(
+        e.strip()
+            .starts_with(&["tb".into(), "tbf".into(), "tbh".into()]),
+        "{:?}",
+        e.strip()
+    );
+
+    stored["word_packs"] = serde_json::json!([]);
+    let off = Config::parse(&stored.to_string()).unwrap();
+    assert!(off.word_packs.is_empty());
+    let mut stored: serde_json::Value = serde_json::from_str(&off.to_json()).unwrap();
+    stored["word_packs"] = serde_json::json!(["db", "dev", "chat", "underclass", "chat"]);
+    let on = Config::parse(&stored.to_string()).unwrap();
+    assert_eq!(on.word_packs, ["chat", "dev", "underclass", "db"]);
+    assert_eq!(edits(&e.pick("tbf")), [commit("tbf ")]);
+}
+
+#[test]
+fn pack_priority_rejects_late_answers_and_leaves_personal_spelling_first() {
+    use crate::predict::personal::VocabOp;
+    let mut e = E::with(
+        Config::parse(r#"{"word_packs":["underclass","chat"]}"#).unwrap(),
+        TEXT,
+    );
+    e.worker = false;
+    e.type_text("tb");
+    let old = e.queued.pop().unwrap();
+    let answer = e.compute(old).unwrap();
+    let cfg =
+        Config::parse(r#"{"word_packs":["chat","underclass"],"pack_order":["chat"]}"#).unwrap();
+    let fx = e.s.set_config(cfg);
+    e.pump(fx);
+    assert_eq!(e.strip(), ["tb"]);
+    assert!(e.s.suggestion_result(old, answer).is_empty());
+    assert!(edits(&e.s.pick_candidate(1)).is_empty());
+    e.p.personal
+        .apply(&VocabOp::Prefer {
+            word: "tbf".into(),
+            form: "tBf".into(),
+        })
+        .unwrap();
+    let current = e.queued.pop().unwrap();
+    let fx = e.run(current);
+    e.pump(fx);
+    let strip = e.strip();
+    assert_eq!(strip[1], "tBf");
+    assert_eq!(
+        strip
+            .iter()
+            .filter(|s| s.eq_ignore_ascii_case("tbf"))
+            .count(),
+        1
+    );
+    assert_eq!(edits(&e.pick("tBf")), [commit("tBf ")]);
 }
 
 #[test]

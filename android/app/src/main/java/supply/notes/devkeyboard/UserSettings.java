@@ -65,6 +65,10 @@ final class UserSettings {
         return TypingLanguage.codes(values.optJSONArray("languages"));
     }
 
+    java.util.List<String> packOrder() {
+        return TypingLanguage.codes(values.optJSONArray("pack_order"));
+    }
+
     java.util.Set<String> packs() {
         JSONArray saved = values.optJSONArray("word_packs");
         java.util.Set<String> ids = new java.util.LinkedHashSet<>();

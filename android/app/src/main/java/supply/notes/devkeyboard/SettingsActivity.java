@@ -225,7 +225,8 @@ public final class SettingsActivity extends Activity {
     private void set(String key, Object value, boolean rebuild) {
         String err = settings.set(key, value);
         if (err != null) status("Not saved: " + err);
-        else if (key.equals("android_dictionary") || key.equals("share_dictionary") || key.equals("learn_words"))
+        else if (key.equals("android_dictionary") || key.equals("share_dictionary")
+                || key.equals("learn_words") || key.equals("pack_order"))
             KeyboardService.dictionarySettingsChanged();
         if (rebuild || err != null) rebuild();
         if (err == null && (page == Page.FEEL || page == Page.KEYS || page == Page.LAYOUT)) {
@@ -643,8 +644,7 @@ public final class SettingsActivity extends Activity {
             if (!detail.isEmpty()) label.addView(Ui.text(this, theme, detail, 14, true));
             row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
             if (multiple) {
-                row.addView(moveLanguage(codes, l, -1));
-                row.addView(moveLanguage(codes, l, 1));
+                moveButtons(row, codes, code, l.name(), next -> saveLanguages(codes, next));
             }
             rows.addView(row);
         }
@@ -654,15 +654,18 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    private View moveLanguage(List<String> codes, TypingLanguage l, int step) {
-        int from = codes.indexOf(l.code()), to = from + step;
-        String direction = step < 0 ? "up" : "down";
-        TextView move = Ui.action(this, "", 16, theme.control, "Move " + l.name() + " " + direction, v -> {
-            List<String> next = new ArrayList<>(codes);
-            java.util.Collections.swap(next, from, to);
-            saveLanguages(codes, next);
-        });
-        return Ui.enable(Ui.leading(move, "arrow_" + direction, theme.control), to >= 0 && to < codes.size());
+    private void moveButtons(LinearLayout row, List<String> ids, String id, String label, Consumer<List<String>> save) {
+        int from = ids.indexOf(id);
+        for (int step : new int[]{-1, 1}) {
+            int to = from + step;
+            String direction = step < 0 ? "up" : "down";
+            TextView move = Ui.action(this, "", 16, theme.control, "Move " + label + " " + direction, v -> {
+                List<String> next = new ArrayList<>(ids);
+                java.util.Collections.swap(next, from, to);
+                save.accept(next);
+            });
+            row.addView(Ui.enable(Ui.leading(move, "arrow_" + direction, theme.control), to >= 0 && to < ids.size()));
+        }
     }
 
     private void typing(LinearLayout c) {
@@ -679,7 +682,7 @@ public final class SettingsActivity extends Activity {
             toggle(c, "swipe", "Swipe typing", "Slide across the letters to type a word");
         }
         int count = settings.packs().size();
-        link(c, Page.PACKS, "book", count == 0 ? "AI, developer tools, databases and more" : count + " enabled");
+        link(c, Page.PACKS, "book", count == 0 ? "Texting, AI, developer tools and more" : count + " enabled");
         content.addView(Ui.section(this, theme, "Learning on this phone"));
         c = card(content);
         toggle(c, "learn_touch", "Learn from my typing", "Adapt to where you tap each key");
@@ -712,33 +715,54 @@ public final class SettingsActivity extends Activity {
     }
 
     private void packs(LinearLayout card) {
-        JSONArray packs = NativeCore.ask("word_packs").optJSONArray("packs");
+        List<String> priority = settings.packOrder();
+        JSONArray packs = NativeCore.ask("word_packs", "order", new JSONArray(priority)).optJSONArray("packs");
         if (packs == null) { status("Could not load vocabulary packs"); return; }
-        content.addView(Ui.body(this, theme, "Tap a suggestion to use it. Packs work offline and stay separate from your saved words."), 0);
+        content.addView(Ui.body(this, theme, "Move a pack up to see its suggestions first. Exact matches take priority. "
+                + "Packs work offline and stay separate from your saved words."), 0);
         java.util.Set<String> active = settings.packs();
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < packs.length(); i++) ids.add(packs.optJSONObject(i).optString("id"));
         for (int i = 0; i < packs.length(); i++) {
             JSONObject pack = packs.optJSONObject(i);
-            String id = pack.optString("id"), name = pack.optString("name");
+            String id = ids.get(i), name = pack.optString("name");
             JSONArray words = pack.optJSONArray("entries");
             if (i > 0) card = card(content);
+            card.setTag(id);
             ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = Ui.dp(this, 12);
-            Ui.switchRow(this, theme, card, name, pack.optString("description"), active.contains(id), on -> {
+            String sample = words.optString(0) + "  ·  " + words.optString(1) + "  ·  " + words.optString(2);
+            Ui.switchRow(this, theme, card, name, pack.optString("description") + "\n" + sample, active.contains(id), on -> {
                 String err = settings.setPack(id, on);
                 if (err != null) { status("Not saved: " + err); rebuild(); }
+                else KeyboardService.dictionarySettingsChanged();
             });
-            String sample = words.optString(0) + "  ·  " + words.optString(1) + "  ·  " + words.optString(2);
             LinearLayout preview = Ui.row(this);
-            TextView terms = Ui.text(this, theme, sample, 14, false);
-            terms.setPadding(Ui.dp(this, 16), 0, 0, 0);
-            preview.addView(terms, new LinearLayout.LayoutParams(0, -2, 1));
-            preview.addView(Ui.action(this, "View all " + words.length(), 14, theme.control,
+            TextView all = Ui.action(this, "View all " + words.length(), 14, theme.control,
                     "View all " + words.length() + " terms in " + name, v -> {
                 String[] entries = new String[words.length()];
                 for (int j = 0; j < entries.length; j++) entries[j] = words.optString(j);
                 java.util.Arrays.sort(entries, String.CASE_INSENSITIVE_ORDER);
                 new AlertDialog.Builder(this).setTitle(name).setItems(entries, null)
                         .setPositiveButton("Done", null).show();
-            }));
+            });
+            all.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            all.setPadding(Ui.dp(this, 16), 0, 0, 0);
+            preview.addView(all, new LinearLayout.LayoutParams(0, -2, 1));
+            moveButtons(preview, ids, id, name, next -> {
+                settings.reloadIfChanged();
+                if (!priority.equals(settings.packOrder())) {
+                    status("Packs changed in another window. Try again.");
+                    rebuild();
+                    return;
+                }
+                // Keep the moved card in reach for another tap on its arrows.
+                int y = content.findViewWithTag(id).getTop() - scroll.getScrollY();
+                set("pack_order", new JSONArray(next), true);
+                View moved = content.findViewWithTag(id);
+                if (moved != null) moved.post(() -> {
+                    if (moved.isAttachedToWindow()) scroll.scrollTo(0, moved.getTop() - y);
+                });
+            });
             card.addView(preview);
         }
     }

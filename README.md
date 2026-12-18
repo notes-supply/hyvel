@@ -51,6 +51,8 @@ and storage.
   shortcut `omw`. Type `omw` and press Space. Backspace restores `omw`.
 - In **Typing → Vocabulary packs**, turn on **AGI Starter Pack**. Type
   `t3c` and tap **T3 Code** or type `grokb` and pick **Grok Build**.
+  Try **My Thumbs Are on Strike** for `tbf`, `tbh` and `wth`.
+  Move a pack up to see its suggestions first.
 
 ## What leaves your phone?
 

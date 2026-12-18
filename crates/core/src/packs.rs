@@ -61,6 +61,52 @@ pub const PACKS: &[Pack] = &[
         ],
     },
     Pack {
+        id: "chat",
+        name: "My Thumbs Are on Strike",
+        description: "Everyday texting, quick replies and group chat slang.",
+        entries: &[
+            "tbf", "tbh", "wth", "wtf", "tf", "tbqh", "tbch", "tbvh", "tbr", "tbt", "tba", "tbd",
+            "ngl", "icl", "fwiw", "imo", "imho", "afaik", "afaict", "afaic", "afaics", "iirc",
+            "ianal", "ymmv", "icymi", "fyi", "psa", "til", "tldr", "tl;dr", "eli5", "cmv", "ftr",
+            "jsyk", "jic", "iydm", "iykyk", "iykwim", "ykwim", "ykwis", "yk", "ykw", "ygm",
+            "yfm",
+            "idk", "idc", "idm", "idek", "idrk", "idrc", "idts", "idgi", "idr", "idky", "idgaf",
+            "idgaff", "idfk", "idfc", "ik", "ikr", "ikwym", "ikyk", "ilyk", "dk", "dw", "dwai",
+            "wdym", "wym", "wyd", "wydtn", "wydrn", "wydt", "wyu2", "wyw", "wya", "wbu", "hbu",
+            "hru", "hyd", "hyb", "hby", "wys", "wsg", "sup", "nm", "nmu", "wtw", "wtv", "wtvr",
+            "wthh",
+            "brb", "bbl", "bbs", "bbiab", "bbiaf", "afk", "gtg", "g2g", "g2b", "g2k", "g2s",
+            "gn", "gnn", "gnite", "gm", "hmu", "hml", "lmk", "omw", "otw", "otwh", "eta", "eod",
+            "asap", "rn", "atm", "irl", "ootd", "ooo", "oos", "nvm", "nvrm", "ttyl", "ttyt",
+            "ttfn", "ttys", "ttul", "ttytm", "tmr", "tmrw", "tmo", "tdy", "yday", "ytd", "l8r",
+            "cya", "cu", "tc", "gl", "hf", "glhf", "gg", "ggs", "ggwp", "wp", "nt", "gz",
+            "grats", "gratz", "glty",
+            "ty", "tysm", "tyvm", "thx", "thnx", "tnx", "tyty", "tyia", "tia", "np", "nps", "nw",
+            "yw", "yvw", "mb", "myb", "sry", "srry", "soz", "pls", "plz", "plss", "plsss",
+            "plspls", "ily", "ilysm", "ilyt", "ily2", "ilu", "imy", "imysm", "imu", "hbd", "hny",
+            "hth", "xoxo", "xx", "xox", "bff", "bffs", "bbg", "bae", "ly", "ly2", "luv", "luvya",
+            "loml",
+            "lol", "lolz", "lols", "loll", "lolll", "lul", "lmao", "lmaoo", "lmaooo", "lmfao",
+            "rofl", "roflmao", "ijbol", "omg", "omfg", "omgg", "istg", "stg", "smh", "smfh",
+            "ffs", "fml", "jfc", "wtaf", "tfw", "mfw", "mrw", "btw", "bfr", "bffr", "fr", "frfr",
+            "ong", "rly", "rlly", "srs", "srsly", "jk", "jkjk", "jks", "nty", "kthx", "kthxbye",
+            "kk", "alr", "aight", "ight", "bet", "fs", "fsr", "fsfs", "nbd", "ofc", "obv",
+            "obvi", "probs", "prolly", "prbly", "def", "defo",
+            "abt", "smth", "smtg", "sth", "smn", "sb", "sumn", "som1", "ppl", "ppls", "msg",
+            "msgs", "dm", "dms", "pm", "pms", "gc", "gcs", "ss", "pic", "pics", "vid", "vids",
+            "vc", "vcs", "bday", "txt", "txts", "pov", "otp", "rt", "qrt", "pfp", "acc", "alt",
+            "tw", "cw", "nsfw", "sfw", "oomf", "oomfs", "moots", "fyp", "grwm", "ama", "tmi",
+            "bts", "fb", "ig", "yt", "dc", "tt", "dp",
+            "tho", "thru", "cuz", "cos", "bc", "bcz", "bcs", "bcuz", "w/e", "w/o", "s/o", "b/c",
+            "fomo", "fym", "gtfo", "gtfoh", "stfu", "af", "asf", "asl", "icb", "nfw", "bruh",
+            "bruv", "fam", "bestie", "lowkey", "highkey", "lowk", "highk", "sus", "delulu",
+            "rizz",
+            "2day", "2nite", "2moro", "2morrow", "2mrw", "b4", "b4n", "b4u", "gr8", "m8", "w8",
+            "4u", "u2", "ur", "urs", "o7", "143", "24/7", "n/a", "brt", "btdt", "dnd", "tgif",
+            "tysfm", "naur",
+        ],
+    },
+    Pack {
         id: "agi",
         name: "AGI Starter Pack",
         description: "AI models, coding assistants, labs and machine learning terms.",
@@ -312,6 +358,18 @@ pub const PACKS: &[Pack] = &[
     },
 ];
 
+/// Rank saved IDs once, keeping the catalogue order for new or unranked packs.
+pub fn ordered(priority: &[String]) -> Vec<&'static Pack> {
+    let mut packs: Vec<_> = PACKS.iter().collect();
+    packs.sort_by_key(|pack| {
+        priority
+            .iter()
+            .position(|id| id == pack.id)
+            .unwrap_or(usize::MAX)
+    });
+    packs
+}
+
 /// A mark like the hyphen in kube-proxy ends composition. Let people keep
 /// narrowing the choices with just letters and digits. A literal spelling
 /// beats a compact one (eacc before e/acc), then come prefixes in pack order.
@@ -321,10 +379,11 @@ fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
         return found;
     }
     let mut literal = 0;
-    for pack in PACKS {
-        if !enabled.iter().any(|id| id == pack.id) {
-            continue;
-        }
+    let mut compact = 0;
+    for pack in enabled
+        .iter()
+        .filter_map(|id| PACKS.iter().find(|pack| pack.id == id))
+    {
         for &entry in pack.entries {
             if !entry.as_bytes()[0].eq_ignore_ascii_case(&prefix.as_bytes()[0]) {
                 continue;
@@ -351,7 +410,8 @@ fn matches(enabled: &[String], prefix: &str) -> Vec<&'static str> {
                 if rest.any(|b| b.is_ascii_alphanumeric()) {
                     found.push(entry);
                 } else {
-                    found.insert(literal, entry);
+                    found.insert(literal + compact, entry);
+                    compact += 1;
                 }
             }
         }
@@ -455,6 +515,11 @@ mod tests {
                 "AGI|ASI|SGI|SSI|NGMI|WAGMI|jippity|copium|IIRC|frfr|iykwim",
             ),
             (
+                "chat",
+                "My Thumbs Are on Strike",
+                "tbf|tbh|wth|wdym|fwiw|iirc|idk|brb|omw|btw|ngl|lmk|tysm|afk|smh|iykyk",
+            ),
+            (
                 "agi",
                 "AGI Starter Pack",
                 "Claude|Codex|ChatGPT|GPT|jippity|Greptile|Cursor|Grok|Grok Bot|Grok Build|agy|Antigravity|T3 Code|Gemini|DeepSeek|Kimi|MiniMax|Qwen|Astra|Sol|Luna|Terra|Haiku|Opus|Sonnet|Fable|Mythos|GRPO|TTFT|BYOK|GGUF",
@@ -515,14 +580,14 @@ mod tests {
     }
 
     #[test]
-    fn exact_first_then_catalogue_order_without_repeats() {
-        let mut ids = ["agi".into(), "underclass".into(), "agi".into(), "db".into()];
-        for _ in 0..2 {
+    fn exact_first_then_pack_priority_without_repeats() {
+        let mut ids = ["agi".into(), "underclass".into(), "db".into()];
+        for expected in [["AI", "Aider", "AIME"], ["AI", "Airflow", "AI slop"]] {
             assert_eq!(matches(&ids, "jip"), ["jippity"]);
             assert_eq!(matches(&ids, "eacc"), ["eacc", "e/acc"]);
             assert_eq!(matches(&ids, "agI"), ["AGI", "AGI when"]);
             assert!(matches(&ids, "sql").starts_with(&["SQL", "SQLite", "SQL Server"]));
-            assert!(matches(&ids, "ai").starts_with(&["AI", "AI slop", "airdrop"]));
+            assert!(matches(&ids, "ai").starts_with(&expected));
             ids.reverse();
         }
     }

@@ -822,7 +822,10 @@ enum Query {
     SpeechLanguages {
         engine: String,
     },
-    WordPacks,
+    WordPacks {
+        #[serde(default)]
+        order: Vec<String>,
+    },
     CustomKeys {
         settings: String,
         layer: String,
@@ -959,7 +962,7 @@ impl Query {
             SpeechLanguages { engine } => {
                 json!({"languages": hyvel_core::config::Voice::languages_for(&engine)})
             }
-            WordPacks => json!({"packs": hyvel_core::packs::PACKS}),
+            WordPacks { order } => json!({"packs": hyvel_core::packs::ordered(&order)}),
             CustomKeys { settings, layer } => ok_json(
                 "rows",
                 parsed(&settings).map(|c| hyvel_core::layouts::editable(&c, &layer)),
@@ -2226,6 +2229,24 @@ mod tests {
         assert!(c.iter().all(|t| t != "Hyvelboard "), "{c:?}");
         vocab_apply(&VocabOp::Clear).unwrap();
         SESSIONS.remove(h);
+    }
+
+    #[test]
+    fn pack_preview_follows_the_saved_order_including_disabled_packs() {
+        for (order, first) in [
+            (json!([]), "underclass"),
+            (json!(["chat", "db", "chat", "other"]), "chat"),
+        ] {
+            let request = json!({"op":"word_packs","order":order});
+            let response: Value = serde_json::from_str(&query(&request.to_string())).unwrap();
+            let packs = response["packs"].as_array().unwrap();
+            assert_eq!(packs.len(), 6);
+            assert_eq!(packs[0]["id"], first);
+            if first == "chat" {
+                assert_eq!(packs[1]["id"], "db");
+                assert_eq!(packs[0]["entries"][0], "tbf");
+            }
+        }
     }
 
     #[test]

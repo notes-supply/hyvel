@@ -51,6 +51,9 @@ pub struct Config {
     /// Optional, on-device completions. No pack entries enter the personal dictionary.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub word_packs: Vec<String>,
+    /// Full suggestion priority, including disabled packs. Empty keeps the catalogue order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pack_order: Vec<String>,
     /// Sentence initials and the double-space shortcut in prose.
     #[serde(skip_serializing_if = "WritingStyle::is_standard")]
     pub writing_style: WritingStyle,
@@ -155,6 +158,7 @@ impl Default for Config {
             arrangement: "qwerty".into(),
             kana_flick: false,
             word_packs: Vec::new(),
+            pack_order: Vec::new(),
             writing_style: WritingStyle::Standard,
             shortcuts: Default::default(),
             autocorrect: true,
@@ -419,10 +423,19 @@ impl Config {
         }
         self.shortcuts
             .retain(|key, text| crate::layouts::valid_shortcut(key, text));
-        self.word_packs
-            .retain(|id| crate::packs::PACKS.iter().any(|p| p.id == id));
-        self.word_packs.sort_unstable();
-        self.word_packs.dedup();
+        if !self.pack_order.is_empty() || !self.word_packs.is_empty() {
+            // Older versions saved an alphabetized set. Derive the worker's
+            // enabled list from the display order, never from that set's order.
+            let packs = crate::packs::ordered(&self.pack_order);
+            self.word_packs = packs
+                .iter()
+                .filter(|p| self.word_packs.iter().any(|id| id == p.id))
+                .map(|p| p.id.into())
+                .collect();
+            if !self.pack_order.is_empty() {
+                self.pack_order = packs.iter().map(|p| p.id.into()).collect();
+            }
+        }
         use crate::typing::profiles;
         let (first, second) = (self.primary.take(), self.secondary.take());
         if self.languages.is_empty() {
