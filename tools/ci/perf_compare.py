@@ -37,14 +37,19 @@ def counters(output, comparison=False):
     return results
 
 
-def main(base):
+def main(base, *, fetch_base=False):
     if not re.fullmatch(r"[0-9a-f]{40}", base):
         raise ValueError("Base must be a full Git commit SHA")
     subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=ROOT, check=True)
+    if fetch_base:
+        lock = "tools/perf/Cargo.lock"
+        if subprocess.check_output(["git", "show", f"{base}:{lock}"], cwd=ROOT) == (ROOT / lock).read_bytes():
+            return  # perf:fetch has already fetched this dependency set.
     reports = ROOT / ".reports/performance"
     reports.mkdir(parents=True, exist_ok=True)
-    (reports / "summary.json").unlink(missing_ok=True)
-    shutil.rmtree(reports / "profiles", ignore_errors=True)
+    if not fetch_base:
+        (reports / "summary.json").unlink(missing_ok=True)
+        shutil.rmtree(reports / "profiles", ignore_errors=True)
     env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "tools/perf/target"))
     # No restored or stale measurement can act as a baseline. Cargo alone reuses builds.
     with tempfile.TemporaryDirectory(prefix="hyvel-perf-", dir=reports) as scratch:
@@ -54,8 +59,14 @@ def main(base):
         archive = subprocess.check_output(["git", "archive", base], cwd=ROOT)
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(source, filter="data")
+        # Compare with the same harness. The base core can pin a different
+        # dependency revision, so keep its own locked graph for both steps.
         shutil.copytree(ROOT / "tools/perf", source / "tools/perf", dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("target"))
+                        ignore=shutil.ignore_patterns("target", "Cargo.lock"))
+        if fetch_base:
+            subprocess.run(["cargo", "fetch", "--manifest-path", "tools/perf/Cargo.toml", "--locked"],
+                           cwd=source, env=env, check=True)
+            return
         # Identical input corpus even when the PR changes the packaged catalogue.
         shutil.copyfile(ROOT / "android/app/src/main/assets/emoji.tsv",
                         source / "android/app/src/main/assets/emoji.tsv")
@@ -100,4 +111,4 @@ def main(base):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], fetch_base=sys.argv[2:] == ["--fetch-base"])

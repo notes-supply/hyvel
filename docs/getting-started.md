@@ -95,5 +95,6 @@ Avoid `--include-task-tools` on an unscoped workstation-wide install: it also
 collects inherited tools. Normal tasks install only their declared tool set.
 
 If an offline Cargo check says a package is missing, run `mise run fetch`.
-For benchmarks use `mise run perf:fetch`. Missing SDK packages are repaired by
+For benchmarks use `mise run perf:fetch`. When comparing two commits,
+pass the full base SHA to that task to fetch both revisions. Missing SDK packages are repaired by
 `mise run setup:android`, not by selecting the newest installed NDK.
