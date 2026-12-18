@@ -58,5 +58,4 @@ archive.unlink()
 print('Verified source archive digest and extracted the APK')
 
 # Only compare public Git paths. The verified source and the pinned dependency stay unchanged.
-source = subprocess.check_output(["git", "show", f"{sha}:{sharing_check.MANIFEST}"], text=True)
-sharing_check.report(sharing_check.pin(source))
+sharing_check.report(sha)

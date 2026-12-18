@@ -29,9 +29,14 @@ def changed(result):
     )
 
 
-def report(revision):
-    compare = f"{UPSTREAM}/compare/{revision}...main"
+def report(commit=None):
+    compare = UPSTREAM
     try:
+        source = (Path(MANIFEST).read_text() if commit is None else subprocess.check_output(
+            ["git", "show", f"{commit}:{MANIFEST}"], text=True, timeout=15, stderr=subprocess.DEVNULL
+        ))
+        revision = pin(source)
+        compare = f"{UPSTREAM}/compare/{revision}...main"
         # Only the public repository and pinned commit leave the release machine.
         data = subprocess.check_output(
             ["gh", "api", f"repos/{compare}?per_page=1"], timeout=15, stderr=subprocess.DEVNULL
@@ -49,4 +54,4 @@ def report(revision):
 
 
 if __name__ == "__main__":
-    report(pin(Path(MANIFEST).read_text()))
+    report()

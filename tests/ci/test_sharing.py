@@ -25,9 +25,35 @@ class SharingCheck(unittest.TestCase):
     def test_release_queries_the_pin_and_warns_if_it_cannot_check(self, get, output):
         revision = sharing.pin(Path(sharing.MANIFEST).read_text())
         get.return_value = json.dumps({"base_commit": {"sha": revision}, "status": "identical"})
-        sharing.report(revision)
+        sharing.report()
         self.assertIn(revision + "...main", get.call_args.args[0][-1])
         self.assertIn("current", output.call_args.args[0])
         get.side_effect = subprocess.TimeoutExpired("gh", 15)
-        sharing.report(revision)
+        sharing.report()
         self.assertTrue(output.call_args.args[0].startswith("::warning::"))
+
+    @patch("builtins.print")
+    @patch("subprocess.check_output")
+    def test_unavailable_tagged_pin_only_warns_and_never_queries_another_source(self, get, output):
+        for result in (subprocess.CalledProcessError(1, ["git"]),
+                       '[dependencies]\nsharing-links="2"',
+                       '[dependencies]\nsharing-links={path="../links"}',
+                       '[dependencies]\nsharing-links={git="https://github.com/notes-supply/sharing-is-caring.git",branch="main"}'):
+            with self.subTest(result=result):
+                get.reset_mock()
+                output.reset_mock()
+                get.side_effect = [result]
+                sharing.report("a" * 40)
+                self.assertEqual(get.call_count, 1)
+                self.assertEqual(get.call_args.args[0], ["git", "show", "a" * 40 + ":" + sharing.MANIFEST])
+                self.assertTrue(output.call_args.args[0].startswith("::warning::"))
+
+    @patch("builtins.print")
+    @patch("subprocess.check_output")
+    def test_release_uses_the_tagged_pin(self, get, output):
+        revision = "b" * 40
+        manifest = f'[dependencies]\nsharing-links={{git="https://github.com/{sharing.UPSTREAM}.git",rev="{revision}"}}'
+        get.side_effect = [manifest, json.dumps({"base_commit": {"sha": revision}, "status": "identical"})]
+        sharing.report("a" * 40)
+        self.assertIn(revision + "...main", get.call_args.args[0][-1])
+        self.assertIn("current", output.call_args.args[0])

@@ -154,7 +154,7 @@ final class Ui {
     }
 
     /** A switch row; the switch's text is its accessible name. */
-    static void switchRow(Context c, Theme t, LinearLayout into, String title, String subtitle, boolean checked,
+    static Switch switchRow(Context c, Theme t, LinearLayout into, String title, String subtitle, boolean checked,
             Consumer<Boolean> onChange) {
         Switch sw = new Switch(c);
         sw.setText(summary(t, title, subtitle));
@@ -169,6 +169,7 @@ final class Ui {
         sw.setTrackTintList(new ColorStateList(states, new int[] {t.control, t.cardStroke}));
         sw.setOnCheckedChangeListener((b, on) -> onChange.accept(on));
         into.addView(sw);
+        return sw;
     }
 
     static TextView button(Context c, Theme t, String label, boolean primary, View.OnClickListener l) {

@@ -27,7 +27,7 @@ final class Updates {
     private final Executor io = Executors.newSingleThreadExecutor(r -> new Thread(r, "hyvel-updates"));
     private final LinkedHashSet<Runnable> observers = new LinkedHashSet<>();
     private AppUpdate.Call active;
-    private boolean background;
+    private Runnable scheduledJob;
     final String version;
     final long installed;
     AppUpdate offer;
@@ -80,11 +80,11 @@ final class Updates {
 
     private boolean unseen() { return prefs.getLong("seen", 0) < offer.code(); }
 
-    private AppUpdate.Call begin(Step action, boolean automatic) {
+    private AppUpdate.Call begin(Step action, Runnable jobDone) {
         if (active != null) return null;
         step = action;
         active = new AppUpdate.Call();
-        background = automatic;
+        scheduledJob = jobDone;
         problem = null;
         percent = 0;
         changed();
@@ -92,15 +92,12 @@ final class Updates {
     }
 
     void cancel(boolean automatic) {
-        if (active == null || background != automatic || step == Step.VERIFY) return;
-        if (!active.cancel()) return;
-        active = null;
-        step = null;
-        changed();
+        if (active == null || (scheduledJob != null) != automatic || step == Step.VERIFY) return;
+        if (active.cancel()) finish(active, null, scheduledJob);
     }
 
     boolean check(Network network, Runnable jobDone) {
-        AppUpdate.Call request = begin(Step.CHECK, jobDone != null);
+        AppUpdate.Call request = begin(Step.CHECK, jobDone);
         if (request == null) return false;
         io.execute(() -> {
             AppUpdate found;
@@ -140,7 +137,7 @@ final class Updates {
     private void transfer(Runnable install) {
         AppUpdate selected = offer;
         if (selected == null) return;
-        AppUpdate.Call request = begin(install == null ? Step.DOWNLOAD : Step.VERIFY, false);
+        AppUpdate.Call request = begin(install == null ? Step.DOWNLOAD : Step.VERIFY, null);
         if (request == null) return;
         io.execute(() -> {
             try {
@@ -168,6 +165,7 @@ final class Updates {
     private void finish(AppUpdate.Call request, String error, Runnable done) {
         if (request != active) return;
         active = null;
+        scheduledJob = null;
         step = null;
         problem = error;
         changed();

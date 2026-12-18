@@ -106,6 +106,7 @@ public final class UpdateJob extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         if (!enabled(this) || !allowed(this) || params.getNetwork() == null) return false;
         boolean started = Updates.get(this).check(params.getNetwork(), () -> {
+            if (running != params) return;
             running = null;
             jobFinished(params, false);
         });
@@ -114,8 +115,11 @@ public final class UpdateJob extends JobService {
     }
 
     @Override public boolean onStopJob(JobParameters params) {
-        if (running != null) Updates.get(this).cancel(true);
-        running = null;
+        // Android already ended this run. Only app-initiated cancellation needs jobFinished.
+        if (running != null) {
+            running = null;
+            Updates.get(this).cancel(true);
+        }
         return false;
     }
 }
