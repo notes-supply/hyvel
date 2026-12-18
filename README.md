@@ -42,8 +42,9 @@ and storage.
 - Open the [clipboard](docs/clipboard.md) to find recent copies and
   dictations in one list, newest first. Pin a copy to keep it.
 - After copying a link, tap **Clean link** to remove known tracking tags
-  or **sharing.sh** for a chat preview of a supported public post.
-  Hold **Paste** to use the current link again.
+  or **sharing.sh** for a [chat preview](docs/clipboard.md#chat-previews).
+  Hold **sharing.sh** to choose code lines or preview languages. Hold
+  **Paste** to use the current link again.
 - [Edit your personal vocabulary](docs/vocabulary-format.md) or export it
   to another device.
 - In **Typing → Manage Android dictionary**, save `on my way` with the
@@ -55,7 +56,8 @@ and storage.
 
 Typing, suggestions, swipe decoding and link cleanup work offline. Hyvel
 creates sharing.sh links on your phone. Opening or previewing one
-contacts sharing.sh.
+contacts sharing.sh. If you request a translated preview, sharing.sh
+can send public preview text to Google Translate when a chat loads it.
 
 Hyvel reads Android’s personal dictionary on your phone. You can turn
 this off in **Typing**. **Share new words with Android** is off by default.

@@ -26,7 +26,7 @@ MIT).
 - **Shortcut gone?** Hold **Paste** in the toolbar or clipboard panel,
   or choose **Clipboard → ⋯ → Paste via sharing.sh**. This checks the
   current Android clipboard even if history is off. It needs one supported
-  post URL. A regular tap on Paste still pastes normally.
+  URL. A regular tap on Paste still pastes normally.
 - **Older link?** With history enabled, hold a link in Recent or Pinned
   or tap its ⋯ menu. Choose **Paste via sharing.sh** or **Paste clean link**
   when available. That action uses the selected entry, even after another
@@ -40,25 +40,47 @@ still identify you through its path, other parameters or a redirect.
 
 ### Chat previews
 
-For a public X or Twitter post, YouTube video, Instagram post or Reel, or
-Bluesky post, turn on **Chat preview** in the share dialog. The displayed
-URL changes to a short [sharing.sh link](https://sharing.sh/index.md) for
-Discord, Slack or Telegram. The switch starts off each time. You can turn
-it back off before copying or sharing to keep the direct link.
+Choose **Share → Clean link** and turn on **Chat preview**. Hyvel shows
+the [sharing.sh](https://sharing.sh/index.md) URL before you copy or share
+it. A direct link starts with the switch off. When you open a recognized
+sharing.sh link, the switch starts on. Turn it off to see the destination.
 
-Hyvel uses [sharing.sh’s Rust parser](https://github.com/notes-supply/sharing-is-caring/tree/bd535ece7a411c9bfb31e5fd9cb6cc7765958a4e/links)
-on the phone. The short link identifies the post and can keep a YouTube
-start time, a selected X photo or video, or an Instagram carousel position.
-Other query fields and fragments stay out of the preview URL. A YouTube
-playlist, comment, end time or conflicting video ID keeps the direct link.
-Unrecognized links and URLs over the parser’s 4,096-byte limit only get
-the ordinary cleanup.
+You can also **hold the sharing.sh chip** or choose **Preview options…**
+from a saved link’s menu. The clipboard header’s ⋯ menu uses the current
+copy, even with history off. These actions open the same sheet with the
+preview selected. Back cancels without pasting or copying.
 
-Hyvel never fetches a post, checks whether it is public or sends the URL
-to a shortening service. Opening or previewing a sharing.sh link contacts
-that service. Anyone with the link can identify the post. Use it only for
-public content. Copy uses the Android clipboard and follows the usual
-history rules. Sharing directly skips the clipboard.
+- **X, Instagram, YouTube and Bluesky** keep post and media selections.
+  A YouTube playlist, comment, end time or conflicting video ID keeps the
+  direct link.
+- **GitHub and Gists** keep file selections, issue comments, review
+  threads and diff anchors. Share a pull request’s **Files changed** URL
+  for a diff. On a GitHub file, **Choose lines** sets a start and optional
+  end. A selection like `#L4-L8` becomes `?L4-L8` so chat apps can see it.
+- **Hugging Face** supports Hub models, datasets, Spaces, papers, posts
+  and other public pages. You can choose lines on file pages. Viewer rows,
+  sections and download choices travel with the link.
+- **Claude and ChatGPT** support public Claude Artifacts, shared ChatGPT
+  conversations and canvases, and published ChatGPT Site homepages.
+  Private chat and editor URLs get no preview. A public preview may show
+  the title or part of the first answer. A chat app can retain the preview
+  even if you stop sharing the original.
+
+On supported posts, videos and shared apps, **Translate preview** offers
+up to two languages in selection order. Choose **Original** to remove
+translations. Opening the link still goes to the original page. When a
+chat requests a translation, sharing.sh may send public preview text to
+Google Translate. GitHub and Hugging Face repository previews stay in
+the original language.
+
+Hyvel uses [sharing.sh’s Rust parser](https://github.com/notes-supply/sharing-is-caring/tree/07a59ae185a10722e67bdcd7f9bfb161e8f4e2c9/links)
+on the phone. Hyvel never fetches the content, checks whether it is public
+or sends a URL to a shortening service. Unrecognized links and URLs over
+the parser’s 4,096-byte limit only get the ordinary cleanup. Opening or
+previewing a sharing.sh link contacts that service. Anyone with the link
+can identify its target. Share only public content. Copy uses the Android
+clipboard and follows the usual history rules. Sharing directly skips
+the clipboard.
 
 ## Paste
 

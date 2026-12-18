@@ -3,8 +3,8 @@ Title https://example.org/a%20b?utm_source=x&tag=a%2Bb&tag=a+b&gclid=z#here	http
 https://example.org/?si=a&s=2&t=yes&ref=ID&fbclid=1	https://example.org/?si=a&s=2&t=yes&ref=ID
 https://example.org/?utm_medium=a&X-Amz-Signature=abc	https://example.org/?utm_medium=a&X-Amz-Signature=abc
 https://example.org/å?UTM_Campaign=news#?utm_foo=1	https://example.org/å#?utm_foo=1
-https://x.com/demo/status/42?s=20&t=abc	https://x.com/demo/status/42	https://sharing.sh/x/42
-Watch https://mobile.twitter.com/A_1/status/123?ref_src=hi&other=keep#top	https://mobile.twitter.com/A_1/status/123?other=keep#top	https://sharing.sh/x/123
+https://x.com/demo/status/42?s=20&t=abc	https://x.com/demo/status/42	https://sharing.sh/x/demo/42
+Watch https://mobile.twitter.com/A_1/status/123?ref_src=hi&other=keep#top	https://mobile.twitter.com/A_1/status/123?other=keep#top	https://sharing.sh/x/A_1/123
 https://x.com/search?q=foo&t=x	https://x.com/search?q=foo&t=x
 https://x.com.evil.example/user/status/123?s=20	https://x.com.evil.example/user/status/123?s=20
 https://x.com/user/status/123/else	https://x.com/user/status/123/else
@@ -54,3 +54,46 @@ https://bsky.app.example/profile/demo.example/post/3kexampleabcd	https://bsky.ap
 https://youtube.com:443/watch?v=ABC_d3FZ-01&si=drop	https://youtube.com:443/watch?v=ABC_d3FZ-01
 https://youtube.com.example/shorts/ABC_d3FZ-01?si=keep	https://youtube.com.example/shorts/ABC_d3FZ-01?si=keep
 https://sharing.sh/x/42	https://sharing.sh/x/42
+# Public file and discussion selections, Hub links, artifacts and published chats.
+https://github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood?utm_content=x#L21-L23	https://github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood#L21-L23	https://sharing.sh/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23
+https://raw.githubusercontent.com/o/r/refs/heads/main/test.ts#L3C1-L5C2	https://raw.githubusercontent.com/o/r/refs/heads/main/test.ts#L3C1-L5C2	https://sharing.sh/gh/o/r/b/main/test.ts?L3C1-L5C2
+https://github.com/o/r/blob/v1/src/[id]/index.ts	https://github.com/o/r/blob/v1/src/[id]/index.ts	https://sharing.sh/gh/o/r/b/v1/src/%5Bid%5D/index.ts
+File https://github.com/o/r/blob/v1.2/日本の (案).md?utm_source=xyz#L11-L19	https://github.com/o/r/blob/v1.2/日本の%20(案).md#L11-L19	https://sharing.sh/gh/o/r/b/v1.2/%E6%97%A5%E6%9C%AC%E3%81%AE%20%28%E6%A1%88%29.md?L11-L19
+https://github.com/o/r/blob/main/a.rs Title	https://github.com/o/r/blob/main/a.rs	https://sharing.sh/gh/o/r/b/main/a.rs
+https://github.com/o/r/pull/42/files#discussion_r456	https://github.com/o/r/pull/42/files#discussion_r456	https://sharing.sh/gh/o/r/pr/42/files?discussion_r456
+https://github.com/o/r/issues/3#issuecomment-4567890123	https://github.com/o/r/issues/3#issuecomment-4567890123	https://sharing.sh/gh/o/r/i/3?issuecomment-4567890123
+https://github.com/o/r/commit/abc1234#diff-abc1234R123	https://github.com/o/r/commit/abc1234#diff-abc1234R123	https://sharing.sh/gh/o/r/c/abc1234?diff-abc1234R123
+https://github.com/o/r/compare/a...b	https://github.com/o/r/compare/a...b	https://sharing.sh/gh/o/r/compare/a...b
+https://gist.github.com/demo/123abc#file-main-c-L4-L8	https://gist.github.com/demo/123abc#file-main-c-L4-L8	https://sharing.sh/gist/demo/123abc?file-main-c-L4-L8
+https://hf.co/Qwen/Qwen3-8B	https://hf.co/Qwen/Qwen3-8B	https://sharing.sh/hf/Qwen/Qwen3-8B
+https://huggingface.co/datasets/org/data/viewer/default/train?row=94&utm_id=track	https://huggingface.co/datasets/org/data/viewer/default/train?row=94	https://sharing.sh/hf/datasets/org/data/viewer/default/train?row=94
+https://huggingface.co/spaces/org/space/blob/dev/demo.py#L5-L7	https://huggingface.co/spaces/org/space/blob/dev/demo.py#L5-L7	https://sharing.sh/hf/spaces/org/space/blob/dev/demo.py?L5-L7
+https://huggingface.co/org/model/resolve/main/file.bin?download=true	https://huggingface.co/org/model/resolve/main/file.bin?download=true	https://sharing.sh/hf/org/model/resolve/main/file.bin?download=true
+https://hf.co/o/r/resolve/main/file.bin?token=drop&download=true	https://hf.co/o/r/resolve/main/file.bin?token=drop&download=true	https://sharing.sh/hf/o/r/resolve/main/file.bin?download=true
+https://huggingface.co/papers/1706.03762	https://huggingface.co/papers/1706.03762	https://sharing.sh/hf/papers/1706.03762
+https://hf.co/org/repo#model-details	https://hf.co/org/repo#model-details	https://sharing.sh/hf/org/repo?section=model-details
+https://huggingface.co/posts/demo/1	https://huggingface.co/posts/demo/1	https://sharing.sh/hf/posts/demo/1
+https://claude.ai/artifact/abcdefghij1234567890_-	https://claude.ai/artifact/abcdefghij1234567890_-	https://sharing.sh/a/abcdefghij1234567890_-
+https://claude.ai/public/artifacts/12345678-9abc-4def-8123-456789abcdef	https://claude.ai/public/artifacts/12345678-9abc-4def-8123-456789abcdef	https://sharing.sh/a/12345678-9abc-4def-8123-456789abcdef
+https://chatgpt.com/share/12345678-9abc-4def-8123-456789abcdef	https://chatgpt.com/share/12345678-9abc-4def-8123-456789abcdef	https://sharing.sh/g/12345678-9abc-4def-8123-456789abcdef
+https://chatgpt.com/s/cx_0123456789abcdef0123456789abcdef	https://chatgpt.com/s/cx_0123456789abcdef0123456789abcdef	https://sharing.sh/g/cx_0123456789abcdef0123456789abcdef
+https://chatgpt.com/canvas/shared/0123456789abcdef0123456789abcdef	https://chatgpt.com/canvas/shared/0123456789abcdef0123456789abcdef	https://sharing.sh/canvas/0123456789abcdef0123456789abcdef
+https://demo-page.team.chatgpt.site/	https://demo-page.team.chatgpt.site/	https://sharing.sh/site/demo-page.team
+https://x.com/p/status/20	https://x.com/p/status/20	https://sharing.sh/x.com/p/status/20
+https://x.com/user/status/18446744073709551616	https://x.com/user/status/18446744073709551616
+https://github.com:443/o/r	https://github.com:443/o/r
+https://github.com.evil.example/o/r	https://github.com.evil.example/o/r
+https://github.com/o/r/actions/secrets	https://github.com/o/r/actions/secrets
+https://github.com/o/r/blob/main/%2e%2e/example.rs	https://github.com/o/r/blob/main/%2e%2e/example.rs
+https://raw.githubusercontent.com/o/r/main/key?token=private&utm_source=test	https://raw.githubusercontent.com/o/r/main/key?token=private&utm_source=test
+https://hf.co/status/20	https://hf.co/status/20
+https://hf.co/o/r?utm_id=keep&X-Goog-Signature=demo	https://hf.co/o/r?utm_id=keep&X-Goog-Signature=demo
+https://huggingface.co/settings/tokens	https://huggingface.co/settings/tokens
+https://claude.ai/chat/12345678-9abc-4def-8123-456789abcdef	https://claude.ai/chat/12345678-9abc-4def-8123-456789abcdef
+https://chatgpt.com/c/12345678-9abc-4def-8123-456789abcdef	https://chatgpt.com/c/12345678-9abc-4def-8123-456789abcdef
+https://chatgpt.com/canvas/0123456789abcdef0123456789abcdef	https://chatgpt.com/canvas/0123456789abcdef0123456789abcdef
+https://demo.team.chatgpt.site/edit	https://demo.team.chatgpt.site/edit
+https://demo.team.chatgpt.site.example/	https://demo.team.chatgpt.site.example/
+https://demo.chatgpt.site/	https://demo.chatgpt.site/
+https://sharing.sh/sv,es/x/jack/20	https://sharing.sh/sv,es/x/jack/20
+https://youtube.com/shorts/ABC_d3FZ-01?%76=XYZ_d3FZ-01&si=drop	https://youtube.com/shorts/ABC_d3FZ-01?%76=XYZ_d3FZ-01

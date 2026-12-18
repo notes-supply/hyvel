@@ -1,5 +1,5 @@
 {
-  "protocol": 36,
+  "protocol": 37,
   "samples": [
     {"op":"commit_text","text":"hé"},
     {"op":"set_composing","text":"h"},
@@ -24,6 +24,7 @@
     {"op":"share_word","word":"Quivora","language":"en"},
     {"op":"notice","text":"n"},
     {"op":"open_settings","page":"voice"},
+    {"op":"preview_link","url":"https://sharing.sh/gh/o/r"},
     {"op":"switch_ime"},
     {"op":"app_backspace"},
     {"op":"show_panel","panel":"clipboard","clipboard":{"recent":[{"id":3,"preview":"https://example.org/?utm_source=test","age_ms":3000,"dictation":false,"link":"Clean link"},{"id":6,"preview":"Edited\nsample","age_ms":null,"dictation":true}],"pinned":[{"id":2,"preview":"https://x.com/demo/status/42","age_ms":null,"dictation":false,"link":"sharing.sh"}],"history":true}},

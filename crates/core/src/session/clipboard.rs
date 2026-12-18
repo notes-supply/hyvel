@@ -45,6 +45,8 @@ pub enum ClipPaste {
     Original,
     Shortcut,
     SavedLink,
+    PreviewShortcut,
+    PreviewSaved,
 }
 
 #[derive(Clone)]
@@ -275,13 +277,26 @@ impl Session {
         let current = clips.copied.as_ref().filter(|c| c.id == id);
         let history = || clips.pinned.iter().chain(&clips.recent);
         let saved = || history().find(|c| c.id == id);
-        let text = match kind {
-            ClipPaste::Original => current.or_else(saved).map(|c| &c.text),
-            _ if self.is_private() => None,
-            ClipPaste::Shortcut => current.and_then(|c| c.link.as_ref()).map(|l| &l.1),
-            ClipPaste::SavedLink => saved().and_then(|c| c.link.as_ref()).map(|l| &l.1),
+        if self.clip_blocked().is_some() || kind != ClipPaste::Original && self.is_private() {
+            return fx;
+        }
+        let clip = match kind {
+            ClipPaste::Original => current.or_else(saved),
+            ClipPaste::Shortcut | ClipPaste::PreviewShortcut => current,
+            ClipPaste::SavedLink | ClipPaste::PreviewSaved => saved(),
         };
-        if let Some(text) = text.filter(|_| self.clip_blocked().is_none()).cloned() {
+        let Some(clip) = clip else { return fx };
+        let text = match kind {
+            ClipPaste::Original => Some(&clip.text),
+            ClipPaste::Shortcut | ClipPaste::SavedLink => clip.link.as_ref().map(|l| &l.1),
+            ClipPaste::PreviewShortcut | ClipPaste::PreviewSaved => {
+                if let Some(("sharing.sh", url)) = &clip.link {
+                    fx.push(Effect::PreviewLink { url: url.clone() });
+                }
+                return fx;
+            }
+        };
+        if let Some(text) = text.cloned() {
             if kind == ClipPaste::Original {
                 self.copied_passed(&mut fx);
             }
@@ -291,15 +306,16 @@ impl Session {
     }
 
     /// Explicit paste from a fresh Android clipboard read. No history or chip.
-    pub fn clipboard_share(&mut self, text: &str, now_ms: u64) -> Vec<Effect> {
+    pub fn clipboard_share(&mut self, text: &str, now_ms: u64, options: bool) -> Vec<Effect> {
         self.dataset_clock(now_ms);
         if self.editor.is_none() || self.is_private() {
             return Vec::new();
         }
-        match crate::links::parse(text, false).and_then(|link| link.embed) {
+        match crate::links::preview_url(text) {
+            Some(url) if options => vec![Effect::PreviewLink { url }],
             Some(url) => self.insert_text(&url, Origin::Clipboard),
             None => vec![Effect::Notice {
-                text: "Copy a public X, YouTube, Instagram or Bluesky link first.".into(),
+                text: "Copy one public link supported by sharing.sh first.".into(),
             }],
         }
     }

@@ -373,8 +373,14 @@ final class Strips {
         if (shortcut) {
             String name = address ? "Copy clean link" : copy.optString("link");
             link.setText(name);
-            link.setContentDescription(address ? name : "Paste " + name);
+            boolean preview = name.equals("sharing.sh");
+            link.setContentDescription(address ? name : "Paste " + name + (preview ? ". Hold for preview options" : ""));
             long id = address ? 0 : copy.optLong("id");
+            link.setOnLongClickListener(preview ? v -> {
+                host.clipboardPaste(id, "preview_shortcut");
+                return true;
+            } : null);
+            link.setLongClickable(preview);
             link.setOnClickListener(v -> {
                 if (address) host.copyAddress();
                 else host.clipboardPaste(id, "shortcut");

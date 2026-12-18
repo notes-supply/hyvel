@@ -418,6 +418,8 @@ enum Command {
     ClipboardShare {
         text: String,
         time: u64,
+        #[serde(default)]
+        options: bool,
     },
     /// pin | unpin | delete (a held clip's menu).
     ClipboardEdit {
@@ -609,7 +611,11 @@ impl Command {
                 time,
             } => s.clipboard_changed(&text, sensitive, own, time),
             ClipboardPaste { id, time, kind } => s.clipboard_paste(id, time, kind),
-            ClipboardShare { text, time } => s.clipboard_share(&text, time),
+            ClipboardShare {
+                text,
+                time,
+                options,
+            } => s.clipboard_share(&text, time, options),
             ClipboardEdit { id, action, time } => s.clipboard_edit(id, &action, time),
             ClipboardRefresh { time } => vec![s.clipboard_view(time)],
             ClipboardClear { time } => s.clipboard_clear(time),
@@ -796,7 +802,10 @@ enum Query {
     CleanLink {
         text: String,
         shared: bool,
+        languages: Option<Vec<String>>,
+        lines: Option<[String; 2]>,
     },
+    PreviewLanguages,
     /// The settings as stored: every default filled in, or an error
     /// (nothing is stored then).
     Settings {
@@ -919,14 +928,20 @@ impl Query {
         use Query::*;
         let parsed = |settings: &str| Config::parse(settings);
         let value = match self {
-            CleanLink { text, shared } => {
-                let link = if shared {
-                    hyvel_core::links::parse(&text, true)
+            CleanLink {
+                text,
+                shared,
+                languages,
+                lines,
+            } => {
+                if shared {
+                    hyvel_core::links::share(&text, languages, lines)
+                        .map_or_else(|| json!({}), |link| json!(link))
                 } else {
-                    hyvel_core::links::address(&text)
-                };
-                link.map_or_else(|| json!({}), |link| json!(link))
+                    hyvel_core::links::address(&text).map_or_else(|| json!({}), |link| json!(link))
+                }
             }
+            PreviewLanguages => json!({"languages": hyvel_core::links::preview_languages()}),
             Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
             TypingLanguages => json!({"languages": hyvel_core::typing::profiles::PROFILES}),
             TypingModes { settings } => ok_json(
@@ -1842,6 +1857,53 @@ mod tests {
             .chain(questions.iter().filter(|op| unknown(op, false)))
             .collect();
         assert!(bad.is_empty(), "unknown ops: {bad:?}");
+    }
+
+    #[test]
+    fn share_dialog_keeps_the_direct_link_and_only_edits_the_preview() {
+        let ask = |text, options: Value| {
+            let mut request = json!({"op":"clean_link","text":text,"shared":true});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(options.as_object().unwrap().clone());
+            serde_json::from_str::<Value>(&query(&request.to_string())).unwrap()
+        };
+        let file = "https://github.com/o/r/blob/main/a.rs#L3C5-L7C3";
+        let code = ask(file, json!({}));
+        assert_eq!(code["lines"], json!(["3", "7"]));
+        assert!(code["languages"].is_null());
+        let changed = ask(file, json!({"lines":["5","9"]}));
+        assert_eq!(changed["clean"], file);
+        assert_eq!(
+            changed["embed"],
+            "https://sharing.sh/gh/o/r/b/main/a.rs?L5-L9"
+        );
+        let video = "https://youtu.be/ABC_d3FZ-01?t=85";
+        let translated = ask(video, json!({"languages":["sv","es"]}));
+        assert_eq!(translated["clean"], video);
+        assert_eq!(
+            translated["embed"],
+            "https://sharing.sh/sv,es/ABC_d3FZ-01?t=85"
+        );
+        let wrapped = ask(translated["embed"].as_str().unwrap(), json!({}));
+        assert_eq!(wrapped["languages"], json!(["sv", "es"]));
+        assert_eq!(wrapped["wrapped"], true);
+        let reset = ask(
+            translated["embed"].as_str().unwrap(),
+            json!({"languages":[]}),
+        );
+        assert_eq!(reset["embed"], "https://sharing.sh/ABC_d3FZ-01?t=85");
+        for (text, edit) in [
+            (file, json!({"languages":["sv"]})),
+            (file, json!({"lines":["4","2"]})),
+            (video, json!({"lines":["4",""]})),
+            (video, json!({"languages":["en","en"]})),
+            (video, json!({"languages":["sv","en","es"]})),
+            (video, json!({"languages":["zh/gh/other/repo"]})),
+        ] {
+            assert!(ask(text, edit)["embed"].is_null());
+        }
     }
 
     #[test]
