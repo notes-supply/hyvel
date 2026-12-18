@@ -544,10 +544,11 @@ final class Strips {
             want[i] = Math.max(((Word) ((FrameLayout) child).getChildAt(0)).natural(), dp(conversions ? 48 : 56));
             if (words++ < 3) shared += want[i];
         }
-        // Before the first layout the words take their own widths.
-        // A phrase is one choice. Keep its full width and let the next
-        // choice scroll into view instead of shrinking several to ellipses.
-        float k = !conversions && available > 0 && shared > 0 ? (available - dividers) / shared : 1f;
+        // A link or other controls can leave too little room for three tap
+        // targets. Scroll at natural widths then, as for conversion choices.
+        int room = available - dividers;
+        boolean fits = room >= Math.min(words, 3) * dp(56);
+        float k = !conversions && fits && shared > 0 ? room / shared : 1f;
         words = 0;
         for (int i = 0; i < want.length; i++) {
             View child = slots.getChildAt(i);

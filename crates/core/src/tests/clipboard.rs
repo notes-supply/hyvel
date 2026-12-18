@@ -282,11 +282,15 @@ fn preview_actions_keep_direct_links_and_open_existing_pins_by_id() {
     for raw in [
         "https://github.com/o/r/blob/main/README.md?plain=1#L2",
         "https://raw.githubusercontent.com/o/r/main/test.rs#L2-L5",
+        "https://github.com/o/r/blob/v1.2/日本の (案).md?utm_source=xyz#L11-L19",
+        "https://hf.co/o/r/raw/main/model config.json#L5",
         "https://sharing.sh/sv,es/x/jack/20",
     ] {
         let copy = h.copy(raw, 0);
         let current = chip(&copy).unwrap();
-        let expected = [Effect::PreviewLink { url: raw.into() }];
+        let expected = [Effect::PreviewLink {
+            url: raw.replace(' ', "%20"),
+        }];
         if raw.contains("sharing.sh") {
             assert!(current.link.is_none());
             assert!(

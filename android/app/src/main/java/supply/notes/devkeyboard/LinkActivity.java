@@ -61,6 +61,7 @@ public final class LinkActivity extends Activity {
     private JSONObject link;
     private LinearLayout actions;
     private boolean file;
+    private Boolean includeSpaces;
     private String[] selection;
     private AlertDialog editor;
     private Supplier<String[]> draft;
@@ -74,6 +75,13 @@ public final class LinkActivity extends Activity {
             text = input.getCharSequenceExtra(send ? Intent.EXTRA_TEXT : Intent.EXTRA_PROCESS_TEXT);
         }
         link = link(text, true);
+        if (state != null && state.containsKey("includeSpaces") && !link.isNull("url_only")) {
+            includeSpaces = state.getBoolean("includeSpaces");
+            if (!includeSpaces) {
+                text = link.optString("url_only");
+                link = link(text, true);
+            }
+        }
         if (link.optString("clean").isEmpty()) {
             Toast.makeText(this, "Share one web link at a time", Toast.LENGTH_SHORT).show();
             finish();
@@ -93,6 +101,7 @@ public final class LinkActivity extends Activity {
         getWindow().setBackgroundDrawable(Ui.rounded(theme.page, 0, Ui.dp(this, 20), 0));
         setFinishOnTouchOutside(true);
         setContentView(scroll);
+        if (needsChoice()) return;
         if (state != null && state.containsKey("draft")) {
             String[] pending = state.getStringArray("draft");
             if (file) lines(pending[0], pending[1]);
@@ -104,6 +113,7 @@ public final class LinkActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        if (includeSpaces != null) state.putBoolean("includeSpaces", includeSpaces);
         if (selection != null) state.putStringArray("selection", selection);
         if (editor != null && editor.isShowing()) state.putStringArray("draft", draft.get());
     }
@@ -124,9 +134,43 @@ public final class LinkActivity extends Activity {
 
     private void display() {
         actions.removeAllViews();
+        if (needsChoice()) {
+            destination(false);
+            destination(true);
+            return;
+        }
         if (link.optBoolean("wrapped")) action(true);
         action(false);
         if (!link.optBoolean("wrapped") && !link.isNull("embed")) action(true);
+    }
+
+    private boolean needsChoice() {
+        return includeSpaces == null && !link.isNull("url_only");
+    }
+
+    // A caption ending in #L5 can also look like part of a filename.
+    // Show both URLs in full. Choosing one never copies or shares it.
+    private void destination(boolean full) {
+        String title = full ? "Use filename with spaces" : "Use link only";
+        String target = link.optString(full ? "clean" : "url_only");
+        LinearLayout row = Ui.padded(this, 8, 8);
+        row.addView(Ui.text(this, theme, title, 16, false));
+        TextView url = Ui.text(this, theme, target, 13, true);
+        url.setTextDirection(View.TEXT_DIRECTION_LTR);
+        row.addView(url);
+        actions.addView(Ui.tap(row, title + ". " + target, v -> {
+            if (!full) {
+                source = target;
+                link = link(source, true);
+                if (link.optString("clean").isEmpty()) {
+                    finish();
+                    return;
+                }
+                file = !link.isNull("lines");
+            }
+            includeSpaces = full;
+            display();
+        }));
     }
 
     private void action(boolean preview) {

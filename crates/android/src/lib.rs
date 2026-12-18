@@ -1860,6 +1860,32 @@ mod tests {
     }
 
     #[test]
+    fn shared_text_cannot_silently_extend_a_filename_past_the_url() {
+        let ask = |text: &str| {
+            let request = json!({"op":"clean_link","text":text,"shared":true});
+            serde_json::from_str::<Value>(&query(&request.to_string())).unwrap()
+        };
+        let file = "https://github.com/o/r/blob/main/a.rs";
+        for caption in [" see more#L5", " see more#L5 via App"] {
+            let sheet = ask(&format!("Notes {file}{caption}"));
+            assert_eq!(sheet["url_only"], file);
+            assert_eq!(sheet["clean"], format!("{file}%20see%20more#L5"));
+            assert!(ask(sheet["url_only"].as_str().unwrap())["url_only"].is_null());
+        }
+        let model = ask("https://hf.co/o/r/raw/main/model config.json#L5 via App");
+        assert_eq!(model["url_only"], "https://hf.co/o/r/raw/main/model");
+        assert_eq!(
+            model["clean"],
+            "https://hf.co/o/r/raw/main/model%20config.json#L5"
+        );
+        for caption in [" see #L5", "#L5 via App", " see more\n#L5", "%20more#L5"] {
+            let sheet = ask(&format!("{file}{caption}"));
+            assert!(sheet["url_only"].is_null(), "{caption}");
+            assert!(sheet["clean"].is_string());
+        }
+    }
+
+    #[test]
     fn share_dialog_keeps_the_direct_link_and_only_edits_the_preview() {
         let ask = |text, options: Value| {
             let mut request = json!({"op":"clean_link","text":text,"shared":true});

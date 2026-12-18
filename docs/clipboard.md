@@ -21,6 +21,10 @@ MIT).
   address in full. Back cancels.
   Only the URL goes to the chosen app. A title can accompany the incoming
   link, but sharing several links together is ambiguous and gets declined.
+  If a file link has spaces before a line marker such as `#L5`, Hyvel
+  shows both possible destinations. Choose **Use link only** to leave out
+  the caption or **Use filename with spaces** to include the full path.
+  Encoded spaces (`%20`) need no extra choice.
 - **Just copied a URL?** Tap **sharing.sh** beside the original paste chip
   for a chat preview, or **Clean link** when only cleanup is available.
   Start typing your message and the original URL makes room for suggestions.

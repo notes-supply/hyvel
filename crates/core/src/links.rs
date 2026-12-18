@@ -54,7 +54,12 @@ pub fn address(text: &str) -> Option<Link> {
 
 /// A share may have a title. Other inputs must be just one web URL.
 pub fn parse(text: &str, shared: bool) -> Option<Link> {
-    let (clean, preview) = resolve(text, shared, false)?;
+    let url = if shared {
+        incoming(text)?.0
+    } else {
+        text.trim()
+    };
+    let (clean, preview) = resolve(url, false)?;
     Some(Link {
         clean,
         embed: preview.map(|p| format!("{SERVICE}{}", p.share_path)),
@@ -63,7 +68,7 @@ pub fn parse(text: &str, shared: bool) -> Option<Link> {
 
 /// Holding Paste can also reuse an existing preview, without a duplicate chip.
 pub(crate) fn preview_url(text: &str) -> Option<String> {
-    let (_, preview) = resolve(text, false, true)?;
+    let (_, preview) = resolve(text.trim(), true)?;
     Some(format!("{SERVICE}{}", preview?.share_path))
 }
 
@@ -79,31 +84,33 @@ fn selected_file(url: &str) -> bool {
     !path.ends_with(char::is_whitespace) && Lines::parse(anchor).is_some()
 }
 
-fn resolve(text: &str, shared: bool, edit_existing: bool) -> Option<(String, Option<Preview>)> {
-    let url = if shared {
-        let mut urls = text.split_whitespace().filter(|s| s.contains("://"));
-        let one = urls.next()?;
-        if urls.next().is_some() {
-            return None;
-        }
-        // A selected source file may contain literal spaces. Only join words
-        // on the URL's own line when a terminal line anchor bounds the path.
-        // Otherwise accompanying text remains outside the URL.
-        let line = text[text.find(one)?..].lines().next()?.trim_end();
-        if line != one
-            && !one.contains(['#', '?'])
-            && selected_file(line)
-            && Preview::parse(line)
+/// An attached line anchor can bound a filename with literal spaces. It
+/// cannot prove the extra words are part of the name. Keep the URL token
+/// too, so Android can ask before making either destination actionable.
+fn incoming(text: &str) -> Option<(&str, Option<&str>)> {
+    let mut urls = text.split_whitespace().filter(|s| s.contains("://"));
+    let one = urls.next()?;
+    if urls.next().is_some() {
+        return None;
+    }
+    let line = text[text.find(one)?..].lines().next()?;
+    if !one.contains(['#', '?'])
+        && let Some(hash) = line.find('#')
+    {
+        let candidate = &line[..hash + line[hash..].split_whitespace().next()?.len()];
+        if candidate.contains(' ')
+            && selected_file(candidate)
+            && Preview::parse(candidate)
                 .as_ref()
                 .is_some_and(|p| file(p) || matches!(hub_route(p), Some("raw" | "resolve")))
         {
-            line
-        } else {
-            one
+            return Some((candidate, Some(one)));
         }
-    } else {
-        text.trim()
-    };
+    }
+    Some((one, None))
+}
+
+fn resolve(url: &str, edit_existing: bool) -> Option<(String, Option<Preview>)> {
     // Code hosts also copy literal route filenames such as app/[id]/page.ts.
     // Validate the repository route before accepting unescaped path characters.
     let escaped;
@@ -246,6 +253,9 @@ fn parameter(pair: &str) -> String {
 #[derive(serde::Serialize)]
 pub struct Share {
     clean: String,
+    /// Both choices must be shown before exposing Copy or Share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url_only: Option<String>,
     embed: Option<String>,
     wrapped: bool,
     languages: Option<Vec<&'static str>>,
@@ -273,9 +283,11 @@ pub fn share(
     languages: Option<Vec<String>>,
     lines: Option<[String; 2]>,
 ) -> Option<Share> {
-    let (clean, preview) = resolve(text, true, true)?;
+    let (url, token) = incoming(text)?;
+    let (clean, preview) = resolve(url, true)?;
     let mut sheet = Share {
         clean,
+        url_only: token.map(str::to_owned),
         embed: None,
         wrapped: false,
         languages: None,

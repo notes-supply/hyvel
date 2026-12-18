@@ -327,7 +327,7 @@ impl Session {
                 {
                     // A preview alone cannot recover a raw URL or explicit Markdown mode.
                     fx.push(Effect::PreviewLink {
-                        url: clip.text.trim().into(),
+                        url: clip.text.trim().replace(' ', "%20"),
                     });
                 }
                 return fx;
@@ -350,7 +350,7 @@ impl Session {
         }
         match crate::links::preview_url(text) {
             Some(_) if options => vec![Effect::PreviewLink {
-                url: text.trim().into(),
+                url: text.trim().replace(' ', "%20"),
             }],
             Some(url) => self.insert_text(&url, Origin::Clipboard),
             None => vec![Effect::Notice {
