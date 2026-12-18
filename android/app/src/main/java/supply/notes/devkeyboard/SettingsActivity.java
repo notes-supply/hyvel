@@ -209,7 +209,7 @@ public final class SettingsActivity extends Activity {
         updates.detach(updateListener);
         // A text field being edited stores what it shows (its focus-loss path).
         View focused = getCurrentFocus();
-        if (focused != null) focused.clearFocus();
+        if (focused instanceof EditText) focused.clearFocus();
         super.onPause();
     }
 

@@ -23,7 +23,7 @@ final class UpdateCard {
     private final TextView title, detail, problem, notes, retry;
     private final FrameLayout primary;
     private final ProgressBar progress;
-    private final LinearLayout notification;
+    private final View notificationSettings;
     private final Switch alerts;
     private final Theme theme;
     private boolean downloading;
@@ -65,8 +65,7 @@ final class UpdateCard {
             link.setGravity(Gravity.CENTER);
             links.addView(link, new LinearLayout.LayoutParams(0, -2, 1));
         }
-        card.addView(notification = Ui.column(a));
-        alerts = Ui.switchRow(activity, theme, notification, "Notify about updates",
+        alerts = Ui.switchRow(activity, theme, card, "Notify about updates",
                 "Check GitHub about once a day. You choose when to download.", UpdateJob.enabled(activity), on -> {
                     if (on == UpdateJob.enabled(activity)) return;
                     if (!on) UpdateJob.disable(activity);
@@ -78,18 +77,19 @@ final class UpdateCard {
                     } else enable(activity);
                     refresh();
                 });
+        notificationSettings = Ui.navRow(a, theme, "info", "Notification settings",
+                "Android is blocking alerts. Only manual checks will run.",
+                null, v -> open(UpdateJob.settings(activity)));
+        card.addView(notificationSettings);
         refresh();
     }
 
     void refresh() {
         boolean enabled = UpdateJob.enabled(activity);
         alerts.setChecked(enabled);
-        if (notification.getChildCount() > 1) notification.removeViewAt(1);
-        if (!UpdateJob.allowed(activity) && (enabled || activity.getPreferences(0).getBoolean("notificationsDeclined", false))) {
-            notification.addView(Ui.navRow(activity, theme, "info", "Notification settings",
-                    enabled ? "Checks are paused while notifications are blocked." : "Android blocked notifications. You can still check manually.",
-                    null, v -> open(UpdateJob.settings(activity))));
-        }
+        boolean blocked = !UpdateJob.allowed(activity)
+                && (enabled || activity.getPreferences(0).getBoolean("notificationsDeclined", false));
+        notificationSettings.setVisibility(blocked ? View.VISIBLE : View.GONE);
         render();
     }
 
