@@ -14,7 +14,7 @@ import org.json.JSONObject;
  * happen on the main thread; compute, model loading and bodies on workers.
  */
 final class NativeCore {
-    static final int PROTOCOL_VERSION = 37;
+    static final int PROTOCOL_VERSION = 38;
 
     static {
         System.loadLibrary("keyboardcore");

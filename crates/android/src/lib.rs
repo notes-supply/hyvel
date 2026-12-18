@@ -1922,6 +1922,12 @@ mod tests {
             .iter()
             .find_map(|e| e["status"]["copied"]["id"].as_u64())
             .unwrap();
+        let edited = type_keys(h, "hey");
+        let retained = edited.iter().rev().find_map(|e| e.get("status")).unwrap();
+        assert_eq!(retained["copied"]["id"], id);
+        assert_eq!(retained["copied"]["link"], "sharing.sh");
+        assert!(retained["copied"]["label"].is_null());
+        press(h, "Space");
         for op in [
             json!({"op":"clipboard_paste","id":id,"kind":"shortcut","time":2}),
             json!({"op":"clipboard_paste","id":id,"kind":"shortcut","time":3}),

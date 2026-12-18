@@ -23,7 +23,9 @@ MIT).
   link, but sharing several links together is ambiguous and gets declined.
 - **Just copied a URL?** Tap **sharing.sh** beside the original paste chip
   for a chat preview, or **Clean link** when only cleanup is available.
-  Tap the shortcut again to reuse it during the original two minutes.
+  Start typing your message and the original URL makes room for suggestions.
+  The shortcut stays beside them for the rest of the two minutes. You can
+  still tap it to paste or hold **sharing.sh** to edit the preview.
 - **Shortcut gone?** Hold **Paste** in the toolbar or clipboard panel,
   or choose **Clipboard → ⋯ → Paste via sharing.sh**. This checks the
   current Android clipboard even if history is off. It needs one supported
@@ -119,9 +121,12 @@ clipboard read.
   too.
 - **The just-copied chip**: for two minutes after a copy the suggestion row
   offers it (also with history off: then only the current clip, in memory).
-  A plain paste, typing, a swipe, another copy or the two-minute timer
-  retires it. Using the link shortcut keeps it available without restarting
-  the timer. It stays hidden in private and password fields.
+  Typing or swiping dismisses ordinary text. For supported links, it keeps
+  just **sharing.sh** or **Clean link**. A copied sharing.sh URL also gets
+  the compact shortcut when you type. Reusing the shortcut never restarts
+  the timer. A plain paste, a replacement copy, clearing the clipboard
+  or expiry dismisses the offer. It stays hidden in private and password
+  fields.
 
 ## The clipboard panel
 

@@ -7,7 +7,7 @@
 //! each for an hour, in memory); the user can pin one (20, kept until
 //! unpinned, saved by the host where no backup or export reaches). Either
 //! way it is offered as a chip in the suggestion row for two minutes,
-//! never in a private or password field, until a plain paste or typing
+//! never in a private or password field. Typing keeps just the link shortcut
 //! (after the idea in hex's `ClipboardHistory.kt` and `JustCopied.kt`, MIT).
 
 use std::cmp::Reverse;
@@ -35,6 +35,8 @@ pub struct ClipHistory {
     pinned: Vec<Clip>,
     /// The copy the suggestion row offers (with history on, also in `recent`).
     copied: Option<Clip>,
+    /// The first edit makes room for suggestions without changing the deadline.
+    compact: bool,
 }
 
 /// Only a deliberate panel action can use an older link. An expired
@@ -165,6 +167,7 @@ impl Session {
         }
         self.schedule(TimerPurpose::Copied(clip.id), COPIED_MS, &mut fx);
         self.clips.copied = Some(clip);
+        self.clips.compact = false;
         self.push_status(&mut fx);
         fx
     }
@@ -178,7 +181,11 @@ impl Session {
         Some(Copied {
             id: clip.id,
             link: clip.link.as_ref().map(|l| l.0),
-            label: preview(&clip.text).lines().next()?.into(),
+            label: if self.clips.compact {
+                None
+            } else {
+                Some(preview(&clip.text).lines().next()?.into())
+            },
         })
     }
 
@@ -188,7 +195,26 @@ impl Session {
         }
     }
 
-    /// The user typed (or pasted) past the chip: it is not offered again.
+    /// A link often follows a typed message. Keep the original ID and timer.
+    pub(super) fn copied_edited(&mut self, fx: &mut Vec<Effect>) {
+        let Some(clip) = self.clips.copied.as_mut() else {
+            return;
+        };
+        if self.clips.compact {
+            return;
+        }
+        if clip.link.is_none() {
+            if !clip.editable {
+                return self.copied_passed(fx);
+            }
+            // An existing sharing.sh URL starts with just the original chip.
+            clip.link = Some(("sharing.sh", clip.text.trim().to_owned()));
+        }
+        self.clips.compact = true;
+        self.push_status(fx);
+    }
+
+    /// A plain paste, replacement, removal or expiry retires the whole offer.
     pub(super) fn copied_passed(&mut self, fx: &mut Vec<Effect>) {
         if self.clips.copied.take().is_some() {
             self.push_status(fx);

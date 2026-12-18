@@ -1228,7 +1228,7 @@ impl Session {
             Ok(a) => {
                 self.ds_toolbar(&a);
                 if a == Action::Backspace {
-                    self.copied_passed(&mut fx);
+                    self.copied_edited(&mut fx);
                     self.backspace(0, &mut fx);
                     self.consume_modifiers(&mut fx);
                 } else {
@@ -1481,8 +1481,11 @@ impl Session {
             }
             _ => {}
         }
-        // Everything below edits the field: the user typed past the chip.
-        self.copied_passed(fx);
+        if matches!(action, Action::Context(crate::action::ContextAction::Paste)) {
+            self.copied_passed(fx);
+        } else {
+            self.copied_edited(fx);
+        }
         let meta = self.meta();
         let ctrl_or_alt = meta & (Modifier::Ctrl.bit() | Modifier::Alt.bit()) != 0;
         match action {

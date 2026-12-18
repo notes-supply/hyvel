@@ -364,7 +364,7 @@ final class Strips {
         controlState = nextControlState;
         // What was just copied (never in a password field), or there the
         // password manager, before the candidates; autofill chips replace it.
-        String label = copy != null ? copy.optString("label") : managerLabel;
+        String label = copy != null ? copy.optString("label", null) : managerLabel;
         boolean available = !showInline && !panelMode && !voiceMode;
         boolean shortcut = address || copy != null && copy.has("link");
         offer.setMaxWidth(dp(shortcut ? 108 : 200));
@@ -387,7 +387,7 @@ final class Strips {
             });
         }
         offer.setText(label);
-        offer.setContentDescription(copy != null ? "Paste what you copied: " + label : "Open " + label);
+        offer.setContentDescription(label == null ? null : (copy != null ? "Paste what you copied: " : "Open ") + label);
         Ui.leading(offer, copy != null ? "paste" : "key", theme.stripText);
         privateMark.setVisibility(priv ? View.VISIBLE : View.GONE);
         // Visible whenever recording is on, also where it is paused (private,
