@@ -740,6 +740,21 @@ fn a_swipe_keeps_the_copied_link_next_to_its_alternatives() {
 }
 
 #[test]
+fn a_swipe_retires_a_link_after_sleep_even_before_its_timer() {
+    let mut s = S::new();
+    s.h.s
+        .clipboard_changed("https://x.com/demo/status/42", false, false, 1);
+    s.t = 120_001;
+    s.swipe("hello");
+    assert_eq!(s.text(), "hello");
+    assert!(
+        s.seen
+            .iter()
+            .any(|e| matches!(e, Effect::Status {status} if status.copied.is_none()))
+    );
+}
+
+#[test]
 fn a_swipe_types_its_word_and_the_next_swipe_adds_the_space() {
     let mut s = S::new();
     s.swipe("hello");

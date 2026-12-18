@@ -195,8 +195,20 @@ impl Session {
         }
     }
 
+    /// Handler timers pause in deep sleep. Check elapsed time before
+    /// showing or using the offer again. The caller publishes the status.
+    pub fn expire_clipboard_offer(&mut self, now_ms: u64) -> bool {
+        self.clips
+            .copied
+            .take_if(|c| now_ms.saturating_sub(c.at_ms) >= u64::from(COPIED_MS))
+            .is_some()
+    }
+
     /// A link often follows a typed message. Keep the original ID and timer.
-    pub(super) fn copied_edited(&mut self, fx: &mut Vec<Effect>) {
+    pub(super) fn copied_edited(&mut self, now_ms: u64, fx: &mut Vec<Effect>) {
+        if self.expire_clipboard_offer(now_ms) {
+            return self.push_status(fx);
+        }
         let Some(clip) = self.clips.copied.as_mut() else {
             return;
         };
@@ -296,12 +308,8 @@ impl Session {
     pub fn clipboard_paste(&mut self, id: u64, now_ms: u64, kind: ClipPaste) -> Vec<Effect> {
         let mut fx = Vec::new();
         self.dataset_clock(now_ms);
-        // Handler timers pause in deep sleep. An expired panel item must
-        // never be found again via the chip's copy of that same id.
-        if let Some(chip) = &self.clips.copied
-            && now_ms.saturating_sub(chip.at_ms) >= u64::from(COPIED_MS)
-        {
-            self.copied_passed(&mut fx);
+        if self.expire_clipboard_offer(now_ms) {
+            self.push_status(&mut fx);
         }
         self.clips.prune(now_ms);
         let clips = &self.clips;

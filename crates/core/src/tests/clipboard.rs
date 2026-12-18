@@ -381,6 +381,60 @@ fn link_paste_survives_typing_without_extending_the_copy_deadline() {
 }
 
 #[test]
+fn a_hold_alternative_keeps_the_link_but_a_control_paste_retires_it() {
+    let mut h = H::new();
+    let id = chip(&h.copy("https://x.com/demo/status/42", 1)).unwrap().id;
+    let alt = h.alt("e", "é");
+    let offered = chip(&alt).unwrap();
+    assert_eq!(offered.id, id);
+    assert!(offered.label.is_none());
+    h.key_toolbar("text-edit");
+    h.key("Control");
+    h.key("abc");
+    assert!(chip(&h.key("v")).is_none());
+    assert!(h.paste(id, h.t, Shortcut).is_empty());
+}
+
+#[test]
+fn an_edit_retires_the_offer_even_if_sleep_delayed_its_timer() {
+    for already_compact in [false, true] {
+        for toolbar in [false, true] {
+            let mut h = H::new();
+            let id = chip(&h.copy("https://x.com/demo/status/42", 1)).unwrap().id;
+            if already_compact {
+                assert_eq!(chip(&h.type_word("hi")).unwrap().id, id);
+            }
+            h.t = 120_001;
+            let fx = if toolbar {
+                h.key_toolbar("backspace")
+            } else {
+                h.key("a")
+            };
+            assert!(chip(&fx).is_none());
+            assert!(h.paste(id, h.t, Shortcut).is_empty());
+        }
+    }
+}
+
+#[test]
+fn surrounding_whitespace_does_not_replace_a_preview_with_clean_link() {
+    let mut h = H::new();
+    let url = "https://sharing.sh/sv,es/x/jack/20";
+    let fx = h.copy(&format!("  {url}\n"), 1);
+    let original = chip(&fx).unwrap();
+    assert!(original.link.is_none());
+    assert_eq!(chip(&h.type_word("hi")).unwrap().link, Some("sharing.sh"));
+    assert_eq!(
+        h.s.clipboard_paste(original.id, h.t, ClipPaste::PreviewShortcut),
+        [Effect::PreviewLink { url: url.into() }]
+    );
+    assert_eq!(
+        h.paste(original.id, h.t, Shortcut),
+        [Effect::FinishComposing, commit(url)]
+    );
+}
+
+#[test]
 fn a_retained_link_retires_on_plain_paste_clear_or_replacement() {
     let mut h = history();
     for action in ["paste", "clear", "sensitive", "replace", "expire"] {

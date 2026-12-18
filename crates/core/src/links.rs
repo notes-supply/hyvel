@@ -21,7 +21,7 @@ pub(crate) fn shortcut(text: &str) -> Option<(&'static str, String)> {
     let Link { clean, embed } = parse(text, false)?;
     match embed {
         Some(url) => Some(("sharing.sh", url)),
-        None => (clean != text).then_some(("Clean link", clean)),
+        None => (clean != text.trim()).then_some(("Clean link", clean)),
     }
 }
 

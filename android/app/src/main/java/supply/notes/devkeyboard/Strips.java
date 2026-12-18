@@ -533,7 +533,8 @@ final class Strips {
         boolean conversions = ConversionPanel.hasChoices(candidates);
         int available = slotScroll.getWidth() - slotScroll.getPaddingLeft() - slotScroll.getPaddingRight();
         float[] want = new float[slots.getChildCount()];
-        float shared = 0;
+        float shared = 0, minScale = 0;
+        int tapWidth = dp(conversions ? 48 : 56);
         int words = 0, dividers = 0;
         for (int i = 0; i < want.length; i++) {
             View child = slots.getChildAt(i);
@@ -541,14 +542,17 @@ final class Strips {
                 if (words < 3) dividers += child.getLayoutParams().width;
                 continue;
             }
-            want[i] = Math.max(((Word) ((FrameLayout) child).getChildAt(0)).natural(), dp(conversions ? 48 : 56));
-            if (words++ < 3) shared += want[i];
+            Word word = (Word) ((FrameLayout) child).getChildAt(0);
+            want[i] = Math.max(word.natural(), tapWidth);
+            if (words++ < 3) {
+                shared += want[i];
+                if (!conversions) minScale = Math.max(minScale, Math.max(word.smallest(), tapWidth) / want[i]);
+            }
         }
-        // A link or other controls can leave too little room for three tap
-        // targets. Scroll at natural widths then, as for conversion choices.
-        int room = available - dividers;
-        boolean fits = room >= Math.min(words, 3) * dp(56);
-        float k = !conversions && fits && shared > 0 ? room / shared : 1f;
+        // A long word can squeeze a short neighbour below its tap target.
+        // Scroll at natural widths if even one label would have to be cut.
+        float k = !conversions && shared > 0 ? (available - dividers) / shared : 1f;
+        if (k < minScale) k = 1f;
         words = 0;
         for (int i = 0; i < want.length; i++) {
             View child = slots.getChildAt(i);
@@ -600,9 +604,11 @@ final class Strips {
             measure.setTypeface(getTypeface());
         }
 
-        /** The word's width at the full size, padding included (px). */
-        float natural() {
-            measure.setTextSize(SIZE * density);
+        float natural() { return widthAt(SIZE); }
+        float smallest() { return widthAt(MIN); }
+
+        private float widthAt(float size) {
+            measure.setTextSize(size * density);
             return measure.measureText(getText().toString()) + getPaddingLeft() + getPaddingRight();
         }
 

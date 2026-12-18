@@ -310,6 +310,8 @@ enum Command {
     },
     /// A negative selection: the editor reported none.
     StartInput {
+        #[serde(default)]
+        time: u64,
         kind: i32,
         multiline: bool,
         enter_action: bool,
@@ -512,6 +514,7 @@ impl Command {
                 })
             }
             StartInput {
+                time,
                 kind,
                 multiline,
                 enter_action,
@@ -542,6 +545,7 @@ impl Command {
                 } else {
                     (before, after)
                 };
+                s.expire_clipboard_offer(time);
                 s.start_input(
                     profile,
                     utf16(sel_start),
@@ -1930,6 +1934,26 @@ mod tests {
         ] {
             assert!(ask(text, edit)["embed"].is_null());
         }
+    }
+
+    #[test]
+    fn reopening_a_field_after_sleep_retires_a_link_before_the_first_key() {
+        let _serial = serial();
+        let h = new_session();
+        let send = |op: Value| fx_of(&command(h, &op.to_string()));
+        send(
+            json!({"op":"clipboard_changed","text":"https://x.com/demo/status/42","time":1,"sensitive":false,"own":false}),
+        );
+        for time in [120_000, 120_001] {
+            let fx = send(
+                json!({"op":"start_input","kind":0,"multiline":false,"enter_action":false,
+                "private":false,"search":false,"sel_start":0,"sel_end":0,"before":"","after":"",
+                "restarting":true,"time":time}),
+            );
+            let status = fx.iter().rev().find_map(|e| e.get("status")).unwrap();
+            assert_eq!(status["copied"].is_null(), time == 120_001);
+        }
+        SESSIONS.remove(h);
     }
 
     #[test]
