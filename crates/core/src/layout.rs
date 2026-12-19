@@ -11,7 +11,7 @@
 //! keycaps types the nearest key; so does one beside, above or below the rows.
 
 use crate::action::Action;
-use crate::config::KEYBOARD_SIZES;
+use crate::config::KEYBOARD_HEIGHT;
 
 #[derive(Clone, Debug)]
 pub struct ResolvedKey {
@@ -142,7 +142,7 @@ impl Rows {
     /// taking 89.2% of it (81.4% turned). The bottom row keeps its keycap;
     /// the step it gives up goes under it. Split portrait rows are the
     /// thumb pitch tall, so a thumb key is a square cell.
-    pub fn new(screen: Screen, size: usize, number_row: bool, split: bool) -> Rows {
+    pub fn new(screen: Screen, height: usize, number_row: bool, split: bool) -> Rows {
         let (step, key) = if screen.landscape {
             (43.0, 39.0)
         } else if split {
@@ -155,7 +155,7 @@ impl Rows {
             (48.0, 37.7)
         };
         let gap = step - key;
-        let scale = KEYBOARD_SIZES[size.min(KEYBOARD_SIZES.len() - 1)];
+        let scale = height.clamp(KEYBOARD_HEIGHT.0, KEYBOARD_HEIGHT.1) as f32 / 100.0;
         let (step, pitch) = (step * scale, THUMB_PITCH_DP * scale);
         let bottom = if screen.landscape { 2.0 } else { 6.25 };
         if !number_row {

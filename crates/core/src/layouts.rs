@@ -16,7 +16,7 @@ const DIGITS: [&str; 10] = [
     "1 ! ¡ ¹ ½ ⅓ ¼ ⅛",
     "2 @ ² ⅔",
     "3 # № ³ ¾ ⅜",
-    "4 $ ¢ £ € ¥ ₱ ⁴",
+    "4 $ ¢ £ € ¥ ₱ ₺ ⁴",
     "5 % ‰ ⅝",
     "6 ^ ↑ ↓ ← →",
     "7 & ⅞",
@@ -203,7 +203,7 @@ fn stock() -> Vec<(&'static str, Rows)> {
                 keys(&[
                     "@",
                     "# №",
-                    "$ ¢ £ € ¥ ₱",
+                    "$ ¢ £ € ¥ ₱ ₺",
                     "_",
                     "&",
                     "- _ – — ·",
@@ -510,7 +510,8 @@ fn arrange(rows: &mut Rows, code: &str, name: &str) {
         '\'' => k("' \" ’"),
         ',' => k(", <"),
         '.' => k(". >"),
-        'ñ' => k("ñ n"),
+        'ñ' => k("ñ / n"),
+        'ı' => k("ı >"),
         '-' => k("- '"),
         _ => stock
             .iter()
@@ -541,7 +542,7 @@ pub fn valid_shortcut(key: &str, text: &str) -> bool {
     };
     chars.next().is_none()
         && match layer {
-            "base" => c.is_ascii_lowercase() || c == 'ñ',
+            "base" => c.is_ascii_lowercase() || matches!(c, 'ñ' | 'ı'),
             "sym" | "sym2" => c.is_ascii_punctuation() || "•√π÷×¶∆£¢€¥°©®™℅".contains(c),
             _ => false,
         }

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -164,9 +165,20 @@ final class Ui {
         sw.setPadding(dp(c, 16), dp(c, 12), dp(c, 16), dp(c, 12));
         sw.setSwitchPadding(dp(c, 12));
         sw.setMinHeight(dp(c, 56));
+        sw.setShowText(false);
+        sw.setSplitTrack(false);
+        sw.setSwitchMinWidth(dp(c, 46));
+        int edge = dp(c, 3), thumbSize = dp(c, 20), height = thumbSize + 2 * edge;
+        GradientDrawable track = rounded(t.control, 0, height, 0);
+        track.setSize(dp(c, 46), height);
+        track.setPadding(edge, edge, edge, edge);
+        sw.setTrackDrawable(track);
+        GradientDrawable thumb = rounded(t.card, 0, thumbSize, 0);
+        thumb.setSize(thumbSize, thumbSize);
+        sw.setThumbDrawable(new InsetDrawable(thumb, edge));
         int[][] states = {{android.R.attr.state_checked}, {}};
         sw.setThumbTintList(new ColorStateList(states, new int[] {t.card, t.textSecondary}));
-        sw.setTrackTintList(new ColorStateList(states, new int[] {t.control, t.cardStroke}));
+        sw.setTrackTintList(new ColorStateList(states, new int[] {t.control, Theme.mix(t.card, t.textSecondary, .24f)}));
         sw.setOnCheckedChangeListener((b, on) -> onChange.accept(on));
         into.addView(sw);
         return sw;
@@ -212,14 +224,14 @@ final class Ui {
         return lp;
     }
 
-    /** The system-following theme, for screens outside the settings page (vocabulary). */
     static Theme theme(Context c) {
         return Theme.of(c, "auto", null);
     }
 
-    /** Page background for a whole screen. */
-    static void page(android.app.Activity a, View root) {
-        root.setBackgroundColor(theme(a).page);
+    static void tintBars(android.view.Window window, Theme theme) {
+        int bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        window.getInsetsController().setSystemBarsAppearance(theme.dark ? 0 : bars, bars);
     }
 
     // ---- keyboard panels (dictation, clipboard): strip colours, no cards ------------

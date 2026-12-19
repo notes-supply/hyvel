@@ -146,7 +146,7 @@ fn every_key_is_apart_and_reachable_at_the_fold7_widths() {
         };
         let split = layout::can_split(full / d, Some(screen));
         assert_eq!(split, sw >= 600.0);
-        let rows = Rows::new(screen, 3, numbers, split);
+        let rows = Rows::new(screen, 100, numbers, split);
         let cfg = Config {
             number_row: numbers,
             arrangement: arrangement.into(),
@@ -264,7 +264,7 @@ fn the_keypad_is_on_the_right_with_zero_under_the_middle_column() {
             smallest_width_dp: 840.0,
             landscape: false,
         },
-        3,
+        100,
         true,
         true,
     );

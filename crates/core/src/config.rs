@@ -11,9 +11,7 @@ const DEFAULT_HAPTICS: u32 = 25;
 pub const MAX_CLEANUP_PROMPT_CHARS: usize = 8192;
 /// Version of the cloud-voice disclosure; a newer one asks again.
 pub const VOICE_CONSENT_VERSION: u32 = 1;
-/// Keyboard size steps (Settings › Layout › Keyboard size): each is the row
-/// step as a share of the screen's normal one; the gaps between rows stay.
-pub const KEYBOARD_SIZES: [f32; 7] = [0.75, 0.83, 0.92, 1.0, 1.08, 1.17, 1.25];
+pub const KEYBOARD_HEIGHT: (usize, usize) = (75, 125);
 /// Hold delay in ms: AOSP LatinIME's range (its default, 300, is `hold_ms`'s).
 pub const HOLD_MS: (u32, u32) = (100, 700);
 /// Held Delete, characters a second (20: a delete every 50 ms, LatinIME's).
@@ -101,8 +99,9 @@ pub struct Config {
     pub number_row: bool,
     /// What to use when the keyboard has room for two thumb halves.
     pub wide_layout: WideLayout,
-    /// An index into [`KEYBOARD_SIZES`]; 3 is the screen's normal size.
-    pub keyboard_size: usize,
+    pub keyboard_height: usize,
+    #[serde(skip_serializing)]
+    pub(crate) keyboard_size: Option<usize>,
     /// One of [`THEMES`]; the host resolves it to colours.
     pub theme: String,
     /// What differs from the preset (Theme.java's keys, values as text);
@@ -182,7 +181,8 @@ impl Default for Config {
             delete_rate: 20,
             number_row: true,
             wide_layout: WideLayout::Split,
-            keyboard_size: 3,
+            keyboard_height: 100,
+            keyboard_size: None,
             theme: "auto".into(),
             theme_custom: serde_json::Map::new(),
             voice: Voice::default(),
@@ -222,6 +222,14 @@ pub struct Voice {
     /// Whisper or provider language, independent of the typing language.
     #[serde(default = "automatic")]
     pub languages: String,
+    #[serde(default = "keep_format")]
+    pub sentence_capitals: bool,
+    #[serde(default = "keep_format")]
+    pub final_period: bool,
+}
+
+fn keep_format() -> bool {
+    true
 }
 
 // Field defaults avoid allocating every provider string when it is already present.
@@ -257,6 +265,8 @@ impl Default for Voice {
             cleanup_service_tier: automatic(),
             cleanup_prompt: String::new(),
             languages: automatic(),
+            sentence_capitals: true,
+            final_period: true,
         }
     }
 }
@@ -490,7 +500,12 @@ impl Config {
         self.haptics = self.haptics.min(100);
         self.hold_ms = self.hold_ms.clamp(HOLD_MS.0, HOLD_MS.1);
         self.delete_rate = self.delete_rate.clamp(DELETE_RATE.0, DELETE_RATE.1);
-        self.keyboard_size = self.keyboard_size.min(KEYBOARD_SIZES.len() - 1);
+        self.keyboard_height = match self.keyboard_size.take() {
+            Some(size) => [75, 83, 92, 100, 108, 117, 125][size.min(6)],
+            None => self
+                .keyboard_height
+                .clamp(KEYBOARD_HEIGHT.0, KEYBOARD_HEIGHT.1),
+        };
     }
 
     #[expect(clippy::expect_used, reason = "plain data always serializes")]
@@ -589,7 +604,7 @@ mod tests {
         )
         .unwrap();
         assert!(!c.swipe);
-        assert_eq!((c.theme.as_str(), c.keyboard_size), ("auto", 6));
+        assert_eq!((c.theme.as_str(), c.keyboard_height), ("auto", 125));
         assert_eq!((c.hold_ms, c.delete_rate), (100, 30));
         let c = Config::parse(
             r#"{"theme": "catppuccin-mocha", "theme_custom": {"accent": "89b4fa", "radius": 4, "x": "y"}}"#,
@@ -660,8 +675,8 @@ mod tests {
         assert!(!c.autocorrect && c.swipe && c.clipboard_history && !c.number_row);
         assert_eq!(c.wide_layout, WideLayout::Full);
         assert_eq!(
-            (c.theme.as_str(), c.haptics, c.keyboard_size),
-            ("dark", 70, 3)
+            (c.theme.as_str(), c.haptics, c.keyboard_height),
+            ("dark", 70, 100)
         );
         assert!(c.voice.enabled);
         assert_eq!(c.voice.endpoint, "https://example.com/v1");

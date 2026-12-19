@@ -17,6 +17,8 @@
 //! draft's current ticket; a result for any other ticket changes nothing.
 //! Request deadlines are session timers.
 
+mod formatting;
+
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
@@ -665,7 +667,8 @@ impl Session {
             }
             (Phase::Transcribing, VoiceOutcome::Text(text, at_ms)) => {
                 let clean = d.options.engine == "cloud" && d.options.mode == "clean";
-                self.voice_save(text.trim().into(), at_ms, clean, &mut fx);
+                let original = d.options.format_transcript(&text);
+                self.voice_save(original, at_ms, clean, &mut fx);
                 return fx;
             }
             (&Phase::Saving { id, clean }, outcome) => {
@@ -703,8 +706,9 @@ impl Session {
             (&Phase::Cleaning(id), outcome) => {
                 match outcome {
                     VoiceOutcome::Text(clean, _) if valid_text(&clean) => {
+                        let clean = d.options.format_transcript(&clean);
                         if let Some(t) = self.voice.transcript_mut(id) {
-                            (t.cleaned, t.version) = (Some(clean.trim().into()), "cleaned".into());
+                            (t.cleaned, t.version) = (Some(clean), "cleaned".into());
                         }
                         self.voice_save_version(id, false, &mut fx);
                     }
@@ -964,18 +968,10 @@ impl Session {
                 self.edit.clear_history();
             }
         }
-        // A space when the text continues a word, unless it starts with closing punctuation.
-        let before = self
-            .editor
-            .as_ref()
-            .and_then(|e| e.before.as_ref()?.chars().last());
-        if before.is_some_and(|c| !c.is_whitespace())
-            && !text.starts_with(['.', ',', '!', '?', ';', ':'])
-        {
-            format!(" {text}")
-        } else {
-            text.into()
-        }
+        let ed = self.editor.as_ref();
+        let before = ed.and_then(|e| e.before.as_deref()?.chars().next_back());
+        let after = ed.and_then(|e| e.after.as_deref()?.chars().next());
+        formatting::insertion(before, text, after)
     }
 
     fn mirror(&self) -> Mirror {

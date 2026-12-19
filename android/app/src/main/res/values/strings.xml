@@ -6,7 +6,11 @@
     <string name="keyboard_description">Hyvel keyboard</string>
     <string name="vocab_operation_pending">Operation in progress…</string>
     <string name="vocab_preview_cancelled">Preview cancelled; vocabulary unchanged.</string>
-    <string name="vocab_counts">Shown: %1$d · Search matches: %2$d · categories overlap</string>
+    <string name="vocab_counts">%1$d of %2$d shown</string>
+    <plurals name="vocab_words">
+        <item quantity="one">%d word</item>
+        <item quantity="other">%d words</item>
+    </plurals>
     <string name="vocab_loading">Loading vocabulary…</string>
     <string name="vocab_unavailable">Vocabulary unavailable. Reopen to retry.</string>
     <string name="update_checking">Checking for updates…</string>

@@ -7,6 +7,58 @@ use crate::layout::{Bounds, GAP_DP, Mode, Rect, SIDE_DP, Screen, TOP_DP};
 use crate::session::Session;
 use crate::snapshot::snapshot;
 
+#[test]
+fn keyboard_height_preserves_each_saved_size_and_all_percent_steps() {
+    for (size, percent) in [75, 83, 92, 100, 108, 117, 125].into_iter().enumerate() {
+        let cfg = Config::parse(&serde_json::json!({"keyboard_size": size}).to_string()).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&cfg.to_json()).unwrap();
+        assert_eq!(saved["keyboard_height"], percent);
+        assert!(saved.get("keyboard_size").is_none());
+    }
+    for percent in 74..=126 {
+        let cfg =
+            Config::parse(&serde_json::json!({"keyboard_height": percent}).to_string()).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&cfg.to_json()).unwrap();
+        assert_eq!(saved["keyboard_height"], percent.clamp(75, 125));
+        assert_eq!(Config::parse(&cfg.to_json()).unwrap(), cfg);
+    }
+}
+
+#[test]
+fn regional_holds_keep_their_letters_and_custom_shortcuts() {
+    for (code, key, symbol, letter) in [("es", "ñ", "/", "n"), ("tr", "ı", ">", "i")] {
+        for split in [true, false] {
+            let mut cfg = Config::default_config();
+            cfg.arrangement = "auto".into();
+            cfg.number_row = true;
+            for expected in [symbol, "::"] {
+                let layers = crate::layouts::configured_for(&cfg, split, code);
+                let alts = layers[0]
+                    .rows
+                    .iter()
+                    .flatten()
+                    .find(|k| k.tap.label() == key)
+                    .unwrap()
+                    .alts
+                    .iter()
+                    .map(Action::label)
+                    .collect::<Vec<_>>();
+                assert_eq!(alts[0], expected);
+                assert!(alts.iter().any(|a| a == letter));
+                assert!(
+                    layers[1]
+                        .rows
+                        .iter()
+                        .flatten()
+                        .any(|k| k.tap.label() == "$" && k.alts.iter().any(|a| a.label() == "₺"))
+                );
+                cfg.shortcuts.insert(format!("base:{key}"), "::".into());
+                cfg = Config::parse(&cfg.to_json()).unwrap();
+            }
+        }
+    }
+}
+
 fn close(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 0.02, "{actual} != {expected}");
 }
@@ -56,11 +108,11 @@ fn qwerty_follows_hex_rows_by_screen_width_and_size() {
             screen.smallest_width_dp
         };
         for density in [1.0, 2.625] {
-            for (size, share) in [(0, 0.75), (3, 1.0), (6, 1.25)] {
+            for (size, share) in [(75, 0.75), (97, 0.97), (100, 1.0), (111, 1.11), (125, 1.25)] {
                 for numbers in [false, true] {
                     let mut cfg = Config::default_config();
                     cfg.number_row = numbers;
-                    cfg.keyboard_size = size;
+                    cfg.keyboard_height = size;
                     let s = session(cfg, width_dp, density, screen);
                     let snap = snapshot(&s);
                     let width = (width_dp * density).round();
