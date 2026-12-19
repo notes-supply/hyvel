@@ -19,6 +19,7 @@ use super::english;
 use super::model::TypingModel;
 use super::user::UserWords;
 use super::{Languages, MAX_LENGTH};
+use crate::packs::Spelling;
 
 /// One slot of the strip (hex `Suggestion`; its emoji slot is left out).
 /// `Typed` keeps what was typed as typed; `Fix` is what space will put in
@@ -85,6 +86,7 @@ pub struct TypingWord {
     /// corrections space may make, and every join.
     pub personal: Option<Arc<KeyGrid>>,
     pub(super) fast: super::adaptive::FastTaps,
+    pub(super) pack: Spelling,
     token: String,
     literal_only: bool,
     /// Per language (in `langs` order), one tap per letter.
@@ -111,6 +113,7 @@ impl TypingWord {
             adds_capitals: true,
             personal: None,
             fast: Default::default(),
+            pack: Spelling::Absent,
             token: String::new(),
             literal_only: false,
             taps: vec![Vec::new(); n],
@@ -146,6 +149,7 @@ impl TypingWord {
     /// revisable only when `before` is still the text it left; an empty
     /// `before` keeps it for the next call.
     pub fn reset(&mut self, before: &str) {
+        self.pack = Spelling::Absent;
         self.token.clear();
         self.clear_taps();
         self.personalized = false;
@@ -259,6 +263,20 @@ impl TypingWord {
         model.context(self.previous_text.as_deref().unwrap_or(""))
     }
 
+    pub(super) fn familiar(&self, text: &str) -> bool {
+        let lower = lookup(&text.to_lowercase());
+        self.user.owns(&lower)
+            || self.langs.active().any(|(_, model, penalty)| {
+                model.index(&lower).is_some_and(|i| {
+                    model
+                        .unigram_cost(i)
+                        .min(model.language_cost(self.previous_index(model), i))
+                        + penalty
+                        <= decoder::USER_WORD_COST
+                })
+            })
+    }
+
     fn decision(&mut self) -> Decision {
         if let Some(d) = &self.decision {
             return d.clone();
@@ -269,8 +287,11 @@ impl TypingWord {
             .iter()
             .map(|(_, r)| self.previous_index(r.model))
             .collect();
-        let user = Some(&*self.user);
-        let mut d = decoder::decide(&typed, &inputs(&readers, &self.taps, &previous), user);
+        let words = decoder::Vocabulary {
+            user: &self.user,
+            pack_match: self.pack != Spelling::Absent,
+        };
+        let mut d = decoder::decide(&typed, &inputs(&readers, &self.taps, &previous), words);
         // Adaptive touch's centres rank the readings, but space corrects a
         // word only when the drawn centres would correct it too, and puts in
         // their reading unless yours also clears their margin: never a
@@ -279,9 +300,9 @@ impl TypingWord {
             && let Some(replace) = d.replace.take()
         {
             let drawn = inputs(&readers, &self.drawn, &previous);
-            d.replace = decoder::decide(&typed, &drawn, user).replace.map(|own| {
+            d.replace = decoder::decide(&typed, &drawn, words).replace.map(|own| {
                 if own.to_lowercase() == replace.to_lowercase()
-                    || decoder::replaces(&replace, &typed, &drawn, user)
+                    || decoder::replaces(&replace, &typed, &drawn, words)
                 {
                     replace
                 } else {
@@ -479,6 +500,9 @@ impl TypingWord {
             let yours = self.yours(self.user.text(i));
             return Some(yours).filter(|s| *s != self.token);
         }
+        if self.pack == Spelling::AsTyped {
+            return None;
+        }
         // An apostrophe chosen from the hold menu makes the word literal.
         // Keep that exact mark but still capitalise the English pronoun.
         if self.token.starts_with('i') && self.token.contains(['\'', '’']) {
@@ -536,7 +560,11 @@ impl TypingWord {
         // A name typed in lowercase takes its capital ("mary" -> "Mary"), and
         // a word with a spelling of its own takes it ("github" -> "GitHub").
         let Some(replace) = self.decision().replace else {
-            return self.capitalised(&self.token);
+            return if self.pack == Spelling::CaseVariant {
+                None
+            } else {
+                self.capitalised(&self.token)
+            };
         };
         let fix = if self.user.owns(&replace) {
             self.yours(&replace)
@@ -607,6 +635,7 @@ impl TypingWord {
             && let (Some(word_taps), Some(word_space)) = (&w.taps, &w.space)
             && self.spatial
             && !self.literal_only
+            && self.pack == Spelling::Absent
             && self.drawn.first().is_some_and(|t| t.len() == n)
             && ![w.typed.as_str(), self.token.as_str()]
                 .iter()
@@ -749,6 +778,7 @@ impl TypingWord {
         let word_taps = (same_letters
             && self.spatial
             && !self.literal_only
+            && self.pack == Spelling::Absent
             && self.drawn.first().is_some_and(|t| t.len() == n))
         .then(|| self.drawn.clone());
         let (space_taps, reach) = match (&word_taps, space) {

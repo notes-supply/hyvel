@@ -694,17 +694,11 @@ impl<'a> Reader<'a> {
     /// The typed spelling's own reading: its cost (spatial plus language
     /// model) and whether it is a known word, a listed rare word, one of
     /// yours.
-    fn literal(
-        &self,
-        typed: &[char],
-        taps: &[Tap],
-        previous: i32,
-        user: Option<&UserWords>,
-    ) -> Literal {
+    fn literal(&self, typed: &[char], taps: &[Tap], previous: i32, user: &UserWords) -> Literal {
         let model = self.model;
         let s: String = typed.iter().collect();
         let literal = model.index(&s);
-        let yours = user.is_some_and(|u| u.index(&s).is_some());
+        let yours = user.owns(&s);
         let known = literal.is_some() || model.known(&s) || yours;
         // A rare word the books use, outside the model: what it costs by its
         // count, not a known word's.
@@ -726,8 +720,10 @@ impl<'a> Reader<'a> {
             lm = USER_WORD_COST;
             words = 0;
         }
+        let taps_cost = self.spelled_cost(taps, 0, typed);
         Literal {
-            cost: self.lm(lm, words) + self.spelled_cost(taps, 0, typed),
+            cost: self.lm(lm, words) + taps_cost,
+            known_term_cost: self.lm(KNOWN_COST, 1) + taps_cost,
             index: literal,
             known,
             listed: listed.is_some(),
@@ -1217,9 +1213,22 @@ impl<'a> Reader<'a> {
 
 struct Literal {
     cost: f64,
+    known_term_cost: f64,
     index: Option<usize>,
     known: bool,
     listed: bool,
+}
+
+impl Literal {
+    fn threshold(&self, cheapest: f64, known_in_any_language: bool, pack_match: bool) -> f64 {
+        if pack_match {
+            cheapest.min(self.known_term_cost)
+        } else if known_in_any_language {
+            cheapest
+        } else {
+            self.cost
+        }
+    }
 }
 
 /// One language's input to `decide`: its reader, the taps scored against
@@ -1235,9 +1244,7 @@ pub(crate) struct Input<'a, 'b> {
 struct Scored {
     chars: Vec<char>,
     cost: f64,
-    /// Per live language (in `decide`'s order), what a reading of several
-    /// words in it is weighed against ([`Scored::base`]).
-    split_base: Vec<f64>,
+    thresholds: Vec<f64>,
     known: bool,
     listed: bool,
     readings: Vec<Reading>,
@@ -1246,17 +1253,9 @@ struct Scored {
 }
 
 impl Scored {
-    /// What `reading`, read in live language `lang`, must beat: the
-    /// spelling as typed, at its cheapest language's cost. A spelling no
-    /// language has is weighed against a reading of several words (a split)
-    /// in the reading's own language, as hex's one language weighs it: the
-    /// cheapest unknown spelling is Swedish's (its model weighs 1.25 to
-    /// English's 1.5), which held English splits to 5.5 nats more than
-    /// hex's. One-word readings keep the cheapest: their margins were
-    /// measured on it (docs/autocorrect.md, Parameters).
-    fn base(&self, reading: &Reading, lang: usize) -> f64 {
-        if reading.text.contains(' ') {
-            self.split_base[lang]
+    fn literal_cost_against(&self, reading: &Reading, lang: usize) -> f64 {
+        if self.known || reading.text.contains(' ') {
+            self.thresholds[lang]
         } else {
             self.cost
         }
@@ -1275,11 +1274,17 @@ impl Scored {
         } else {
             2.0
         };
-        self.base(reading, lang) - reading.cost >= margin
+        self.literal_cost_against(reading, lang) - reading.cost >= margin
     }
 }
 
-fn scored(typed: &str, inputs: &[Input], user: Option<&UserWords>) -> Option<Scored> {
+#[derive(Clone, Copy)]
+pub(crate) struct Vocabulary<'a> {
+    pub user: &'a UserWords,
+    pub pack_match: bool,
+}
+
+fn scored(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> Option<Scored> {
     let chars: Vec<char> = typed.chars().collect();
     let n = chars.len();
     if !(2..=32).contains(&n) {
@@ -1300,10 +1305,11 @@ fn scored(typed: &str, inputs: &[Input], user: Option<&UserWords>) -> Option<Sco
         return None;
     }
     let models: Vec<&TypingModel> = inputs.iter().map(|i| i.reader.model).collect();
+    let user = Some(words.user);
     let inflected = inflects_known(typed, &models, user);
     let literals: Vec<Literal> = live
         .iter()
-        .map(|i| i.reader.literal(&chars, i.taps, i.previous, user))
+        .map(|i| i.reader.literal(&chars, i.taps, i.previous, words.user))
         .collect();
     let cost = literals
         .iter()
@@ -1314,9 +1320,9 @@ fn scored(typed: &str, inputs: &[Input], user: Option<&UserWords>) -> Option<Sco
     }
     let known = literals.iter().any(|l| l.known) || inflected;
     let listed = literals.iter().any(|l| l.listed) && !literals.iter().any(|l| l.index.is_some());
-    let split_base = literals
+    let thresholds = literals
         .iter()
-        .map(|l| if known || listed { cost } else { l.cost })
+        .map(|l| l.threshold(cost, known || listed, words.pack_match))
         .collect();
     let mut readings = Vec::new();
     let mut langs = Vec::new();
@@ -1343,9 +1349,9 @@ fn scored(typed: &str, inputs: &[Input], user: Option<&UserWords>) -> Option<Sco
     Some(Scored {
         chars,
         cost,
-        split_base,
-        known,
-        listed,
+        thresholds,
+        known: known || words.pack_match,
+        listed: listed && !words.pack_match,
         readings,
         langs,
     })
@@ -1360,9 +1366,9 @@ pub(crate) fn replaces(
     reading: &str,
     typed: &str,
     inputs: &[Input],
-    user: Option<&UserWords>,
+    words: Vocabulary<'_>,
 ) -> bool {
-    scored(typed, inputs, user).is_some_and(|s| {
+    scored(typed, inputs, words).is_some_and(|s| {
         s.readings
             .iter()
             .zip(&s.langs)
@@ -1376,8 +1382,8 @@ pub(crate) fn replaces(
 /// The spelling as typed costs its cheapest language's reading; every
 /// language's readings compete with it and with each other, each paying
 /// its language's penalty.
-pub(crate) fn decide(typed: &str, inputs: &[Input], user: Option<&UserWords>) -> Decision {
-    let Some(scored) = scored(typed, inputs, user) else {
+pub(crate) fn decide(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> Decision {
+    let Some(scored) = scored(typed, inputs, words) else {
         return Decision::default();
     };
     let live: Vec<&Input> = inputs
@@ -1414,7 +1420,7 @@ pub(crate) fn decide(typed: &str, inputs: &[Input], user: Option<&UserWords>) ->
     if replace.is_none() && !known && chars.len() >= 5 {
         let fallback = live
             .iter()
-            .zip(&scored.split_base)
+            .zip(&scored.thresholds)
             .filter(|(i, _)| i.reader.model.language() != "de")
             .filter_map(|(i, &base)| {
                 i.reader
@@ -1438,7 +1444,7 @@ pub(crate) fn decide(typed: &str, inputs: &[Input], user: Option<&UserWords>) ->
     if replace.is_none() && !known && chars.len() >= 4 {
         let fallback = live
             .iter()
-            .zip(&scored.split_base)
+            .zip(&scored.thresholds)
             .filter_map(|(i, &base)| i.reader.bar_reading(i.taps, chars, i.previous, base))
             .min_by(|a, b| a.cost.total_cmp(&b.cost));
         if let Some(fallback) = fallback {

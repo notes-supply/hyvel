@@ -22,7 +22,7 @@ use crate::text::Utf16;
 use crate::typing::swipe::{Read, SwipeQuery, read_scored};
 
 use super::TEXT;
-use super::typing_features::{commit, edits};
+use super::typing_features::{commit, edits, rb};
 
 /// The typing core's shipped models (assets/typing), loaded once, as the
 /// Android load worker publishes them.
@@ -76,6 +76,112 @@ fn vocabulary_packs_are_optional_manual_completions() {
     let state = e.p.personal.word_state("Mythos");
     assert_eq!(state.observations, 0);
     assert!(!state.saved && !state.learned && !state.display_known);
+}
+
+#[test]
+fn packs_leave_room_for_everyday_words_and_completions() {
+    let mut plain = E::new();
+    let mut packed = E::cfg(|c| {
+        c.word_packs = crate::packs::PACKS.iter().map(|p| p.id.into()).collect();
+    });
+    for typed in ["it", "its", "can", "we", "so", "to", "in", "do", "yo", "th"] {
+        for e in [&mut plain, &mut packed] {
+            e.new_field();
+            e.type_text(typed);
+        }
+        let native = plain.strip();
+        let offered = packed.strip();
+        assert!(
+            offered.starts_with(&native),
+            "{typed}: {offered:?} vs {native:?}"
+        );
+        assert!(
+            !offered.iter().any(|s| s.contains(' ')),
+            "{typed}: {offered:?}"
+        );
+    }
+    packed.new_field();
+    packed.type_text("iter");
+    assert_eq!(edits(&packed.pick("iterator")), [commit("iterator ")]);
+}
+
+#[test]
+fn pack_spellings_compete_with_touches_and_context() {
+    for mode in ["en", "en-GB", "auto"] {
+        let languages = if mode == "auto" {
+            vec!["en", "sv"]
+        } else {
+            vec![mode]
+        };
+        let cfg = Config::parse(
+            &serde_json::json!({
+                "languages": languages, "language": mode, "word_packs": ["underclass"]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        for (start, dx) in [("yo", 0.0), ("can yo", 0.45)] {
+            let mut e = E::with(cfg.clone(), TEXT);
+            e.type_text(start);
+            e.tap("y", dx, 0.0);
+            assert_eq!(&e.strip()[..2], ["yoy", "you"], "{mode} {dx}");
+            assert!(e.strip().contains(&"YoY".into()));
+            assert_eq!(edits(&e.key("space")), [commit("you ")]);
+            assert_eq!(edits(&e.key("backspace")), [rb("you ", "yoy ")]);
+            e.type_text("yoy");
+            assert_eq!(edits(&e.key("space")), [commit("yoy ")]);
+        }
+    }
+    let mut e = E::cfg(|c| c.word_packs = vec!["underclass".into(), "chat".into()]);
+    for typed in ["tbf", "wth", "kpi", "agi"] {
+        e.new_field();
+        e.type_text(typed);
+        assert_eq!(edits(&e.key("space")), [commit(&format!("{typed} "))]);
+    }
+    e.new_field();
+    e.type_text("yoy");
+    assert_eq!(edits(&e.pick("YoY")), [commit("YoY ")]);
+    e.new_field();
+    e.key("shift");
+    e.key("shift");
+    e.type_text("YOY");
+    assert_eq!(edits(&e.key("space")), [commit("YOY ")]);
+}
+
+#[test]
+fn pack_matches_respect_saved_spellings_and_correction_controls() {
+    use crate::predict::personal::VocabOp;
+    for (typed, form) in [("yoy", "YoY"), ("tbf", "tBf")] {
+        let mut e = E::cfg(|c| c.word_packs = vec!["underclass".into(), "chat".into()]);
+        e.p.personal
+            .apply(&VocabOp::Prefer {
+                word: typed.into(),
+                form: form.into(),
+            })
+            .unwrap();
+        e.type_text(typed);
+        assert_eq!(edits(&e.key("space")), [commit(&format!("{form} "))]);
+    }
+    for autocorrect in [false, true] {
+        let mut e = E::cfg(|c| {
+            c.word_packs = vec!["underclass".into()];
+            c.autocorrect = autocorrect;
+        });
+        if autocorrect {
+            e.p.personal
+                .apply(&VocabOp::NeverCorrect { word: "yoy".into() })
+                .unwrap();
+        }
+        e.type_text("yoy");
+        assert_eq!(edits(&e.key("space")), [commit("yoy ")]);
+    }
+}
+
+#[test]
+fn pack_acronyms_allow_accent_restoration() {
+    let mut e = E::cfg(|c| c.word_packs = vec!["infra".into()]);
+    e.type_text("tack sa");
+    assert_eq!(edits(&e.key("space")), [commit("så ")]);
 }
 
 #[test]
@@ -251,10 +357,7 @@ fn overlapping_packs_keep_the_phrase_and_the_winning_spelling() {
     ).unwrap();
     let mut e = E::with(cfg, TEXT);
     e.type_text("context co");
-    assert_eq!(
-        e.strip(),
-        ["co", "CockroachDB", "composite index", "compaction"]
-    );
+    assert_eq!(e.strip(), ["co", "CockroachDB", "CouchDB", "compaction"]);
     assert_eq!(edits(&e.pick("compaction")), [commit("compaction ")]);
     e.new_field();
     e.type_text("rate li");
@@ -262,6 +365,11 @@ fn overlapping_packs_keep_the_phrase_and_the_winning_spelling() {
     e.key("m");
     assert_eq!(e.strip(), ["lim", "LIMIT"]);
     assert_eq!(edits(&e.pick("LIMIT")), [commit("LIMIT ")]);
+    e.new_field();
+    e.type_text("read yo");
+    assert!(!e.strip().iter().any(|s| s.contains(' ')));
+    e.type_text("ur w");
+    assert_eq!(edits(&e.pick("writes")), [commit("writes ")]);
 }
 
 #[test]
@@ -325,11 +433,11 @@ fn caps_lock_applies_to_chat_words_with_digits() {
 fn equal_rank_pack_choices_stay_under_the_same_finger() {
     let cfg = Config::parse(r#"{"languages":["nl"],"word_packs":["chat"]}"#).unwrap();
     let mut e = E::with(cfg, TEXT);
-    e.type_text("lo");
-    assert_eq!(e.strip(), ["lo", "loml", "lol", "lolz"]);
-    e.key("l");
-    assert_eq!(e.strip()[3], "lolz");
-    assert_eq!(edits(&e.pick("lolz")), [commit("lolz ")]);
+    e.type_text("il");
+    assert_eq!(e.strip(), ["il", "ilyk", "ily", "ilysm"]);
+    e.key("y");
+    assert_eq!(e.strip()[3], "ilysm");
+    assert_eq!(edits(&e.pick("ilysm")), [commit("ilysm ")]);
 
     // An old slot never lets a lower pack jump the queue.
     let cfg = Config::parse(
