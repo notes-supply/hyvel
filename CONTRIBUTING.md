@@ -1,35 +1,49 @@
-# Contributing
+# Build Hyvel
 
-Thanks for helping. Start with [setup](docs/getting-started.md) and the
-[owner map](docs/architecture.md); [AGENTS.md](AGENTS.md) holds the working
-rules for people and coding agents alike.
+On Linux x86-64, install [Mise](https://mise.jdx.dev). Set `ANDROID_HOME`
+if you already have an SDK. Setup installs system packages and the Android
+step accepts Google’s SDK licences.
 
-## Change loop
+```sh
+mise trust
+mise run setup
+mise run setup:android
+mise run android
+```
 
-1. Find the existing owner and its regression tests.
-2. Run the focused Mise lane while editing (`mise tasks` lists them).
-3. Run `mise run check` before review. Android/native changes also need
-   `mise run android`; performance-sensitive changes need
-   `mise run perf:compare <base-sha>`; prediction changes need
-   `mise run typing:gate`.
-4. Keep current documentation next to the change. Record a consequential
-   ownership decision under `docs/decisions`.
-5. Open a pull request against `main` and let the CI gate finish.
+For an installable build, run `mise run keystore` once before building or
+point `HYVEL_SIGNING_PROPERTIES` at your existing dev-signing.properties.
+Keep that key for upgrades. Install with
+`adb install -r android/app/build/outputs/apk/release/app-release.apk`.
 
-Tests establish behaviour at the owning boundary. A JVM stub is not evidence
-of real Android focus, rendering, haptics or lifecycle behaviour; say in the
-pull request what you checked on a device.
+## Changes
 
-## What not to commit
+Run `mise run check` and open a PR against main. Use `mise tasks` for focused
+checks. For a performance comparison, run `mise run perf:fetch <base-sha>`
+then `mise run perf:compare <base-sha>`. Report which devices you tested.
 
-Signing material, recordings, personal vocabulary or typing logs, credentials
-and anything copied from software whose licence is not an open-source licence.
-New code or data from elsewhere needs a compatible licence and an entry in
-`tools/licenses/gen.py` (see [licences](docs/licenses.md)).
+Use synthetic fixtures. Keep keys, recordings, personal vocabulary and logs
+out of Git. Contributions use the [MIT licence](LICENSE). Record compatible
+third-party sources and terms in [the notices generator](tools/licenses/gen.py).
 
-By contributing you agree that your contribution is licensed under the
-project's [MIT licence](LICENSE).
+## Public prerelease
 
-See [CI](docs/ci.md) for cache and publication boundaries and
-[performance](docs/performance.md) for interpreting benchmark changes. Report
-security problems privately as described in [SECURITY.md](SECURITY.md).
+Tag the successful main push commit. Set `RELEASE_REPOSITORY=notes-supply/hyvel`,
+`RELEASE_CI_RUN` and `RELEASE_TAG` in the environment. Run
+`mise run release:verify` and `mise run release:manifest`.
+
+Sign `.reports/release/apks/app-release-unsigned.apk` offline with the public
+alpha key. Keep the key and passwords outside Git and Actions. Use a fresh
+directory and name the APK `hyvel-<versionName>-<versionCode>.apk`.
+
+```sh
+mise run release:public "$apk"
+mise run release:notice "$apk" "$keystore" "$alias" "$password_file" >> "$notes"
+```
+
+The [public release check](tools/ci/public_release.py) verifies the certificate,
+version, alignment and payload. If you reuse the workflow draft, remove
+`app-release-unsigned.apk` and its `manifest.json` and replace the title and
+notes. Upload only the signed APK and its generated `SHA256SUMS` and
+`manifest.json`. Check all three digests and keep the signed HTML comment
+in the notes exactly once before publishing.

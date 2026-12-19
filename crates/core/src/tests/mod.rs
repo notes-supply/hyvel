@@ -1,23 +1,3 @@
-//! Host tests of the core, by behaviour: each protects something a user,
-//! the editor or the data export would notice. `docs/test-map.md` maps
-//! each contract to its tests.
-//!
-//! - `typing_gate`, `autocorrect`: typing quality floors on the shipped
-//!   models (held-out sentences; slips fixed, real words kept).
-//! - `typing_core`, `contextual`, `typing_features`: the session typing
-//!   through the typing core: corrections and their undo, next words,
-//!   staleness, code and privacy rules, learning, voice consent (`typing_features`
-//!   holds the shared `H` harness).
-//! - `clipboard`: paste, clipboard history, pins and the just-copied chip.
-//! - `swipe`: the decoder's accuracy floors and the gesture end to end.
-//! - `keys_and_editing`, `hold_menu`, `layouts`, `split`: keys, modifiers,
-//!   hold menus, the space drag, positions across layers and split mode.
-//! - `dataset`, `agent_log`: the personal dataset's privacy, span and
-//!   bounds rules; the demo session and the export's reading view.
-//! - `dictation_flow`: dictation against a synthetic editor: insertion,
-//!   interruption, recovery, cleanup.
-//! - `emoji`: the emoji panel.
-
 mod agent_log;
 mod android_dictionary;
 mod autocorrect;

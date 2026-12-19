@@ -2,7 +2,7 @@
 //! "Record typing logs", NDJSON schema 1, one file per local day), hex's
 //! zero-text replay scorecard over them, and the personal vocabulary as a
 //! `hex.words` version 1 file. Formats: anomalyco/hex `ios/docs/typing-logs.md`
-//! and `docs/specs/hex-words.md` (MIT). Field mapping: `docs/personal-dataset.md`.
+//! and `docs/specs/hex-words.md` (MIT).
 //!
 //! The output is a stream of lines for the host to zip: a line `#<name>`
 //! starts the file `<name>`; every other line belongs to the file started

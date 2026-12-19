@@ -73,13 +73,6 @@ dependencies {
     testImplementation 'org.json:json:20240303'
 }
 
-// JNI builds run only for packaging and lint, never for JVM tests.
-// Staging (scripts/build-native.sh: both ABIs' libkeyboardcore.so) is a
-// prerequisite of the packaging tasks that
-// consume jniLibs/ and assets/ only -- never of preBuild -- so JVM unit tests
-// (:app:testReleaseUnitTest) need neither an NDK nor Cargo. Declared inputs
-// and outputs let Gradle skip staging when no native input changed; Cargo
-// still owns the compilation graph (see docs/getting-started.md).
 def repoRoot = rootProject.file('..')
 def nativeAbis = ['x86_64', 'arm64-v8a']
 def stageNative = tasks.register('cargoBuild', Exec) {

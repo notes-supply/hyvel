@@ -1,4 +1,3 @@
-# Rust graph only. JNI/native/Java/data terms: docs/licenses.md, THIRD_PARTY_NOTICES.md.
 [licenses]
 include-dev = false
 include-build = true

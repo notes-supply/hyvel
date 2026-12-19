@@ -83,7 +83,7 @@ run = [
   "cargo deny --locked --offline check licenses",
   "actionlint",
   "zizmor --offline --min-severity medium .github/workflows",
-  "lychee --offline *.md docs/*.md docs/decisions/*.md",
+  "git ls-files -z '*.md' | xargs -0 lychee --offline",
   # The checked-out branch's history, as CI sees it (other local refs, such as
   # editor checkpoints of untracked build output, are not the project's).
   "gitleaks git --redact --no-banner --log-opts=HEAD",
@@ -140,7 +140,7 @@ description = "Confirm the built release APK carries the upgrade signing identit
 run = "scripts/check-signer.sh android/app/build/outputs/apk/release/app-release.apk"
 
 [tasks.loc]
-description = "Lines of code against the design budget (docs/design.md); --check fails over it"
+description = "Count lines of code and use --check to enforce the size target"
 run = "scripts/loc.sh"
 
 [tasks."protocol:update"]
@@ -169,6 +169,12 @@ depends = ["release"]
 description = "Check upstream sharing.sh changes without updating the pinned parser"
 tools.gh = "2.102.0"
 run = "python tools/ci/sharing_check.py"
+
+[tasks."release:public"]
+description = "Verify the signed public APK and write manifest.json and SHA256SUMS beside it"
+tools.java = "temurin-21.0.12+8.0.LTS"
+usage = 'arg "<apk>" help="Signed APK in a clean release directory"'
+run = 'python -m tools.ci.public_release "${usage_apk?}"'
 
 [tasks."release:notice"]
 description = "Sign the About update notice for an already signed release APK offline"

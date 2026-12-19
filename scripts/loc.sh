@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Lines of code against the design budget (docs/design.md): Rust, Java,
-# Kotlin, C/C++, Python, shell and TOML, excluding vendored third-party
-# sources, build output and generated data.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
