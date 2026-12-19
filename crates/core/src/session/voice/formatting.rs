@@ -8,12 +8,15 @@ impl Voice {
             source.to_owned()
         } else {
             let mut out = String::with_capacity(source.len());
+            let turkic = matches!(self.languages.as_str(), "tr" | "az");
+            let mut continuation = false;
             for sentence in source.split_sentence_bounds() {
-                lower_initial(
-                    sentence,
-                    matches!(self.languages.as_str(), "tr" | "az"),
-                    &mut out,
-                );
+                if continuation {
+                    out.push_str(sentence);
+                } else {
+                    lower_initial(sentence, turkic, &mut out);
+                }
+                continuation = continues_sentence(sentence);
             }
             out
         };
@@ -23,17 +26,33 @@ impl Voice {
             if let Some(prefix) = end.strip_suffix(['.', '。', '．'])
                 && !prefix.trim().is_empty()
                 && !prefix.ends_with(['.', '。', '．', '…'])
-                && !prefix.rsplit_once('.').is_some_and(|(head, last)| {
-                    last.chars().count() == 1
-                        && last.ends_with(char::is_alphabetic)
-                        && head.ends_with(char::is_alphabetic)
-                })
+                && !dotted_initials(prefix)
             {
                 text.remove(prefix.len());
             }
         }
         text
     }
+}
+
+fn dotted_initials(prefix: &str) -> bool {
+    prefix.rsplit_once('.').is_some_and(|(head, last)| {
+        last.chars().count() == 1
+            && last.ends_with(char::is_alphabetic)
+            && head.ends_with(char::is_alphabetic)
+    })
+}
+
+fn continues_sentence(sentence: &str) -> bool {
+    let Some(prefix) = sentence
+        .trim_end_matches([' ', '\t', '\u{a0}'])
+        .strip_suffix('.')
+    else {
+        return false;
+    };
+    dotted_initials(prefix)
+        || crate::typing::word::continues_after_period(prefix)
+        || matches!(prefix.split_whitespace().next_back(), Some("St" | "Mt"))
 }
 
 fn lower_initial(sentence: &str, turkic: bool, out: &mut String) {
