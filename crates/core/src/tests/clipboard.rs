@@ -285,6 +285,9 @@ fn preview_actions_keep_direct_links_and_open_existing_pins_by_id() {
         "https://github.com/o/r/blob/v1.2/日本の (案).md?utm_source=xyz#L11-L19",
         "https://hf.co/o/r/raw/main/model config.json#L5",
         "https://sharing.sh/sv,es/x/jack/20",
+        "https://on.soundcloud.com/AbC?t=85",
+        "https://sharing.sh/sv,es/www.reddit.com/r/demo/s/Ab_C-1",
+        "https://arxiv.org/pdf/1706.03762v1#page=8",
     ] {
         let copy = h.copy(raw, 0);
         let current = chip(&copy).unwrap();
@@ -344,6 +347,11 @@ fn link_paste_survives_typing_without_extending_the_copy_deadline() {
     for (url, name, paste) in [
         (raw, "sharing.sh", wrapped),
         (wrapped, "sharing.sh", wrapped),
+        (
+            "https://www.reddit.com/r/demo/s/AbC?share_id=drop",
+            "sharing.sh",
+            "https://sharing.sh/www.reddit.com/r/demo/s/AbC",
+        ),
         (
             "https://example.org/a?utm_source=demo",
             "Clean link",

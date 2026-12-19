@@ -160,7 +160,7 @@ dependencies = [
 [[package]]
 name = "sharing-links"
 version = "0.1.0"
-source = "git+https://github.com/notes-supply/sharing-is-caring.git?rev=5e629b09cbd7b83b2503db089956e98f00386e13#5e629b09cbd7b83b2503db089956e98f00386e13"
+source = "git+https://github.com/notes-supply/sharing-is-caring.git?rev=ec5845ec343b212f533d8d4c62b4517cab35c170#ec5845ec343b212f533d8d4c62b4517cab35c170"
 dependencies = [
  "form_urlencoded",
  "percent-encoding",

@@ -39,9 +39,10 @@ MIT).
   when available. That action uses the selected entry, even after another
   copy. These actions leave the system clipboard unchanged.
 
-Hyvel removes known campaign and click tags locally. X post share tags
-and YouTube's `si` and `pp` are site-specific. YouTube Shorts become regular
-watch links. Timestamps, playlist positions, fragments and unknown
+Hyvel removes known campaign and click tags locally. X post share tags,
+Reddit's `share_id`, SoundCloud's `si` and YouTube's `si` and `pp` are
+site-specific. YouTube Shorts become regular watch links.
+Timestamps, playlist positions, fragments and unknown
 parameters stay intact. Recognized signed URLs stay unchanged. A link can
 still identify you through its path, other parameters or a redirect.
 
@@ -57,9 +58,18 @@ from a saved link’s menu. The clipboard header’s ⋯ menu uses the current
 copy, even with history off. These actions go straight to editing when
 available. Back leaves the clipboard and the app’s text alone.
 
-- **X, Instagram, YouTube and Bluesky** keep post and media selections.
-  A YouTube playlist, comment, end time or conflicting video ID keeps the
-  direct link.
+- **X, Instagram and Bluesky** keep post and media selections.
+- **YouTube** keeps the start time, playlist, position and linked comment.
+  An end time, conflicting video IDs or an invalid playlist position
+  leaves just the direct link.
+- **Reddit** keeps the post or a specific comment. **SoundCloud** supports
+  public tracks, timestamps and playlists. For Reddit `/r/…/s/…` and
+  `on.soundcloud.com` app links, Hyvel puts the short address in the
+  preview link. Sharing.sh follows the redirect when someone opens the
+  link or a chat loads the preview. Only share public links.
+- **Papers and archives** keep versions, PDF pages, sections and review
+  links where supported. Paste an arXiv, alphaXiv, PubMed, PubMed Central,
+  DOI, bioRxiv, medRxiv, OpenReview or Internet Archive item URL.
 - **GitHub and Gists** keep file selections, issue comments, review
   threads and diff anchors. Share a pull request’s **Files changed** URL
   for a diff. On a GitHub file, **Choose lines** sets a start and optional
@@ -73,14 +83,14 @@ available. Back leaves the clipboard and the app’s text alone.
   the title or part of the first answer. A chat app can retain the preview
   even if you stop sharing the original.
 
-On supported posts, blogs, videos and shared apps, **Translate preview** offers
-up to two languages in selection order. Choose **Original** to remove
+On supported links, **Translate preview** offers up to two languages
+in selection order. Choose **Original** to remove
 translations. Opening the link still goes to the original page. When a
 chat requests a translation, sharing.sh may send public preview text to
 Google Translate. GitHub and Hugging Face repository previews stay in
 the original language.
 
-Hyvel uses [sharing.sh’s Rust parser](https://github.com/notes-supply/sharing-is-caring/tree/5e629b09cbd7b83b2503db089956e98f00386e13/links)
+Hyvel uses [sharing.sh’s Rust parser](https://github.com/notes-supply/sharing-is-caring/tree/ec5845ec343b212f533d8d4c62b4517cab35c170/links)
 on the phone, including its language list and file controls. Those rules
 arrive in [signed app updates](ci.md#keeping-sharingsh-current). Hyvel
 never fetches the content, checks whether it is public

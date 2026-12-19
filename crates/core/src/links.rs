@@ -2,7 +2,7 @@
 //! including repeated parameters, percent escapes, '+' and the fragment.
 use iri_string::types::IriStr;
 pub use sharing_links::MAX_LANGUAGES;
-use sharing_links::{GitHub, Language, Lines, Link as Preview, Post};
+use sharing_links::{GitHub, Language, Lines, Link as Parsed, Post, Short};
 
 const SERVICE: &str = "https://sharing.sh";
 
@@ -101,7 +101,7 @@ fn incoming(text: &str) -> Option<(&str, Option<&str>)> {
         let candidate = &line[..hash + line[hash..].split_whitespace().next()?.len()];
         if candidate.contains(' ')
             && selected_file(candidate)
-            && Preview::parse(candidate)
+            && Parsed::parse(candidate)
                 .as_ref()
                 .is_some_and(|p| p.file.is_some())
         {
@@ -109,6 +109,98 @@ fn incoming(text: &str) -> Option<(&str, Option<&str>)> {
         }
     }
     Some((one, None))
+}
+
+struct Preview {
+    original: String,
+    share_path: String,
+    edit: Edit,
+}
+
+enum Edit {
+    Languages(Vec<Language>),
+    Lines(Option<Lines>),
+    None,
+}
+
+impl Preview {
+    fn parse(source: &str) -> Option<Self> {
+        if let Some(link) = Parsed::parse(source) {
+            // Some compact paths are also valid replaced-domain URLs. In
+            // particular /hf/status/20 means an X post, not a Hub model.
+            let again = Parsed::parse(&link.share_path)?;
+            if again.post != link.post
+                || again.original != link.original
+                || matches!(link.post, Post::YouTube(_)) && !keeps_video_selection(source, &link)
+            {
+                return None;
+            }
+            let edit = if link.can_select_lines() {
+                Edit::Lines(link.lines)
+            } else if link.post.can_translate() {
+                Edit::Languages(link.languages)
+            } else {
+                Edit::None
+            };
+            return Some(Self {
+                original: link.original,
+                share_path: link.share_path,
+                edit,
+            });
+        }
+
+        // Only sharing.sh can follow a Reddit or SoundCloud app redirect.
+        // Give it the parser's validated host and token, never the raw query.
+        let short = Short::parse(source)?;
+        let mut original = short.url;
+        if let Some(t) = short.start_seconds {
+            original.push_str(&format!("?t={t}"));
+        }
+        let mut share_path = String::new();
+        for language in &short.languages {
+            share_path.push(if share_path.is_empty() { '/' } else { ',' });
+            share_path.push_str(language.code);
+        }
+        share_path.push('/');
+        share_path.push_str(original.strip_prefix("https://")?);
+        Some(Self {
+            original,
+            share_path,
+            edit: Edit::Languages(short.languages),
+        })
+    }
+}
+
+// The parser drops invalid options. A valid video alone is not enough if
+// the sender chose a playlist position or comment. Check wrapped URLs too.
+fn keeps_video_selection(source: &str, link: &Parsed) -> bool {
+    let Some((path, query)) = source.split('#').next().and_then(|s| s.split_once('?')) else {
+        return true;
+    };
+    let kept = |key| {
+        link.share_path
+            .split(['?', '&'])
+            .skip(1)
+            .any(|pair| pair.split_once('=').is_some_and(|(k, _)| k == key))
+    };
+    // Each selection may occur once. Only /watch takes its ID from the query.
+    let mut available = [
+        ("v", path.trim_end_matches('/').ends_with("/watch")),
+        ("list", kept("list")),
+        ("index", kept("index")),
+        ("lc", kept("lc")),
+        ("end", false),
+    ];
+    for pair in query.split('&') {
+        let name = parameter(pair);
+        if let Some((_, allowed)) = available.iter_mut().find(|(k, _)| *k == name) {
+            if !*allowed {
+                return false;
+            }
+            *allowed = false;
+        }
+    }
+    true
 }
 
 fn resolve(url: &str, edit_existing: bool) -> Option<(String, Option<Preview>)> {
@@ -124,7 +216,7 @@ fn resolve(url: &str, edit_existing: bool) -> Option<(String, Option<Preview>)> 
             || path.contains("://")
             || path.contains(' ') && !selected_file(url)
             || !matches!(
-                Preview::parse(url)?.post,
+                Parsed::parse(url)?.post,
                 Post::GitHub(GitHub::File | GitHub::Directory, _) | Post::HuggingFace(..)
             )
         {
@@ -157,13 +249,9 @@ fn resolve(url: &str, edit_existing: bool) -> Option<(String, Option<Preview>)> 
         host,
         "youtube.com" | "m.youtube.com" | "music.youtube.com" | "youtu.be" | "youtube-nocookie.com"
     );
-    let x = matches!(
-        host,
-        "x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com"
-    );
     // The pinned parser matches entire authorities and validates each route.
     // Accept an existing preview for editing, never as a second paste chip.
-    let mut preview = if auth.port().is_some() {
+    let preview = if auth.port().is_some() {
         None
     } else if edit_existing && url.starts_with("https://sharing.sh/") {
         Preview::parse(url.strip_prefix(SERVICE)?)
@@ -189,14 +277,18 @@ fn resolve(url: &str, edit_existing: bool) -> Option<(String, Option<Preview>)> 
         sep = '&';
     }
     if let Some(query) = iri.query_str() {
-        let mut video_id_seen = path.trim_end_matches('/') != "/watch";
         for pair in query.split('&') {
             let name = parameter(pair);
             let key = name.as_str();
             // The signature can cover the entire raw query.
             if matches!(
                 key,
-                "sig" | "signature" | "x-amz-signature" | "x-goog-signature" | "access_token"
+                "sig"
+                    | "signature"
+                    | "x-amz-signature"
+                    | "x-goog-signature"
+                    | "access_token"
+                    | "secret_token"
             ) || key == "token"
                 && matches!(
                     host,
@@ -205,20 +297,10 @@ fn resolve(url: &str, edit_existing: bool) -> Option<(String, Option<Preview>)> 
             {
                 return Some((url.into(), None));
             }
-            // A video-only preview loses playlist positions and comments.
-            // Ambiguous video IDs should also keep the original destination.
-            if yt && (matches!(key, "list" | "index" | "lc" | "end") || key == "v" && video_id_seen)
-            {
-                preview = None;
-            }
-            video_id_seen |= key == "v";
             if key.starts_with("utm_")
                 || TRACKERS.contains(&key)
                 || yt && matches!(key, "si" | "feature" | "pp" | "ab_channel")
-                || x && matches!(key, "ref_src" | "ref_url")
-                || x && preview.is_some() && matches!(key, "s" | "t")
-                || host == "instagram.com" && key == "igsh"
-                || host == "open.spotify.com" && key == "si"
+                || share_tag(host, key, preview.is_some())
             {
                 continue;
             }
@@ -231,15 +313,22 @@ fn resolve(url: &str, edit_existing: bool) -> Option<(String, Option<Preview>)> 
         clean.push('#');
         clean.push_str(fragment);
     }
-    // Some compact paths are also valid replaced-domain URLs. In particular
-    // /hf/status/20 means an X post, even when hf.co/status/20 is a Hub model.
-    Some((
-        clean,
-        preview.filter(|p| {
-            Preview::parse(&p.share_path)
-                .is_some_and(|again| again.original == p.original && again.post == p.post)
-        }),
-    ))
+    Some((clean, preview))
+}
+
+fn share_tag(host: &str, key: &str, recognized: bool) -> bool {
+    match host {
+        "x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com" => {
+            matches!(key, "ref_src" | "ref_url") || recognized && matches!(key, "s" | "t")
+        }
+        "instagram.com" => key == "igsh",
+        "open.spotify.com" => key == "si",
+        "soundcloud.com" | "m.soundcloud.com" | "on.soundcloud.com" => recognized && key == "si",
+        "reddit.com" | "old.reddit.com" | "np.reddit.com" | "m.reddit.com" | "redd.it" => {
+            recognized && key == "share_id"
+        }
+        _ => false,
+    }
 }
 
 fn parameter(pair: &str) -> String {
@@ -299,9 +388,8 @@ pub fn share(
         sheet.wrapped = true;
         sheet.clean.clone_from(&p.original);
     }
-    let translate = p.post.can_translate();
     if let Some(codes) = languages {
-        if !translate
+        if !matches!(p.edit, Edit::Languages(_))
             || codes.len() > MAX_LANGUAGES
             || codes.iter().any(|c| Language::parse(c).is_none())
         {
@@ -314,15 +402,14 @@ pub fn share(
         } else {
             Preview::parse(&format!("/{}{}", codes.join(","), base.share_path))?
         };
-        if p.languages.len() != codes.len() {
+        if !matches!(&p.edit, Edit::Languages(selected) if selected.len() == codes.len()) {
             return None;
         }
     }
-    if translate {
-        sheet.languages = Some(p.languages.iter().map(|l| l.code).collect());
-    }
     if let Some([from, to]) = lines {
-        if !p.can_select_lines() || !from.bytes().chain(to.bytes()).all(|b| b.is_ascii_digit()) {
+        if !matches!(p.edit, Edit::Lines(_))
+            || !from.bytes().chain(to.bytes()).all(|b| b.is_ascii_digit())
+        {
             return None;
         }
         let base = p.original.split('#').next()?;
@@ -343,8 +430,10 @@ pub fn share(
         }
         p = Preview::parse(&target)?;
     }
-    if p.can_select_lines() {
-        let selection = p.lines;
+    if let Edit::Languages(selected) = &p.edit {
+        sheet.languages = Some(selected.iter().map(|l| l.code).collect());
+    }
+    if let Edit::Lines(selection) = p.edit {
         sheet.lines = Some(selection.map_or_else(Default::default, |range| {
             [
                 range.first.to_string(),
@@ -474,11 +563,55 @@ fn clearing_markdown_lines_only_keeps_explicit_plain_mode() {
 }
 
 #[test]
+fn translated_app_links_and_research_keep_the_selection_without_a_lookup() {
+    for (url, path, direct) in [
+        (
+            "https://m.reddit.com/r/demo/s/Ab_C-1",
+            "www.reddit.com/r/demo/s/Ab_C-1",
+            "https://www.reddit.com/r/demo/s/Ab_C-1",
+        ),
+        (
+            "https://on.soundcloud.com/AbC#t=1:23",
+            "on.soundcloud.com/AbC?t=83",
+            "https://on.soundcloud.com/AbC?t=83",
+        ),
+        (
+            "https://arxiv.org/pdf/1706.03762v1#page=8",
+            "arxiv/pdf/1706.03762v1?page=8",
+            "https://arxiv.org/pdf/1706.03762v1#page=8",
+        ),
+        (
+            "https://youtu.be/ABC_d3FZ-01?lc=abc&list=PLdemo&index=2",
+            "ABC_d3FZ-01?list=PLdemo&index=2&lc=abc",
+            "https://www.youtube.com/watch?v=ABC_d3FZ-01&list=PLdemo&index=2&lc=abc",
+        ),
+    ] {
+        let translated = share(url, Some(vec!["sv".into(), "es".into()]), None).unwrap();
+        let wrapped = format!("{SERVICE}/sv,es/{path}");
+        assert_eq!(translated.clean, url);
+        assert_eq!(translated.embed.as_ref(), Some(&wrapped), "{url}");
+        assert!(shortcut(&wrapped).is_none());
+        let reopened = share(&wrapped, None, None).unwrap();
+        assert!(reopened.wrapped && reopened.lines.is_none());
+        assert_eq!(reopened.clean, direct);
+        assert_eq!(reopened.languages, Some(vec!["sv", "es"]));
+        assert_eq!(
+            share(&wrapped, Some(vec![]), None).unwrap().embed,
+            Some(format!("{SERVICE}/{path}"))
+        );
+        assert!(share(&wrapped, Some(vec!["sv".into(), "sv".into()]), None).is_none());
+    }
+}
+
+#[test]
 fn previews_never_resurrect_signed_or_ambiguous_destinations() {
     for url in [
         "https://github.com/o/r/blob/main/demo?%74oken=secret&utm_id=track",
         "https://sharing.sh/gh/o/r?%73ig=secret&utm_id=track",
-        "https://youtu.be/ABC_d3FZ-01?%6cist=PLdemo",
+        "https://youtu.be/ABC_d3FZ-01?%6cist=PLdemo&index=bad",
+        "https://sharing.sh/sv/ABC_d3FZ-01?list=PLdemo&index=bad",
+        "https://sharing.sh/es/on.soundcloud.com/AbC?%73ecret_token=test",
+        "https://on.soundcloud.com/token?%73ig=private&utm_id=keep",
         "https://hf.co/status/20",
     ] {
         assert!(preview_url(url).is_none());
@@ -534,8 +667,14 @@ fn shares_preserve_destinations_and_never_implicitly_use_a_proxy() {
         let embed = link.as_ref().and_then(|l| l.embed.as_deref());
         assert_eq!((clean, embed), (cols.next(), cols.next()), "{input}");
         if let Some(url) = embed {
-            let path = url.strip_prefix("https://sharing.sh").unwrap();
-            assert_eq!(sharing_links::Link::parse(path).unwrap().share_path, path);
+            assert_eq!(preview_url(url).as_deref(), Some(url), "{input}");
+            assert_eq!(
+                share(input, None, None).unwrap().embed.as_deref(),
+                Some(url)
+            );
+            if !input.contains(char::is_whitespace) {
+                assert_eq!(shortcut(input), Some(("sharing.sh", url.into())), "{input}");
+            }
         }
     }
     assert!(shortcut("notes https://x.com/u/status/123").is_none());
