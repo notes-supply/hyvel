@@ -745,8 +745,8 @@ public final class SettingsActivity extends Activity {
         List<String> priority = settings.packOrder();
         JSONArray packs = NativeCore.ask("word_packs", "order", new JSONArray(priority)).optJSONArray("packs");
         if (packs == null) { status("Could not load vocabulary packs"); return; }
-        content.addView(Ui.body(this, theme, "Move a pack up to see its suggestions first. Exact matches take priority. "
-                + "Packs work offline and stay separate from your saved words."), 0);
+        content.addView(Ui.body(this, theme, "Move a pack up to prefer its spellings. Everyday words keep their usual suggestions. "
+                + "Packs work offline."), 0);
         java.util.Set<String> active = settings.packs();
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < packs.length(); i++) ids.add(packs.optJSONObject(i).optString("id"));

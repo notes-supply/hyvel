@@ -140,9 +140,6 @@ impl Predictor {
         }
     }
 
-    /// The session's suggestion request read by the typing core (the
-    /// suggestion worker's one call). Without models (not loaded yet, or
-    /// failed): the typed word alone, never a correction.
     pub fn suggest(
         &self,
         models: Option<&crate::typing::Languages>,
@@ -162,13 +159,16 @@ impl Predictor {
             );
         }
         let before = c.before.as_deref().unwrap_or("");
-        let mut result = models
+        models
             .filter(|_| crate::typing::profiles::model(q.mode.layout()).is_some())
             .map_or_else(
                 || {
                     let mut p = Prediction::typed_only(&q.typed);
-                    if let Some(dictionary) = &q.dictionary {
-                        let words = self.typing_user_words(&q.mode, Some(dictionary));
+                    let words = q
+                        .dictionary
+                        .as_deref()
+                        .map(|d| self.typing_user_words(&q.mode, Some(d)));
+                    if let Some(words) = &words {
                         p.typed_known = words.owns(&q.typed);
                         if q.typed.chars().count() >= 2 {
                             p.candidates.extend(
@@ -186,6 +186,12 @@ impl Predictor {
                             );
                         }
                     }
+                    crate::packs::matches(&q.word_packs, &q.typed, before, &self.personal).offer(
+                        &mut p,
+                        c.caps_locked,
+                        &self.personal,
+                        |text| words.as_ref().is_some_and(|w| w.owns(text)),
+                    );
                     p
                 },
                 |models| {
@@ -205,21 +211,13 @@ impl Predictor {
                             rejected: &q.rejected,
                             previous: c.previous.as_deref(),
                             capitalize: c.capitalize,
+                            word_packs: &q.word_packs,
+                            caps_locked: c.caps_locked,
                             max_candidates: 5,
                         },
                     )
                 },
-            );
-        if !q.word_packs.is_empty() && !q.typed.is_empty() {
-            crate::packs::offer(
-                &mut result,
-                &q.word_packs,
-                before,
-                c.caps_locked,
-                &self.personal,
-            );
-        }
-        result
+            )
     }
 
     /// Keep Android's merged lexicon with the snapshot. No global cache or

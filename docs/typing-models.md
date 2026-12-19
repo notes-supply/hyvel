@@ -140,18 +140,16 @@ when you type `tb`. Turning a pack off keeps its place.
 | Just One More YAML File | `k3`, `k8`, `tal` | k3s, k8s, Talos |
 | We Have Postgres at Home | `pit` | PITR |
 
-Start typing a term, then tap it in the suggestions. You can skip spaces
-and punctuation. Try `t3c` for **T3 Code**, `kubep` for **kube-proxy**
+Start the last word of a phrase to see it. You can skip spaces and
+punctuation. Try `t3c` for **T3 Code**, `kubep` for **kube-proxy**
 or `cicd` for **CI/CD**. For **C++** and **C#**, type `cpp` and `csharp`.
 Exact matches beat longer completions. With the developer and AI packs
 on, `model context pr` offers **PR** first and keeps **Protocol** available.
 Shift and Caps Lock apply to chat suggestions like `Tbh` and `G2G`.
 Put the developer pack first to keep `nvm` lowercase even after Shift.
-Space keeps a complete term as you typed it, so `wth` stays `wth`.
-If you saved `omw` as an Android
-shortcut for `on my way`, Space still expands it. Your preferred spellings
-and blocked words still apply. Changing pack order leaves your personal
-vocabulary and keyboard languages alone.
+Space keeps `wth` as typed. A lowercase slip can still be corrected
+when it matches an acronym. Tap the acronym to use it, or Backspace
+to undo a correction. Saved spellings and Android shortcuts take priority.
 
 If you go back to build 114 with app data intact, saving settings there
 clears the custom order and texting pack choice. After upgrading again,

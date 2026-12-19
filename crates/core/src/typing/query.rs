@@ -57,6 +57,8 @@ pub struct Request<'a> {
     pub previous: Option<&'a Finished>,
     /// Next words take a capital (a sentence's start, or shift).
     pub capitalize: bool,
+    pub word_packs: &'a [String],
+    pub caps_locked: bool,
     pub max_candidates: usize,
 }
 
@@ -173,6 +175,8 @@ pub fn read(
     // handle) is shown as typed and never changed (hex's `starts_word`).
     let reads = word.starts_word(r.before);
     let correct = r.correct && reads && !elsewhere;
+    let packs = crate::packs::matches(r.word_packs, r.typed, r.before, personal);
+    word.pack = packs.spelling;
     let mut p = if reads {
         word.prediction(correct, r.max_candidates)
     } else {
@@ -212,6 +216,7 @@ pub fn read(
     if reads {
         super::regional::localize(&mut p, r, personal, &user);
     }
+    packs.offer(&mut p, r.caps_locked, personal, |s| word.familiar(s));
     p
 }
 

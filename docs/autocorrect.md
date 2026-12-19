@@ -168,10 +168,10 @@ letter uncorrected). A word with no tap at all is read as typed.
 ## The strip
 
 The strip shows up to five choices. Your spelling comes first, followed by
-any marked correction that Space will apply. Optional vocabulary packs get
-up to three of the remaining slots. Exact terms come first, and pack
-priority decides which matching pack appears first. When space is tight,
-the last slot can keep a matching phrase ending in reach. Equally ranked
+any marked correction that Space will apply. Familiar words and completions
+leave at most one spare slot for a pack. More specific prefixes and phrase
+endings can use up to three slots in pack order, with exact matches first.
+The last slot can keep a matching phrase ending in reach. Equally ranked
 suggestions keep their slots when possible as you type or delete letters
 (Hex's steady strip). Hex's 100 ms pause before the decoder's
 readings is not used: the worker already keeps keys from waiting, and the
