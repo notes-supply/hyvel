@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download dictionary sources (gitignored data/) and verify them against the
-# pinned SHA-256 digests below. Licences: see docs/licenses.md.
+# pinned SHA-256 digests below.
 #   tools/dictgen/fetch-data.sh           fetch missing inputs, verify all
 #   tools/dictgen/fetch-data.sh --verify  verify the present inputs only (no network)
 # Fails closed: a download or an existing file whose digest differs from its

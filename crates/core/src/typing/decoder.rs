@@ -22,8 +22,6 @@ use super::model::{Lexicon, TypingModel};
 use super::user::UserWords;
 
 const EDIT_COST: f64 = 7.0;
-/// What a reading must beat a known word by, in nats: hex's 7 lowered to
-/// 6.5 on Hyvel's gate (docs/autocorrect.md, "Parameters").
 const KNOWN_MARGIN: f64 = 6.5;
 const MAX_TAP_COST: f64 = 9.0;
 /// An accented letter typed as its base letter's key (é from e).

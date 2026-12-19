@@ -1,9 +1,3 @@
-//! The typing experience ported from hex (docs/design.md, "The typing
-//! experience"): haptics, where spaces go, the delete slide and held delete,
-//! the space-bar cursor, slides from ?123 and Shift, and the field's mark on
-//! the comma key. Fingers go through the host's motion path at explicit
-//! times, on the default layout at density 2.5 (1 dp = 2.5 px).
-
 use super::TEXT;
 use super::typing_features::{H, commit, edits, rb};
 use crate::config::{Config, Vibration};

@@ -18,6 +18,10 @@ require(bench["dependencies"]["gungraun"] == "=" + runner, "Harness/runner versi
 for workflow in (root / ".github/workflows").glob("*.yml"):
     for action in re.findall(r"uses:\s*([^\s#]+)", workflow.read_text()):
         require(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", action), f"Unpinned action: {action}")
+private = subprocess.check_output(
+    ["git", "ls-files", "--cached", "--ignored", "--exclude-from=.gitignore"], cwd=root, text=True
+)
+require(not private, f"Tracked files excluded by .gitignore:\n{private}")
 paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
 for relative in filter(None, paths):
     path = root / relative

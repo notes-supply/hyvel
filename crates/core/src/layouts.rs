@@ -4,8 +4,7 @@
 //! Shift (or the row's switch) and Backspace beside the row above. A
 //! letter's hold menu offers its quick symbol, then its shortcut action,
 //! then accents. The split arrangement for a wide screen is the same keys in
-//! two thumb halves. Where each character family comes from:
-//! `docs/key-alternatives.md`.
+//! two thumb halves.
 
 use crate::action::Action;
 use crate::layout::{Layer, ResolvedKey};

@@ -31,7 +31,6 @@ import java.util.Base64;
 import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
 
-/** Only public releases in the Android distribution format documented in docs/ci.md. */
 record AppUpdate(String version, long code, long size, String digest) {
     private static final String REPO = "https://github.com/notes-supply/hyvel/releases/";
     private static final String FEED = "https://api.github.com/repos/notes-supply/hyvel/releases?per_page=30";

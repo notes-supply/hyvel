@@ -15,7 +15,6 @@ ABIS=("${@:-x86_64 arm64-v8a}")
 ABIS=(${ABIS[*]})
 MIN_SDK=31
 
-# The documented NDK (README, docs/getting-started.md). Override with ANDROID_NDK_HOME.
 NDK_VERSION=${NDK_VERSION:-28.2.13676358}
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}
 if [[ -n ${ANDROID_NDK_HOME:-} ]]; then

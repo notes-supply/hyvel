@@ -1,6 +1,5 @@
 //! Version 6 of the personal typing dataset's record stream (one JSON object
-//! per line). The recorder writes these records. Field meanings, units
-//! and label caveats: `docs/personal-dataset.md`.
+//! per line).
 //!
 //! Coordinates are pixels in the key surface's own coordinate space (the
 //! space the core hit-tests in). Times are the session clock (Android

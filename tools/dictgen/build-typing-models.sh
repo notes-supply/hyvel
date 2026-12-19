@@ -3,8 +3,6 @@
 # list (android/app/src/main/assets/typing/sv.hextm, sv.valid), then list
 # every file of that folder in its SHA256SUMS.
 #   ./fetch-data.sh && ./build-typing-models.sh [out-dir]
-# Inputs and method: src/bin/hextm.rs. The English files are Hex's, copied
-# unchanged (docs/typing-models.md); this script does not touch them.
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT=${1:-../../android/app/src/main/assets/typing}

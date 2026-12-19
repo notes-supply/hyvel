@@ -14,3 +14,15 @@ __pycache__/
 /tools/perf/target/
 /.reports/
 
+*.p12
+*.jks
+*.keystore
+*-signing.properties
+*.pcm
+*.wav
+*.m4a
+*.flac
+dictation-recovery/
+hyvel-typing-dataset-*.jsonl
+hyvel-for-hex-*.zip
+hyvel-vocabulary-v*-*.json
