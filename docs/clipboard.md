@@ -60,8 +60,8 @@ available. Back leaves the clipboard and the app’s text alone.
 
 - **X, Instagram and Bluesky** keep post and media selections.
 - **YouTube** keeps the start time, playlist, position and linked comment.
-  An end time, conflicting video IDs or an invalid playlist position
-  leaves just the direct link.
+  Hyvel keeps the direct link if the URL has multiple start times, an
+  end time, conflicting video IDs or an invalid playlist position.
 - **Reddit** keeps the post or a specific comment. **SoundCloud** supports
   public tracks, timestamps and playlists. For Reddit `/r/…/s/…` and
   `on.soundcloud.com` app links, Hyvel puts the short address in the

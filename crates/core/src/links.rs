@@ -174,7 +174,8 @@ impl Preview {
 // The parser drops invalid options. A valid video alone is not enough if
 // the sender chose a playlist position or comment. Check wrapped URLs too.
 fn keeps_video_selection(source: &str, link: &Parsed) -> bool {
-    let Some((path, query)) = source.split('#').next().and_then(|s| s.split_once('?')) else {
+    let (url, fragment) = source.split_once('#').unwrap_or((source, ""));
+    let Some((path, query)) = url.split_once('?') else {
         return true;
     };
     let kept = |key| {
@@ -183,9 +184,11 @@ fn keeps_video_selection(source: &str, link: &Parsed) -> bool {
             .skip(1)
             .any(|pair| pair.split_once('=').is_some_and(|(k, _)| k == key))
     };
-    // Each selection may occur once. Only /watch takes its ID from the query.
+    // Each selection may occur once. A #t= fragment uses the same start
+    // time as the t and start query parameters.
     let mut available = [
         ("v", path.trim_end_matches('/').ends_with("/watch")),
+        ("t", !fragment.starts_with("t=")),
         ("list", kept("list")),
         ("index", kept("index")),
         ("lc", kept("lc")),
@@ -193,7 +196,8 @@ fn keeps_video_selection(source: &str, link: &Parsed) -> bool {
     ];
     for pair in query.split('&') {
         let name = parameter(pair);
-        if let Some((_, allowed)) = available.iter_mut().find(|(k, _)| *k == name) {
+        let key = if name == "start" { "t" } else { &name };
+        if let Some((_, allowed)) = available.iter_mut().find(|(k, _)| *k == key) {
             if !*allowed {
                 return false;
             }
@@ -610,6 +614,7 @@ fn previews_never_resurrect_signed_or_ambiguous_destinations() {
         "https://sharing.sh/gh/o/r?%73ig=secret&utm_id=track",
         "https://youtu.be/ABC_d3FZ-01?%6cist=PLdemo&index=bad",
         "https://sharing.sh/sv/ABC_d3FZ-01?list=PLdemo&index=bad",
+        "https://sharing.sh/sv/ABC_d3FZ-01?t=10&start=20",
         "https://sharing.sh/es/on.soundcloud.com/AbC?%73ecret_token=test",
         "https://on.soundcloud.com/token?%73ig=private&utm_id=keep",
         "https://hf.co/status/20",
