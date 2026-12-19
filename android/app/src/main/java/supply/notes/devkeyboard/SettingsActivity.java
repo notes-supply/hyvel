@@ -806,9 +806,11 @@ public final class SettingsActivity extends Activity {
         });
         content.addView(Ui.section(this, theme, "Clean links"));
         content.addView(Ui.body(this, theme, "Choose Share → Clean link in another app, or tap Copy clean link in a browser address bar. "
-                + "Hyvel removes known tracking tags on this phone. Public previews support posts, videos, "
-                + "GitHub, Hugging Face, Claude Artifacts and shared ChatGPT pages. Tap sharing.sh to paste, "
-                + "or hold it to choose lines or translations. Opening or previewing the link contacts sharing.sh."));
+                + "Hyvel removes known tracking tags on this phone.\n\n"
+                + "Copy a public link from Reddit, SoundCloud, YouTube, GitHub or another supported site. "
+                + "You can also share papers and archive pages. Tap sharing.sh to paste a preview link, "
+                + "or hold it to choose lines or translations. Hyvel builds the link offline. "
+                + "Opening it or loading the preview contacts sharing.sh."));
     }
 
     private void feedback(LinearLayout c) {

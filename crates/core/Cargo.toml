@@ -8,7 +8,7 @@ publish.workspace = true
 [dependencies]
 iri-string = { version = "0.7.10", default-features = false }
 percent-encoding = "2"
-sharing-links = { git = "https://github.com/notes-supply/sharing-is-caring.git", rev = "5e629b09cbd7b83b2503db089956e98f00386e13" }
+sharing-links = { git = "https://github.com/notes-supply/sharing-is-caring.git", rev = "ec5845ec343b212f533d8d4c62b4517cab35c170" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

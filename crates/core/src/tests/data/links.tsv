@@ -41,11 +41,22 @@ https://www.instagram.com/p/ABC_123-xy/?img_index=2&igsh=drop&extra=keep#top	htt
 https://www.instagram.com/creator/reels/ABC_123-xy/?igsh=drop	https://www.instagram.com/creator/reels/ABC_123-xy/	https://sharing.sh/r/ABC_123-xy
 https://bsky.app/profile/Demo.example/post/3kexampleabcd?utm_campaign=discard#top	https://bsky.app/profile/Demo.example/post/3kexampleabcd#top	https://sharing.sh/b/demo.example/3kexampleabcd
 https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/post/3kexampleabcd	https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/post/3kexampleabcd	https://sharing.sh/b/did:plc:abcdefghijklmnopqrstuvwx/3kexampleabcd
+# Preserve YouTube selections, including a linked comment inside a playlist.
+https://youtu.be/ABC_d3FZ-01?t=120&list=PLdemo&index=4&si=drop	https://youtu.be/ABC_d3FZ-01?t=120&list=PLdemo&index=4	https://sharing.sh/ABC_d3FZ-01?t=120&list=PLdemo&index=4
+https://youtube.com/shorts/ABC_d3FZ-01?si=drop&lc=comment	https://www.youtube.com/watch?v=ABC_d3FZ-01&lc=comment	https://sharing.sh/ABC_d3FZ-01?lc=comment
+https://youtube.com/watch?v=ABC_d3FZ-01&lc=Ugj-xyz.1&list=PLabc&index=03#t=65	https://youtube.com/watch?v=ABC_d3FZ-01&lc=Ugj-xyz.1&list=PLabc&index=03#t=65	https://sharing.sh/ABC_d3FZ-01?t=65&list=PLabc&index=3&lc=Ugj-xyz.1
 # Protect destinations that would be lost in a preview.
-https://youtu.be/ABC_d3FZ-01?t=120&list=PLdemo&index=4&si=drop	https://youtu.be/ABC_d3FZ-01?t=120&list=PLdemo&index=4
-https://youtube.com/shorts/ABC_d3FZ-01?si=drop&lc=comment	https://www.youtube.com/watch?v=ABC_d3FZ-01&lc=comment
+https://youtu.be/ABC_d3FZ-01?index=2	https://youtu.be/ABC_d3FZ-01?index=2
+https://youtu.be/ABC_d3FZ-01?list=PLabc&index=0	https://youtu.be/ABC_d3FZ-01?list=PLabc&index=0
+https://youtu.be/ABC_d3FZ-01?list=PLabc&%6cist=PLdef	https://youtu.be/ABC_d3FZ-01?list=PLabc&%6cist=PLdef
+https://youtu.be/ABC_d3FZ-01?lc=abc%26si%3Ddemo	https://youtu.be/ABC_d3FZ-01?lc=abc%26si%3Ddemo
 https://youtube.com/watch?v=ABC_d3FZ-01&v=XYZ_d3FZ-01	https://youtube.com/watch?v=ABC_d3FZ-01&v=XYZ_d3FZ-01
 https://youtube.com/watch?v=ABC_d3FZ-01&t=30&end=50	https://youtube.com/watch?v=ABC_d3FZ-01&t=30&end=50
+https://www.youtube.com/watch?v=ABC_d3FZ-01&t=10&t=20	https://www.youtube.com/watch?v=ABC_d3FZ-01&t=10&t=20
+https://youtu.be/ABC_d3FZ-01?start=10&si=drop&start=20	https://youtu.be/ABC_d3FZ-01?start=10&start=20
+https://youtube.com/embed/ABC_d3FZ-01?start=10&%74=20	https://youtube.com/embed/ABC_d3FZ-01?start=10&%74=20
+https://youtu.be/ABC_d3FZ-01?start=10#t=20	https://youtu.be/ABC_d3FZ-01?start=10#t=20
+https://youtube.com/embed/ABC_d3FZ-01?start=10&list=PLdemo	https://youtube.com/embed/ABC_d3FZ-01?start=10&list=PLdemo	https://sharing.sh/ABC_d3FZ-01?t=10&list=PLdemo
 https://youtu.be/ABC_d3FZ-01?si=keep&signature=demo	https://youtu.be/ABC_d3FZ-01?si=keep&signature=demo
 https://instagram.com/stories/example/42/?igsh=drop	https://instagram.com/stories/example/42/
 https://instagram.com/p/ABC_123-xy/?img_index=21	https://instagram.com/p/ABC_123-xy/?img_index=21
@@ -97,3 +108,27 @@ https://demo.team.chatgpt.site.example/	https://demo.team.chatgpt.site.example/
 https://demo.chatgpt.site/	https://demo.chatgpt.site/
 https://sharing.sh/sv,es/x/jack/20	https://sharing.sh/sv,es/x/jack/20
 https://youtube.com/shorts/ABC_d3FZ-01?%76=XYZ_d3FZ-01&si=drop	https://youtube.com/shorts/ABC_d3FZ-01?%76=XYZ_d3FZ-01
+# Public posts, tracks and playlists. App links remain unresolved until the chat loads them.
+https://redd.it/Ab12?utm_source=app	https://redd.it/Ab12	https://sharing.sh/rd/ab12
+https://old.reddit.com/r/demo/comments/Ab12/title/Cd34/?utm_medium=app	https://old.reddit.com/r/demo/comments/Ab12/title/Cd34/	https://sharing.sh/rd/ab12/comment/cd34
+https://www.reddit.com/r/demo/s/Ab_C-1?share_id=drop&utm_source=app	https://www.reddit.com/r/demo/s/Ab_C-1	https://sharing.sh/www.reddit.com/r/demo/s/Ab_C-1
+https://soundcloud.com/Forss/Flickermood?si=drop#t=1:23	https://soundcloud.com/Forss/Flickermood#t=1:23	https://sharing.sh/sc/forss/flickermood?t=83
+https://m.soundcloud.com/demo/sets/songs?utm_source=app	https://m.soundcloud.com/demo/sets/songs	https://sharing.sh/sc/demo/sets/songs
+https://on.soundcloud.com/AbC_1?si=drop#t=1:02:03	https://on.soundcloud.com/AbC_1#t=1:02:03	https://sharing.sh/on.soundcloud.com/AbC_1?t=3723
+https://soundcloud.com/demo/track/s-private	https://soundcloud.com/demo/track/s-private
+https://soundcloud.com/demo/track?si=keep&%73ecret_token=test&utm_id=keep	https://soundcloud.com/demo/track?si=keep&%73ecret_token=test&utm_id=keep
+https://on.soundcloud.com/AbC?secret_token=test	https://on.soundcloud.com/AbC?secret_token=test
+https://reddit.com/r/demo/s/abc/extra	https://reddit.com/r/demo/s/abc/extra
+https://sharing.sh/sv/on.soundcloud.com/AbC?t=85	https://sharing.sh/sv/on.soundcloud.com/AbC?t=85
+# Papers and archives. Keep the specific version, view, page, section or review.
+https://arxiv.org/pdf/1706.03762v1.pdf#page=8	https://arxiv.org/pdf/1706.03762v1.pdf#page=8	https://sharing.sh/arxiv/pdf/1706.03762v1?page=8
+https://www.alphaxiv.org/abs/2601.22040#overview	https://www.alphaxiv.org/abs/2601.22040#overview	https://sharing.sh/alpha/2601.22040?section=overview
+https://pubmed.ncbi.nlm.nih.gov/31452104/?utm_medium=feed#abstract	https://pubmed.ncbi.nlm.nih.gov/31452104/#abstract	https://sharing.sh/pubmed/31452104?section=abstract
+https://pmc.ncbi.nlm.nih.gov/articles/PMC10767826/	https://pmc.ncbi.nlm.nih.gov/articles/PMC10767826/	https://sharing.sh/pmc/PMC10767826
+https://doi.org/10.1000%2FABC.01%2Fxyz	https://doi.org/10.1000%2FABC.01%2Fxyz	https://sharing.sh/doi/10.1000/ABC.01/xyz
+https://www.biorxiv.org/content/10.1101/000001v3.full.pdf#page=2	https://www.biorxiv.org/content/10.1101/000001v3.full.pdf#page=2	https://sharing.sh/biorxiv/10.1101/000001v3.full.pdf?page=2
+https://www.medrxiv.org/content/10.1101/2023.03.03.23286483v1.full	https://www.medrxiv.org/content/10.1101/2023.03.03.23286483v1.full	https://sharing.sh/medrxiv/10.1101/2023.03.03.23286483v1.full
+https://openreview.net/forum?id=abc123&noteId=def456	https://openreview.net/forum?id=abc123&noteId=def456	https://sharing.sh/openreview/abc123?noteId=def456
+https://archive.org/details/Book_ID/page/n3/mode/2up	https://archive.org/details/Book_ID/page/n3/mode/2up	https://sharing.sh/archive/Book_ID/page/n3/mode/2up
+https://openreview.net/profile?id=abc	https://openreview.net/profile?id=abc
+https://arxiv.org.example/abs/1706.03762	https://arxiv.org.example/abs/1706.03762
