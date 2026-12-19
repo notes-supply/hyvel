@@ -10,6 +10,9 @@ Period and Enter share the bottom-right corner equally. Enter stays in
 the same place on the symbol pages and number pad. On the text editing
 page, Clipboard takes the place of period.
 
+On the symbols page, tap **123** to open the number pad. To type one
+digit and return to symbols, slide from **123** to the digit and lift.
+
 ## Foldables and tablets
 
 On a wide display, each thumb gets its own space bar. Drag either one to
