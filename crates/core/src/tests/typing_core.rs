@@ -372,6 +372,11 @@ fn its_after_a_conversational_lead_in_waits_for_the_next_word() {
             ("hey", "chaotic."),
             ("honestly", "annoying "),
             ("tbh", "fine "),
+            ("hey", "late "),
+            ("we heard", "great "),
+            ("we hear", "true "),
+            ("we feel", "fine "),
+            ("we see", "fine "),
             ("yes,", "like "),
             ("and", "raining "),
             ("and", "not "),
@@ -402,6 +407,7 @@ fn its_stays_possessive_before_nouns_and_modifiers() {
         "the dog wagged its tiny tail ",
         "the bird broke its wing ",
         "the hen laid its eggs ",
+        "a fox will rear its young ",
     ] {
         let mut f = Field::en();
         f.type_keys(line);

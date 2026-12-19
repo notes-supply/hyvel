@@ -121,13 +121,19 @@ enum ItsContext {
 fn its_context(model: &TypingModel, previous: Option<&str>, next: &str) -> ItsContext {
     let before = |w| previous.is_some_and(|p| model.has_pair(p, w));
     let after = |w| model.has_pair(w, next);
-    let follows_be = after("is") || after("was");
+    // A past-tense pair alone ("was young") is weak evidence when
+    // the previous word could be a verb taking an object ("to rear").
+    let follows_be =
+        after("is") || (after("was") && !previous.is_some_and(|p| model.has_pair("to", p)));
+    // A word like "fine" can follow both "its" and "is". Look for
+    // the same adjective after intensifiers before discounting it.
+    let supports_predicate = || !after("its") || (after("so") && after("very"));
     if before("its") || before("his") || before("their") {
         // "broke it" is common, but that it is an object. Does a subject
         // also follow this word? If so, require a clear verb reading.
         return match (
             before("he") || before("she"),
-            (follows_be || after("has")) && !after("its"),
+            (follows_be || after("has")) && supports_predicate(),
         ) {
             (false, false) => ItsContext::Possessive,
             (true, true) => ItsContext::Clause,
@@ -140,9 +146,8 @@ fn its_context(model: &TypingModel, previous: Option<&str>, next: &str) -> ItsCo
         return ItsContext::Ambiguous;
     }
     // After an aside, allow the same preference as at a sentence start.
-    // Where both pairs occur, look for an adjective ("so fine", "very fine").
     if follows_be {
-        if !after("its") || (after("so") && after("very")) {
+        if supports_predicate() {
             return ItsContext::Clause;
         }
     } else if !after("its") && !after("his") && !after("their") && model.index(next).is_some() {
