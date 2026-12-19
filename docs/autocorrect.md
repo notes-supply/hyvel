@@ -123,6 +123,13 @@ letter uncorrected). A word with no tap at all is read as typed.
   in one guarded replacement (`ReplaceBefore`), recorded as one correction:
   one backspace restores both. The dataset records it as a `commit` with
   `revised` (since schema 4).
+- **Its or it's.** In `wow its chaotic`, finishing `chaotic` gives the
+  keyboard a reason to read `its` as `it is`. The English model checks
+  which words usually follow a verb and which usually follow a possessive.
+  When a pair is rare, a related form such as `chaotically` can help.
+  The word before matters too. In `the bird broke its wing`, `broke`
+  can take an object, so the common pair `broke it` doesn't by itself
+  justify an apostrophe. Backspace still restores both words in one tap.
 - **A missed contraction.** A space can arrive before the first prediction,
   or a repeated undo can block a fix in isolation. When the following word
   ends with space or a closing mark, the English reader can still turn

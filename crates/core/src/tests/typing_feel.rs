@@ -307,7 +307,7 @@ fn a_slide_from_shift_onto_a_key_types_it_shifted_and_the_case_returns() {
 }
 
 #[test]
-fn a_slide_from_123_onto_a_symbol_types_it_and_returns_to_the_letters() {
+fn tapping_a_layer_switch_stays_and_sliding_types_one_key() {
     let mut h = H::new();
     let switch = super::centre(&h.s, "?123");
     ev(&mut h, MotionAction::Down, 0, switch, 10_000);
@@ -320,6 +320,20 @@ fn a_slide_from_123_onto_a_symbol_types_it_and_returns_to_the_letters() {
     let fx = tap(&mut h, "?123", 11_000);
     assert!(texts(&fx).is_empty());
     assert_eq!(snapshot(&h.s).layer, "sym");
+
+    // The keypad puts * directly under 123. A tap opens the keypad.
+    // A slide to 7 types it and returns to symbols.
+    let pad = super::centre(&h.s, "123");
+    ev(&mut h, MotionAction::Down, 0, pad, 12_000);
+    let seven = super::centre(&h.s, "7");
+    assert_eq!(
+        texts(&ev(&mut h, MotionAction::Up, 0, seven, 12_100)),
+        ["7"]
+    );
+    assert_eq!(snapshot(&h.s).layer, "sym");
+    let fx = tap(&mut h, "123", 13_000);
+    assert!(texts(&fx).is_empty(), "{fx:?}");
+    assert_eq!(snapshot(&h.s).layer, "num");
 }
 
 #[test]

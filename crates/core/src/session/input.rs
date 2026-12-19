@@ -76,8 +76,8 @@ pub(super) enum Phase {
     /// A letter key slid across the letters (see `swipe.rs`): the path is
     /// decoded on release; nothing is typed until then.
     Swiping,
-    /// A layer switch (?123, ABC) switched as it went down; lifted on a key
-    /// that types, it types it and goes back to `from`.
+    /// A layer switch (?123, ABC) switches on press. Sliding to a
+    /// different text key on the new layer types it and returns to `from`.
     LayerHeld {
         from: usize,
     },
@@ -403,7 +403,7 @@ impl Session {
             }
             Phase::Deleting { .. } => self.delete_lift(&p, Via::Tap, now_ms, &mut fx),
             Phase::LayerHeld { from } => {
-                if let Some((key_id, action)) = self.slid_onto(x, y) {
+                if let Some((key_id, action)) = self.slid_onto(&p, x, y) {
                     self.perform_at(id, Via::Tap, &action, key_id, (x, y), now_ms, &mut fx);
                     self.latched_layer = from;
                 }
@@ -418,7 +418,7 @@ impl Session {
                 // case goes back to what it was.
                 if m == Modifier::Shift
                     && !self.mods[m.index()].used_while_held
-                    && let Some((key_id, action)) = self.slid_onto(x, y)
+                    && let Some((key_id, action)) = self.slid_onto(&p, x, y)
                 {
                     self.perform_at(id, Via::Tap, &action, key_id, (x, y), now_ms, &mut fx);
                 }
@@ -559,8 +559,13 @@ impl Session {
 
     /// The key a finger slid onto from ?123 or Shift and lifted on, and what
     /// it types there: only a key that types text (hex's `slideOver`).
-    fn slid_onto(&self, x: f32, y: f32) -> Option<(u32, Action)> {
+    fn slid_onto(&self, p: &Pointer, x: f32, y: f32) -> Option<(u32, Action)> {
         let g = self.key_at(x, y)?;
+        // Compare both points on the new layer. A tap on 123 uncovers
+        // the keypad's * under the finger without sliding onto it.
+        if g.hit.contains(p.down.0, p.down.1) {
+            return None;
+        }
         let action = self.tap_action(&self.layers[self.geom_layer].rows[g.row][g.col]);
         matches!(action, Action::Text(_)).then_some((g.id, action))
     }

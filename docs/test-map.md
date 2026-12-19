@@ -25,7 +25,7 @@ phone.
 | Next words, picks, staleness of results across threads, adoption of existing words, redo after adoption, language evidence | `contextual::*` |
 | Correction undo, code fragments never corrected or learned, guarded undo/redo, picks, pasted text, learning only by repetition and never in private, password fields never read, private mode across a session reset, voice consent | `typing_features::*` |
 | Learning from typing: adaptive touch's 400-tap/3-field floor, bounds and step, fallback after a grip change, only words that stood teach, persistence and clear; a word kept after its undone correction becomes yours (never after a delete or in a private field); a fix undone twice stops; only eligible rapid taps tune the decoder; a typist with a habit gains (gate's learning scenario) | core unit `typing::adaptive::tests`, `contextual::an_undone_correction_kept_teaches_the_word_and_twice_undone_stops`, `contextual::only_fast_taps_in_eligible_fields_tune_the_decoder`, `typing_features::a_correction_is_undone_by_backspace_once_and_the_word_kept_becomes_yours`, `typing_gate::full_gate` |
-| Typing feel from hex: when the keyboard vibrates and the vibration style; two quick spaces make ". "; a clause mark takes a picked word's space; delete on lift, held characters then a pause and steady whole words, the hold-delay and delete-speed settings, slides selecting whole words; the space-bar drag (17 dp after 180 ms, a step per 12.6 dp, a quick press is a space); slides from ?123 and Shift; @ and / on the comma key | `typing_feel::*`; JVM `HapticsTest` (requests, not felt feedback) |
+| Typing feel from hex: when the keyboard vibrates and the vibration style; two quick spaces make ". "; a clause mark takes a picked word's space; delete on lift, held characters then a pause and steady whole words, the hold-delay and delete-speed settings, slides selecting whole words; the space-bar drag (17 dp after 180 ms, a step per 12.6 dp, a quick press is a space); taps and slides from ?123, 123 and Shift; @ and / on the comma key | `typing_feel::*`; JVM `HapticsTest` (requests, not felt feedback) |
 
 ## Swipe
 
@@ -40,8 +40,8 @@ phone.
 
 | Protects | Tests |
 |---|---|
-| Rows by screen width and size (hex's table), Gboard's bottom rows, touches between and beside keys hit the nearest key | `layouts::qwerty_follows_hex_rows_by_screen_width_and_size`, `the_bottom_rows_keep_gboards_widths`, `touches_between_beside_and_below_keys_type_the_nearest_key` |
-| Thumb controls stay put across layers and the number row | `layouts::switching_layers_keeps_every_thumb_control_in_place`, `the_number_row_switch_moves_the_digits_not_the_keys` |
+| Rows by screen width and size (hex's table), equal widths for period and Enter | `layouts::qwerty_follows_hex_rows_by_screen_width_and_size`, `period_and_enter_share_the_corner_without_moving_space_or_backspace` |
+| Thumb controls and the Enter touch boundary stay put across layers and the number row | `layouts::switching_layers_keeps_every_thumb_control_in_place`, `the_number_row_switch_moves_the_digits_not_the_keys` |
 | Split by default on the inner screen, full-width cover, changing modes while composing, Fold7 reach, both copies of G and V, held keys and pending predictions on resize | `split::*` |
 | Enter during composition and after moving the cursor, wrapping searches, single-line keys, multiline returns and custom Android actions | `keys_and_editing::enter_follows_the_field_even_while_composing_or_after_moving_the_cursor`, `EditorPolicyTest` |
 | Tap, compose, backspace (graphemes, repeat, no context), raw and password editors, Shift and Caps, Ctrl chords, cancel and resize mid-gesture, external cursor moves, Shift+Space word selection, accessibility activation, settings reload | `keys_and_editing::*` |

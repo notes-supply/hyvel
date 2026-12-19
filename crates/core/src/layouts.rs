@@ -123,6 +123,9 @@ fn stock() -> Vec<(&'static str, Rows)> {
     let to = |layer: &str, label: &str| k(&format!("layer:{layer}")).named(label).w(1.5);
     let space = || k("space").cursor().w(4.0);
     let wide = |tap: &str| k(tap).w(1.5);
+    // Split the last 2½ cells evenly. Give a missed period more room
+    // before it hits Send, without moving Space or the keypad's zero.
+    let corner = |spec: &str| k(spec).w(1.25);
     let framed = |first: ResolvedKey, middle: &[&str]| {
         [vec![first], keys(middle), vec![wide("backspace")]].concat()
     };
@@ -175,9 +178,9 @@ fn stock() -> Vec<(&'static str, Rows)> {
                     // LatinIME's punctuation, in three rows of six.
                     ResolvedKey {
                         alt_columns: Some(6),
-                        ..k(". … , ? ! # ) ( / ; ' @ : - \" + % &")
+                        ..corner(". … , ? ! # ) ( / ; ' @ : - \" + % &")
                     },
-                    k("enter").w(1.5),
+                    corner("enter"),
                 ],
             ],
         ),
@@ -227,8 +230,8 @@ fn stock() -> Vec<(&'static str, Rows)> {
                     k(","),
                     k("layer:num").named("123"),
                     space(),
-                    k(". …"),
-                    wide("enter"),
+                    corner(". …"),
+                    corner("enter"),
                 ],
             ],
         ),
@@ -265,8 +268,8 @@ fn stock() -> Vec<(&'static str, Rows)> {
                     k(","),
                     k("< ‹ ≤ «"),
                     space(),
-                    k(". …"),
-                    wide("enter"),
+                    corner(". …"),
+                    corner("enter"),
                 ],
             ],
         ),
@@ -302,8 +305,8 @@ fn stock() -> Vec<(&'static str, Rows)> {
                     k("settings"),
                     k("emoji"),
                     k("space").w(4.0),
-                    k("clipboard"),
-                    wide("enter"),
+                    corner("clipboard"),
+                    corner("enter"),
                 ],
             ],
         ),
@@ -332,8 +335,8 @@ fn stock() -> Vec<(&'static str, Rows)> {
                     k("* / ( )").w(4.0 / 3.0),
                     digit(0),
                     k("space").cursor().w(4.0 / 3.0),
-                    k("."),
-                    wide("enter"),
+                    corner("."),
+                    corner("enter"),
                 ],
             ],
         ),

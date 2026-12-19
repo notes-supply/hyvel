@@ -365,6 +365,57 @@ fn the_next_word_revises_the_one_before_and_one_backspace_restores_both() {
 }
 
 #[test]
+fn its_after_a_conversational_lead_in_waits_for_the_next_word() {
+    for mode in ["en", "auto"] {
+        for (lead, tail) in [
+            ("wow", "fantastic "),
+            ("hey", "chaotic."),
+            ("honestly", "annoying "),
+            ("tbh", "fine "),
+            ("hey", "late "),
+            ("we heard", "great "),
+            ("we hear", "true "),
+            ("we feel", "fine "),
+            ("we see", "fine "),
+            ("yes,", "like "),
+            ("and", "raining "),
+            ("and", "not "),
+        ] {
+            let mut f = Field::new(mode, TEXT);
+            f.type_keys(&format!("{lead} its "));
+            assert_eq!(f.text(), format!("{lead} its "), "{mode}");
+            f.type_keys(tail);
+            assert_eq!(f.text(), format!("{lead} it's {tail}"), "{mode}");
+            f.backspace();
+            assert_eq!(f.text(), format!("{lead} its {tail}"), "{mode}");
+        }
+    }
+}
+
+#[test]
+fn its_stays_possessive_before_nouns_and_modifiers() {
+    for line in [
+        "wow its name ",
+        "hey its own ",
+        "tbh its first ",
+        "wow its music ",
+        "wow its fabric ",
+        "we love its fantastic view ",
+        "the team lost its best player ",
+        "they changed its chaotic ending ",
+        "look at its fine print ",
+        "the dog wagged its tiny tail ",
+        "the bird broke its wing ",
+        "the hen laid its eggs ",
+        "a fox will rear its young ",
+    ] {
+        let mut f = Field::en();
+        f.type_keys(line);
+        assert_eq!(f.text(), line);
+    }
+}
+
+#[test]
 fn missing_spaces_are_put_in_and_one_backspace_takes_them_out() {
     for word in ["helloworld", "hellowrld"] {
         let mut f = Field::en();
@@ -572,9 +623,13 @@ fn your_word_rules_and_the_autocorrect_switch_rule() {
     let fx = f.type_keys("teh");
     assert!(!f.e.strip().iter().any(|w| w.eq_ignore_ascii_case("the")));
     assert!(!format!("{fx:?}").contains("\"the\""), "{fx:?}");
-    f.type_keys(" its fine helloworld ");
+    f.type_keys(" wow its fantastic helloworld ");
     assert!(!f.text().starts_with("the "));
-    assert!(f.text().ends_with("its fine helloworld "), "{}", f.text());
+    assert!(
+        f.text().ends_with("wow its fantastic helloworld "),
+        "{}",
+        f.text()
+    );
     assert!(
         !f.e.strip().iter().any(|w| w.eq_ignore_ascii_case("the")),
         "nor next"
@@ -621,6 +676,8 @@ fn the_next_word_can_rescue_a_contraction_when_space_beat_the_worker() {
         ("youre ", "client ", "youre client "),
         ("im ", "och ", "im och "),
         ("im ", "here\n", "im here\n"),
+        ("hey its ", "chaotic ", "hey it's chaotic "),
+        ("hey its ", "chaotic\n", "hey its chaotic\n"),
     ] {
         let mut f = Field::new("auto", TEXT);
         f.e.worker = false;
