@@ -612,7 +612,7 @@ fn the_demo_session_reads_back_as_typed_corrected_and_committed_by_finger() {
     let typed: Vec<&str> = ps.iter().map(|p| p["typed"].as_str().unwrap()).collect();
     assert_eq!(
         texts[0],
-        "yes, its fine. I think it's time to go. yes I can bring it tomorrow. see "
+        "yes, it's fine. I think it's time to go. yes I can bring it tomorrow. see "
     );
     assert_eq!(ps[0]["unfinished"], "yo");
     assert_eq!(ps[0]["ends"], "external_change");
@@ -659,15 +659,14 @@ fn the_demo_session_reads_back_as_typed_corrected_and_committed_by_finger() {
         .unwrap();
     assert_eq!(earlier["result"], "y3s");
     assert_eq!(earlier["erased_after_commit"], 3);
-    // "irs" became "its" on its space, then "it's" when "time" followed
-    // (and "i" became "I" when "think" did): the later word's commit names
-    // it.
+    // Both the retyped "its" before "fine" and the corrected "irs" before
+    // "time" became "it's". Each revision names the word that caused it.
     let revised: Vec<_> = words
         .iter()
         .filter(|w| w["how"] == "revised_by_next")
         .map(|w| (w["result"].as_str().unwrap(), w["revised_by"].is_u64()))
         .collect();
-    assert_eq!(revised, [("I", true), ("it's", true)]);
+    assert_eq!(revised, [("it's", true), ("I", true), ("it's", true)]);
     let all = serde_json::to_string(&lines).unwrap();
     assert!(!all.contains("hunter") && !all.contains("hunt")); // Each slip walks back to its finger: the 3s typed on the base layer
     // landed on the edge next to e, every r for "its" next to t; the
@@ -797,7 +796,7 @@ fn the_demo_session_exports_for_hex() {
         texts,
         [
             "my notes. Its own form. I think it's ok. the IRS form, irsrules. my handle is y3s and yes. see you tomorr",
-            "yes, its fine. I think it's time to go. yes I can bring it tomorrow. see yo",
+            "yes, it's fine. I think it's time to go. yes I can bring it tomorrow. see yo",
         ]
     );
     for k in [
@@ -835,7 +834,7 @@ fn the_demo_session_exports_for_hex() {
     assert_eq!(card["kind"], "typing_replay_scorecard");
     assert_eq!(card["counts"]["sessions"], 2);
     assert_eq!(card["counts"]["swipes"], 1);
-    assert_eq!(card["autocorrect"]["editDist"], serde_json::json!({"1": 7}));
+    assert_eq!(card["autocorrect"]["editDist"], serde_json::json!({"1": 8}));
     let stats = &card["keys"][0]["stats"];
     assert!(
         stats["s"][0].as_u64().unwrap() >= 5 && stats.get("3").is_none(),
