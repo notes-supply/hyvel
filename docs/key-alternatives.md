@@ -6,6 +6,10 @@ the same. Accents and shortcuts move with their letters, even when you
 split the keyboard. If you hide the number row, hold a top-row key for
 its digit.
 
+Period and Enter share the bottom-right corner equally. Enter stays in
+the same place on the symbol pages and number pad. On the text editing
+page, Clipboard takes the place of period.
+
 ## Foldables and tablets
 
 On a wide display, each thumb gets its own space bar. Drag either one to

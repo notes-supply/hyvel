@@ -116,7 +116,7 @@ fn qwerty_follows_hex_rows_by_screen_width_and_size() {
 }
 
 #[test]
-fn the_bottom_rows_keep_gboards_widths() {
+fn period_and_enter_share_the_corner_without_moving_space_or_backspace() {
     let s = session(Config::default_config(), 411.0, 2.5, portrait(411.0));
     let pitch = ((411.0f32 * 2.5).round() - 2.0 * SIDE_DP * 2.5) / 10.0;
     for (action, centre, units) in [
@@ -126,8 +126,8 @@ fn the_bottom_rows_keep_gboards_widths() {
         (Action::Text(",".into()), 2.0, 1.0),
         (Action::Emoji, 3.0, 1.0),
         (Action::Space, 5.5, 4.0),
-        (Action::Text(".".into()), 8.0, 1.0),
-        (Action::Enter, 9.25, 1.5),
+        (Action::Text(".".into()), 8.125, 1.25),
+        (Action::Enter, 9.375, 1.25),
     ] {
         let g = s
             .geometry()
@@ -174,7 +174,13 @@ fn switching_layers_keeps_every_thumb_control_in_place() {
             .iter()
             .all(|d| d.abs() < 0.01)
     };
-    for (width_dp, split) in [(411.0, false), (840.0, false), (840.0, true)] {
+    for (width_dp, split) in [
+        (320.0, false),
+        (360.0, false),
+        (411.0, false),
+        (840.0, false),
+        (840.0, true),
+    ] {
         for numbers in [true, false] {
             let mut cfg = Config::default_config();
             cfg.number_row = numbers;
@@ -199,7 +205,23 @@ fn switching_layers_keeps_every_thumb_control_in_place() {
                         .unwrap_or_else(|| panic!("no {action:?}"));
                     session.activate_key(key.id, 100 * t);
                 }
-                (snapshot(&session).layer, thumb_keys(&session))
+                // The drawn edge and the hit boundary must agree, including
+                // the part of the old Enter target now used for punctuation.
+                let layer = snapshot(&session).layer;
+                let keys = thumb_keys(&session);
+                let enter = keys.iter().find(|(role, _)| *role == "enter").unwrap().1;
+                let y = enter.y + enter.h / 2.0;
+                let left = session.key_at(enter.x - 1.0, y).unwrap();
+                let right = session.key_at(enter.x + 1.0, y).unwrap();
+                close(left.rect.w, enter.w);
+                let neighbor = if layer == "nav" {
+                    Action::Clipboard
+                } else {
+                    Action::Text(".".into())
+                };
+                assert_eq!(session.resolved_key(left).tap, neighbor, "{layer}");
+                assert_eq!(session.resolved_key(right).tap, Action::Enter, "{layer}");
+                (layer, keys)
             };
             let (_, base) = open(None, &[]);
             let roles = |keys: &[(&'static str, Rect)]| {
