@@ -42,6 +42,8 @@ mise run release:notice "$apk" "$keystore" "$alias" "$password_file" >> "$notes"
 ```
 
 The [public release check](tools/ci/public_release.py) verifies the certificate,
-version, alignment and payload. Upload only the signed APK and its generated
-`SHA256SUMS` and `manifest.json` to a draft prerelease. Check all three digests
-and keep the signed HTML comment in the notes exactly once before publishing.
+version, alignment and payload. If you reuse the workflow draft, remove
+`app-release-unsigned.apk` and its `manifest.json` and replace the title and
+notes. Upload only the signed APK and its generated `SHA256SUMS` and
+`manifest.json`. Check all three digests and keep the signed HTML comment
+in the notes exactly once before publishing.
