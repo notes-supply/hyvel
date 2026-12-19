@@ -149,6 +149,37 @@ fn pack_spellings_compete_with_touches_and_context() {
 }
 
 #[test]
+fn packs_follow_saved_completions_while_loading_and_on_unmodeled_layouts() {
+    use crate::predict::dictionary::Dictionary;
+    let models = typing();
+    let predictor = Predictor::new();
+    for (loaded, layout, saved) in [(None, "en", "Kubia"), (Some(&*models), "el", "Kubecost")] {
+        let query = crate::session::SuggestQuery {
+            dictionary: Dictionary::from_rows(vec![[saved.into(), "".into(), layout.into()]])
+                .map(Arc::new),
+            typed: "kub".into(),
+            word_packs: vec!["infra".into()],
+            mode: LangMode::Single(layout),
+            allow_autocorrect: true,
+            rejected: Vec::new(),
+            extra: Default::default(),
+        };
+        let result = predictor.suggest(loaded, &query);
+        let choices: Vec<_> = result.candidates.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(&choices[..2], ["kub", saved], "{layout}: {choices:?}");
+        assert!(choices[2..].contains(&"Kubernetes"));
+        assert!(result.fix.is_none());
+        let without_dictionary = crate::session::SuggestQuery {
+            dictionary: None,
+            ..query
+        };
+        let packs = predictor.suggest(loaded, &without_dictionary);
+        assert_eq!(packs.candidates[1].text, "Kubernetes");
+        assert!(!packs.candidates.iter().any(|c| c.text == saved));
+    }
+}
+
+#[test]
 fn pack_matches_respect_saved_spellings_and_correction_controls() {
     use crate::predict::personal::VocabOp;
     for (typed, form) in [("yoy", "YoY"), ("tbf", "tBf")] {

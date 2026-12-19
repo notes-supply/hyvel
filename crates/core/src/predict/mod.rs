@@ -140,9 +140,6 @@ impl Predictor {
         }
     }
 
-    /// The session's suggestion request read by the typing core (the
-    /// suggestion worker's one call). Without models (not loaded yet, or
-    /// failed): the typed word alone, never a correction.
     pub fn suggest(
         &self,
         models: Option<&crate::typing::Languages>,
@@ -167,8 +164,11 @@ impl Predictor {
             .map_or_else(
                 || {
                     let mut p = Prediction::typed_only(&q.typed);
-                    if let Some(dictionary) = &q.dictionary {
-                        let words = self.typing_user_words(&q.mode, Some(dictionary));
+                    let words = q
+                        .dictionary
+                        .as_deref()
+                        .map(|d| self.typing_user_words(&q.mode, Some(d)));
+                    if let Some(words) = &words {
                         p.typed_known = words.owns(&q.typed);
                         if q.typed.chars().count() >= 2 {
                             p.candidates.extend(
@@ -190,7 +190,7 @@ impl Predictor {
                         &mut p,
                         c.caps_locked,
                         &self.personal,
-                        |_| false,
+                        |text| words.as_ref().is_some_and(|w| w.owns(text)),
                     );
                     p
                 },
