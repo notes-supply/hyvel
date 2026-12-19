@@ -80,7 +80,7 @@ fn cost(
     word: &str,
     previous: Option<&str>,
     next: Option<&str>,
-    starts_sentence: bool,
+    starts_clause: bool,
 ) -> f64 {
     let lower = word.to_lowercase();
     let expanded = EXPANSIONS
@@ -102,11 +102,57 @@ fn cost(
         }
         best = best.min(c);
     }
-    if expanded.is_some() && starts_sentence {
+    if expanded.is_some() && starts_clause {
         best - SENTENCE_START
     } else {
         best
     }
+}
+
+enum ItsContext {
+    Possessive,
+    Clause,
+    Ambiguous,
+}
+
+// We only see one word on each side. The books can lack both "its chaotic"
+// and "is chaotic", so look for other words that play the same role.
+// A clause gets the existing sentence-start preference, never a forced edit.
+fn its_context(model: &TypingModel, previous: Option<&str>, next: &str) -> ItsContext {
+    let before = |w| previous.is_some_and(|p| model.has_pair(p, w));
+    let after = |w| model.has_pair(w, next);
+    let follows_be = after("is") || after("was");
+    if before("its") || before("his") || before("their") {
+        // "broke it" is common, but that it is an object. Does a subject
+        // also follow this word? If so, require a clear verb reading.
+        return match (
+            before("he") || before("she"),
+            (follows_be || after("has")) && !after("its"),
+        ) {
+            (false, false) => ItsContext::Possessive,
+            (true, true) => ItsContext::Clause,
+            _ => ItsContext::Ambiguous,
+        };
+    }
+    // A pair like "changed the" or a verb ending suggests a possible object,
+    // even if the model has no pair like "changed its".
+    if before("the") || previous.is_some_and(|p| p.ends_with("ed") || p.ends_with("ing")) {
+        return ItsContext::Ambiguous;
+    }
+    // After an aside, allow the same preference as at a sentence start.
+    // Where both pairs occur, look for an adjective ("so fine", "very fine").
+    if follows_be {
+        if !after("its") || (after("so") && after("very")) {
+            return ItsContext::Clause;
+        }
+    } else if !after("its") && !after("his") && !after("their") && model.index(next).is_some() {
+        // For sparse adjectives check the adverb too, e.g. "chaotically".
+        let ending = if next.ends_with("ic") { "ally" } else { "ly" };
+        if model.index(&format!("{next}{ending}")).is_some() {
+            return ItsContext::Clause;
+        }
+    }
+    ItsContext::Ambiguous
 }
 
 /// The word of `word`'s group the words around it make clearly likelier,
@@ -139,14 +185,25 @@ pub(crate) fn choice(
         return (supported && !follows(&lower)).then(|| carry_capital(word, fixed));
     }
     let group = group_of(&lower)?;
-    let own = cost(model, word, previous, next, starts_sentence);
+    let mut starts_clause = starts_sentence;
+    if !starts_clause
+        && matches!(word, "its" | "Its")
+        && let Some(next) = next
+    {
+        match its_context(model, previous, next) {
+            ItsContext::Possessive => return None,
+            ItsContext::Clause => starts_clause = true,
+            ItsContext::Ambiguous => {}
+        }
+    }
+    let own = cost(model, word, previous, next, starts_clause);
     let mut best: Option<&str> = None;
     let mut best_cost = f64::INFINITY;
     for &other in group {
         if other.to_lowercase() == lower {
             continue;
         }
-        let c = cost(model, other, previous, next, starts_sentence);
+        let c = cost(model, other, previous, next, starts_clause);
         if c < best_cost {
             best = Some(other);
             best_cost = c;
