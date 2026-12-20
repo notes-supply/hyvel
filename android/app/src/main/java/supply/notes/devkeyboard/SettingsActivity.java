@@ -78,7 +78,7 @@ public final class SettingsActivity extends Activity {
             updateCard.render();
         }
     };
-    private android.app.Dialog languagePicker;
+    private EditorDialog activeEditor;
     private record LanguageDraft(List<String> initial, java.util.Set<String> selected) {}
     private LanguageDraft languageDraft;
     private final Runnable clearStatus = () -> status("");
@@ -128,7 +128,13 @@ public final class SettingsActivity extends Activity {
         if (saved != null && page == Page.LANGUAGES
                 && settings.languages().equals(saved.getStringArrayList("languageBase"))) {
             editLanguages(settings.languages(), saved.getStringArrayList("languageDraft"));
+        } else if (page == Page.VOICE && getLastNonConfigurationInstance() instanceof HintEditor.Draft draft) {
+            new HintEditor(this, draft);
         }
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return activeEditor instanceof HintEditor hints ? hints.draft() : null;
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -170,12 +176,12 @@ public final class SettingsActivity extends Activity {
         Page destination = route(intent);
         // The globe in the search field can open this very page again.
         if (destination == Page.LANGUAGES && editingLanguages()) return;
-        if (languagePicker != null) languagePicker.dismiss();
+        if (activeEditor != null) activeEditor.dismiss();
         show(destination, 0);
     }
 
     private boolean editingLanguages() {
-        return page == Page.LANGUAGES && languageDraft != null && languagePicker != null && languagePicker.isShowing();
+        return page == Page.LANGUAGES && languageDraft != null && activeEditor != null && activeEditor.isShowing();
     }
 
     @Override
@@ -211,7 +217,7 @@ public final class SettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (languagePicker != null) languagePicker.dismiss();
+        if (activeEditor != null) activeEditor.dismiss();
         if (status != null) status.removeCallbacks(clearStatus);
         if (preview != null) preview.dispose();
         super.onDestroy();
@@ -486,52 +492,77 @@ public final class SettingsActivity extends Activity {
         return e;
     }
 
+    static class EditorDialog extends android.app.Dialog {
+        final SettingsActivity activity;
+        final Theme theme;
+        final boolean landscape;
+        final LinearLayout box, header;
+        final TextView cancel;
+
+        EditorDialog(SettingsActivity activity, String title) {
+            super(activity, activity.theme.dark
+                    ? android.R.style.Theme_DeviceDefault_NoActionBar : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+            this.activity = activity;
+            theme = activity.theme;
+            var context = getContext();
+            getWindow().setDecorFitsSystemWindows(false);
+            LinearLayout page = Ui.column(context);
+            page.setGravity(Gravity.CENTER_HORIZONTAL);
+            page.setBackgroundColor(theme.page);
+            page.setOnApplyWindowInsetsListener(SettingsActivity::fitContent);
+            landscape = context.getResources().getConfiguration().orientation
+                    == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+            box = Ui.padded(context, landscape ? 0 : 4, landscape ? 0 : 12);
+            box.setFocusableInTouchMode(true);
+            box.setAccessibilityPaneTitle(title);
+            page.addView(box, activity.wide && !landscape ? Ui.dp(context, 600) : -1, -1);
+            header = Ui.row(context);
+            cancel = Ui.leading(Ui.action(context, "", 16, theme.text, "Cancel", v -> cancel()), "back", theme.text);
+            header.addView(cancel);
+            setContentView(page);
+            setOnDismissListener(d -> {
+                if (activity.activeEditor == this) {
+                    activity.activeEditor = null;
+                    activity.languageDraft = null;
+                }
+            });
+        }
+
+        void heading(String title) {
+            TextView heading = Ui.title(getContext(), title, 20, theme.text);
+            heading.setTypeface(Theme.inter(getContext(), 600));
+            header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+
+        @Override public void show() {
+            activity.activeEditor = this;
+            super.show();
+            Ui.tintBars(getWindow(), theme);
+            box.requestFocus();
+        }
+    }
+
     private void searchChoices(String title, String[] pairs, List<String> selected, boolean multiple,
             Consumer<List<String>> pick) {
         var checked = new java.util.LinkedHashSet<>(selected);
-        // Keep the search, first result and Save stationary while filtering, even
-        // when the keyboard takes up most of a short or unfolded display.
-        var dialog = new android.app.Dialog(this, theme.dark
-                ? android.R.style.Theme_DeviceDefault_NoActionBar : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
-        languagePicker = dialog;
+        var dialog = new EditorDialog(this, title);
         languageDraft = multiple ? new LanguageDraft(settings.languages(), checked) : null;
-        dialog.setOnDismissListener(d -> {
-            if (languagePicker == dialog) {
-                languagePicker = null;
-                languageDraft = null;
-            }
-        });
         var context = dialog.getContext();
-        dialog.getWindow().setDecorFitsSystemWindows(false);
-        LinearLayout page = Ui.column(context);
-        page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setBackgroundColor(theme.page);
-        page.setOnApplyWindowInsetsListener(SettingsActivity::fitContent);
-        boolean landscape = getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        LinearLayout box = Ui.padded(context, landscape ? 0 : 4, landscape ? 0 : 12);
-        box.setFocusableInTouchMode(true);
-        box.setAccessibilityPaneTitle(title);
-        page.addView(box, wide && !landscape ? Ui.dp(this, 600) : -1, -1);
-        LinearLayout header = Ui.row(context);
-        header.addView(Ui.leading(Ui.action(context, "", 16, theme.text, "Cancel", v -> dialog.cancel()),
-                "back", theme.text));
+        LinearLayout box = dialog.box;
+        LinearLayout header = dialog.header;
         SearchView search = new SearchView(context);
         search.setQueryHint("Find a language");
         search.setIconifiedByDefault(false);
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         LinearLayout results = Ui.card(context, theme);
-        if (landscape) {
-            // With the IME open there can be space for only a single row.
+        if (dialog.landscape) {
             box.setOrientation(LinearLayout.HORIZONTAL);
             header.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
             box.addView(header, new LinearLayout.LayoutParams(0, -2, 1));
             box.addView(results, new LinearLayout.LayoutParams(0, -1, 1));
         } else {
-            TextView heading = Ui.title(context, title, 20, theme.text);
-            heading.setTypeface(Theme.inter(this, 600));
-            header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+            dialog.heading(title);
             box.addView(header);
             box.addView(results, new LinearLayout.LayoutParams(-1, 0, 1));
             results.addView(search);
@@ -591,10 +622,7 @@ public final class SettingsActivity extends Activity {
         search.setOnQueryTextListener(filter);
         filter.onQueryTextChange("");
         count.run();
-        dialog.setContentView(page);
         dialog.show();
-        Ui.tintBars(dialog.getWindow(), theme);
-        box.requestFocus();
     }
 
     private String languageSummary() {
@@ -1215,7 +1243,7 @@ public final class SettingsActivity extends Activity {
         }
 
         c.addView(Ui.navRow(this, theme, null, "Offline vocabulary",
-                "Help models spell names and phrases on this device", null, v -> new HintEditor(this)));
+                "Help models spell names and phrases on this device", null, v -> new HintEditor(this, null)));
         messageStyle();
         models.show(content, engine);
         if (!cloud || !on) return;

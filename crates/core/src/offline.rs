@@ -51,14 +51,15 @@ pub fn hints(text: &str) -> Result<Vec<String>, &'static str> {
         {
             continue;
         }
-        if !term.contains(char::is_alphanumeric)
-            || term.chars().any(|c| c.is_control() || c.len_utf16() != 1)
-        {
-            return Err("Use words or names without emoji or control characters");
+        if term.chars().any(|c| c.is_control() || c.len_utf16() != 1) {
+            return Err("Remove emoji or control characters");
+        }
+        if !term.contains(char::is_alphanumeric) {
+            return Err("Add a letter or digit");
         }
         size += term.len() + 2;
         if size > 200 {
-            return Err("Shorten the list to fit the offline prompt (200 UTF-8 bytes)");
+            return Err("Over the 200-byte limit");
         }
         terms.push(term);
     }

@@ -207,13 +207,18 @@ final class Ui {
     /** Labelled text field; its content description is the label (stable for automation). */
     static EditText field(Context c, Theme t, LinearLayout into, String label, String value, int inputType) {
         into.addView(text(c, t, label, 14, true));
+        EditText e = editText(c, t, label, value, inputType);
+        into.addView(e);
+        return e;
+    }
+
+    static EditText editText(Context c, Theme t, String label, String value, int inputType) {
         EditText e = new EditText(c);
         e.setText(value);
         e.setTextColor(t.text);
         e.setContentDescription(label);
         e.setInputType(inputType == 0 ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS : inputType);
         e.setBackgroundTintList(ColorStateList.valueOf(t.control));
-        into.addView(e);
         return e;
     }
 
