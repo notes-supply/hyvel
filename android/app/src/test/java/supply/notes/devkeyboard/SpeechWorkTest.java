@@ -14,7 +14,7 @@ public class SpeechWorkTest {
     private final ArrayList<Integer> lengths = new ArrayList<>();
     private final short[] audio = new short[SECOND * 4];
     private int loads, closes, aborts;
-    private boolean fail;
+    private boolean fail, missTail;
 
     private final SpeechWork.Decoder decoder = new SpeechWork.Decoder() {
         private boolean ready;
@@ -26,6 +26,7 @@ public class SpeechWorkTest {
             assertTrue(ready);
             lengths.add(pcm.length);
             if (fail) throw new IllegalArgumentException("model error");
+            if (missTail && pcm[0] == 3) return "";
             return pcm[0] == 3 ? "second" : "first";
         }
         public void abort() { aborts++; }
@@ -48,12 +49,68 @@ public class SpeechWorkTest {
     @Test public void decodesWhileRecordingAndFinishesWithOnlyTheRemainingJournal() {
         start();
         assertEquals(List.of(SECOND), lengths);
+        assertEquals(1, work.processedSeconds());
         assertEquals("first second", work.finish("parakeet", "en", audio));
         assertEquals(List.of(SECOND, SECOND * 3), lengths);
         work.close();
+        assertEquals(0, work.processedSeconds());
         drain();
         assertEquals(1, loads);
         assertEquals(1, closes);
+    }
+
+    @Test public void unmatchedVoicedTailRetriesWholeInsteadOfInsertingJustThePrefix() {
+        start();
+        missTail = true;
+        assertEquals("first", work.finish("parakeet", "en", audio));
+        assertEquals(List.of(SECOND, SECOND * 3, audio.length), lengths);
+    }
+
+    @Test public void aShortenedJournalNeverIncludesWordsFromTheDiscardedAudio() {
+        start();
+        short[] shorter = Arrays.copyOf(audio, SECOND / 2);
+        assertEquals("first", work.finish("parakeet", "en", shorter));
+        assertEquals(List.of(SECOND, shorter.length), lengths);
+    }
+
+    @Test public void sectionsAdvanceInOrderAndSilenceDoesNotBecomeAWord() {
+        SpeechWork longTake = new SpeechWork("parakeet", jobs::add, decoder, audio.length,
+                (pcm, from, to) -> from + SECOND);
+        longTake.ready();
+        longTake.append(audio, SECOND * 2);
+        drain();
+        audio[0] = 3;
+        longTake.append(audio, SECOND);
+        drain();
+        longTake.append(audio, SECOND);
+        drain();
+        assertEquals(3, longTake.processedSeconds());
+        Arrays.fill(audio, (short) 0);
+        audio[SECOND * 2] = 3;
+        assertEquals("first first second", longTake.finish("parakeet", "en", audio));
+        assertEquals(List.of(SECOND, SECOND, SECOND), lengths);
+    }
+
+    @Test public void cancelledHandoffReleasesOnceWithoutDeliveringOrStartingAnotherJob() {
+        start();
+        VoiceClientTest.Env env = new VoiceClientTest.Env();
+        VoiceClient client = new VoiceClient(env, jobs::add);
+        VoiceClient.Call call = client.open(42, work);
+        client.send(call, "{\"voice\":{\"engine\":\"parakeet\",\"languages\":\"en\"}}", audio, null, null);
+        client.cancelAll();
+        drain();
+        assertFalse(client.retire(call));
+        assertTrue(env.delivered.isEmpty());
+        assertEquals(0, env.posts);
+        assertArrayEquals(new short[audio.length], audio);
+        assertEquals(1, closes);
+        assertEquals(1, aborts);
+    }
+
+    @Test public void aDifferentModelCannotReuseARecordingInProgress() {
+        start();
+        assertThrows(IllegalArgumentException.class, () -> work.finish("tiny", "en", audio));
+        assertEquals(List.of(SECOND), lengths);
     }
 
     @Test public void changedOrTruncatedJournalInvalidatesSpeculation() {

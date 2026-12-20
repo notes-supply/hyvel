@@ -105,7 +105,12 @@ final class SpeechWork implements AutoCloseable {
         for (Section section : sections) text.append(section.text()).append(' ');
         short[] tail = Arrays.copyOfRange(journal, through(), journal.length);
         try {
-            if (VoiceSignal.hasSignal(tail)) text.append(decoder.decode(language, tail));
+            if (VoiceSignal.hasSignal(tail)) {
+                String last = decoder.decode(language, tail);
+                if (closed) return "";
+                if (last.isEmpty()) return decoder.decode(language, journal);
+                text.append(last);
+            }
             return text.toString().trim();
         } finally { Arrays.fill(tail, (short) 0); }
     }
