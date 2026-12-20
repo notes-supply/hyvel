@@ -771,7 +771,7 @@ impl Session {
                 .map_or(411.0, |b| b.width_px as f32 / b.density.max(0.1)),
             landscape: false,
         });
-        Rows::new(screen, self.cfg.keyboard_size, self.cfg.number_row, split)
+        Rows::new(screen, self.cfg.keyboard_height, self.cfg.number_row, split)
     }
 
     pub fn set_bounds(&mut self, bounds: Bounds) -> Vec<Effect> {

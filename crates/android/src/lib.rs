@@ -822,6 +822,10 @@ enum Query {
     SpeechLanguages {
         engine: String,
     },
+    VoicePreview {
+        settings: String,
+        text: String,
+    },
     WordPacks {
         #[serde(default)]
         order: Vec<String>,
@@ -970,6 +974,10 @@ impl Query {
             SpeechLanguages { engine } => {
                 json!({"languages": hyvel_core::config::Voice::languages_for(&engine)})
             }
+            VoicePreview { settings, text } => ok_json(
+                "text",
+                parsed(&settings).map(|config| config.voice.format_transcript(&text)),
+            ),
             WordPacks { order } => json!({"packs": hyvel_core::packs::ordered(&order)}),
             CustomKeys { settings, layer } => ok_json(
                 "rows",
@@ -2290,6 +2298,23 @@ mod tests {
                 assert_eq!(packs[1]["id"], "db");
                 assert_eq!(packs[0]["entries"][0], "tbf");
             }
+        }
+    }
+
+    #[test]
+    fn preview_uses_the_saved_dictation_options() {
+        for (voice, expected) in [
+            (json!({}), "See you in five."),
+            (json!({"sentence_capitals":false}), "see you in five."),
+            (json!({"final_period":false}), "See you in five"),
+            (
+                json!({"sentence_capitals":false,"final_period":false}),
+                "see you in five",
+            ),
+        ] {
+            let request = json!({"op":"voice_preview","settings":json!({"voice":voice}).to_string(),"text":"See you in five."});
+            let response: Value = serde_json::from_str(&query(&request.to_string())).unwrap();
+            assert_eq!(response["text"], expected);
         }
     }
 

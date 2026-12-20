@@ -3,11 +3,11 @@ package supply.notes.devkeyboard;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -45,9 +45,9 @@ public final class VocabActivity extends Activity {
     private static final String[] CATEGORY_LABELS = {"All", "Learned / pending", "Explicitly saved", "Legacy / unknown",
             "Preferred spelling", "Never autocorrect", "Suggestions blocked"}, SORT_LABELS = {"A–Z", "Z–A", "Learning frequency"};
     /** One Rust browse batch: total words, search counts per category, rows and optional detail. */
-    private record Result(long revision, int total, int[] counts, List<WordActions> rows, WordActions selected) {}
-    private static final Result EMPTY = new Result(Long.MIN_VALUE, 0, new int[CATEGORY_LABELS.length], List.of(), null);
-    private record Row(String id, String title, String subtitle, String detail) {}
+    private record Result(int visit, long revision, int total, int[] counts, List<WordActions> rows, WordActions selected) {}
+    private static final Result EMPTY = new Result(-1, Long.MIN_VALUE, 0, new int[CATEGORY_LABELS.length], List.of(), null);
+    private record Row(String id, String title, String subtitle, String detail, WordActions.Action forget) {}
     /** Immutable validated candidate/revision; never restore a preview across process recreation. */
     private record Preview(String candidate, String revision, List<Row> changes, String summary, boolean restore) {}
 
@@ -63,8 +63,8 @@ public final class VocabActivity extends Activity {
     /** Browse state, retained across details and recreation. */
     private String search = "";
     private Category category = Category.ALL;
-    private Sort sort = Sort.AZ, shownSort = Sort.AZ;
-    private int position, offset, pageScroll, requests;
+    private Sort sort = Sort.AZ;
+    private int position, offset, pageScroll, requests, displayed = -1;
     /** Last applied Rust browse batch (EMPTY before the first), and the sort its rows were requested in. */
     private Result shown = EMPTY;
     private Preview preview;
@@ -76,10 +76,12 @@ public final class VocabActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        setTitle("Personal vocabulary");
+        setTitle("Your words");
+        if (getActionBar() != null) getActionBar().hide();
         getWindow().setDecorFitsSystemWindows(false);
         AppData.get(this).ensureLoaded();
-        theme = Ui.theme(this);
+        UserSettings settings = new UserSettings(new ConfigStore(this));
+        theme = Theme.of(this, settings.get("theme"), settings.object("theme_custom"));
         if (saved != null) {
             detailWord = saved.getString("detail");
             formWord = saved.getString("formWord");
@@ -98,27 +100,32 @@ public final class VocabActivity extends Activity {
         }
         LinearLayout root = Ui.column(this);
         root.setFitsSystemWindows(false); root.setFocusableInTouchMode(true);
-        Ui.page(this, root);
+        root.setBackgroundColor(theme.page);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom));
             return insets;
         });
         LinearLayout header = Ui.row(this);
-        header.addView(Ui.linkRow(this, theme, "back", "Back", v -> goBack()));
-        title = Ui.text(this, theme, "Personal vocabulary", 20, false);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(Ui.leading(Ui.action(this, "", 16, theme.text, "Back", v -> goBack()), "back", theme.text));
+        title = Ui.heading(this, theme, "Your words");
+        title.setTextSize(22);
+        title.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(header);
-        root.addView(status = Ui.body(this, theme, "Loading vocabulary…"));
+        status = Ui.body(this, theme, "");
+        status.setVisibility(View.GONE);
+        onText(status, text -> status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        content = Ui.column(this);
+        content = Ui.padded(this, 4, 24);
         page = new NestedScrollView(this);
         page.setFillViewport(true); page.addView(content);
         root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(status, Ui.margins(this, 16, 4, 16, 4));
         buildListPage();
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> resizeListBox());
         setContentView(root);
+        Ui.tintBars(getWindow(), theme);
         root.requestFocus();
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -166,7 +173,7 @@ public final class VocabActivity extends Activity {
     private void reload(String feedback) {
         captureBrowse();
         busy = true; loadFeedback = feedback;
-        status.setText(feedback.isEmpty() ? "Loading vocabulary…" : feedback);
+        status.setText(feedback);
         render();
         query();
     }
@@ -174,6 +181,7 @@ public final class VocabActivity extends Activity {
     /** Search/category/sort changed: the previous rows stay visible until Rust answers. */
     private void browseChanged() {
         position = offset = pageScroll = 0;
+        status.setText("");
         if (detailWord == null && preview == null) query();
     }
 
@@ -190,7 +198,6 @@ public final class VocabActivity extends Activity {
     private void query() {
         final int visit = ++requests;
         final String request = browseState(false), requested = detailWord;
-        final Sort requestedSort = sort;
         io(() -> {
             Result loaded = null;
             try {
@@ -203,7 +210,7 @@ public final class VocabActivity extends Activity {
                 List<WordActions> rows = new ArrayList<>(rowArray.length());
                 for (int i = 0; i < rowArray.length(); i++) rows.add(new WordActions(rowArray.getJSONObject(i)));
                 WordActions detail = response.isNull("selected") ? null : new WordActions(response.getJSONObject("selected"));
-                loaded = new Result(response.getLong("revision"), response.getInt("total"), counts, rows, detail);
+                loaded = new Result(visit, response.getLong("revision"), response.getInt("total"), counts, rows, detail);
             } catch (JSONException ignored) { /* Report on the active page, no private word logging. */ }
             Result result = loaded;
             ui(() -> {
@@ -215,7 +222,7 @@ public final class VocabActivity extends Activity {
                     status.setText("Vocabulary could not be loaded. Go back and reopen to retry.");
                 } else {
                     // An older revision never replaces newer rows or the user's place.
-                    if (result.revision() >= shown.revision()) { shown = result; shownSort = requestedSort; selected = result.selected(); }
+                    if (result.revision() >= shown.revision()) { shown = result; selected = result.selected(); }
                     if (feedback != null) status.setText(feedback);
                 }
                 render();
@@ -226,11 +233,33 @@ public final class VocabActivity extends Activity {
     private void buildListPage() {
         listPage = Ui.column(this);
         LinearLayout listControls = Ui.column(this);
-        EditText find = Ui.field(this, theme, listControls, "Search words", search, 0);
-        find.setSingleLine(true); find.setHint("Find a word"); find.setHintTextColor(theme.textSecondary);
-        find.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8)); find.setMinimumHeight(Ui.dp(this, 48));
-        find.setBackground(Ui.rounded(theme.card, theme.cardStroke, Ui.dp(this, 8), Ui.dp(this, 1)));
-        onText(find, text -> { search = text; browseChanged(); });
+        LinearLayout searchBox = Ui.row(this);
+        searchBox.setBackground(Ui.rounded(theme.card, theme.cardStroke, Ui.dp(this, 14), Ui.dp(this, 1)));
+        EditText find = new EditText(this);
+        find.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        find.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        find.setSingleLine(true);
+        find.setBackground(null);
+        find.setText(search);
+        find.setHint("Search your words");
+        find.setHintTextColor(theme.textSecondary);
+        find.setTextColor(theme.text);
+        find.setTextSize(16);
+        find.setMinHeight(Ui.dp(this, 52));
+        find.setPaddingRelative(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+        Ui.leading(find, "search", theme.textSecondary).setCompoundDrawablePadding(Ui.dp(this, 12));
+        searchBox.addView(find, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView clear = Ui.leading(Ui.action(this, "", 14, theme.control, "Clear search", v -> find.setText("")),
+                "close", theme.textSecondary);
+        clear.setVisibility(search.isEmpty() ? View.GONE : View.VISIBLE);
+        searchBox.addView(clear);
+        listControls.addView(searchBox);
+        onText(find, text -> {
+            search = text;
+            clear.setVisibility(search.isEmpty() ? View.GONE : View.VISIBLE);
+            browseChanged();
+        });
         categories = new Spinner(this);
         categories.setContentDescription("Vocabulary category; counts within search");
         sorts = new Spinner(this);
@@ -252,11 +281,13 @@ public final class VocabActivity extends Activity {
         categoryParams.setMarginEnd(Ui.dp(this, 8));
         filters.addView(picker("Category", categories), categoryParams);
         filters.addView(picker("Sort", sorts), new LinearLayout.LayoutParams(0, -2, 1));
-        listControls.addView(filters, Ui.margins(this, 0, 12, 0, 8));
+        listControls.addView(filters, Ui.margins(this, 0, 16, 0, 0));
         LinearLayout listHeading = Ui.row(this);
         counts = Ui.text(this, theme, "", 14, true);
+        counts.setPaddingRelative(Ui.dp(this, 4), 0, 0, 0);
+        counts.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         listHeading.addView(counts, new LinearLayout.LayoutParams(0, -2, 1));
-        listHeading.addView(Ui.linkRow(this, theme, "plus", "Word…", v -> chooseWord()));
+        listHeading.addView(Ui.linkRow(this, theme, "plus", "Manage word", v -> chooseWord()));
         listControls.addView(listHeading); listPage.addView(listControls);
         wordBox = new FrameLayout(this);
         wordBox.setBackground(Ui.rounded(theme.card, theme.cardStroke, Ui.dp(this, 12), Ui.dp(this, 1)));
@@ -268,9 +299,15 @@ public final class VocabActivity extends Activity {
             for (WordActions word : shown.rows()) if (word.key.equals(row.id())) { open(word.word, word); break; }
         });
         wordList.setAdapter(wordRows); wordBox.addView(wordList, new FrameLayout.LayoutParams(-1, -1));
-        wordBox.addView(empty = Ui.body(this, theme, "Loading vocabulary…"), new FrameLayout.LayoutParams(-1, -1));
+        empty = Ui.body(this, theme, "Loading vocabulary…");
+        empty.setGravity(Gravity.CENTER);
+        int pad = Ui.dp(this, 24);
+        empty.setPadding(pad, pad, pad, pad);
+        empty.setCompoundDrawablesWithIntrinsicBounds(null, new Icons.IconDrawable("book", theme.control), null, null);
+        empty.setCompoundDrawablePadding(Ui.dp(this, 10));
+        wordBox.addView(empty, new FrameLayout.LayoutParams(-1, -2));
         listPage.addView(wordBox, new LinearLayout.LayoutParams(-1, Ui.dp(this, 240)));
-        listPage.addView(Ui.body(this, theme, "Tap a word to inspect its rules. Categories can overlap."));
+        listPage.addView(Ui.section(this, theme, "Android"));
         LinearLayout androidWords = Ui.card(this, theme);
         androidWords.addView(Ui.androidDictionary(this, theme, status::setText));
         listPage.addView(androidWords);
@@ -330,13 +367,14 @@ public final class VocabActivity extends Activity {
     private int listHeight() { return Math.max(Ui.dp(this, 80), Math.min(Ui.dp(this, 360), page.getHeight() / 2)); }
 
     private void resizeListBox() {
-        if (page.getHeight() == 0 || wordBox.getLayoutParams().height == listHeight()) return;
-        wordBox.getLayoutParams().height = listHeight();
+        int height = shown.rows().isEmpty() ? ViewGroup.LayoutParams.WRAP_CONTENT : listHeight();
+        if (page.getHeight() == 0 || wordBox.getLayoutParams().height == height) return;
+        wordBox.getLayoutParams().height = height;
         wordBox.requestLayout();
     }
 
     private void captureBrowse() {
-        if (listPage.getParent() == null) return;
+        if (listPage.getParent() == null || displayed != requests || wordList.hasPendingAdapterUpdates()) return;
         int first = wordLayout.findFirstVisibleItemPosition();
         if (first >= 0) {
             position = first;
@@ -348,7 +386,7 @@ public final class VocabActivity extends Activity {
 
     private void render() {
         title.setText(preview != null ? (preview.restore() ? "Restore preview" : "Import preview")
-                : detailWord == null ? "Personal vocabulary" : "Word rules");
+                : detailWord == null ? "Your words" : "Word rules");
         if (preview != null) renderPreview();
         else if (detailWord == null) renderList(); else renderDetail();
     }
@@ -362,30 +400,63 @@ public final class VocabActivity extends Activity {
         categories.setAdapter(pickerAdapter(labels));
         categories.setSelection(category.ordinal()); sorts.setSelection(sort.ordinal());
         updatingControls = false;
-        counts.setText(getString(R.string.vocab_counts, result.rows().size(), result.counts()[0]));
+        int size = result.rows().size();
+        counts.setText(size == result.total() ? getResources().getQuantityString(R.plurals.vocab_words, size, size)
+                : getString(R.string.vocab_counts, size, result.total()));
+        wordList.setVisibility(result.rows().isEmpty() ? View.GONE : View.VISIBLE);
         empty.setVisibility(result.rows().isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(result == EMPTY ? getString(busy ? R.string.vocab_loading : R.string.vocab_unavailable) : result.total() == 0
-                ? "No personal words. Manage a word or long-press a suggestion."
-                : "No words match this search and category.");
+                ? "Your list is empty. Hold a keyboard suggestion to save it or choose Manage word."
+                : "No matching words. Try clearing the search or choosing another category.");
         List<Row> rows = new ArrayList<>(result.rows().size());
-        for (WordActions word : result.rows()) rows.add(new Row(word.key, word.word, word.labels() + (shownSort != Sort.FREQUENCY ? ""
-                : " · " + (word.frequency > 0 ? word.frequency + (word.learned ? " learned uses" : " pending observation")
-                : "Learning frequency unavailable")), null));
+        for (WordActions word : result.rows())
+            rows.add(new Row(word.key, word.word, word.labels(), null, word.forgetLearning()));
         int restorePosition = position, restoreOffset = offset, restorePage = pageScroll;
         wordRows.submitList(rows, () -> {
-            if (detailWord != null || preview != null || destroyed) return;
-            wordLayout.scrollToPositionWithOffset(restorePosition, restoreOffset);
+            if (detailWord != null || preview != null || destroyed || result.visit() != requests) return;
+            displayed = result.visit();
+            if (!rows.isEmpty()) wordLayout.scrollToPositionWithOffset(Math.min(restorePosition, rows.size() - 1), restoreOffset);
             // A newer submit can cancel this diff's callback. Consume only a
             // committed restoration, not the first render's local returning flag.
             if (!pageRestorePending) return;
             pageRestorePending = false;
-            page.post(() -> { if (!destroyed && detailWord == null && preview == null) page.scrollTo(0, restorePage); });
+            page.post(() -> {
+                if (!destroyed && detailWord == null && preview == null && result.visit() == requests)
+                    page.scrollTo(0, restorePage);
+            });
         });
         enable(listPage, !busy);
         resizeListBox();
     }
 
-    private final class Rows extends ListAdapter<Row, RecyclerView.ViewHolder> {
+    private final class Choice extends RecyclerView.ViewHolder {
+        final LinearLayout details;
+        final TextView label, tags, forget;
+        final View chevron;
+
+        Choice(LinearLayout row) {
+            super(row);
+            Activity c = VocabActivity.this;
+            row.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+            row.setPaddingRelative(0, 0, Ui.dp(c, 8), 0);
+            details = Ui.row(c);
+            details.setPaddingRelative(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 12));
+            details.setMinimumHeight(Ui.dp(c, 60));
+            LinearLayout lines = Ui.column(c);
+            lines.addView(label = Ui.text(c, theme, "", 16, false));
+            label.setTypeface(Theme.inter(c, 500));
+            lines.addView(tags = Ui.text(c, theme, "", 13, true));
+            tags.setPadding(0, Ui.dp(c, 3), 0, 0);
+            details.addView(lines, new LinearLayout.LayoutParams(0, -2, 1));
+            details.addView(chevron = Ui.icon(c, theme, "chevron_right", 20));
+            row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+            forget = Ui.action(c, "Forget", 14, theme.control, "", null);
+            forget.setTypeface(Theme.inter(c, 500));
+            row.addView(forget);
+        }
+    }
+
+    private final class Rows extends ListAdapter<Row, Choice> {
         private final Consumer<Row> clicked;
         Rows(Consumer<Row> clicked) {
             super(new DiffUtil.ItemCallback<>() {
@@ -394,30 +465,25 @@ public final class VocabActivity extends Activity {
             });
             this.clicked = clicked;
         }
-        @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
-            Activity c = VocabActivity.this;
-            LinearLayout row = Ui.column(c), top = Ui.row(c);
-            int padding = Ui.dp(c, 12);
-            row.setPadding(padding, padding, padding, padding); row.setMinimumHeight(Ui.dp(c, 56));
-            row.setFocusable(true); row.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
-            Ui.ripple(c, row);
-            TextView heading = Ui.text(c, theme, "", 16, false);
-            heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            top.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-            top.addView(Ui.icon(c, theme, "chevron_right", 18));
-            TextView tags = Ui.text(c, theme, "", 12, true);
-            tags.setPadding(0, Ui.dp(c, 3), Ui.dp(c, 20), 0);
-            row.addView(top); row.addView(tags);
-            return new RecyclerView.ViewHolder(row) {};
+        @Override public Choice onCreateViewHolder(ViewGroup parent, int type) {
+            return new Choice(Ui.row(parent.getContext()));
         }
-        @Override public void onBindViewHolder(RecyclerView.ViewHolder holder, int at) {
+        @Override public void onBindViewHolder(Choice holder, int at) {
             Row row = getItem(at);
-            LinearLayout view = (LinearLayout) holder.itemView;
-            ((TextView) ((LinearLayout) view.getChildAt(0)).getChildAt(0)).setText(row.title());
-            TextView tags = (TextView) view.getChildAt(1);
-            tags.setText(row.subtitle()); tags.setVisibility(row.subtitle().isEmpty() ? View.GONE : View.VISIBLE);
-            view.setContentDescription(row.title() + ". " + row.subtitle() + ". Inspect");
-            view.setOnClickListener(v -> clicked.accept(row));
+            holder.label.setText(row.title());
+            holder.tags.setText(row.subtitle());
+            holder.tags.setVisibility(row.subtitle().isEmpty() ? View.GONE : View.VISIBLE);
+            Ui.tap(holder.details, row.title() + ". " + row.subtitle() + ". Inspect", v -> {
+                if (!busy && holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION) clicked.accept(row);
+            });
+            boolean learning = row.forget() != null;
+            holder.chevron.setVisibility(learning ? View.GONE : View.VISIBLE);
+            holder.forget.setVisibility(learning ? View.VISIBLE : View.GONE);
+            holder.forget.setContentDescription(learning ? "Forget " + row.title() : null);
+            holder.forget.setOnClickListener(learning ? v -> {
+                if (holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION)
+                    op(row.forget().op(), row.title(), null);
+            } : null);
         }
     }
 
@@ -426,7 +492,8 @@ public final class VocabActivity extends Activity {
         if (selected == null) return;
         content.addView(Ui.heading(this, theme, selected.word));
         content.addView(Ui.body(this, theme, selected.labels().isEmpty() ? "No saved word or personal rules." : selected.labels()));
-        content.addView(Ui.body(this, theme, "Save in Hyvel keeps this spelling in the app. Never autocorrect is a separate rule that remains after removing the saved word. Existing saved entries without origin data are preserved."));
+        if (!selected.displayKnown && !selected.labels().isEmpty())
+            content.addView(Ui.body(this, theme, "Only the lowercase form was stored."));
         LinearLayout rules = Ui.card(this, theme);
         for (WordActions.Action action : selected.actions())
             if (!List.of("never_correct", "allow_correction", "suppress", "unsuppress").contains(action.op()))
@@ -437,15 +504,20 @@ public final class VocabActivity extends Activity {
                 on -> op(on ? "suppress" : "unsuppress", selected.word, null));
         content.addView(rules);
         if (!selected.key.equals(formWord)) { formWord = selected.key; formDraft = selected.preferred == null ? selected.word : selected.preferred; }
-        EditText preferred = Ui.field(this, theme, content, "Preferred spelling", formDraft, 0);
+        content.addView(Ui.section(this, theme, "Spelling"));
+        LinearLayout spelling = Ui.padded(this, 12, 12);
+        spelling.setBackground(Ui.rounded(theme.card, 0, Ui.dp(this, 14), 0));
+        content.addView(spelling);
+        EditText preferred = Ui.field(this, theme, spelling, "Preferred spelling", formDraft, 0);
+        preferred.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         preferred.setSingleLine(true); onText(preferred, text -> formDraft = text);
-        content.addView(Ui.body(this, theme, "Use the same normalized word with your chosen casing. Clearing this preference keeps other rules."));
-        content.addView(Ui.linkRow(this, theme, "check", "Save preferred spelling",
+        spelling.addView(Ui.body(this, theme, "Change just the capitalization, as in GitHub."));
+        spelling.addView(Ui.linkRow(this, theme, "check", "Save preferred spelling",
                 v -> op("prefer", selected.word, preferred.getText().toString().trim())));
         if (busy) enable(content, false);
     }
 
-    private static void onText(EditText field, Consumer<String> changed) {
+    private static void onText(TextView field, Consumer<String> changed) {
         field.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             public void onTextChanged(CharSequence s, int start, int before, int count) { changed.accept(s.toString()); }
@@ -462,8 +534,9 @@ public final class VocabActivity extends Activity {
     /** Busy until Rust applies `operation` on IO, then reloads with its feedback. */
     private void op(String operation, String word, String form) {
         if (busy) return;
+        boolean inline = detailWord == null && operation.equals("forget_learning");
         busy = true;
-        render();
+        if (!inline) render();
         io(() -> {
             String feedback;
             boolean ok = false;
@@ -476,7 +549,15 @@ public final class VocabActivity extends Activity {
             } catch (JSONException e) { feedback = "Word action failed."; }
             String message = feedback;
             boolean clearDraft = ok && (operation.equals("clear_preferred") || operation.equals("prefer"));
-            ui(() -> { if (clearDraft) formWord = null; reload(message); });
+            boolean forgotten = inline && ok;
+            ui(() -> {
+                if (clearDraft) formWord = null;
+                if (forgotten) {
+                    captureBrowse();
+                    loadFeedback = message;
+                    query();
+                } else reload(message);
+            });
         });
     }
 
@@ -537,7 +618,7 @@ public final class VocabActivity extends Activity {
                 kinds[k]++;
                 String key = item.getString("key");
                 changes.add(new Row(key, key, kind, "Before\n" + readable(item, "before")
-                        + "\n\nAfter\n" + readable(item, "after")));
+                        + "\n\nAfter\n" + readable(item, "after"), null));
             }
             Preview next = new Preview(candidate, revision, List.copyOf(changes),
                     kinds[0] + " added · " + kinds[1] + " removed · " + kinds[2] + " modified", restore);

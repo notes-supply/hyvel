@@ -52,9 +52,6 @@ public final class SettingsActivity extends Activity {
             + "transcript and the app's field type for formatting, never nearby text or chat history. "
             + "Voice is unavailable in private mode and password fields.";
 
-    /** The keyboard-size steps (Rust's `KEYBOARD_SIZES`), as Gboard named its heights. */
-    private static final String[] SIZES = {"Extra short", "Short", "Mid-short", "Normal", "Mid-tall", "Tall", "Extra tall"};
-
     private enum Page {
         HOME("Hyvel"), TYPING("Typing"), LANGUAGES("Languages"), PACKS("Vocabulary packs"), LAYOUT("Layout"), FEEL("Key feel"), VOICE("Dictation"),
         CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"), THEME("Theme"), EDIT("Customize theme"), KEYS("Symbol shortcuts");
@@ -260,12 +257,6 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    private void tintBars(WindowInsetsController insets) {
-        int bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        insets.setSystemBarsAppearance(theme.dark ? 0 : bars, bars);
-    }
-
     void rebuild() {
         menu.removeAllViews(); // a setting changed a summary or the active palette
         show(page, scroll.getScrollY());
@@ -274,7 +265,7 @@ public final class SettingsActivity extends Activity {
     private void show(Page next, int y) {
         WindowInsetsController insets = getWindow().getInsetsController();
         if (next != page && getCurrentFocus() instanceof EditText) insets.hide(WindowInsets.Type.ime());
-        tintBars(insets);
+        Ui.tintBars(getWindow(), theme);
         root.requestFocus(); // commit a focused text option before removing its view
         if (preview != null && page != next) hidePreview();
         if (wide) highlight(page, false);
@@ -354,8 +345,9 @@ public final class SettingsActivity extends Activity {
             test.setTextColor(theme.text);
             test.setBackground(Ui.rounded(theme.card, theme.cardStroke, Ui.dp(this, 14), Ui.dp(this, 1)));
             test.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-            test.setMinHeight(Ui.dp(this, 56));
             test.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            test.setMinHeight(Ui.dp(this, 56));
+            test.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             test.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
             test.setCompoundDrawablePadding(Ui.dp(this, 12));
             menu.addView(Ui.leading(test, "keyboard", theme.textSecondary));
@@ -434,11 +426,15 @@ public final class SettingsActivity extends Activity {
     /** An integer from `min` to `max` with its label and live value (as `format` words it), committed when it settles. */
     private void slider(LinearLayout card, String label, int value, int min, int max, int step, IntFunction<String> format,
             IntConsumer commitValue, Runnable reset) {
+        slider(card, label, value, min, max, step, format, commitValue, reset, null);
+    }
+
+    private void slider(LinearLayout card, String label, int value, int min, int max, int step, IntFunction<String> format,
+            IntConsumer commitValue, Runnable reset, IntConsumer changed) {
         LinearLayout box = Ui.padded(this, 10, 10);
         TextView shown = Ui.label(this, format.apply(value), 14, theme.control);
         header(box, label, reset).addView(shown, 1);
         SeekBar sb = new SeekBar(this);
-        sb.setMinimumHeight(Ui.dp(this, 48));
         sb.setMin(min / step);
         sb.setMax(max / step);
         sb.setProgress(Math.max(min, Math.min(max, value)) / step);
@@ -458,6 +454,7 @@ public final class SettingsActivity extends Activity {
             @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
                 shown.setText(format.apply(p * step));
                 sb.setStateDescription(format.apply(p * step));
+                if (user && changed != null) changed.accept(p * step);
                 if (user && !touching) {
                     sb.removeCallbacks(commit);
                     sb.postDelayed(commit, 600);
@@ -466,7 +463,7 @@ public final class SettingsActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar s) { touching = true; sb.removeCallbacks(commit); }
             @Override public void onStopTrackingTouch(SeekBar s) { touching = false; commit.run(); }
         });
-        box.addView(sb);
+        box.addView(sb, LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48));
         card.addView(box);
     }
 
@@ -597,7 +594,7 @@ public final class SettingsActivity extends Activity {
         count.run();
         dialog.setContentView(page);
         dialog.show();
-        tintBars(dialog.getWindow().getInsetsController());
+        Ui.tintBars(dialog.getWindow(), theme);
         box.requestFocus();
     }
 
@@ -926,11 +923,23 @@ public final class SettingsActivity extends Activity {
                 : count + (count == 1 ? " custom key" : " custom keys"), null, v -> show(Page.KEYS, 0)));
         c.addView(Ui.navRow(this, theme, null, "Theme", "Presets and custom colours",
                 new Swatch(theme, theme, 0), v -> show(Page.THEME, 0)));
-        slider(c, "keyboard_size", "Keyboard size", 0, SIZES.length - 1, 1, v -> SIZES[v]);
+        slider(c, "Key height", settings.integer("keyboard_height"), 75, 125, 1, v -> v + "%",
+                v -> set("keyboard_height", v, false), () -> set("keyboard_height", 100, true),
+                this::previewHeight);
         toggle(c, "number_row", "Number row", "Digits above the letters");
         Ui.switchRow(this, theme, c, "Split on wide screens",
                 "Keep keys near your thumbs when unfolded. The cover screen stays full width.",
                 settings.get("wide_layout").equals("split"), on -> set("wide_layout", on ? "split" : "full", false));
+    }
+
+    private void previewHeight(int percent) {
+        if (preview == null) return;
+        try {
+            String temporary = new JSONObject(settings.json()).put("keyboard_height", percent).toString();
+            preview.session("set_config", "settings", temporary);
+        } catch (JSONException e) {
+            status("Keyboard preview unavailable");
+        }
     }
 
     /**
@@ -1205,6 +1214,7 @@ public final class SettingsActivity extends Activity {
             choice(c, "voice.languages", "Spoken language", SpeechLanguages.options(engine));
         }
 
+        messageStyle();
         content.addView(Ui.section(this, theme, "Transcription"));
         LinearLayout models = card(content);
         for (SpeechModel m : SpeechModel.LOCAL) {
@@ -1218,6 +1228,34 @@ public final class SettingsActivity extends Activity {
         content.addView(Ui.section(this, theme, "Cloud provider"));
         LinearLayout provider = card(content);
         cloudSettings(provider);
+    }
+
+    private void messageStyle() {
+        content.addView(Ui.section(this, theme, "Message style"));
+        LinearLayout c = card(content);
+        TextView sample = Ui.text(this, theme, "", 18, false);
+        sample.setTypeface(Theme.inter(this, 500));
+        sample.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        sample.setBackground(Ui.rounded(Theme.mix(theme.card, theme.control, .10f), 0, Ui.dp(this, 12), 0));
+        int pad = Ui.dp(this, 14);
+        sample.setPadding(pad, pad, pad, pad);
+        c.addView(sample, Ui.margins(this, 12, 8, 12, 12));
+        Runnable show = () -> {
+            String example = NativeCore.ask("voice_preview", "settings", settings.json(),
+                    "text", "See you in five.").optString("text");
+            sample.setText(example);
+            sample.setContentDescription("Example message. " + example);
+        };
+        Ui.switchRow(this, theme, c, "Keep sentence capitals", null, settings.bool("voice.sentence_capitals"), on -> {
+            set("voice.sentence_capitals", on, false);
+            show.run();
+        });
+        Ui.switchRow(this, theme, c, "Keep final periods", "Question marks and exclamation marks stay",
+                settings.bool("voice.final_period"), on -> {
+                    set("voice.final_period", on, false);
+                    show.run();
+                });
+        show.run();
     }
 
     private void cloudSettings(LinearLayout c) {

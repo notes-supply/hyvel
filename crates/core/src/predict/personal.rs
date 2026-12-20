@@ -228,9 +228,8 @@ impl VocabOp {
             Self::Suppress { .. } => "Suggestion suppressed",
             Self::Unsuppress { .. } => "Suggestions allowed again",
             Self::Clear => "Personal vocabulary cleared",
-            Self::Observe { .. } | Self::Unobserve { .. } | Self::ForgetLearning { .. } => {
-                "Familiarity updated"
-            }
+            Self::ForgetLearning { .. } => "Learned usage removed",
+            Self::Observe { .. } | Self::Unobserve { .. } => "Familiarity updated",
         }
     }
     pub fn for_word_action(word: &str, action: &str) -> Option<Self> {
@@ -238,6 +237,7 @@ impl VocabOp {
         Some(match action {
             "accept" => Self::Accept { word },
             "forget" => Self::Forget { word },
+            "forget_learning" => Self::ForgetLearning { word },
             "never_correct" => Self::NeverCorrect { word },
             "allow_correction" => Self::AllowCorrection { word },
             "suppress" => Self::Suppress { word },
@@ -437,6 +437,7 @@ impl Personal {
         let removal = matches!(
             op,
             VocabOp::Forget { .. }
+                | VocabOp::ForgetLearning { .. }
                 | VocabOp::ClearPreferred { .. }
                 | VocabOp::AllowCorrection { .. }
                 | VocabOp::Unsuppress { .. }
@@ -632,6 +633,50 @@ impl Personal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forgetting_from_a_row_only_retires_passive_evidence() {
+        for observations in [1, LEARN_AFTER] {
+            let mut p = Personal::new();
+            for _ in 0..observations {
+                p.observe_unknown("shorline");
+            }
+            p.apply(&VocabOp::Prefer {
+                word: "shorline".into(),
+                form: "ShorLine".into(),
+            })
+            .unwrap();
+            p.apply(&VocabOp::NeverCorrect {
+                word: "shorline".into(),
+            })
+            .unwrap();
+            let forget = VocabOp::for_word_action("ShorLine", "forget_learning").unwrap();
+            p.apply(&forget).unwrap();
+            let mut p = Personal::from_json(&p.to_json()).unwrap();
+            let state = p.word_state("shorline");
+            assert!(!state.learned && state.never);
+            assert_eq!(state.observations, 0);
+            assert_eq!(state.preferred.as_deref(), Some("ShorLine"));
+            p.apply(&VocabOp::Accept {
+                word: "ShorLine".into(),
+            })
+            .unwrap();
+            p.apply(&forget).unwrap();
+            assert!(p.word_state("shorline").saved);
+        }
+    }
+
+    #[test]
+    fn a_pending_word_can_be_forgotten_by_its_expanded_key() {
+        let mut p = Personal::new();
+        let word = "İ".repeat(48);
+        p.observe_unknown(&word);
+        let row = p.word_states().pop().unwrap();
+        assert_eq!(row.word.chars().count(), 96);
+        p.apply(&VocabOp::ForgetLearning { word: row.word })
+            .unwrap();
+        assert!(p.word_states().is_empty());
+    }
 
     /// Each rule the user sets is kept on its own and survives a restart;
     /// a suppressed word is never relearned.

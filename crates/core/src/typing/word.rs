@@ -1230,33 +1230,34 @@ pub(crate) fn sentence_break(before: &str, mode: Option<&crate::predict::LangMod
     if let Some(prefix) = rest.strip_suffix('.')
         && mode.and_then(super::regional::English::for_mode).is_some()
     {
-        let word = prefix
-            .rsplit(char::is_whitespace)
-            .next()
-            .unwrap_or("")
-            .trim_start_matches(|c: char| !c.is_alphabetic());
-        // Only a number on this line makes "ms" a duration (250 ms or 250ms).
-        if word.eq_ignore_ascii_case("ms")
-            && prefix[..prefix.len() - word.len()]
-                .trim_end_matches(|c: char| {
-                    c.is_whitespace()
-                        && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
-                })
-                .ends_with(char::is_numeric)
-        {
-            return true;
-        }
-        // Only abbreviations that introduce what comes next. The broader
-        // spelling protection list also includes sentence endings like etc.
-        const CONTINUES: &[&str] = &[
-            "vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol", "mr", "mrs", "ms",
-            "mx", "dr", "prof", "rev", "hon", "sgt", "capt", "lt", "col", "gen",
-        ];
-        if CONTINUES.iter().any(|a| word.eq_ignore_ascii_case(a)) {
-            return false;
-        }
+        return !continues_after_period(prefix);
     }
     rest.ends_with(['.', '!', '?'])
+}
+
+pub(crate) fn continues_after_period(prefix: &str) -> bool {
+    let word = prefix
+        .rsplit(char::is_whitespace)
+        .next()
+        .unwrap_or("")
+        .trim_start_matches(|c: char| !c.is_alphabetic());
+    // Only a number on this line makes "ms" a duration (250 ms or 250ms).
+    if word.eq_ignore_ascii_case("ms")
+        && prefix[..prefix.len() - word.len()]
+            .trim_end_matches(|c: char| {
+                c.is_whitespace() && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+            })
+            .ends_with(char::is_numeric)
+    {
+        return false;
+    }
+    // Only abbreviations that introduce what comes next. The broader
+    // spelling protection list also includes sentence endings like etc.
+    const CONTINUES: &[&str] = &[
+        "vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol", "mr", "mrs", "ms",
+        "mx", "dr", "prof", "rev", "hon", "sgt", "capt", "lt", "col", "gen",
+    ];
+    CONTINUES.iter().any(|a| word.eq_ignore_ascii_case(a))
 }
 
 /// The word before the cursor, lowercase.

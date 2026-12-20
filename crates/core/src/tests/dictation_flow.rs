@@ -694,3 +694,153 @@ fn a_failed_skipped_timed_out_or_late_cleanup_keeps_the_saved_original() {
         assert!(h.s.voice_snapshot().is_none(), "{how}: inserted once");
     }
 }
+
+#[test]
+fn dictation_keeps_formatting_choices_across_engines_review_and_copy() {
+    for engine in ["tiny", "parakeet", "whisper", "whistle", "cloud"] {
+        for (capitals, period, expected) in [
+            (true, true, "See you in five."),
+            (true, false, "See you in five"),
+            (false, true, "see you in five."),
+            (false, false, "see you in five"),
+        ] {
+            let mut h = H::cfg(|c| {
+                c.voice.engine = engine.into();
+                c.voice.enabled = true;
+                c.voice.consent_version = VOICE_CONSENT_VERSION;
+                c.voice.sentence_capitals = capitals;
+                c.voice.final_period = period;
+            });
+            let transcribe = dictate_and_leave(&mut h);
+            let fx = answer(&mut h.s, transcribe, text(" See you in five. "));
+            assert_eq!(review(&fx).text, expected, "{engine}");
+            assert_eq!(panel(&mut h).recent[0].preview, expected);
+            let copy = act(&mut h.s, "copy");
+            assert!(
+                copy.iter()
+                    .any(|e| matches!(e, Effect::CopyTranscript { text, .. } if text == expected))
+            );
+        }
+    }
+}
+
+#[test]
+fn dictation_formats_each_automatic_version_once_but_leaves_edits_alone() {
+    let mut h = voice(true);
+    let mut cfg = h.s.config().clone();
+    cfg.voice.final_period = false;
+    cfg.voice.sentence_capitals = false;
+    h.s.set_config(cfg);
+    let t = dictate_and_leave(&mut h);
+    let (clean, _) = cleanup(&answer(&mut h.s, t, text("On my way."))).unwrap();
+    let mut cfg = h.s.config().clone();
+    cfg.voice.final_period = true;
+    cfg.voice.sentence_capitals = true;
+    h.s.set_config(cfg);
+    let fx = answer(&mut h.s, clean, text("On my way! Meet at five."));
+    let r = review(&fx);
+    assert_eq!(r.text, "on my way! meet at five");
+    assert_eq!(r.original, "on my way");
+    let id = draft(&mut h.s);
+    h.s.voice_action(id, "edit", Some("Meet at six.".into()));
+    let fx = h.s.voice_show();
+    assert_eq!(review(&fx).text, "Meet at six.");
+}
+
+#[test]
+fn dictation_separates_words_at_both_ends_of_a_selection() {
+    for (before, words, after, inserted) in [
+        ("今", "天", "见", "天"),
+        ("𠀀", "好", "啊", "好"),
+        ("あ", "り", "がとう", "り"),
+        ("「", "OK", "」。", "OK"),
+        ("明天，", "OK", "！", "OK"),
+        ("发", "email", "给我", " email "),
+        ("go", "now", "please", " now "),
+        ("go ", "now", " please", "now"),
+        ("(", "hello", ")", "hello"),
+        ("wait", ", really", "?", ", really"),
+        ("tomorrow", "“yes”", "again", " “yes” "),
+        ("He said \"hello", "there", "\"", " there"),
+        ("He said 'hello", "there", "' today", " there"),
+        ("He said \"", "hello", "\"", "hello"),
+        ("He said \"hello\"", "again", "today", " again "),
+        ("He said \"Go!\"", "Then left.", "", " Then left."),
+        ("She asked 'Why?'", "I knew.", "", " I knew."),
+        ("She said 'No.'", "Fine.", "", " Fine."),
+        ("He said:", "\"Go!\"", "Then left.", " \"Go!\" "),
+        ("He said:\"", "Go!", "\"", "Go!"),
+        ("('", "hello", "')", "hello"),
+        ("He said \"", "Go!", "\" today", "Go!"),
+        ("He said \"Hi 🙂\"", "and left", "", " and left"),
+        ("say", "\"yes\"", "again", " \"yes\" "),
+        ("say", "hello", "\"there\"", " hello "),
+        ("", "Jack", "'s car", "Jack"),
+        ("", "we", "'ll go", "we"),
+        ("", "they", "'re sure it's fine", "they"),
+        ("", "Jack", "'s car is 'new'", "Jack"),
+        ("", "Jack", "’s car", "Jack"),
+        ("say", "hello", "'there'", " hello "),
+        ("say", "hello", "'we'll talk later'", " hello "),
+    ] {
+        let mut h = voice(false);
+        let t = dictate(&mut h);
+        let ticket = insert_request(&answer(&mut h.s, t, text(words))).unwrap();
+        let selection = Observed {
+            before: Some(before.into()),
+            after: Some(after.into()),
+            sel_start: Utf16::of(before),
+            sel_end: Utf16::of(&format!("{before}old")),
+        };
+        let fx = h.s.voice_insert_observed(ticket, Some(selection));
+        assert_eq!(edits(&fx), [commit(inserted)], "{before}[{words}]{after}");
+    }
+}
+
+#[test]
+fn casual_messages_preserve_punctuation_acronyms_and_interior_case() {
+    for (spoken, expected) in [
+        ("Are we there?", "are we there?"),
+        ("Great! I’ll tell Jo.", "great! I’ll tell Jo"),
+        ("Wait... What?", "wait... what?"),
+        ("Keep going…", "keep going…"),
+        ("“Sounds good.”", "“sounds good”"),
+        ("NASA called. Meet at HQ.", "NASA called. meet at HQ"),
+        ("OpenAI. iOS. PhD.", "OpenAI. iOS. PhD"),
+        ("Visit the U.S.", "visit the U.S."),
+        ("Ask J. R.", "ask J. R."),
+        ("J. R. called.", "J. R. called"),
+        ("Ask J.\u{a0}R. Smith.", "ask J.\u{a0}R. Smith"),
+        ("Ask J. R. Then go.", "ask J. R. Then go"),
+        ("Talk to Dr. Smith tomorrow.", "talk to Dr. Smith tomorrow"),
+        ("We flew to St. Louis.", "we flew to St. Louis"),
+        ("The U.S. Army called.", "the U.S. Army called"),
+        ("Dr. Lee went to Mt. Fuji.", "dr. Lee went to Mt. Fuji"),
+        ("She said no. We left.", "she said no. we left"),
+        ("Wait 10 ms. Try again.", "wait 10 ms. try again"),
+        ("Go. Stop. Run!", "go. stop. run!"),
+        ("Visit the U.S.\nSee Boston.", "visit the U.S.\nsee Boston"),
+        ("Ship 1.2.3.", "ship 1.2.3"),
+        ("今天见。", "今天见"),
+        ("好的！", "好的！"),
+        ("¿Qué pasa?", "¿qué pasa?"),
+        ("İyi günler.", "iyi günler"),
+        ("I can't. I'm sure.", "I can't. I'm sure"),
+        ("你好。你好。", "你好。你好"),
+        ("Åk hem.\nSes imorgon.", "åk hem.\nses imorgon"),
+        ("...", "..."),
+        (".", "."),
+    ] {
+        let mut h = H::cfg(|c| {
+            c.voice.engine = "tiny".into();
+            c.voice.enabled = true;
+            c.voice.sentence_capitals = false;
+            c.voice.final_period = false;
+        });
+        let t = dictate(&mut h);
+        let fx = answer(&mut h.s, t, text(spoken));
+        let mut field = Field::with("");
+        host_insert(&mut h.s, &fx, &mut field);
+        assert_eq!(field.text, expected, "{spoken}");
+    }
+}
