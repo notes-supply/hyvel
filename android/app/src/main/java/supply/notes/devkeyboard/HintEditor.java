@@ -1,5 +1,6 @@
 package supply.notes.devkeyboard;
 
+import android.app.AlertDialog;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -17,15 +18,19 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 final class HintEditor extends SettingsActivity.EditorDialog {
     interface State {}
-    private record Draft(String text, int start, int end, boolean typing) implements State {}
-    private record Reading(CompletableFuture<String> text) implements State {}
-    private record Saving(Draft draft, boolean clearing, CompletableFuture<Void> result) implements State {}
+    private record Draft(List<String> original, String text, int start, int end, boolean typing) implements State {}
+    private record Reading(CompletableFuture<List<String>> terms) implements State {}
+    private record Saving(Draft draft, boolean clearing, CompletableFuture<SpeechHints.Conflict> result) implements State {}
 
     private State pending;
+    private final SpeechHints hints;
+    private List<String> original;
+    private AlertDialog conflict;
     private final TextView save;
     private final EditText field;
     private final TextView message;
@@ -33,9 +38,11 @@ final class HintEditor extends SettingsActivity.EditorDialog {
 
     HintEditor(SettingsActivity activity, State state) {
         super(activity, "Offline vocabulary");
-        var hints = new SpeechHints(activity.getNoBackupFilesDir());
+        hints = new SpeechHints(activity.getNoBackupFilesDir());
         var context = getContext();
-        save = Ui.action(context, "Save", 16, theme.control, null, v -> save(hints));
+        save = Ui.action(context, "Save", 16, theme.control, null, v -> {
+            if (terms != null && pending == null) save(draft(), original);
+        });
         message = Ui.body(context, theme, "Reading saved hints…");
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         field = Ui.editText(context, theme, "Names and phrases", "",
@@ -107,14 +114,27 @@ final class HintEditor extends SettingsActivity.EditorDialog {
         return pending != null ? pending : draft();
     }
 
+    @Override protected void onStop() {
+        if (conflict != null) conflict.dismiss();
+        super.onStop();
+    }
+
     private Draft draft() {
         WindowInsets insets = field.getRootWindowInsets();
-        return new Draft(field.getText().toString(), field.getSelectionStart(), field.getSelectionEnd(),
+        return new Draft(original, field.getText().toString(), field.getSelectionStart(), field.getSelectionEnd(),
                 field.hasFocus() && insets != null && insets.isVisible(WindowInsets.Type.ime()));
+    }
+
+    private void load(List<String> saved) {
+        String text = String.join("\n", saved);
+        edit(new Draft(saved, text, text.length(), text.length(), false));
     }
 
     private void edit(Draft draft) {
         pending = null;
+        original = draft.original();
+        setCancelable(true);
+        Ui.enable(cancel, true);
         field.setEnabled(true);
         field.setText(draft.text());
         field.setSelection(draft.start(), draft.end());
@@ -126,17 +146,17 @@ final class HintEditor extends SettingsActivity.EditorDialog {
 
     private static Reading read(SpeechHints hints) {
         return new Reading(CompletableFuture.supplyAsync(() -> {
-            try { return String.join("\n", hints.read()); }
+            try { return hints.read(); }
             catch (IOException e) { throw new UncheckedIOException(e); }
         }, VoiceRecoveryFiles.IO));
     }
 
     private void awaitRead(Reading reading) {
         pending = reading;
-        reading.text().whenCompleteAsync((text, failure) -> {
+        reading.terms().whenCompleteAsync((saved, failure) -> {
             if (!isShowing() || activity.isDestroyed()) return;
             if (failure != null) error("Couldn’t open the saved vocabulary. The file was set aside.");
-            else edit(new Draft(text, text.length(), text.length(), false));
+            else load(saved);
         }, activity.getMainExecutor());
     }
 
@@ -159,11 +179,11 @@ final class HintEditor extends SettingsActivity.EditorDialog {
         else message.setText(count + (count == 1 ? " hint" : " hints") + (landscape ? "" : " · Only on this device"));
     }
 
-    private void save(SpeechHints hints) {
+    private void save(Draft draft, List<String> expected) {
+        SpeechHints store = hints;
         JSONArray value = terms;
-        if (value == null || pending != null) return;
-        awaitSave(new Saving(draft(), value.length() == 0, CompletableFuture.runAsync(() -> {
-            try { hints.save(value); }
+        awaitSave(new Saving(draft, value.length() == 0, CompletableFuture.supplyAsync(() -> {
+            try { return store.save(expected, value); }
             catch (IOException e) { throw new UncheckedIOException(e); }
         }, VoiceRecoveryFiles.IO)));
     }
@@ -175,17 +195,32 @@ final class HintEditor extends SettingsActivity.EditorDialog {
         Ui.enable(save, false);
         Ui.enable(cancel, false);
         message.setText("Saving…");
-        saving.result().whenCompleteAsync((ignored, failure) -> {
+        saving.result().whenCompleteAsync((change, failure) -> {
             if (!isShowing() || activity.isDestroyed()) return;
-            if (failure == null) {
-                dismiss();
-                activity.status(saving.clearing() ? "Offline vocabulary cleared" : "Offline vocabulary saved");
-            } else {
-                setCancelable(true);
-                Ui.enable(cancel, true);
+            if (failure != null) {
                 edit(saving.draft());
                 error("Couldn’t save your vocabulary. Try again.");
+            } else if (change != null) {
+                review(saving, change.saved());
+            } else {
+                dismiss();
+                activity.status(saving.clearing() ? "Offline vocabulary cleared" : "Offline vocabulary saved");
             }
         }, activity.getMainExecutor());
+    }
+
+    private void review(Saving saving, List<String> saved) {
+        message.setText("Unsaved changes");
+        String current = saved.isEmpty() ? "Another window cleared the list."
+                : "Saved in another window\n" + String.join("\n", saved);
+        String mine = saving.clearing() ? "Your draft clears the list." : "Your draft\n" + saving.draft().text();
+        conflict = new AlertDialog.Builder(getContext())
+                .setTitle("Vocabulary changed")
+                .setMessage(current + "\n\n" + mine)
+                .setOnCancelListener(d -> edit(saving.draft()))
+                .setNegativeButton("Keep editing", (d, w) -> edit(saving.draft()))
+                .setNeutralButton("Load saved", (d, w) -> load(saved))
+                .setPositiveButton(saving.clearing() ? "Clear saved" : "Replace", (d, w) -> save(saving.draft(), saved))
+                .show();
     }
 }
