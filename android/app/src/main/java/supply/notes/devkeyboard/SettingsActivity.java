@@ -43,7 +43,6 @@ import org.json.JSONObject;
  * section. Only that section builds controls or asks for data.
  */
 public final class SettingsActivity extends Activity {
-    private static final int REQ_SPEECH_FILE = 10;
     static final int REQ_UPDATES = 6, REQ_MIC = 3, REQ_DATASET_EXPORT = 4, REQ_DATASET_HEX_EXPORT = 5;
     static final String DISCLOSURE =
             "Cloud voice input sends your recorded audio to the provider at the endpoint you configure, "
@@ -1193,6 +1192,7 @@ public final class SettingsActivity extends Activity {
         String engine = settings.get("voice.engine");
         boolean cloud = engine.equals("cloud"), on = settings.bool("voice.enabled");
         SpeechModel current = SpeechModel.find(engine);
+        ModelPicker models = new ModelPicker(this, theme, settings);
         boolean ready = current != null && current.usable(getNoBackupFilesDir());
         String hint = cloud ? "Send recordings to your provider" : ready ? current.label() + " · on this phone"
                 : "Set up an offline model below";
@@ -1204,28 +1204,20 @@ public final class SettingsActivity extends Activity {
                     .setNegativeButton("Cancel", (d, w) -> rebuild()).setOnCancelListener(d -> rebuild()).show();
             else if (!ready) {
                 rebuild();
-                if (current != null && current.available()) download(current);
+                if (current != null && current.available()) models.get(current);
                 else status("Choose a model available on this phone");
             } else voice(engine, true);
         });
         if (on && noMic()) c.addView(Ui.navRow(this, theme, "mic", "Allow the microphone", null, null,
                 v -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)));
-        if (!engine.equals("parakeet")) {
+        if (current == null || !current.englishOnly()) {
             choice(c, "voice.languages", "Spoken language", SpeechLanguages.options(engine));
         }
 
         c.addView(Ui.navRow(this, theme, null, "Offline vocabulary",
                 "Help models spell names and phrases on this device", null, v -> new HintEditor(this)));
         messageStyle();
-        content.addView(Ui.section(this, theme, "Transcription"));
-        LinearLayout models = card(content);
-        for (SpeechModel m : SpeechModel.LOCAL) {
-            if (m.available() || m == current || m.ready(getNoBackupFilesDir())) modelRow(models, m, engine);
-        }
-        models.addView(Ui.navRow(this, theme, cloud ? "check" : null, "Cloud provider",
-                cloud ? "Selected · requires your API key" : "Sends recordings to your provider", null,
-                v -> { if (!cloud) chooseEngine("cloud"); else status("Cloud provider is selected"); }));
-        content.addView(Ui.body(this, theme, "Offline models work in airplane mode. Download once from Hugging Face or import a file."));
+        models.show(content, engine);
         if (!cloud || !on) return;
         content.addView(Ui.section(this, theme, "Cloud provider"));
         LinearLayout provider = card(content);
@@ -1294,7 +1286,7 @@ public final class SettingsActivity extends Activity {
                 .setNegativeButton("Cancel", (d, w) -> rebuild()).setOnCancelListener(d -> rebuild()).show();
     }
 
-    private void chooseEngine(String engine) {
+    void chooseEngine(String engine) {
         settings.reloadIfChanged();
         boolean enabled = settings.bool("voice.enabled");
         SpeechModel model = SpeechModel.find(engine);
@@ -1330,69 +1322,6 @@ public final class SettingsActivity extends Activity {
             if (enabled && noMic()) requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
         }
         rebuild();
-    }
-
-    private void download(SpeechModel m) {
-        SpeechModel.Download running = SpeechModel.Download.latest;
-        if (running != null && !running.complete) { status("A model is already being installed"); return; }
-        String tip = m == SpeechModel.TINY ? " You can also import an older Hyvel APK that includes Tiny." : "";
-        new AlertDialog.Builder(this).setTitle("Get " + m.label() + "?")
-                .setMessage(m.megabytes() + " from Hugging Face. " + m.description()
-                        + ". The file is verified before use." + tip)
-                .setPositiveButton("Download", (d, w) -> install(m, null))
-                .setNeutralButton("From file", (d, w) -> {
-                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                    try { startActivityForResult(pick, REQ_SPEECH_FILE + SpeechModel.LOCAL.indexOf(m)); }
-                    catch (android.content.ActivityNotFoundException e) { status("No file picker available"); }
-                }).setNegativeButton("Cancel", null).show();
-    }
-
-    private void install(SpeechModel m, SpeechModel.Source file) {
-        if (!SpeechModel.Download.start(m, getNoBackupFilesDir(), file)) status("Another model is being installed");
-        rebuild();
-    }
-
-    private void modelRow(LinearLayout c, SpeechModel m, String engine) {
-        SpeechModel.Download job = SpeechModel.Download.latest;
-        boolean selected = m.id().equals(engine);
-        if (job != null && job.model == m && !job.complete) {
-            TextView progress = Ui.action(this, "", 16, theme.control, "Cancel " + m.label(), v -> job.cancel());
-            c.addView(progress);
-            progress.post(new Runnable() {
-                @Override public void run() {
-                    if (!progress.isAttachedToWindow()) return;
-                    if (job.complete) { rebuild(); return; }
-                    progress.setText(m.label() + "  " + job.percent + "%    Cancel");
-                    progress.postDelayed(this, 300);
-                }
-            });
-            return;
-        }
-        boolean installed = m.ready(getNoBackupFilesDir());
-        String state = !m.available() ? "Requires ARM64" : installed ? (selected ? "Selected" : "Ready to use")
-                : "Download " + m.megabytes();
-        String error = job != null && job.model == m ? job.error : null;
-        String subtitle = error != null ? error : state + " · " + m.description();
-        c.addView(Ui.navRow(this, theme, selected && installed && m.available() ? "check" : null,
-                m.label(), subtitle, null, v -> {
-            if (!installed && m.available()) { download(m); return; }
-            if (!installed) { status("Choose a model that supports this phone"); return; }
-            AlertDialog.Builder menu = new AlertDialog.Builder(this).setTitle(m.label()).setMessage(m.description())
-                    .setNegativeButton("Close", null);
-            boolean enabled = settings.bool("voice.enabled");
-            if (!selected || !enabled) {
-                if (m.available()) menu.setPositiveButton(enabled ? "Use model" : "Turn on",
-                        (d, w) -> chooseEngine(m.id()));
-                menu.setNeutralButton("Remove " + m.megabytes(), (d, w) -> {
-                    settings.reloadIfChanged();
-                    if (settings.bool("voice.enabled") && m.id().equals(settings.get("voice.engine"))) {
-                        status("Switch models before removing this one");
-                    } else if (m.file(getNoBackupFilesDir()).delete()) rebuild();
-                    else status("Could not remove model");
-                });
-            } else menu.setMessage(m.description() + ". Switch models before removing this one.");
-            menu.show();
-        }));
     }
 
     private void apiKey(LinearLayout c) {
@@ -1498,14 +1427,7 @@ public final class SettingsActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        int model = requestCode - REQ_SPEECH_FILE;
-        if (model >= 0 && model < SpeechModel.LOCAL.size()) {
-            android.net.Uri uri = data.getData();
-            if (!"content".equals(uri.getScheme())) { status("Choose a model in Files"); return; }
-            android.content.ContentResolver resolver = getApplicationContext().getContentResolver();
-            install(SpeechModel.LOCAL.get(model), SpeechModel.document(resolver, uri));
-            return;
-        }
+        if (new ModelPicker(this, theme, settings).result(requestCode, data.getData())) return;
         if (requestCode != REQ_DATASET_EXPORT && requestCode != REQ_DATASET_HEX_EXPORT) return;
         status("Exporting…"); // the user picked the export destination (after the warning)
         DatasetRecorder.get(this).export(this, data.getData(), requestCode == REQ_DATASET_HEX_EXPORT, m -> {
