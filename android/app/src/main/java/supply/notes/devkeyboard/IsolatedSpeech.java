@@ -83,7 +83,7 @@ public final class IsolatedSpeech extends Service {
                 IBinder service = request.connected.get(10, TimeUnit.SECONDS);
                 if (service == null || request.result.isDone()) return null;
                 send(service, request, file, operation, input);
-                return request.result.get(60, TimeUnit.SECONDS);
+                return operation == CHECK ? request.result.get(60, TimeUnit.SECONDS) : request.result.get();
             } finally { app.unbindService(request); }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

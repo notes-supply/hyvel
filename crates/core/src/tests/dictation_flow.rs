@@ -871,6 +871,31 @@ fn casual_messages_preserve_punctuation_acronyms_and_interior_case() {
 }
 
 #[test]
+fn offline_deadlines_allow_a_full_recording_and_keep_a_timed_out_draft() {
+    let imported = format!("local-small.en-487614201-{}", "ae".repeat(32));
+    for engine in ["whisper", imported.as_str()] {
+        let mut h = H::cfg(|c| {
+            c.voice.engine = engine.into();
+            c.voice.enabled = true;
+        });
+        h.key_toolbar("voice");
+        let started = h.key_toolbar("voice");
+        let job = transcription(&started).unwrap();
+        let (timer, delay) = super::timers(&started).next_back().unwrap();
+        assert!(delay >= crate::voice_api::MAX_SECONDS * 1000);
+        let expired = h.s.timer(timer, 0);
+        assert!(expired.contains(&Effect::VoiceCancel { ticket: job }));
+        let problem = view(&expired).problem.unwrap();
+        assert!(!problem.contains("provider"));
+        assert!(h.s.voice_result(job, text("too late")).is_empty());
+        let retry = transcription(&act(&mut h.s, "transcribe")).unwrap();
+        assert_ne!(job, retry);
+        let result = answer(&mut h.s, retry, text("retry worked"));
+        assert_eq!(review(&result).text, "retry worked");
+    }
+}
+
+#[test]
 fn finishing_hands_off_only_the_current_recording_and_its_original_engine() {
     let mut h = H::cfg(|c| {
         c.voice.engine = "parakeet".into();

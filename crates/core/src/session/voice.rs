@@ -350,6 +350,11 @@ impl Session {
             0
         };
         (d.phase, d.problem) = (Phase::Transcribing, None);
+        let deadline = if d.options.engine == "cloud" {
+            TRANSCRIBE_TIMEOUT_MS
+        } else {
+            TRANSCRIBE_TIMEOUT_MS + MAX_SECONDS * 1000
+        };
         let settings = settings(&d.options);
         let ticket = self.voice_ticket();
         fx.push(Effect::VoiceTranscribe {
@@ -357,7 +362,7 @@ impl Session {
             recording,
             settings,
         });
-        self.schedule(TimerPurpose::Voice(ticket), TRANSCRIBE_TIMEOUT_MS, fx);
+        self.schedule(TimerPurpose::Voice(ticket), deadline, fx);
     }
 
     /// Ends the draft without inserting it (discard, privacy, voice off):
@@ -764,9 +769,12 @@ impl Session {
             Phase::Transcribing => {
                 fx.push(Effect::VoiceCancel { ticket });
                 (d.field, d.phase) = (None, Phase::Paused(Paused::Failed));
-                self.voice_problem(
-                    "Couldn't transcribe: the provider did not answer in time.".into(),
-                );
+                let message = if d.options.engine == "cloud" {
+                    "Couldn't transcribe: the provider did not answer in time."
+                } else {
+                    "Transcription took too long. Your recording is saved. Try again."
+                };
+                self.voice_problem(message.into());
                 self.voice_changed(fx);
             }
             Phase::Cleaning(id) => {

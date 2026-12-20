@@ -99,8 +99,11 @@ public class VoiceClientTest {
         };
         VoiceClient client = new VoiceClient(env, Runnable::run);
         short[] pcm = audio();
-        for (SpeechModel m : SpeechModel.LOCAL) {
-            String local = LOCAL.replace("tiny", m.id());
+        var engines = new java.util.ArrayList<String>();
+        for (SpeechModel m : SpeechModel.LOCAL) engines.add(m.id());
+        engines.add("local-base.en-59721011-" + "ab".repeat(32));
+        for (String engine : engines) {
+            String local = LOCAL.replace("tiny", engine);
             env.delivered.clear();
             client.send(client.open(1), local, pcm, null, null);
             assertTrue(cleared(pcm));
@@ -108,7 +111,7 @@ public class VoiceClientTest {
             client.send(client.open(2), local, failed, null, null);
             assertTrue(cleared(failed));
             client.send(client.open(3), local, null, "original", "{}");
-            assertEquals(List.of("1:true:" + m.id() + "/auto", "2:false:model unavailable",
+            assertEquals(List.of("1:true:" + engine + "/auto", "2:false:model unavailable",
                     "3:false:Offline cleanup unavailable"), env.delivered);
             pcm = audio();
         }

@@ -85,21 +85,33 @@ impl Model {
             (768, 12, 12) => "small",
             _ => return None,
         };
-        let suffix = match vocab {
-            51864 => ".en",
-            51865 => "",
+        let (suffix, end_of_text) = match vocab {
+            51864 => (".en", 50256),
+            51865 => ("", 50257),
             _ => return None,
         };
         reader.seek_relative(80 * 201 * 4).ok()?;
-        if word(&mut reader)? != 50257 {
+        let tokens = word(&mut reader)?;
+        if tokens != end_of_text && tokens != end_of_text + 1 {
             return None;
         }
-        for i in 0..50257 {
+        for i in 0..end_of_text {
             let len = word(&mut reader)?;
             if len > 256 || (len == 0 && i != 50256) {
                 return None;
             }
             reader.seek_relative(i64::from(len)).ok()?;
+        }
+        if tokens > end_of_text {
+            const MARKER: &[u8] = b"<|endoftext|>";
+            let mut marker = [0; MARKER.len()];
+            if word(&mut reader)? as usize != marker.len() {
+                return None;
+            }
+            reader.read_exact(&mut marker).ok()?;
+            if marker != MARKER {
+                return None;
+            }
         }
         let mut names = HashSet::new();
         for _ in 0..(39 * layers + 11) {
@@ -160,16 +172,37 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn ggml_prefix() -> Vec<u8> {
+    fn ggml_prefix(english: bool, eot: bool) -> Vec<u8> {
+        let tokens = if english { 50256_u32 } else { 50257 };
         let header: [u32; 14] = [
-            0x67676d6c, 51864, 1500, 384, 6, 4, 448, 384, 6, 4, 80, 1009, 80, 201,
+            0x67676d6c,
+            if english { 51864 } else { 51865 },
+            1500,
+            384,
+            6,
+            4,
+            448,
+            384,
+            6,
+            4,
+            80,
+            1009,
+            80,
+            201,
         ];
         let mut bytes: Vec<_> = header.into_iter().flat_map(u32::to_le_bytes).collect();
         bytes.resize(bytes.len() + 80 * 201 * 4, 0);
-        bytes.extend(50257_u32.to_le_bytes());
-        for i in 0..50257_u32 {
+        bytes.extend((tokens + u32::from(eot)).to_le_bytes());
+        for i in 0..50256_u32 {
             bytes.extend(4_u32.to_le_bytes());
             bytes.extend(i.to_be_bytes());
+        }
+        if !english {
+            bytes.extend(0_u32.to_le_bytes());
+        }
+        if eot {
+            bytes.extend(13_u32.to_le_bytes());
+            bytes.extend(b"<|endoftext|>");
         }
         bytes
     }
@@ -181,10 +214,32 @@ mod tests {
     }
 
     #[test]
+    fn both_tokenizers_allow_only_the_optional_end_of_text_marker() {
+        for english in [false, true] {
+            for eot in [false, true] {
+                let mut data = ggml_prefix(english, eot);
+                let last = data.len() - 1;
+                for i in 0..167 {
+                    tensor(&mut data, i);
+                }
+                let inspect = |data: &[u8]| Model::inspect(Cursor::new(data), &"01".repeat(32));
+                assert_eq!(inspect(&data).unwrap().english_only, english);
+                if eot {
+                    data[last] = b'!';
+                    assert_eq!(inspect(&data), None);
+                }
+                let start = 56 + 80 * 201 * 4;
+                data[start..start + 4].copy_from_slice(&50259_u32.to_le_bytes());
+                assert_eq!(inspect(&data), None);
+            }
+        }
+    }
+
+    #[test]
     fn only_a_complete_bounded_container_reaches_the_runtime() {
         let digest = "f1".repeat(32);
         let inspect = |data: &[u8]| Model::inspect(Cursor::new(data), &digest);
-        let mut data = ggml_prefix();
+        let mut data = ggml_prefix(true, true);
         assert_eq!(inspect(&data), None);
         for i in 0..167 {
             tensor(&mut data, i);
