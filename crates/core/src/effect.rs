@@ -50,7 +50,6 @@ pub struct ClipboardView {
 pub struct DictationView {
     /// Identity of the draft; destructive actions name it.
     pub draft: u64,
-    /// recording | paused | transcribing | cleaning | review
     pub phase: &'static str,
     /// Why a draft is paused, when not an ordinary pause: nothing_recorded
     /// (no audio; only speaking again) | no_speech | failed (audio kept) |

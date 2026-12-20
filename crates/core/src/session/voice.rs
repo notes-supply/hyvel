@@ -218,8 +218,9 @@ impl VoiceState {
             None => "idle",
             Some(Phase::Recording) => "recording",
             Some(Phase::Paused(_)) => "paused",
-            Some(Phase::Transcribing | Phase::Saving { clean: true, .. }) => "transcribing",
-            Some(Phase::Cleaning(_) | Phase::Saving { .. }) => "cleaning",
+            Some(Phase::Transcribing) => "transcribing",
+            Some(Phase::Saving { .. }) => "saving",
+            Some(Phase::Cleaning(_)) => "cleaning",
             Some(Phase::Review(_)) => "review",
         }
     }
@@ -475,6 +476,11 @@ impl Session {
             // Pause on the surface: nothing left the field, so it is no interruption.
             ("pause", Phase::Recording) => {
                 fx.push(Effect::VoicePause { ticket: d.ticket });
+                d.phase = Phase::Paused(Paused::Held);
+                self.voice_changed(&mut fx);
+            }
+            ("stop_transcription", Phase::Transcribing) => {
+                fx.push(Effect::VoiceCancel { ticket: d.ticket });
                 d.phase = Phase::Paused(Paused::Held);
                 self.voice_changed(&mut fx);
             }

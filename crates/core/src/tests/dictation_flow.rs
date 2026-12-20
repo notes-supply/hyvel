@@ -748,6 +748,31 @@ fn dictation_formats_each_automatic_version_once_but_leaves_edits_alone() {
 }
 
 #[test]
+fn stopping_transcription_keeps_the_recording_and_rejects_late_answers() {
+    let mut h = voice(false);
+    let first = dictate(&mut h);
+    let stopped = act(&mut h.s, "stop_transcription");
+    assert!(stopped.contains(&Effect::VoiceCancel { ticket: first }));
+    assert_eq!(view(&stopped).phase, "paused");
+    assert!(h.s.voice_result(first, text("late")).is_empty());
+    assert!(h.s.voice_snapshot().is_some());
+    let second = transcription(&act(&mut h.s, "transcribe")).unwrap();
+    assert_ne!(second, first);
+    assert!(h.s.voice_result(first, text("even later")).is_empty());
+    let fx = h.s.voice_result(second, text("Try again."));
+    assert_eq!(view(&fx).phase, "saving");
+    assert!(act(&mut h.s, "stop_transcription").is_empty());
+    let saved = answer(&mut h.s, saving(&fx).unwrap(), VoiceOutcome::Saved);
+    assert!(insert_request(&saved).is_some());
+    assert!(
+        h.s.voice_action(view(&stopped).draft, "stop_transcription", None)
+            .is_empty()
+    );
+    assert!(h.s.voice_transcripts().contains("Try again."));
+    assert!(!h.s.voice_transcripts().contains("late"));
+}
+
+#[test]
 fn dictation_separates_words_at_both_ends_of_a_selection() {
     for (before, words, after, inserted) in [
         ("今", "天", "见", "天"),

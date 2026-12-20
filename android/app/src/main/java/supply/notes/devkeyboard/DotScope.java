@@ -65,7 +65,7 @@ final class DotScope {
         return switch (phase) {
             case "recording" -> micOpen ? RECORDING : STARTING;
             case "paused" -> outcome == null ? IDLE : FAILED;
-            case "transcribing", "cleaning" -> PROCESSING;
+            case "transcribing", "saving", "cleaning" -> PROCESSING;
             default -> IDLE;
         };
     }

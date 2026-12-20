@@ -26,7 +26,7 @@ final class DictationRow extends LinearLayout {
     private final KeyboardService host;
     private final Strips.IconButton left, middle, recent;
     private final DotScopeView scope;
-    private final TextView label, skip, primary;
+    private final TextView label, skip, stop, primary;
     private int readySeconds;
     private Theme theme;
     private JSONObject view;
@@ -53,6 +53,8 @@ final class DictationRow extends LinearLayout {
         label.setOnClickListener(v -> { if (!phase.equals("recording")) host.toolbar("voice"); });
         skip = Ui.action(c, "Skip", 14, theme.accent, "Skip cleanup and use the original transcript",
                 v -> run("skip_cleanup"));
+        stop = Ui.action(c, "Stop", 14, theme.accent, "Stop transcription and keep the recording",
+                v -> run("stop_transcription"));
         middle = new Strips.IconButton(c, "pause", null, v -> run(middleAction));
         recent = new Strips.IconButton(c, "list", "Recent dictations", v -> host.toolbar("recent-dictations"));
         primary = Ui.label(c, "", 14, theme.onAccent);
@@ -68,6 +70,7 @@ final class DictationRow extends LinearLayout {
         addView(scope, new LayoutParams(0, dp(36), 1));
         addView(label, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         addView(skip, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)));
+        addView(stop, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)));
         addView(middle, dp(44), dp(44));
         addView(recent, dp(44), dp(44));
         LayoutParams button = new LayoutParams(dp(64), dp(44));
@@ -87,6 +90,7 @@ final class DictationRow extends LinearLayout {
         primary.setBackground(new android.graphics.drawable.InsetDrawable(
                 Ui.rounded(t.accent, 0, dp(18), 0), 0, dp(4), 0, dp(4)));
         skip.setTextColor(t.accent);
+        stop.setTextColor(t.accent);
         shown = "";
         if (view != null) render(view);
     }
@@ -132,6 +136,7 @@ final class DictationRow extends LinearLayout {
             case "recording" -> progress();
             case "paused" -> failed ? (problem != null ? problem : "Dictation stopped.") : "Paused";
             case "cleaning" -> "Cleaning up…";
+            case "saving" -> "Saving…";
             case "review" -> review != null && !review.isNull("blocked") ? "Dictation ready. Tap to review"
                     : "Dictation ready";
             default -> "Transcribing…";
@@ -140,19 +145,20 @@ final class DictationRow extends LinearLayout {
         // The phase and its problem are announced; the ticking time is not.
         label.setAccessibilityLiveRegion(recording ? ACCESSIBILITY_LIVE_REGION_NONE : ACCESSIBILITY_LIVE_REGION_POLITE);
         skip.setVisibility(cleaning ? VISIBLE : GONE);
+        stop.setVisibility(phase.equals("transcribing") ? VISIBLE : GONE);
         boolean capturing = recording || paused;
-        left.setVisibility(capturing || ready ? VISIBLE : INVISIBLE);
+        left.setVisibility(capturing || ready ? VISIBLE : GONE);
         leftAction = ready ? "open" : "discard";
         left.setIcon(ready ? "document" : "close");
         left.setContentDescription(ready ? "Review transcript" : "Cancel and discard recording");
         boolean again = "nothing_recorded".equals(outcome) || "no_speech".equals(outcome);
-        boolean retry = "failed".equals(outcome) || "full".equals(outcome);
+        boolean retry = "failed".equals(outcome) || "full".equals(outcome) || "no_speech".equals(outcome);
         middle.setVisibility(recording || paused && !"full".equals(outcome) ? VISIBLE : GONE);
         middleAction = recording ? "pause" : "resume";
         middle.setIcon(recording ? "pause" : "mic");
         middle.setContentDescription(recording ? "Pause recording" : again ? "Speak again" : "Resume recording");
         boolean insertable = ready && review != null && review.isNull("blocked") && !review.optBoolean("inserting");
-        primary.setVisibility(recording || paused && !"nothing_recorded".equals(outcome) || ready ? VISIBLE : INVISIBLE);
+        primary.setVisibility(recording || paused && !"nothing_recorded".equals(outcome) || ready ? VISIBLE : GONE);
         primaryAction = recording ? "stop" : ready ? "insert" : "transcribe";
         primary.setText(recording ? "Done" : ready ? "Insert" : retry ? "Retry" : "Finish");
         primary.setContentDescription(recording ? "Done, stop and transcribe" : ready ? "Insert transcript"

@@ -506,7 +506,7 @@ final class DictationPanel extends FrameLayout {
     private final class Capture extends LinearLayout {
         final long draft;
         private final long owner;
-        private final TextView title, elapsed, status, skip, back;
+        private final TextView title, elapsed, status, skip, stop, back;
         private final DotScopeView scope;
         private final Control cancel = new Control(), left = new Control(), right = new Control();
         private String phase = "";
@@ -562,6 +562,9 @@ final class DictationPanel extends FrameLayout {
                     v -> run("skip_cleanup"));
             skip.setPadding(dp(16), 0, dp(16), 0);
             row.addView(skip, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
+            stop = Ui.action(ctx, "Stop transcription", 16, theme.accent,
+                    "Stop transcription and keep the recording", v -> run("stop_transcription"));
+            row.addView(stop, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
             row.setMinimumHeight(dp(CONTROL_ROW_DP)); // phases never move the scope
             addView(row, new LayoutParams(MATCH, WRAP));
         }
@@ -598,10 +601,12 @@ final class DictationPanel extends FrameLayout {
 
                     : paused ? "Back to keyboard, keep the paused recording" : "Back to keyboard, keep dictation");
             skip.setVisibility(next.equals("cleaning") ? VISIBLE : GONE);
+            stop.setVisibility(next.equals("transcribing") ? VISIBLE : GONE);
             title.setText(switch (next) {
                 case "recording" -> lastSecond >= 0 ? "Listening" : "Starting microphone…";
                 case "paused" -> "Paused";
                 case "cleaning" -> "Cleaning up…";
+                case "saving" -> "Saving…";
                 default -> "Transcribing…";
             });
             String line = paused ? problem : recording ? progress() : null;
@@ -609,7 +614,7 @@ final class DictationPanel extends FrameLayout {
             status.setTextColor("failed".equals(outcome) ? theme.danger : theme.stripText);
             status.setVisibility(line == null ? GONE : VISIBLE);
             boolean again = "nothing_recorded".equals(outcome) || "no_speech".equals(outcome);
-            boolean retry = "failed".equals(outcome) || "full".equals(outcome);
+            boolean retry = "failed".equals(outcome) || "full".equals(outcome) || "no_speech".equals(outcome);
             if (recording) {
                 left.set("pause", "Pause", "Pause recording", false, "pause");
                 right.set("check", "Done", "Done, stop and transcribe", true, "stop");
