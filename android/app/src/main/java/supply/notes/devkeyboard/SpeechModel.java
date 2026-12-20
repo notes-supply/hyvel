@@ -44,7 +44,7 @@ record SpeechModel(String id, String label, int size, String digest, String path
 
     static SpeechModel find(String id) {
         for (SpeechModel m : LOCAL) if (m.id.equals(id)) return m;
-        if (id.startsWith("local-")) return local(NativeCore.ask("local_whisper", "id", id));
+        if (id != null && id.startsWith("local-")) return local(NativeCore.ask("local_whisper", "id", id));
         return null;
     }
 
@@ -53,7 +53,7 @@ record SpeechModel(String id, String label, int size, String digest, String path
         if (data == null) return null;
         String digest = data.optString("digest");
         String variant = data.optString("variant");
-        String label = "Whisper " + variant + " · " + digest.substring(0, 8);
+        String label = "Whisper " + variant;
         return new SpeechModel(data.optString("id"), label, data.optInt("size"), digest, null,
                 new WhisperFile(data.optBoolean("english_only"), variant.equals("Small")));
     }
@@ -69,8 +69,15 @@ record SpeechModel(String id, String label, int size, String digest, String path
         return models;
     }
 
+    private static final class UnsupportedModel extends IOException {
+        UnsupportedModel(SpeechModel model) { super(model.label + " needs an ARM64 phone."); }
+    }
+
     static SpeechModel inspect(android.content.Context app, Download job, File file, String digest) throws IOException {
-        for (SpeechModel m : LOCAL) if (m.digest.equals(digest)) return m;
+        for (SpeechModel m : LOCAL) if (m.digest.equals(digest)) {
+            if (!m.available()) throw new UnsupportedModel(m);
+            return m;
+        }
         SpeechModel model = local(NativeCore.ask("inspect_whisper", "file", file.getPath(), "digest", digest));
         if (model == null || !IsolatedSpeech.check(app, job, file)) throw new IOException();
         return model;
@@ -203,10 +210,12 @@ record SpeechModel(String id, String label, int size, String digest, String path
                     if (c.getResponseCode() != 200 || !"https".equals(c.getURL().getProtocol())) throw new IOException();
                     try (InputStream in = c.getInputStream()) { install(in, dir); }
                 } finally { c.disconnect(); }
+            } catch (UnsupportedModel e) {
+                failure = e.getMessage();
             } catch (IOException | RuntimeException e) {
                 if (source == null) failure = "Couldn’t download. Check your connection and free space.";
                 else if (model != null) failure = "Couldn’t import. Choose the exact " + model.label + " file and check free space.";
-                else failure = checking ? "Couldn’t open those weights. Choose a complete Whisper GGML file."
+                else failure = checking ? "Can’t read this model. Choose a complete Whisper GGML file."
                         : "Couldn’t copy the file. Check free space and the 512 MiB limit.";
             } finally {
                 synchronized (this) {

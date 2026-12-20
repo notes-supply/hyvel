@@ -12,6 +12,7 @@ import android.widget.TextView;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 final class ModelPicker {
@@ -41,13 +42,19 @@ final class ModelPicker {
         LinearLayout here = group(page, "On this phone");
         List<SpeechModel> available = new ArrayList<>();
         for (SpeechModel m : SpeechModel.LOCAL) {
-            if (m.ready(dir)) installed(here, m, engine);
+            if (m.ready(dir)) installed(here, m, engine, m.label());
             else if (m.available() || m.id().equals(engine)) available.add(m);
         }
-        for (SpeechModel m : SpeechModel.imported(dir)) installed(here, m, engine);
+        var imports = SpeechModel.imported(dir);
+        var counts = new HashMap<String, Integer>();
+        for (SpeechModel m : imports) counts.merge(summary(m), 1, Integer::sum);
+        for (SpeechModel m : imports) {
+            String title = counts.get(summary(m)) == 1 ? m.label() : m.label() + " · " + fileId(m);
+            installed(here, m, engine, title);
+        }
         if (busy && job.model == null) progress(here, job);
         else {
-            String hint = "Whisper GGML · Tiny, Base or Small up to 512 MiB";
+            String hint = "Whisper Tiny, Base or Small\nGGML .bin · up to 512 MiB";
             if (job != null && job.model == null && job.error != null) hint = job.error;
             here.addView(Ui.navRow(activity, theme, "plus", "Import a model", hint, null, v -> pick(IMPORT)));
         }
@@ -67,12 +74,18 @@ final class ModelPicker {
                 v -> { if (!cloud) activity.chooseEngine("cloud"); else activity.status("Cloud provider is selected"); }));
     }
 
-    private void installed(LinearLayout card, SpeechModel m, String engine) {
+    private static String summary(SpeechModel m) {
+        return m.label() + " " + m.description() + " " + m.megabytes();
+    }
+
+    private static String fileId(SpeechModel m) { return m.digest().substring(0, 8); }
+
+    private void installed(LinearLayout card, SpeechModel m, String engine, String title) {
         boolean selected = m.id().equals(engine);
         String note = m.available() ? (selected ? "Selected · " : "") + m.description() + " · " + m.megabytes()
                 : "Requires ARM64";
-        card.addView(Ui.navRow(activity, theme, selected ? "check" : "mic", m.label(), note, null,
-                v -> options(m)));
+        String icon = selected ? "check" : m.custom() == null ? "mic" : "document";
+        card.addView(Ui.navRow(activity, theme, icon, title, note, null, v -> options(m)));
     }
 
     private void options(SpeechModel m) {
@@ -80,7 +93,7 @@ final class ModelPicker {
         boolean enabled = settings.bool("voice.enabled");
         boolean active = enabled && m.id().equals(settings.get("voice.engine"));
         String info = m.description() + " · " + m.megabytes();
-        if (m.custom() != null) info += "\nImported file · runs on this phone";
+        if (m.custom() != null) info += "\nImported file · ID " + fileId(m);
         AlertDialog.Builder menu = new AlertDialog.Builder(activity).setTitle(m.label())
                 .setNegativeButton("Close", null);
         if (active) info += "\n\nSwitch models before removing this one.";
