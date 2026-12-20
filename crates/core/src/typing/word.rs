@@ -842,6 +842,11 @@ impl TypingWord {
             } else {
                 word
             };
+            let s = if this.token.contains('’') && s.contains('\'') && !this.user.owns(&s) {
+                s.replace('\'', "’")
+            } else {
+                s
+            };
             if pool.len() < size
                 && !same_word(&s, &this.token)
                 && !pool.iter().any(|p| same_word(p, &s))
@@ -860,7 +865,7 @@ impl TypingWord {
         if near_words
             && fix.is_none()
             && self.english(&lower, previous.as_deref()).is_some()
-            && let Some(s) = english::suggest_only(&lower)
+            && let Some(s) = english::alternate_spelling(&lower)
         {
             add(self, &mut pool, match_case(&self.token, s));
         }

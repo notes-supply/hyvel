@@ -587,7 +587,7 @@ impl Matches {
         let mut terms = self.terms.into_iter().filter(|hit| {
             !ordinary || hit.kind != Match::Prefix || p.typed.len() * 2 > hit.term.len()
         });
-        let fixed = p.autocorrect.unwrap_or(0) + 1;
+        let fixed = p.primary_correction().unwrap_or(0) + 1;
         let mut at = if defer { p.candidates.len() } else { fixed };
         let mut need_ending = at < 3 && context;
         let mut last = None;
