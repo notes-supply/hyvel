@@ -77,17 +77,15 @@ pub struct Prediction {
 }
 
 impl Prediction {
-    pub(crate) fn primary_correction(&self) -> Option<usize> {
-        self.autocorrect.or_else(|| {
-            let first = self.candidates.get(1)?;
-            (first.kind == Kind::Correction
-                && first.text.contains(['\'', '’'])
-                && first
-                    .text
-                    .replace(['\'', '’'], "")
-                    .eq_ignore_ascii_case(&self.typed))
-            .then_some(1)
-        })
+    pub(crate) fn apostrophe_choice(&self) -> Option<usize> {
+        let first = self.candidates.get(1)?;
+        (first.kind == Kind::Correction
+            && first.text.contains(['\'', '’'])
+            && first
+                .text
+                .replace(['\'', '’'], "")
+                .eq_ignore_ascii_case(&self.typed))
+        .then_some(1)
     }
 
     pub(crate) fn is_shortcut(&self) -> bool {

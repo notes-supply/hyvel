@@ -461,6 +461,17 @@ fn apostrophe_spellings_outrank_completions_after_backspace() {
 }
 
 #[test]
+fn ordinary_completions_keep_their_slot_when_a_different_fix_appears() {
+    let mut f = Field::en();
+    f.type_keys("f");
+    assert_eq!(f.e.strip()[1], "for");
+    f.type_keys("o");
+    assert_eq!(&f.e.strip()[..3], ["fo", "for", "of"]);
+    f.type_keys(" ");
+    assert_eq!(f.text(), "of ");
+}
+
+#[test]
 fn were_honours_personal_rules_capitals_and_explicit_apostrophes() {
     for op in [
         VocabOp::NeverCorrect {
