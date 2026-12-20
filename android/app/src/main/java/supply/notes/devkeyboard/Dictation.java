@@ -358,7 +358,8 @@ final class Dictation {
 
     void feedback() {
         long seconds = since == 0 ? -1 : (SystemClock.elapsedRealtime() - since) / 1000;
-        svc.dictationFeedback(seconds, since == 0 ? -120 : shownDb);
+        svc.dictationFeedback(seconds, since == 0 ? -120 : shownDb,
+                prepared == null ? 0 : prepared.processedSeconds());
     }
 
     /** The whole journal, once capture has stopped and saved its end; empty is never sent. */

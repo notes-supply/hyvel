@@ -23,6 +23,7 @@ final class SpeechWork implements AutoCloseable {
     private final ArrayList<Section> sections = new ArrayList<>();
     private boolean scanning;
     private int written, scanned;
+    private volatile int processed;
     private volatile boolean closed, failed;
 
     SpeechWork(String engine, Executor worker, Decoder decoder, int capacity, Breaks breaks) {
@@ -75,8 +76,20 @@ final class SpeechWork implements AutoCloseable {
         try {
             String text = decoder.decode("en", segment);
             if (text.isEmpty()) failed = true;
-            else if (!closed) sections.add(new Section(cut, text));
+            else if (!closed) {
+                sections.add(new Section(cut, text));
+                processed = cut / VoiceSignal.RATE;
+            }
         } finally { Arrays.fill(segment, (short) 0); }
+    }
+
+    int processedSeconds() { return closed || failed ? 0 : processed; }
+
+    private boolean matchesRecording(short[] journal) {
+        int end = through();
+        if (failed || end > journal.length) return false;
+        for (int i = 0; i < end; i++) if (journal[i] != capture[i]) return false;
+        return true;
     }
 
     String finish(String expected, String language, short[] journal) {
@@ -84,9 +97,7 @@ final class SpeechWork implements AutoCloseable {
         if (!expected.equals(engine)) throw new IllegalArgumentException("Dictation model changed");
         decoder.load();
         if (closed) return "";
-        if (failed || through() > journal.length
-                || !sections.isEmpty() && !Arrays.equals(capture, 0, through(), journal, 0, through()))
-            sections.clear();
+        if (!matchesRecording(journal)) sections.clear();
         if (!sections.isEmpty() && journal.length - through() < VoiceSignal.RATE)
             sections.remove(sections.size() - 1);
         if (sections.isEmpty()) return decoder.decode(language, journal);

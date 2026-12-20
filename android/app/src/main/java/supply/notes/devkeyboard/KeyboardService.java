@@ -1231,9 +1231,9 @@ public final class KeyboardService extends InputMethodService
      * dictation row, the surface). State, problem and transcript are the
      * core's `dictation` projection ({@link #lastDictation}).
      */
-    void dictationFeedback(long seconds, float db) {
-        if (strips != null) strips.dictationFeedback(seconds, db);
-        if (panels != null) panels.voiceFeedback(seconds, db);
+    void dictationFeedback(long seconds, float db, int processed) {
+        if (strips != null) strips.dictationFeedback(seconds, db, processed);
+        if (panels != null) panels.voiceFeedback(seconds, db, processed);
     }
 
 

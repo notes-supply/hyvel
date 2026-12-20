@@ -84,7 +84,7 @@ final class DictationPanel extends FrameLayout {
         refresh();
     }
 
-    void feedback(long seconds, float db) { if (capture != null) capture.feedback(seconds, db); }
+    void feedback(long seconds, float db, int processed) { if (capture != null) capture.feedback(seconds, db, processed); }
 
     /** Height of the key surface plus the strips it replaces (editing grows to fit). */
     void surfaceHeight(int height) {
@@ -511,6 +511,7 @@ final class DictationPanel extends FrameLayout {
         private final Control cancel = new Control(), left = new Control(), right = new Control();
         private String phase = "";
         private long lastSecond = Long.MIN_VALUE;
+        private int readySeconds;
 
         Capture(long draft, long owner) {
             super(ctx);
@@ -584,7 +585,10 @@ final class DictationPanel extends FrameLayout {
             boolean recording = next.equals("recording"), paused = next.equals("paused");
             // View-owned: only while this window is visible; an interruption keeps the work.
             setKeepScreenOn(!paused);
-            if (entered) lastSecond = Long.MIN_VALUE;
+            if (entered) {
+                lastSecond = Long.MIN_VALUE;
+                readySeconds = 0;
+            }
             scope.stage(DotScope.stageOf(next, outcome, lastSecond >= 0));
             elapsed.setVisibility(recording ? VISIBLE : GONE);
             if (!recording) elapsed.setText("");
@@ -600,7 +604,7 @@ final class DictationPanel extends FrameLayout {
                 case "cleaning" -> "Cleaning up…";
                 default -> "Transcribing…";
             });
-            String line = paused ? problem : null;
+            String line = paused ? problem : recording ? progress() : null;
             status.setText(line == null ? "" : line);
             status.setTextColor("failed".equals(outcome) ? theme.danger : theme.stripText);
             status.setVisibility(line == null ? GONE : VISIBLE);
@@ -608,7 +612,7 @@ final class DictationPanel extends FrameLayout {
             boolean retry = "failed".equals(outcome) || "full".equals(outcome);
             if (recording) {
                 left.set("pause", "Pause", "Pause recording", false, "pause");
-                right.set("stop", "Stop", "Stop and transcribe", true, "stop");
+                right.set("check", "Done", "Done, stop and transcribe", true, "stop");
             } else if (paused) {
                 left.set("mic", again ? "Speak again" : "Resume", again ? "Speak again" : "Resume recording", !retry, "resume");
                 right.set("check", retry ? "Retry" : "Finish",
@@ -619,8 +623,17 @@ final class DictationPanel extends FrameLayout {
             right.setVisibility(recording || paused && !"nothing_recorded".equals(outcome) ? VISIBLE : INVISIBLE);
         }
 
-        void feedback(long seconds, float db) {
+        private String progress() {
+            return readySeconds == 0 ? null : "Transcribed through " + DictationRow.elapsed(readySeconds);
+        }
+
+        void feedback(long seconds, float db, int processed) {
             if (!phase.equals("recording")) return;
+            if (processed != readySeconds) {
+                readySeconds = processed;
+                status.setText(progress());
+                status.setVisibility(readySeconds == 0 ? GONE : VISIBLE);
+            }
             if (seconds != lastSecond) {
                 title.setText(seconds >= 0 ? "Listening" : "Starting microphone…");
                 elapsed.setText(seconds < 0 ? "" : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60));

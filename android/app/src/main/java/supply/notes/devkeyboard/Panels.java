@@ -137,7 +137,7 @@ final class Panels {
         if (dictation != null) dictation.showUnreadable();
     }
 
-    void voiceFeedback(long seconds, float db) { if (dictation != null) dictation.feedback(seconds, db); }
+    void voiceFeedback(long seconds, float db, int processed) { if (dictation != null) dictation.feedback(seconds, db, processed); }
 
 
     /** Back inside the current panel; false when the panel itself should close. */

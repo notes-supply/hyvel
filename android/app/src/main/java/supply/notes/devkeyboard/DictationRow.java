@@ -16,7 +16,7 @@ import java.util.Locale;
  * The dictation draft in the suggestion row's place (hex's recording bar):
  * the dot scope with the elapsed time, and the controls the phase allows.
  * The toolbar and the keys stay as they are, so typing goes on while it
- * records. Recording: ✕ discards, pause, ■ stops and transcribes. Paused or
+ * records. Paused or
  * failed: the problem line (tap for the full surface), Resume or Speak
  * again, Finish or Retry. Processing: what it does (Skip cleanup while
  * cleaning). Ready for review: Insert, and the transcript on the surface.
@@ -24,9 +24,10 @@ import java.util.Locale;
  */
 final class DictationRow extends LinearLayout {
     private final KeyboardService host;
-    private final Strips.IconButton left, middle, recent, primary;
+    private final Strips.IconButton left, middle, recent;
     private final DotScopeView scope;
-    private final TextView label, skip;
+    private final TextView label, skip, primary;
+    private int readySeconds;
     private Theme theme;
     private JSONObject view;
     private String phase = "", shown = "";
@@ -54,14 +55,24 @@ final class DictationRow extends LinearLayout {
                 v -> run("skip_cleanup"));
         middle = new Strips.IconButton(c, "pause", null, v -> run(middleAction));
         recent = new Strips.IconButton(c, "list", "Recent dictations", v -> host.toolbar("recent-dictations"));
-        primary = new Strips.IconButton(c, "stop", null, v -> run(primaryAction));
+        primary = Ui.label(c, "", 14, theme.onAccent);
+        primary.setTypeface(Theme.inter(c, 600));
+        primary.setGravity(Gravity.CENTER);
+        primary.setMaxLines(1);
+        primary.setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_DIP);
+        primary.setPadding(dp(6), 0, dp(6), 0);
+        primary.setOnClickListener(v -> run(primaryAction));
+        primary.setFocusable(true);
+        Ui.ripple(c, primary);
         addView(left, dp(44), dp(44));
         addView(scope, new LayoutParams(0, dp(36), 1));
         addView(label, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         addView(skip, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)));
         addView(middle, dp(44), dp(44));
         addView(recent, dp(44), dp(44));
-        addView(primary, dp(48), dp(44));
+        LayoutParams button = new LayoutParams(dp(64), dp(44));
+        button.setMarginEnd(dp(4));
+        addView(primary, button);
         applyTheme(theme);
     }
 
@@ -72,8 +83,9 @@ final class DictationRow extends LinearLayout {
         left.setTint(t.stripText);
         middle.setTint(t.stripText);
         recent.setTint(t.stripSecondary);
-        primary.setTint(t.onAccent);
-        primary.setFill(t.accent);
+        primary.setTextColor(t.onAccent);
+        primary.setBackground(new android.graphics.drawable.InsetDrawable(
+                Ui.rounded(t.accent, 0, dp(18), 0), 0, dp(4), 0, dp(4)));
         skip.setTextColor(t.accent);
         shown = "";
         if (view != null) render(view);
@@ -87,11 +99,15 @@ final class DictationRow extends LinearLayout {
         if (id != draft) {
             draft = id;
             lastSecond = Long.MIN_VALUE;
+            shown = "";
             scope.restart();
         }
         boolean entered = !nextPhase.equals(phase);
         phase = nextPhase;
-        if (entered) lastSecond = Long.MIN_VALUE;
+        if (entered || lastSecond == Long.MIN_VALUE) {
+            lastSecond = Long.MIN_VALUE;
+            readySeconds = 0;
+        }
         JSONObject review = next.optJSONObject("review");
         String problem = next.isNull("problem") ? null : next.optString("problem");
         String state = phase + "/" + outcome + "/" + problem + "/" + (review == null ? "" : review.toString());
@@ -113,7 +129,7 @@ final class DictationRow extends LinearLayout {
         label.setTextColor(failed ? theme.danger : recording ? theme.stripText : theme.stripSecondary);
         label.setClickable(!recording);
         label.setText(switch (phase) {
-            case "recording" -> elapsed(lastSecond);
+            case "recording" -> progress();
             case "paused" -> failed ? (problem != null ? problem : "Dictation stopped.") : "Paused";
             case "cleaning" -> "Cleaning up…";
             case "review" -> review != null && !review.isNull("blocked") ? "Dictation ready. Tap to review"
@@ -138,25 +154,32 @@ final class DictationRow extends LinearLayout {
         boolean insertable = ready && review != null && review.isNull("blocked") && !review.optBoolean("inserting");
         primary.setVisibility(recording || paused && !"nothing_recorded".equals(outcome) || ready ? VISIBLE : INVISIBLE);
         primaryAction = recording ? "stop" : ready ? "insert" : "transcribe";
-        primary.setIcon(recording ? "stop" : "check");
-        primary.setContentDescription(recording ? "Stop and transcribe" : ready ? "Insert transcript"
+        primary.setText(recording ? "Done" : ready ? "Insert" : retry ? "Retry" : "Finish");
+        primary.setContentDescription(recording ? "Done, stop and transcribe" : ready ? "Insert transcript"
                 : retry ? "Retry transcription" : "Finish and transcribe the recording");
         Ui.enable(primary, !ready || insertable);
     }
 
     /** Elapsed seconds (-1: the microphone is not open yet) and loudness, while recording. */
-    void feedback(long seconds, float db) {
+    void feedback(long seconds, float db, int processed) {
         if (!phase.equals("recording")) return;
-        if (seconds != lastSecond) {
+        if (seconds != lastSecond || processed != readySeconds) {
             boolean opened = lastSecond < 0 && seconds >= 0;
             lastSecond = seconds;
-            label.setText(elapsed(seconds));
+            readySeconds = processed;
+            label.setText(progress());
+            label.setContentDescription(readySeconds == 0 ? null :
+                    elapsed(seconds) + " recorded. Transcribed through " + elapsed(readySeconds));
             if (opened || seconds < 0) scope.stage(DotScope.stageOf(phase, null, seconds >= 0));
         }
         if (seconds >= 0) scope.loudness(db);
     }
 
-    private static String elapsed(long seconds) {
+    private String progress() {
+        return readySeconds > 0 ? elapsed(lastSecond) + "\n" + elapsed(readySeconds) + " ready" : elapsed(lastSecond);
+    }
+
+    static String elapsed(long seconds) {
         return seconds < 0 ? "" : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
