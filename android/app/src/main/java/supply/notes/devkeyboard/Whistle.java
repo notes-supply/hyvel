@@ -59,7 +59,7 @@ public final class Whistle extends Service {
     }
 
     /** Runs on the existing voice worker. Cancellation only wakes it, even during native decode. */
-    static String transcribe(Context app, VoiceClient.Call call, File model, String language, short[] pcm) {
+    static String transcribe(Context app, VoiceClient.Call call, File model, String language, short[] pcm, String[] hints) {
         if (call.cancelled()) return "";
         if (!supported()) throw new IllegalArgumentException("Whistle requires ARM64");
         Request request = new Request();
@@ -73,7 +73,7 @@ public final class Whistle extends Service {
                 IBinder service = request.connected.get(10, TimeUnit.SECONDS);
                 if (call.cancelled()) return "";
                 if (service == null) throw new IOException();
-                send(service, request, model, language, pcm);
+                send(service, request, model, language, pcm, hints);
                 String text = request.result.get(60, TimeUnit.SECONDS);
                 if (call.cancelled()) return "";
                 if (text == null) throw new IOException();
@@ -88,7 +88,7 @@ public final class Whistle extends Service {
         throw new IllegalArgumentException("Offline transcription failed");
     }
 
-    private static void send(IBinder service, Request request, File model, String language, short[] pcm)
+    private static void send(IBinder service, Request request, File model, String language, short[] pcm, String[] hints)
             throws IOException, ErrnoException, RemoteException {
         try (ParcelFileDescriptor file = ParcelFileDescriptor.open(model, ParcelFileDescriptor.MODE_READ_ONLY);
              SharedMemory audio = SharedMemory.create(null, pcm.length * Short.BYTES)) {
@@ -102,6 +102,7 @@ public final class Whistle extends Service {
                 data.writeTypedObject(file, 0);
                 data.writeTypedObject(audio, 0);
                 data.writeString("auto".equals(language) ? null : language);
+                data.writeByteArray(hints.length == 0 ? null : String.join("\n", hints).getBytes(StandardCharsets.UTF_8));
                 if (request.result.isDone()) return;
                 if (!service.transact(IBinder.FIRST_CALL_TRANSACTION, data, null, IBinder.FLAG_ONEWAY))
                     throw new IOException();
@@ -124,7 +125,7 @@ public final class Whistle extends Service {
                     FileChannel channel = file.getChannel();
                     ByteBuffer model = channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size());
                     ByteBuffer pcm = audio.mapReadOnly();
-                    try { result.putString("text", transcript(decode(model, pcm, data.readString()))); }
+                    try { result.putString("text", transcript(decode(model, pcm, data.readString(), data.createByteArray()))); }
                     finally { SharedMemory.unmap(pcm); }
                 } catch (Exception | LinkageError e) {
                     // An empty result bundle reports failure without returning diagnostic text.
@@ -147,5 +148,5 @@ public final class Whistle extends Service {
         if (Process.isIsolated()) Process.killProcess(Process.myPid());
     }
 
-    private static native byte[] decode(ByteBuffer model, ByteBuffer pcm, String language);
+    private static native byte[] decode(ByteBuffer model, ByteBuffer pcm, String language, byte[] hints);
 }

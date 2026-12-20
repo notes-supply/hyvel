@@ -12,6 +12,7 @@ pub mod emoji;
 pub mod layout;
 pub mod layouts;
 pub mod links;
+pub mod offline;
 pub mod packs;
 pub mod predict;
 pub mod session;

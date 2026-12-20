@@ -1214,6 +1214,8 @@ public final class SettingsActivity extends Activity {
             choice(c, "voice.languages", "Spoken language", SpeechLanguages.options(engine));
         }
 
+        c.addView(Ui.navRow(this, theme, null, "Offline vocabulary",
+                "Help models spell names and phrases on this device", null, v -> new HintEditor(this)));
         messageStyle();
         content.addView(Ui.section(this, theme, "Transcription"));
         LinearLayout models = card(content);

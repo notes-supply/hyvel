@@ -50,6 +50,7 @@ final class VoiceClient {
      */
     static final class Call {
         final long ticket;
+        final SpeechWork prepared;
         private HttpURLConnection conn;
         private boolean cancelled;
         private Runnable abort;
@@ -59,13 +60,23 @@ final class VoiceClient {
             return !cancelled;
         }
 
-        Call(long ticket) { this.ticket = ticket; }
+        Call(long ticket) { this(ticket, null); }
+
+        Call(long ticket, SpeechWork prepared) {
+            this.ticket = ticket;
+            this.prepared = prepared;
+        }
+
+        void release() {
+            if (prepared != null) prepared.close();
+        }
 
         synchronized void cancel() {
             cancelled = true;
             if (conn != null) conn.disconnect();
             if (abort != null) abort.run();
             abort = null;
+            release();
         }
 
         synchronized boolean cancelled() { return cancelled; }
@@ -99,7 +110,11 @@ final class VoiceClient {
 
     /** The call of `ticket`, from now on cancellable (main thread). */
     Call open(long ticket) {
-        Call call = new Call(ticket);
+        return open(ticket, null);
+    }
+
+    Call open(long ticket, SpeechWork prepared) {
+        Call call = new Call(ticket, prepared);
         calls.put(ticket, call);
         return call;
     }
@@ -113,12 +128,18 @@ final class VoiceClient {
         for (Long ticket : calls.keySet()) cancel(ticket);
     }
 
+    boolean retire(Call call) {
+        call.release();
+        return calls.remove(call.ticket, call);
+    }
+
     /** Transcribe `pcm` (cleared once encoded) or, with `original`, clean it up. */
     void send(Call call, String settings, short[] pcm, String original, String context) {
         try {
             worker.execute(() -> run(call, settings, pcm, original, context));
         } catch (RejectedExecutionException e) {
             if (pcm != null) Arrays.fill(pcm, (short) 0);
+            retire(call);
             finish(call, false, "Dictation worker unavailable", 0, original != null);
         }
     }
@@ -169,7 +190,7 @@ final class VoiceClient {
             if (pcm != null) Arrays.fill(pcm, (short) 0);
             if (body != null) Arrays.fill(body, (byte) 0);
             if (r != null) Arrays.fill(r.body(), (byte) 0);
-            calls.remove(call.ticket, call);
+            retire(call);
         }
     }
 

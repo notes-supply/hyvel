@@ -35,7 +35,7 @@ final class Dictation {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final VoiceRecorder recorder;
     private final VoiceRecoveryFiles files;
-    private final ExecutorService transcription = Executors.newSingleThreadExecutor(r -> new Thread(r, "hyvel-transcription"));
+    private static final ExecutorService TRANSCRIPTION = Executors.newSingleThreadExecutor(r -> new Thread(r, "hyvel-transcription"));
     private final VoiceClient client;
     private final SecretStore secrets;
     /** The saved draft's id (null: none). Reserved before its files exist. */
@@ -50,6 +50,7 @@ final class Dictation {
     /** The recording the core asked for (0: none) and its capture once the microphone may open. */
     private long recording;
     private VoiceRecorder.Take take;
+    private SpeechWork prepared;
     /** When the recording's audio began (0: the microphone is not open yet). */
     private long since;
     private float shownDb = -120;
@@ -61,7 +62,7 @@ final class Dictation {
         recorder = new VoiceRecorder(svc);
         files = VoiceRecoveryFiles.of(svc);
         secrets = new SecretStore(svc);
-        client = new VoiceClient(new Natives(), transcription);
+        client = new VoiceClient(new Natives(), TRANSCRIPTION);
         reload();
     }
 
@@ -105,19 +106,15 @@ final class Dictation {
     }
 
     void destroy() {
-        if (take != null) take.stop(); // the journal keeps what was captured
+        stopCapture(recording, false);
         client.cancelAll();
-        transcription.shutdownNow();
     }
 
     /** The session was replaced: nothing it started continues; its saved draft returns. */
     void reset() {
-        if (take != null) take.stop();
-        take = null;
-        recording = 0;
+        destroy();
         draftId = null;
         saved = "";
-        client.cancelAll();
         recentLoaded = false;
         reload();
     }
@@ -230,17 +227,13 @@ final class Dictation {
     void effect(String op, JSONObject e, boolean applied) throws JSONException {
         long ticket = e.getLong("ticket");
         switch (op) {
-            case "voice_record" -> record(ticket, e.getInt("max_seconds") * VoiceSignal.RATE, e.getBoolean("resume"));
+            case "voice_record" -> record(ticket, e.getInt("max_seconds") * VoiceSignal.RATE,
+                    e.getBoolean("resume"), e.getString("engine"));
             case "voice_pause", "voice_cancel" -> {
-                if (recording == ticket) {
-                    if (take != null && op.equals("voice_cancel")) take.cancel();
-                    else if (take != null) take.stop();
-                    recording = 0;
-                    take = null;
-                }
+                stopCapture(ticket, op.equals("voice_cancel"));
                 client.cancel(ticket);
             }
-            case "voice_transcribe" -> transcribe(ticket, e.getString("settings"));
+            case "voice_transcribe" -> transcribe(ticket, e.getString("settings"), e.getLong("recording"));
             case "voice_clean" -> clean(ticket, e.getString("settings"), e.getString("text"));
             case "voice_save" -> save(ticket);
             case "voice_insert" -> observe(ticket);
@@ -254,9 +247,27 @@ final class Dictation {
         }
     }
 
+    private SpeechWork finishCapture(long ticket, boolean discard) {
+        if (ticket == 0 || ticket != recording) return null;
+        if (take != null) {
+            if (discard) take.cancel(); else take.stop();
+        }
+        recording = 0;
+        take = null;
+        SpeechWork work = prepared;
+        prepared = null;
+        return work;
+    }
+
+    private void stopCapture(long ticket, boolean discard) {
+        SpeechWork work = finishCapture(ticket, discard);
+        if (work != null) work.close();
+    }
+
     private void result(long ticket, String outcome, String text) {
         main.post(() -> {
             if (svc.handle() == 0) return;
+            if (!outcome.equals("limit")) stopCapture(ticket, false);
             svc.session("voice_result", "ticket", ticket, "outcome", outcome, "text", text);
             if (outcome.equals("text")) svc.refreshClipboard();
         });
@@ -267,7 +278,7 @@ final class Dictation {
     }
 
     /** A new journal, or more audio for the saved one, up to `max` samples in all. */
-    private void record(long ticket, int max, boolean resume) {
+    private void record(long ticket, int max, boolean resume, String engine) {
         if (!resume) {
             Diagnostics.beginVoice(svc);
             draftId = UUID.randomUUID().toString(); // a Discard during the start retires exactly this one
@@ -294,17 +305,26 @@ final class Dictation {
                         : "Could not start recoverable dictation; existing data was not overwritten");
                 return;
             }
+            SpeechWork work = have >= max ? null : OfflineDecoder.prepare(engine,
+                    svc.getNoBackupFilesDir(), TRANSCRIPTION, have == 0 ? max : 0);
             main.post(() -> {
-                if (recording != ticket) return; // paused or cancelled before the microphone opened
+                if (recording != ticket || !id.equals(draftId)) {
+                    if (work != null) work.close();
+                    return;
+                }
                 if (have >= max) result(ticket, "full", "");
-                else take = recorder.start(ticket, max - have, capture(ticket, id, have));
+                else {
+                    prepared = work;
+                    take = recorder.start(ticket, max - have, capture(ticket, id, have, work));
+                }
             });
         });
     }
 
-    private VoiceRecorder.Listener capture(long ticket, String id, int have) {
+    private VoiceRecorder.Listener capture(long ticket, String id, int have, SpeechWork work) {
         return new VoiceRecorder.Listener() {
             @Override public void ready() {
+                if (work != null) work.ready();
                 main.post(() -> {
                     if (recording != ticket) return;
                     since = SystemClock.elapsedRealtime() - have * 1000L / VoiceSignal.RATE;
@@ -322,7 +342,10 @@ final class Dictation {
                 });
             }
 
-            @Override public void chunk(short[] chunk, int count) throws IOException { files.append(id, chunk, count); }
+            @Override public void chunk(short[] chunk, int count) throws IOException {
+                files.append(id, chunk, count);
+                if (work != null) work.append(chunk, count);
+            }
 
             @Override public void ended(String how, String failure) {
                 try { files.flush(id); }
@@ -335,24 +358,28 @@ final class Dictation {
 
     void feedback() {
         long seconds = since == 0 ? -1 : (SystemClock.elapsedRealtime() - since) / 1000;
-        svc.dictationFeedback(seconds, since == 0 ? -120 : shownDb);
+        svc.dictationFeedback(seconds, since == 0 ? -120 : shownDb,
+                prepared == null ? 0 : prepared.processedSeconds());
     }
 
     /** The whole journal, once capture has stopped and saved its end; empty is never sent. */
-    private void transcribe(long ticket, String settings) {
-        VoiceClient.Call call = client.open(ticket);
+    private void transcribe(long ticket, String settings, long captureTicket) {
+        VoiceClient.Call call = client.open(ticket, finishCapture(captureTicket, false));
         String id = draftId;
         VoiceRecoveryFiles.IO.execute(() -> {
             short[] pcm;
             try {
                 if (!VoiceRecorder.awaitIdle()) throw new IOException("Microphone is still stopping");
-                pcm = files.audio(id);
+                pcm = call.prepared == null ? null : call.prepared.recorded(files.finishRecording(id));
+                if (pcm == null) pcm = files.audio(id);
             } catch (IOException | InterruptedException e) {
-                result(ticket, "failed", "Saved recording could not be read");
+                if (client.retire(call)) result(ticket, "failed", "Saved recording could not be read");
                 return;
             }
             if (call.cancelled()) Arrays.fill(pcm, (short) 0);
-            else if (pcm.length == 0) result(ticket, "empty", "");
+            else if (pcm.length == 0) {
+                if (client.retire(call)) result(ticket, "empty", "");
+            }
             else client.send(call, settings, pcm, null, null);
         });
     }
@@ -377,7 +404,7 @@ final class Dictation {
     /** Native bodies and parsing, the Keystore's key, and the result back on the main thread. */
     private final class Natives implements VoiceClient.Env {
         @Override public String local(VoiceClient.Call call, String engine, String language, short[] audio) {
-            return SpeechModel.transcribe(svc.getApplicationContext(), call, engine, language, audio);
+            return OfflineDecoder.transcribe(svc.getApplicationContext(), call, engine, language, audio);
         }
 
         @Override public String url(String settings, boolean cleanup) {

@@ -7,7 +7,7 @@
 
 // One request per isolated process. Both buffers are read-only mappings.
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_supply_notes_devkeyboard_Whistle_decode(JNIEnv* env, jclass, jobject model, jobject audio, jstring language) {
+Java_supply_notes_devkeyboard_Whistle_decode(JNIEnv* env, jclass, jobject model, jobject audio, jstring language, jbyteArray keywords) {
     auto weights = static_cast<const unsigned char*>(env->GetDirectBufferAddress(model));
     auto pcm = static_cast<const int16_t*>(env->GetDirectBufferAddress(audio));
     auto size = env->GetDirectBufferCapacity(model);
@@ -26,7 +26,14 @@ Java_supply_notes_devkeyboard_Whistle_decode(JNIEnv* env, jclass, jobject model,
         std::unique_ptr<const char, decltype(release)> hint(
                 language ? env->GetStringUTFChars(language, nullptr) : nullptr, release);
         if (language && !hint) return nullptr;
-        int status = cactus_transcribe(samples.data(), samples.size(), hint.get(), nullptr, 0, json.data(), json.size());
+        jsize length = keywords ? env->GetArrayLength(keywords) : 0;
+        std::vector<char> terms(length + 1);
+        if (length) {
+            env->GetByteArrayRegion(keywords, 0, length, reinterpret_cast<jbyte*>(terms.data()));
+            if (env->ExceptionCheck()) return nullptr;
+        }
+        int status = cactus_transcribe(samples.data(), samples.size(), hint.get(),
+                                       length ? terms.data() : nullptr, 0, json.data(), json.size());
         auto len = strnlen(json.data(), json.size());
         if (status < 0 || len == json.size()) return nullptr;
         jbyteArray result = env->NewByteArray(len);

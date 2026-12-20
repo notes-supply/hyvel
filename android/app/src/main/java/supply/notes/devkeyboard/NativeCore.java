@@ -14,7 +14,7 @@ import org.json.JSONObject;
  * happen on the main thread; compute, model loading and bodies on workers.
  */
 final class NativeCore {
-    static final int PROTOCOL_VERSION = 38;
+    static final int PROTOCOL_VERSION = 39;
 
     static {
         System.loadLibrary("keyboardcore");
@@ -108,6 +108,7 @@ final class NativeCore {
     // Dictation bodies (workers): null with an IllegalArgumentException on
     // bad settings. `voiceParse`: the transcription's answer (`original`
     // null) or the cleanup's of `original`, {"ok","text"} or {"ok":false,"error"}.
+    static native int voiceSplit(short[] pcm, int start, int end);
     static native byte[] voiceBody(String settings, String boundary, short[] pcm);
     static native byte[] voiceCleanBody(String settings, String text, String context);
     static native String voiceParse(int status, byte[] body, String original, String context);

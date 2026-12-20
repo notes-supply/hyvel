@@ -58,6 +58,21 @@ public class VoiceRecoveryFilesTest {
         audio = new File(tmp.getRoot(), "audio.enc");
     }
     VoiceRecoveryFiles store() { return new VoiceRecoveryFiles(audio, metadata, transcripts, () -> key); }
+
+    @Test public void liveHandoffCommitsTheTailBeforeUseAndChecksTheDraft() throws Exception {
+        var files = store();
+        files.start(ID, "recording", "", NOW);
+        short[] clip = samples(VoiceSignal.RATE + 345, 2);
+        files.append(ID, clip, clip.length);
+        expectIo(() -> files.finishRecording("not this draft"));
+        assertEquals(clip.length, files.finishRecording(ID));
+        var recovered = store();
+        assertNotNull(recovered.load(NOW));
+        assertArrayEquals(clip, recovered.audio(ID));
+        files.delete(ID);
+        expectIo(() -> files.finishRecording(ID));
+    }
+
     static short[] samples(int count, int offset) {
         short[] values = new short[count];
         for (int i = 0; i < count; i++) values[i] = (short) (i * 13 + offset);
@@ -68,6 +83,22 @@ public class VoiceRecoveryFilesTest {
         catch (IOException expected) { /* data remains owned */ }
     }
     interface Throwing { void run() throws Exception; }
+
+    @Test public void speechHintsStayEncryptedAndSeparateFromTheJournal() throws Exception {
+        Metadata file = new Metadata("hints.enc");
+        SpeechHints hints = new SpeechHints(file, () -> key);
+        assertEquals(0, hints.read().length);
+        org.json.JSONArray words = new org.json.JSONArray().put("Hyvel").put("New York");
+        hints.save(words);
+        assertFalse(new String(file.read(), java.nio.charset.StandardCharsets.ISO_8859_1).contains("Hyvel"));
+        store().discardForChange(false);
+        assertArrayEquals(new String[]{"Hyvel", "New York"}, new SpeechHints(file, () -> key).read());
+        file.failWrite = true;
+        expectIo(() -> hints.save(new org.json.JSONArray().put("Other")));
+        assertEquals("Hyvel", hints.read()[0]);
+        hints.save(new org.json.JSONArray());
+        assertFalse(file.file.exists());
+    }
 
     @Test public void engineSwitchRetainsRecentsButVoiceOffDiscardsAllPendingRecovery() throws Exception {
         for (boolean keepRecent : new boolean[]{true, false}) {

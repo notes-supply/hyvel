@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 38;
+pub const PROTOCOL_VERSION: u32 = 39;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -50,7 +50,6 @@ pub struct ClipboardView {
 pub struct DictationView {
     /// Identity of the draft; destructive actions name it.
     pub draft: u64,
-    /// recording | paused | transcribing | cleaning | review
     pub phase: &'static str,
     /// Why a draft is paused, when not an ordinary pause: nothing_recorded
     /// (no audio; only speaking again) | no_speech | failed (audio kept) |
@@ -258,6 +257,7 @@ pub enum Effect {
     /// unless `resume`), stopping by itself when it holds `max_seconds`.
     VoiceRecord {
         ticket: u64,
+        engine: String,
         max_seconds: u32,
         resume: bool,
     },
@@ -292,6 +292,7 @@ pub enum Effect {
     /// `settings`; an empty journal is reported, never sent.
     VoiceTranscribe {
         ticket: u64,
+        recording: u64,
         settings: String,
     },
     /// The cleanup request of `text`, after the original is saved.
@@ -473,6 +474,7 @@ impl Effect {
             status,
             Effect::VoiceRecord {
                 ticket: 1,
+                engine: "parakeet".into(),
                 max_seconds: 120,
                 resume: true,
             },
@@ -489,6 +491,7 @@ impl Effect {
             Effect::VoicePause { ticket: 1 },
             Effect::VoiceTranscribe {
                 ticket: 1,
+                recording: 0,
                 settings: "{}".into(),
             },
             Effect::VoiceClean {
