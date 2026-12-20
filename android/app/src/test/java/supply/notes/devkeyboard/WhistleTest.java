@@ -24,6 +24,6 @@ public class WhistleTest {
     @Test public void cancelledRequestNeverOpensModelOrBindsService() {
         VoiceClient.Call call = new VoiceClient.Call(1);
         call.cancel();
-        assertEquals("", Whistle.transcribe(null, call, null, "auto", new short[] {1}));
+        assertEquals("", Whistle.transcribe(null, call, null, "auto", new short[] {1}, new String[] {"Hyvel"}));
     }
 }

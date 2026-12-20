@@ -69,6 +69,22 @@ public class VoiceRecoveryFilesTest {
     }
     interface Throwing { void run() throws Exception; }
 
+    @Test public void speechHintsStayEncryptedAndSeparateFromTheJournal() throws Exception {
+        Metadata file = new Metadata("hints.enc");
+        SpeechHints hints = new SpeechHints(file, () -> key);
+        assertEquals(0, hints.read().length);
+        org.json.JSONArray words = new org.json.JSONArray().put("Hyvel").put("New York");
+        hints.save(words);
+        assertFalse(new String(file.read(), java.nio.charset.StandardCharsets.ISO_8859_1).contains("Hyvel"));
+        store().discardForChange(false);
+        assertArrayEquals(new String[]{"Hyvel", "New York"}, new SpeechHints(file, () -> key).read());
+        file.failWrite = true;
+        expectIo(() -> hints.save(new org.json.JSONArray().put("Other")));
+        assertEquals("Hyvel", hints.read()[0]);
+        hints.save(new org.json.JSONArray());
+        assertFalse(file.file.exists());
+    }
+
     @Test public void engineSwitchRetainsRecentsButVoiceOffDiscardsAllPendingRecovery() throws Exception {
         for (boolean keepRecent : new boolean[]{true, false}) {
             VoiceRecoveryFiles first = store();

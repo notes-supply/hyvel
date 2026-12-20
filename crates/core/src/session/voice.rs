@@ -310,6 +310,7 @@ impl Session {
                 ));
                 fx.push(Effect::VoiceRecord {
                     ticket,
+                    engine: self.cfg.voice.engine.clone(),
                     max_seconds: MAX_SECONDS,
                     resume: false,
                 });
@@ -342,11 +343,19 @@ impl Session {
         let Some(d) = &mut self.voice.draft else {
             return;
         };
-        fx.push(Effect::VoicePause { ticket: d.ticket });
+        let recording = if matches!(d.phase, Phase::Recording) {
+            d.ticket
+        } else {
+            0
+        };
         (d.phase, d.problem) = (Phase::Transcribing, None);
         let settings = settings(&d.options);
         let ticket = self.voice_ticket();
-        fx.push(Effect::VoiceTranscribe { ticket, settings });
+        fx.push(Effect::VoiceTranscribe {
+            ticket,
+            recording,
+            settings,
+        });
         self.schedule(TimerPurpose::Voice(ticket), TRANSCRIBE_TIMEOUT_MS, fx);
     }
 
@@ -479,16 +488,17 @@ impl Session {
                 if *why == unusable || !self.voice_allowed(&mut fx) {
                     return fx;
                 }
-                if let Some(d) = &mut self.voice.draft {
-                    d.problem = None;
-                    if resume {
-                        d.phase = Phase::Recording;
-                    }
-                }
+                let Some(d) = &mut self.voice.draft else {
+                    return fx;
+                };
+                d.problem = None;
                 if resume {
+                    d.phase = Phase::Recording;
+                    let engine = d.options.engine.clone();
                     let ticket = self.voice_ticket();
                     fx.push(Effect::VoiceRecord {
                         ticket,
+                        engine,
                         max_seconds: MAX_SECONDS,
                         resume: true,
                     });

@@ -59,7 +59,7 @@ Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstr
             const char *path = env->GetStringUTFChars(file, nullptr);
             if (!path) return 0;
             try {
-                ctx = whisper_init_from_file_with_params(path, options);
+                ctx = whisper_init_from_file_with_params_no_state(path, options);
             } catch (...) {
                 env->ReleaseStringUTFChars(file, path);
                 return 0;
@@ -74,7 +74,7 @@ Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstr
             auto data = const_cast<void *>(AAsset_getBuffer(model.get()));
             if (!data) return 0;
             // The weights are copied into the context, so the asset can close afterwards.
-            ctx = whisper_init_from_buffer_with_params(data, AAsset_getLength(model.get()), options);
+            ctx = whisper_init_from_buffer_with_params_no_state(data, AAsset_getLength(model.get()), options);
         }
 #ifndef NDEBUG
         __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "%s model %s", file ? "small" : "tiny", ctx ? "loaded" : "failed");

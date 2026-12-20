@@ -1,7 +1,5 @@
 package supply.notes.devkeyboard;
 
-import android.content.Context;
-
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -15,12 +13,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-
-import ly.anoma.hex.speech.Parakeet;
-import ly.anoma.hex.speech.Whisper;
 
 /** Only the runtimes ship in the APK. Each offline model has one pinned, private file. */
 record SpeechModel(String id, String label, int size, String digest, String path) {
@@ -224,42 +218,5 @@ record SpeechModel(String id, String label, int size, String digest, String path
             } catch (NoSuchAlgorithmException e) { throw new AssertionError(e); }
             finally { discardPartial(); }
         }
-    }
-
-    private static final AtomicLong JOBS = new AtomicLong();
-
-    /** Hex's JNI engines share process state. Serialize even across an IME restart. */
-    static synchronized String transcribe(Context app, VoiceClient.Call call, String engine, String language, short[] audio) {
-        if (call.cancelled()) return "";
-        File dir = app.getNoBackupFilesDir();
-        SpeechModel model = find(engine);
-        if (model == null) throw new IllegalArgumentException("Unknown offline model");
-        if (!model.ready(dir)) throw new IllegalArgumentException("Set up " + model.label + " in Dictation");
-        File weights = model.file(dir);
-        if (model == WHISTLE) return Whistle.transcribe(app, call, weights, language, audio);
-        String path = weights.getPath();
-        long job = JOBS.incrementAndGet();
-        int threads = Math.min(4, Runtime.getRuntime().availableProcessors());
-        boolean english = model == ENGLISH;
-        try {
-            long handle = english ? Parakeet.load(path, threads) : Whisper.load(app.getAssets(), path);
-            if (handle == 0) throw new IllegalArgumentException("Could not open the speech model");
-            try {
-                if (!call.onAbort(() -> { if (english) Parakeet.abort(job); else Whisper.abort(job); })) return "";
-                byte[] decoded = english ? Parakeet.decode(handle, audio, audio.length, null, job)
-                        : Whisper.decode(handle, model == SMALL, audio, audio.length, threads,
-                                language.replace('_', ','), false, null, job);
-                if (decoded == null) throw new IllegalArgumentException("Offline transcription failed");
-                try {
-                    int end = decoded.length;
-                    // Parakeet appends word timings after the first line.
-                    if (english) for (int i = 0; i < end; i++) if (decoded[i] == '\n') end = i;
-                    return new String(decoded, 0, end, java.nio.charset.StandardCharsets.UTF_8).trim();
-                } finally { java.util.Arrays.fill(decoded, (byte) 0); }
-            } finally {
-                call.onAbort(null);
-                if (english) Parakeet.free(handle); else Whisper.free(handle);
-            }
-        } catch (LinkageError e) { throw new IllegalArgumentException("Offline transcription unavailable"); }
     }
 }

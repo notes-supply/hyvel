@@ -844,3 +844,42 @@ fn casual_messages_preserve_punctuation_acronyms_and_interior_case() {
         assert_eq!(field.text, expected, "{spoken}");
     }
 }
+
+#[test]
+fn finishing_hands_off_only_the_current_recording_and_its_original_engine() {
+    let mut h = H::cfg(|c| {
+        c.voice.engine = "parakeet".into();
+        c.voice.enabled = true;
+    });
+    let started = h.key_toolbar("voice");
+    let (first, _) = recording(&started).unwrap();
+    let record = |fx: &[Effect]| {
+        let (ticket, _) = recording(fx).unwrap();
+        let event = fx
+            .iter()
+            .find(|e| matches!(e, Effect::VoiceRecord { .. }))
+            .unwrap();
+        assert_eq!(serde_json::to_value(event).unwrap()["engine"], "parakeet");
+        ticket
+    };
+    assert_eq!(record(&started), first);
+    assert!(act(&mut h.s, "pause").contains(&Effect::VoicePause { ticket: first }));
+    let mut config = h.s.config().clone();
+    config.voice.sentence_capitals = false;
+    h.s.set_config(config);
+    let next = record(&act(&mut h.s, "resume"));
+    assert_ne!(first, next);
+    let stop = h.key_toolbar("voice");
+    let job = transcription(&stop).unwrap();
+    let handoff = |fx: &[Effect]| {
+        let event = fx
+            .iter()
+            .find(|e| matches!(e, Effect::VoiceTranscribe { .. }))
+            .unwrap();
+        serde_json::to_value(event).unwrap()["recording"].clone()
+    };
+    assert_eq!(handoff(&stop), next);
+    assert!(!stop.contains(&Effect::VoicePause { ticket: next }));
+    answer(&mut h.s, job, VoiceOutcome::Failed("try again".into()));
+    assert_eq!(handoff(&act(&mut h.s, "transcribe")), 0);
+}

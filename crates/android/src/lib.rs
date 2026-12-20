@@ -822,6 +822,9 @@ enum Query {
     SpeechLanguages {
         engine: String,
     },
+    VoiceHints {
+        text: String,
+    },
     VoicePreview {
         settings: String,
         text: String,
@@ -974,6 +977,7 @@ impl Query {
             SpeechLanguages { engine } => {
                 json!({"languages": hyvel_core::config::Voice::languages_for(&engine)})
             }
+            VoiceHints { text } => ok_json("terms", hyvel_core::offline::hints(&text)),
             VoicePreview { settings, text } => ok_json(
                 "text",
                 parsed(&settings).map(|config| config.voice.format_transcript(&text)),
@@ -1318,6 +1322,33 @@ pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_compute(
     request: jlong,
 ) -> jboolean {
     compute(h, swipe != 0, request as u64, || {}) as jboolean
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_voiceSplit(
+    env: Env,
+    _: JClass,
+    pcm: JShortArray,
+    start: jint,
+    end: jint,
+) -> jint {
+    use hyvel_core::offline::{WINDOW, speech_break};
+    if start < 0
+        || end < start
+        || end - start < WINDOW as jint
+        || end > env.get_array_length(&pcm).unwrap_or(0)
+    {
+        return 0;
+    }
+    let from = end - WINDOW as jint;
+    let mut samples = vec![0i16; WINDOW];
+    let split = if env.get_short_array_region(&pcm, from, &mut samples).is_ok() {
+        guard(None, || speech_break(&samples)).map_or(0, |point| from + point as jint)
+    } else {
+        0
+    };
+    voice_api::clear(&mut samples);
+    split
 }
 
 /// Worker thread. Multipart body, or null with an IllegalArgumentException.
