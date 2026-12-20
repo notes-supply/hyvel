@@ -128,13 +128,13 @@ public final class SettingsActivity extends Activity {
         if (saved != null && page == Page.LANGUAGES
                 && settings.languages().equals(saved.getStringArrayList("languageBase"))) {
             editLanguages(settings.languages(), saved.getStringArrayList("languageDraft"));
-        } else if (page == Page.VOICE && getLastNonConfigurationInstance() instanceof HintEditor.Draft draft) {
-            new HintEditor(this, draft);
+        } else if (getLastNonConfigurationInstance() instanceof HintEditor.State state) {
+            new HintEditor(this, state);
         }
     }
 
     @Override public Object onRetainNonConfigurationInstance() {
-        return activeEditor instanceof HintEditor hints ? hints.draft() : null;
+        return activeEditor instanceof HintEditor hints ? hints.retain() : null;
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -176,7 +176,7 @@ public final class SettingsActivity extends Activity {
         Page destination = route(intent);
         // The globe in the search field can open this very page again.
         if (destination == Page.LANGUAGES && editingLanguages()) return;
-        if (activeEditor != null) activeEditor.dismiss();
+        if (activeEditor != null && !(activeEditor instanceof HintEditor)) activeEditor.dismiss();
         show(destination, 0);
     }
 
