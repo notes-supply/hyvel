@@ -15,6 +15,7 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.SurroundingText;
@@ -220,13 +221,11 @@ public final class KeyboardService extends InputMethodService
         emojiToml = null;
         hiddenKeyboardDirty = false;
         theme = Theme.of(this, themePref, themeCustom);
-        InputRoot root = new InputRoot(this);
-        root.setOrientation(LinearLayout.VERTICAL);
         boolean toolbarShown = !getSharedPreferences("hyvel-ui", MODE_PRIVATE).getBoolean("toolbar_hidden", false);
         strips = new Strips(this, this, theme, toolbarShown);
         keyboard = new KeyboardView(this, this, theme);
         keyboard.setDrawPopupSelf(false);
-        root.keyboard = keyboard;
+        InputRoot root = new InputRoot(keyboard);
         panels = new Panels(this, this, theme, keyboard);
         // Toolbar, then suggestions, then keys: separate rows with fixed
         // heights; notices and hold menus overlay them, never resize them.
@@ -235,19 +234,6 @@ public final class KeyboardService extends InputMethodService
         root.addView(strips.suggestionRow, match, dp(Theme.STRIP_DP));
         root.addView(keyboard, match, wrap);
         root.addView(panels.panelArea, match, wrap);
-        // targetSdk 35+ draws the IME edge-to-edge; InputRoot keeps keys clear
-        // of the system's bar under them. A changed inset only needs a new measure.
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            // A short, nearly square display can run out of room in either orientation.
-            // Use the display bounds so the IME's own measured height cannot feed back.
-            var screen = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics();
-            int bars = android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout();
-            int top = screen.getWindowInsets().getInsetsIgnoringVisibility(bars).top;
-            int available = screen.getBounds().height() - top - insets.getInsets(bars).bottom - overlayAbove();
-            root.keyboard.setHeightLimit(KeyboardView.keyHeightLimit(Math.max(1, available), dp(48)));
-            v.requestLayout();
-            return insets;
-        });
         root.setBackgroundColor(theme.background);
         if (lastStatus != null) strips.setStatus(lastStatus);
         strips.setCandidates(lastCandidates, lastAutocorrect, candidateStrip);
@@ -1027,14 +1013,6 @@ public final class KeyboardService extends InputMethodService
         }
         strips.setPanelMode(hidden);
         strips.setVoiceMode(panels.voiceSurface());
-        suggestionVisibilityChanged();
-    }
-
-    /** A panel spans the keys and the strip rows it reclaimed. */
-    void suggestionVisibilityChanged() {
-        if (panels == null || keyboard == null || strips == null) return;
-        panels.size(keyboard.panelKeyHeight() + dp(strips.reclaimedHeightDp()), keyboard.presentation(),
-                dp(SPLIT_GAP_DP));
     }
 
     @Override
@@ -1259,19 +1237,35 @@ public final class KeyboardService extends InputMethodService
      * font-scale changes the window kept its old height and the bottom key
      * row sat under the bar.
      */
-    private static final class InputRoot extends LinearLayout {
-        KeyboardView keyboard;
+    private final class InputRoot extends LinearLayout {
+        private final int bars = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
+        private final KeyboardView keys;
+        private int screenHeight;
 
-        InputRoot(android.content.Context c) {
-            super(c);
+        InputRoot(KeyboardView keys) {
+            super(KeyboardService.this);
+            this.keys = keys;
+            setOrientation(VERTICAL);
             setWillNotDraw(false);
+            updateScreenHeight();
+        }
+
+        private void updateScreenHeight() {
+            var screen = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics();
+            screenHeight = screen.getBounds().height() - screen.getWindowInsets().getInsetsIgnoringVisibility(bars).top;
+        }
+
+        @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+            updateScreenHeight();
+            requestLayout();
+            return insets;
         }
 
         /** The hold menu, over the keys and the strips above them. */
         @Override
         protected void dispatchDraw(android.graphics.Canvas canvas) {
             super.dispatchDraw(canvas);
-            if (keyboard != null && keyboard.getVisibility() == VISIBLE) keyboard.drawPopup(canvas, keyboard.getTop());
+            if (keys.getVisibility() == VISIBLE) keys.drawPopup(canvas, keys.getLeft(), keys.getTop());
         }
 
         /**
@@ -1280,11 +1274,11 @@ public final class KeyboardService extends InputMethodService
          */
         @Override
         public boolean dispatchHoverEvent(android.view.MotionEvent e) {
-            if (keyboard != null && keyboard.getVisibility() == VISIBLE
-                    && keyboard.accessiblePopupAt(e.getX() - keyboard.getLeft(), e.getY() - keyboard.getTop())) {
+            if (keys.getVisibility() == VISIBLE
+                    && keys.accessiblePopupAt(e.getX() - keys.getLeft(), e.getY() - keys.getTop())) {
                 android.view.MotionEvent c = android.view.MotionEvent.obtain(e);
-                c.offsetLocation(-keyboard.getLeft(), -keyboard.getTop());
-                boolean handled = keyboard.dispatchHoverEvent(c);
+                c.offsetLocation(-keys.getLeft(), -keys.getTop());
+                boolean handled = keys.dispatchHoverEvent(c);
                 c.recycle();
                 return handled;
             }
@@ -1293,15 +1287,21 @@ public final class KeyboardService extends InputMethodService
 
         @Override
         protected void onMeasure(int widthSpec, int heightSpec) {
-            android.view.WindowInsets wi = getRootWindowInsets();
+            WindowInsets wi = getRootWindowInsets();
             if (wi != null) {
-                android.graphics.Insets nav = wi.getInsets(android.view.WindowInsets.Type.systemBars()
-                        | android.view.WindowInsets.Type.displayCutout());
+                android.graphics.Insets nav = wi.getInsets(bars);
                 if (getPaddingBottom() != nav.bottom || getPaddingLeft() != nav.left
                         || getPaddingRight() != nav.right) {
                     setPadding(nav.left, 0, nav.right, nav.bottom);
                     Log.i(TAG, "nav inset padding " + nav);
                 }
+            }
+            int available = screenHeight - getPaddingBottom() - overlayAbove();
+            keys.setHeightLimit(KeyboardView.keyHeightLimit(Math.max(1, available), dp(48)));
+            if (keys == keyboard && keys.getVisibility() == GONE) {
+                int width = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+                int height = keys.panelKeyHeight(width) + dp(strips.reclaimedHeightDp());
+                panels.size(height, keys.presentation(), dp(SPLIT_GAP_DP));
             }
             super.onMeasure(widthSpec, heightSpec);
         }

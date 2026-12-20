@@ -7,6 +7,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.*;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.List;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import static org.junit.Assert.*;
@@ -87,17 +88,43 @@ public class VoiceRecoveryFilesTest {
     @Test public void speechHintsStayEncryptedAndSeparateFromTheJournal() throws Exception {
         Metadata file = new Metadata("hints.enc");
         SpeechHints hints = new SpeechHints(file, () -> key);
-        assertEquals(0, hints.read().length);
+        assertTrue(hints.read().isEmpty());
         org.json.JSONArray words = new org.json.JSONArray().put("Hyvel").put("New York");
-        hints.save(words);
+        assertNull(hints.save(List.of(), words));
         assertFalse(new String(file.read(), java.nio.charset.StandardCharsets.ISO_8859_1).contains("Hyvel"));
         store().discardForChange(false);
-        assertArrayEquals(new String[]{"Hyvel", "New York"}, new SpeechHints(file, () -> key).read());
+        var saved = new SpeechHints(file, () -> key).read();
+        assertEquals(List.of("Hyvel", "New York"), saved);
+        assertArrayEquals(new String[]{"Hyvel", "New York"}, hints.available());
         file.failWrite = true;
-        expectIo(() -> hints.save(new org.json.JSONArray().put("Other")));
-        assertEquals("Hyvel", hints.read()[0]);
-        hints.save(new org.json.JSONArray());
+        expectIo(() -> hints.save(saved, new org.json.JSONArray().put("Other")));
+        assertEquals(saved, hints.read());
+        assertNull(hints.save(saved, new org.json.JSONArray()));
         assertFalse(file.file.exists());
+    }
+
+    @Test public void savingAnOlderVocabularyRequiresReviewOfTheCurrentList() throws Exception {
+        Metadata file = new Metadata("hints.enc");
+        var first = new SpeechHints(file, () -> key);
+        var second = new SpeechHints(file, () -> key);
+        var original = first.read();
+        var mine = new org.json.JSONArray().put("Elin");
+        var theirs = new org.json.JSONArray().put("Flynn");
+        var clear = new org.json.JSONArray();
+        assertNull(second.save(original, theirs));
+        byte[] before = file.read();
+        assertNull(first.save(original, theirs));
+        assertArrayEquals(before, file.read());
+        var conflict = first.save(original, mine);
+        assertEquals(List.of("Flynn"), conflict.saved());
+        assertEquals(conflict, first.save(original, clear));
+        assertArrayEquals(before, file.read());
+        assertNull(second.save(conflict.saved(), clear));
+        assertNull(first.save(conflict.saved(), clear));
+        assertTrue(first.save(conflict.saved(), mine).saved().isEmpty());
+        assertFalse(file.file.exists());
+        assertNull(first.save(List.of(), mine));
+        assertEquals(List.of("Elin"), second.read());
     }
 
     @Test public void engineSwitchRetainsRecentsButVoiceOffDiscardsAllPendingRecovery() throws Exception {

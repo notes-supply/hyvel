@@ -229,10 +229,7 @@ final class Strips {
         // the voice button shows the waiting draft.
         int visibility = (voiceMode && notice.getVisibility() != View.VISIBLE) || (panelMode && !relevant)
                 ? View.GONE : View.VISIBLE;
-        if (suggestionRow.getVisibility() != visibility) {
-            suggestionRow.setVisibility(visibility);
-            host.suggestionVisibilityChanged();
-        }
+        suggestionRow.setVisibility(visibility);
     }
 
     void applyTheme(Theme t) {
