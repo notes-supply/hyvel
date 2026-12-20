@@ -106,6 +106,9 @@ fn needs_space(before: &str, after: &str) -> bool {
     let (Some(left), Some(right)) = (prior.next(), next.next()) else {
         return false;
     };
+    if right == '\'' && left.is_alphanumeric() && !has_closing_quote(next.as_str()) {
+        return false;
+    }
     if matches!(left, '"' | '\'') && !prior.next().is_some_and(char::is_alphanumeric)
         || matches!(right, '"' | '\'') && !next.next().is_some_and(char::is_alphanumeric)
     {
@@ -118,6 +121,14 @@ fn needs_space(before: &str, after: &str) -> bool {
         && !wide_mark(left)
         && !wide_mark(right)
         && !(han_or_kana(left) && han_or_kana(right))
+}
+
+fn has_closing_quote(rest: &str) -> bool {
+    rest.lines().next().is_some_and(|line| {
+        line.split_word_bound_indices()
+            .find(|(_, word)| *word == "'")
+            .is_some_and(|(i, _)| i > 0 && !line[..i].ends_with(char::is_whitespace))
+    })
 }
 
 fn wide_mark(c: char) -> bool {

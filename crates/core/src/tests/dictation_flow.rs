@@ -767,6 +767,13 @@ fn dictation_separates_words_at_both_ends_of_a_selection() {
         ("He said \"hello\"", "again", "today", " again "),
         ("say", "\"yes\"", "again", " \"yes\" "),
         ("say", "hello", "\"there\"", " hello "),
+        ("", "Jack", "'s car", "Jack"),
+        ("", "we", "'ll go", "we"),
+        ("", "they", "'re sure it's fine", "they"),
+        ("", "Jack", "'s car is 'new'", "Jack"),
+        ("", "Jack", "’s car", "Jack"),
+        ("say", "hello", "'there'", " hello "),
+        ("say", "hello", "'we'll talk later'", " hello "),
     ] {
         let mut h = voice(false);
         let t = dictate(&mut h);
