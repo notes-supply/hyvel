@@ -11,7 +11,7 @@ pub fn speech_break(pcm: &[i16]) -> Option<usize> {
         return None;
     }
     let mut energy = [0.0; HISTORY + FRAMES_PER_SECOND];
-    for (out, frame) in energy.iter_mut().zip(pcm.chunks_exact(FRAME)) {
+    for (out, frame) in energy.iter_mut().zip(pcm.as_chunks::<FRAME>().0) {
         let (sum, squares) = frame.iter().fold((0i64, 0i64), |(sum, squares), &s| {
             let value = i64::from(s);
             (sum + value, squares + value * value)
