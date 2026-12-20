@@ -12,16 +12,6 @@ import org.json.JSONObject;
 
 import java.util.Locale;
 
-/**
- * The dictation draft in the suggestion row's place (hex's recording bar):
- * the dot scope with the elapsed time, and the controls the phase allows.
- * The toolbar and the keys stay as they are, so typing goes on while it
- * records. Paused or
- * failed: the problem line (tap for the full surface), Resume or Speak
- * again, Finish or Retry. Processing: what it does (Skip cleanup while
- * cleaning). Ready for review: Insert, and the transcript on the surface.
- * The clipboard panel's Voice tab is one tap away.
- */
 final class DictationRow extends LinearLayout {
     private final KeyboardService host;
     private final Strips.IconButton left, middle, recent;

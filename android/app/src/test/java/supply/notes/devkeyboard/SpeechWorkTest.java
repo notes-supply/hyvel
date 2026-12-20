@@ -59,6 +59,31 @@ public class SpeechWorkTest {
         assertEquals(1, closes);
     }
 
+    @Test public void liveAudioIsBoundToTheLengthCommittedByTheRecorder() {
+        start();
+        assertNull(work.recorded(SECOND));
+        assertNull(work.recorded(SECOND * 3));
+        short[] live = work.recorded(SECOND * 2);
+        assertArrayEquals(Arrays.copyOf(audio, SECOND * 2), live);
+        work.close();
+        drain();
+        assertNull(work.recorded(SECOND * 2));
+        assertEquals(2, live[0]);
+    }
+
+    @Test public void wholeClipModelsKeepTheCompleteCaptureWithoutAnySegmentWork() {
+        SpeechWork whole = new SpeechWork("tiny", jobs::add, decoder, audio.length, null);
+        whole.ready();
+        audio[0] = 3;
+        whole.append(audio, audio.length);
+        drain();
+        assertEquals(1, loads);
+        assertEquals(0, whole.processedSeconds());
+        assertTrue(lengths.isEmpty());
+        assertEquals("second", whole.finish("tiny", "en", whole.recorded(audio.length)));
+        assertEquals(List.of(audio.length), lengths);
+    }
+
     @Test public void unmatchedVoicedTailRetriesWholeInsteadOfInsertingJustThePrefix() {
         start();
         missTail = true;

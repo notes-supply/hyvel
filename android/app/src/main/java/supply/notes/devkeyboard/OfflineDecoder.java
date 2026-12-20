@@ -28,8 +28,8 @@ final class OfflineDecoder implements SpeechWork.Decoder {
     static SpeechWork prepare(String engine, File dir, Executor worker, int capacity) {
         SpeechModel model = SpeechModel.find(engine);
         if (model == null || model == SpeechModel.WHISTLE) return null;
-        return new SpeechWork(engine, worker, new OfflineDecoder(model, dir),
-                model == SpeechModel.ENGLISH ? capacity : 0, NativeCore::voiceSplit);
+        return new SpeechWork(engine, worker, new OfflineDecoder(model, dir), capacity,
+                model == SpeechModel.ENGLISH ? NativeCore::voiceSplit : null);
     }
 
     static String transcribe(Context app, VoiceClient.Call call, String engine, String language, short[] audio) {

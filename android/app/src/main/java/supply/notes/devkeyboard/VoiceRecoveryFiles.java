@@ -272,10 +272,15 @@ final class VoiceRecoveryFiles {
         }
     }
 
-    /** Every saved sample, after cutting a frame torn by a crash. */
-    synchronized short[] audio(String id) throws IOException {
+    synchronized int finishRecording(String id) throws IOException {
         if (draft == null || !draft.id().equals(id)) throw new IOException("Dictation was discarded");
         flush(id);
+        return samples;
+    }
+
+    /** Every saved sample, after cutting a frame torn by a crash. */
+    synchronized short[] audio(String id) throws IOException {
+        finishRecording(id);
         short[] all = new short[0];
         int n = 0, seq = 0;
         try (RandomAccessFile in = new RandomAccessFile(audio, "rw")) {

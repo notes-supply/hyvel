@@ -50,7 +50,7 @@ final class SpeechWork implements AutoCloseable {
         }
         System.arraycopy(chunk, 0, capture, written, count);
         written += count;
-        if (scanning || written - scanned < VoiceSignal.RATE) return;
+        if (breaks == null || scanning || written - scanned < VoiceSignal.RATE) return;
         int end = scanned = written - written % VoiceSignal.RATE;
         scanning = true;
         worker.execute(() -> {
@@ -84,6 +84,11 @@ final class SpeechWork implements AutoCloseable {
     }
 
     int processedSeconds() { return closed || failed ? 0 : processed; }
+
+    synchronized short[] recorded(int saved) {
+        if (closed || capture == null || saved != written) return null;
+        return Arrays.copyOf(capture, written);
+    }
 
     private boolean matchesRecording(short[] journal) {
         int end = through();

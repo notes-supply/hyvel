@@ -58,6 +58,21 @@ public class VoiceRecoveryFilesTest {
         audio = new File(tmp.getRoot(), "audio.enc");
     }
     VoiceRecoveryFiles store() { return new VoiceRecoveryFiles(audio, metadata, transcripts, () -> key); }
+
+    @Test public void liveHandoffCommitsTheTailBeforeUseAndChecksTheDraft() throws Exception {
+        var files = store();
+        files.start(ID, "recording", "", NOW);
+        short[] clip = samples(VoiceSignal.RATE + 345, 2);
+        files.append(ID, clip, clip.length);
+        expectIo(() -> files.finishRecording("not this draft"));
+        assertEquals(clip.length, files.finishRecording(ID));
+        var recovered = store();
+        assertNotNull(recovered.load(NOW));
+        assertArrayEquals(clip, recovered.audio(ID));
+        files.delete(ID);
+        expectIo(() -> files.finishRecording(ID));
+    }
+
     static short[] samples(int count, int offset) {
         short[] values = new short[count];
         for (int i = 0; i < count; i++) values[i] = (short) (i * 13 + offset);

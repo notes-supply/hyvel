@@ -370,7 +370,8 @@ final class Dictation {
             short[] pcm;
             try {
                 if (!VoiceRecorder.awaitIdle()) throw new IOException("Microphone is still stopping");
-                pcm = files.audio(id);
+                pcm = call.prepared == null ? null : call.prepared.recorded(files.finishRecording(id));
+                if (pcm == null) pcm = files.audio(id);
             } catch (IOException | InterruptedException e) {
                 if (client.retire(call)) result(ticket, "failed", "Saved recording could not be read");
                 return;
