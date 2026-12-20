@@ -322,7 +322,7 @@ Java_ly_anoma_hex_speech_Whisper_language(JNIEnv *env, jobject) {
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboolean small, jshortArray samples,
                                          jint count, jint threads, jstring language, jboolean translate, jstring prompt,
-                                         jlong job) {
+                                         jlong job, jobject progress) {
     try {
     auto ctx = reinterpret_cast<whisper_context *>(handle);
     if (!ctx || !samples || count < 1 || count > env->GetArrayLength(samples)) return nullptr;
@@ -335,6 +335,25 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
         for (int j = 0; j < n; ++j) pcm[i + j] = page[j] / 32768.0f;
     }
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    struct Progress {
+        JNIEnv *env;
+        jobject listener;
+        jmethodID accept;
+        int last;
+    } report{env, progress, nullptr, 0};
+    if (progress) {
+        const auto consumer = env->FindClass("java/util/function/IntConsumer");
+        if (!consumer) return nullptr;
+        report.accept = env->GetMethodID(consumer, "accept", "(I)V");
+        if (!report.accept) return nullptr;
+        params.progress_callback = [](whisper_context *, whisper_state *, int percent, void *user) {
+            auto &p = *static_cast<Progress *>(user);
+            if (percent <= p.last || percent >= 100 || p.env->ExceptionCheck()) return;
+            p.last = percent;
+            p.env->CallVoidMethod(p.listener, p.accept, static_cast<jint>(percent));
+        };
+        params.progress_callback_user_data = &report;
+    }
     // Dictation asks for at most 4; Labs › Diagnostics also tries 6.
     params.n_threads = std::clamp<int>(threads, 1, 8);
     // The dictation language, or the languages Labs › Automatic listens for the language chooses among, comma-separated,
@@ -456,6 +475,7 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
     const auto started = std::chrono::steady_clock::now();
 #endif
     int status = whisper_full_with_state(ctx, state.get(), params, pcm.data(), count);
+    if (env->ExceptionCheck()) return nullptr;
     whisper_timings spent{};
     hex_whisper_state_timings(state.get(), &spent);
     // A prompt in front of a short clip can make Whisper repeat the clip's sentence to its token limit ("Sarah is at the
@@ -475,6 +495,7 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
         params.initial_prompt = nullptr;
         const auto from = std::chrono::steady_clock::now();
         status = whisper_full_with_state(ctx, state.get(), params, pcm.data(), count);
+        if (env->ExceptionCheck()) return nullptr;
         again_us = std::max<jlong>(1, std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count());
         whisper_timings more{};
         hex_whisper_state_timings(state.get(), &more);

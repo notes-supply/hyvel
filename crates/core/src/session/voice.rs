@@ -35,12 +35,31 @@ use crate::voice_api::{
 /// Recent transcripts kept (newest first).
 const MAX_TRANSCRIPTS: usize = 20;
 
+#[derive(Clone, Debug, Default)]
+struct Transcription {
+    percent: u8,
+    last_check: u8,
+    extended_ms: u32,
+}
+
+impl Transcription {
+    fn extend_if_advancing(&mut self) -> Option<u32> {
+        if self.percent == self.last_check || self.extended_ms >= MAX_SECONDS * 1000 {
+            return None;
+        }
+        let delay = TRANSCRIBE_TIMEOUT_MS.min(MAX_SECONDS * 1000 - self.extended_ms);
+        self.last_check = self.percent;
+        self.extended_ms += delay;
+        Some(delay)
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Phase {
     Recording,
     /// Capture stopped with the audio kept; why, when it was not a pause.
     Paused(Paused),
-    Transcribing,
+    Transcribing(Transcription),
     /// Transcript `id` is being saved; `clean`: its cleanup follows.
     Saving {
         id: u64,
@@ -218,7 +237,7 @@ impl VoiceState {
             None => "idle",
             Some(Phase::Recording) => "recording",
             Some(Phase::Paused(_)) => "paused",
-            Some(Phase::Transcribing) => "transcribing",
+            Some(Phase::Transcribing(_)) => "transcribing",
             Some(Phase::Saving { .. }) => "saving",
             Some(Phase::Cleaning(_)) => "cleaning",
             Some(Phase::Review(_)) => "review",
@@ -349,7 +368,7 @@ impl Session {
         } else {
             0
         };
-        (d.phase, d.problem) = (Phase::Transcribing, None);
+        (d.phase, d.problem) = (Phase::Transcribing(Transcription::default()), None);
         let deadline = if d.options.engine == "cloud" {
             TRANSCRIBE_TIMEOUT_MS
         } else {
@@ -484,7 +503,7 @@ impl Session {
                 d.phase = Phase::Paused(Paused::Held);
                 self.voice_changed(&mut fx);
             }
-            ("stop_transcription", Phase::Transcribing) => {
+            ("stop_transcription", Phase::Transcribing(_)) => {
                 fx.push(Effect::VoiceCancel { ticket: d.ticket });
                 d.phase = Phase::Paused(Paused::Held);
                 self.voice_changed(&mut fx);
@@ -648,6 +667,21 @@ impl Session {
         self.voice_save_version(id, clean, fx);
     }
 
+    pub fn voice_progress(&mut self, ticket: u64, percent: u8) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        if let Some(d) = &mut self.voice.draft
+            && d.ticket == ticket
+            && d.options.engine != "cloud"
+            && let Phase::Transcribing(job) = &mut d.phase
+            && percent > job.percent
+            && percent < 100
+        {
+            job.percent = percent;
+            self.push_dictation(&mut fx);
+        }
+        fx
+    }
+
     /// The result of the draft's current job (recording, transcription,
     /// save or cleanup). Any other ticket is stale and changes nothing.
     pub fn voice_result(&mut self, ticket: u64, outcome: VoiceOutcome) -> Vec<Effect> {
@@ -670,10 +704,10 @@ impl Session {
                 d.field = None;
                 (Paused::Held, reason)
             }
-            (Phase::Transcribing, VoiceOutcome::Empty) => {
+            (Phase::Transcribing(_), VoiceOutcome::Empty) => {
                 (Paused::NothingRecorded, "Nothing was recorded.".into())
             }
-            (Phase::Transcribing, VoiceOutcome::Failed(reason)) => {
+            (Phase::Transcribing(_), VoiceOutcome::Failed(reason)) => {
                 d.field = None;
                 (
                     Paused::Failed,
@@ -683,10 +717,10 @@ impl Session {
                     ),
                 )
             }
-            (Phase::Transcribing, VoiceOutcome::Text(text, _)) if text.trim().is_empty() => {
+            (Phase::Transcribing(_), VoiceOutcome::Text(text, _)) if text.trim().is_empty() => {
                 (Paused::NoSpeech, "No speech was recognized.".into())
             }
-            (Phase::Transcribing, VoiceOutcome::Text(text, at_ms)) => {
+            (Phase::Transcribing(_), VoiceOutcome::Text(text, at_ms)) => {
                 let clean = d.options.engine == "cloud" && d.options.mode == "clean";
                 let original = d.options.format_transcript(&text);
                 self.voice_save(original, at_ms, clean, &mut fx);
@@ -766,7 +800,11 @@ impl Session {
             return;
         };
         match d.phase {
-            Phase::Transcribing => {
+            Phase::Transcribing(ref mut job) => {
+                if let Some(delay) = job.extend_if_advancing() {
+                    self.schedule(TimerPurpose::Voice(ticket), delay, fx);
+                    return;
+                }
                 fx.push(Effect::VoiceCancel { ticket });
                 (d.field, d.phase) = (None, Phase::Paused(Paused::Failed));
                 let message = if d.options.engine == "cloud" {
@@ -1079,6 +1117,10 @@ impl Session {
         DictationView {
             draft: d.id,
             phase,
+            percent: match &d.phase {
+                Phase::Transcribing(job) if job.percent > 0 => Some(job.percent),
+                _ => None,
+            },
             outcome,
             open: d.open,
             problem: d.problem.clone(),

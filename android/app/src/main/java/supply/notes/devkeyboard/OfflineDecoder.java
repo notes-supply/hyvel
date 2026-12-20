@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntConsumer;
 
 import ly.anoma.hex.speech.Parakeet;
 import ly.anoma.hex.speech.Whisper;
@@ -34,20 +35,22 @@ final class OfflineDecoder implements SpeechWork.Decoder {
                 model == SpeechModel.ENGLISH ? NativeCore::voiceSplit : null);
     }
 
-    static String transcribe(Context app, VoiceClient.Call call, String engine, String language, short[] audio) {
+    static String transcribe(Context app, VoiceClient.Call call, String engine, String language, short[] audio,
+                             IntConsumer progress) {
         if (call.cancelled()) return "";
-        if (call.prepared != null) return call.prepared.finish(engine, language, audio);
+        if (call.prepared != null) return call.prepared.finish(engine, language, audio, progress);
         File dir = app.getNoBackupFilesDir();
         SpeechModel model = SpeechModel.find(engine);
         if (model == null) throw new IllegalArgumentException("Unknown offline model");
         if (model == SpeechModel.WHISTLE || model.custom() != null) {
             requireModel(model, dir);
-            return IsolatedSpeech.transcribe(app, call, model, model.file(dir), language, audio, new SpeechHints(dir).available());
+            return IsolatedSpeech.transcribe(app, call, model, model.file(dir), language, audio,
+                    new SpeechHints(dir).available(), progress);
         }
         try (OfflineDecoder decoder = new OfflineDecoder(model, dir)) {
             decoder.load();
             if (!call.onAbort(decoder::abort)) return "";
-            try { return decoder.decode(language, audio); }
+            try { return decoder.decode(language, audio, progress); }
             finally { call.onAbort(null); }
         }
     }
@@ -79,29 +82,31 @@ final class OfflineDecoder implements SpeechWork.Decoder {
         return true;
     }
 
-    static String transcribeWhisper(ByteBuffer weights, ByteBuffer audio, boolean small, String language, String[] hints) {
+    static String transcribeWhisper(ByteBuffer weights, ByteBuffer audio, boolean small, String language,
+                                     String[] hints, IntConsumer progress) {
         long ctx = Whisper.load(weights, null);
         if (ctx == 0) return null;
         try {
             Whisper.threadPool(ctx, THREADS, 0L);
             short[] pcm = new short[audio.remaining() / Short.BYTES];
             audio.order(ByteOrder.nativeOrder()).asShortBuffer().get(pcm);
-            try { return text(whisper(ctx, small, pcm, language, hints, JOBS.incrementAndGet()), false); }
+            try { return text(whisper(ctx, small, pcm, language, hints, JOBS.incrementAndGet(), progress), false); }
             finally { Arrays.fill(pcm, (short) 0); }
         } finally { Whisper.free(ctx); }
     }
 
-    private static byte[] whisper(long ctx, boolean small, short[] pcm, String language, String[] hints, long job) {
+    private static byte[] whisper(long ctx, boolean small, short[] pcm, String language, String[] hints,
+                                  long job, IntConsumer progress) {
         return Whisper.decode(ctx, small, pcm, pcm.length, THREADS, language.replace('_', ','), false,
-                hints.length == 0 ? null : String.join(", ", hints) + ".", job);
+                hints.length == 0 ? null : String.join(", ", hints) + ".", job, progress);
     }
 
-    @Override public String decode(String language, short[] pcm) {
+    @Override public String decode(String language, short[] pcm, IntConsumer progress) {
         boolean english = model == SpeechModel.ENGLISH;
         byte[] decoded;
         try {
             decoded = english ? Parakeet.decode(handle, pcm, pcm.length, hints, job)
-                    : whisper(handle, model == SpeechModel.SMALL, pcm, language, hints, job);
+                    : whisper(handle, model == SpeechModel.SMALL, pcm, language, hints, job, progress);
         } catch (LinkageError e) { throw new IllegalArgumentException("Offline transcription unavailable"); }
         return text(decoded, english);
     }

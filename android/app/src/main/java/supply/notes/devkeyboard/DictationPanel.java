@@ -607,7 +607,7 @@ final class DictationPanel extends FrameLayout {
                 case "paused" -> "Paused";
                 case "cleaning" -> "Cleaning up…";
                 case "saving" -> "Saving…";
-                default -> "Transcribing…";
+                default -> DictationRow.transcribing(view.optInt("percent"));
             });
             String line = paused ? problem : recording ? progress() : null;
             status.setText(line == null ? "" : line);

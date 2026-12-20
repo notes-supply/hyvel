@@ -104,7 +104,8 @@ final class DictationRow extends LinearLayout {
         }
         JSONObject review = next.optJSONObject("review");
         String problem = next.isNull("problem") ? null : next.optString("problem");
-        String state = phase + "/" + outcome + "/" + problem + "/" + (review == null ? "" : review.toString());
+        int percent = next.optInt("percent");
+        String state = phase + "/" + percent + "/" + outcome + "/" + problem + "/" + (review == null ? "" : review.toString());
         if (state.equals(shown)) return;
         shown = state;
         boolean recording = phase.equals("recording"), paused = phase.equals("paused");
@@ -129,7 +130,7 @@ final class DictationRow extends LinearLayout {
             case "saving" -> "Saving…";
             case "review" -> review != null && !review.isNull("blocked") ? "Dictation ready. Tap to review"
                     : "Dictation ready";
-            default -> "Transcribing…";
+            default -> transcribing(percent);
         });
         label.setContentDescription(recording ? null : label.getText() + ". Open dictation");
         // The phase and its problem are announced; the ticking time is not.
@@ -169,6 +170,10 @@ final class DictationRow extends LinearLayout {
             if (opened || seconds < 0) scope.stage(DotScope.stageOf(phase, null, seconds >= 0));
         }
         if (seconds >= 0) scope.loudness(db);
+    }
+
+    static String transcribing(int percent) {
+        return percent > 0 ? "Transcribing " + percent + "%" : "Transcribing…";
     }
 
     private String progress() {

@@ -16,6 +16,7 @@ import android.view.View;
 final class DotScopeView extends View {
     /** Input older than this is silence (the recorder delivers every 50 ms). */
     private static final long STALE_NS = 300_000_000L;
+    private static final long PROCESSING_FRAME_MS = 1000 / 20;
     private final DotScope scope = new DotScope();
     private final Paint[] paints = new Paint[DotScope.LEVELS];
     private final float density;
@@ -85,7 +86,8 @@ final class DotScopeView extends View {
         invalidate();
         if (scope.animating() && !still) {
             queued = true;
-            postOnAnimation(tick);
+            if (stage == DotScope.PROCESSING) postOnAnimationDelayed(tick, PROCESSING_FRAME_MS);
+            else postOnAnimation(tick);
         }
     }
 

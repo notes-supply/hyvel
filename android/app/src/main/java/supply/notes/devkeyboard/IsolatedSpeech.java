@@ -25,13 +25,19 @@ import java.nio.channels.FileChannel;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 
 public final class IsolatedSpeech extends Service {
     private static final class Request extends ResultReceiver implements ServiceConnection {
         final CompletableFuture<IBinder> connected = new CompletableFuture<>();
         final CompletableFuture<String> result = new CompletableFuture<>();
 
-        Request() { super(null); }
+        private final IntConsumer progress;
+
+        Request(IntConsumer progress) {
+            super(null);
+            this.progress = progress;
+        }
 
         void stop() {
             connected.complete(null);
@@ -43,7 +49,8 @@ public final class IsolatedSpeech extends Service {
         @Override public void onBindingDied(ComponentName name) { stop(); }
         @Override public void onNullBinding(ComponentName name) { stop(); }
         @Override protected void onReceiveResult(int code, Bundle data) {
-            result.complete(data == null ? null : data.getString("text"));
+            if (code == 0) result.complete(data == null ? null : data.getString("text"));
+            else if (progress != null && !result.isDone() && code > 0 && code < 100) progress.accept(code);
         }
     }
 
@@ -54,16 +61,16 @@ public final class IsolatedSpeech extends Service {
     interface Cancellation { boolean register(Runnable action); }
 
     static boolean check(Context app, SpeechModel.Download job, File file) {
-        return run(app, job::onCancel, file, CHECK, null) != null;
+        return run(app, job::onCancel, file, CHECK, null, null) != null;
     }
 
     static String transcribe(Context app, VoiceClient.Call call, SpeechModel model, File file,
-                             String language, short[] pcm, String[] hints) {
+                             String language, short[] pcm, String[] hints, IntConsumer progress) {
         if (call.cancelled()) return "";
         boolean whistle = model == SpeechModel.WHISTLE;
         if (whistle && !Whistle.supported()) throw new IllegalArgumentException("Whistle requires ARM64");
         Input input = new Input(model.englishOnly() ? "en" : language, pcm, hints, !whistle && model.custom().small());
-        String text = run(app, call::onAbort, file, whistle ? WHISTLE : WHISPER, input);
+        String text = run(app, call::onAbort, file, whistle ? WHISTLE : WHISPER, input, progress);
         if (call.cancelled()) return "";
         if (text == null) throw new IllegalArgumentException("Offline transcription failed");
         return text;
@@ -71,8 +78,9 @@ public final class IsolatedSpeech extends Service {
 
     private record Input(String language, short[] pcm, String[] hints, boolean small) {}
 
-    private static String run(Context app, Cancellation cancel, File file, int operation, Input input) {
-        Request request = new Request();
+    private static String run(Context app, Cancellation cancel, File file, int operation, Input input,
+                              IntConsumer progress) {
+        Request request = new Request(progress);
         if (!cancel.register(request::stop)) return null;
         try {
             String instance = UUID.randomUUID().toString().replace("-", "");
@@ -129,7 +137,7 @@ public final class IsolatedSpeech extends Service {
                      SharedMemory audio = code == CHECK ? null : data.readTypedObject(SharedMemory.CREATOR)) {
                     FileChannel channel = file.getChannel();
                     ByteBuffer model = channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size());
-                    String text = runModel(code, model, audio, data);
+                    String text = runModel(code, model, audio, data, percent -> receiver.send(percent, null));
                     if (text != null && text.length() <= 32_000) result.putString("text", text);
                 } catch (Exception | LinkageError e) {
                     result.clear();
@@ -140,14 +148,15 @@ public final class IsolatedSpeech extends Service {
         };
     }
 
-    private static String runModel(int code, ByteBuffer model, SharedMemory audio, Parcel data) throws Exception {
+    private static String runModel(int code, ByteBuffer model, SharedMemory audio, Parcel data,
+                                   IntConsumer progress) throws Exception {
         if (code == CHECK) return OfflineDecoder.readable(model) ? "" : null;
         ByteBuffer pcm = audio.mapReadOnly();
         try {
             String language = data.readString();
             String[] hints = data.createStringArray();
             if (code == WHISTLE) return Whistle.run(model, pcm, language, hints);
-            return OfflineDecoder.transcribeWhisper(model, pcm, data.readBoolean(), language, hints);
+            return OfflineDecoder.transcribeWhisper(model, pcm, data.readBoolean(), language, hints, progress);
         } finally { SharedMemory.unmap(pcm); }
     }
 

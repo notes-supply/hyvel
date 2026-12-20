@@ -25,6 +25,6 @@ public class WhistleTest {
         VoiceClient.Call call = new VoiceClient.Call(1);
         call.cancel();
         assertEquals("", IsolatedSpeech.transcribe(null, call, SpeechModel.WHISTLE, null,
-                "auto", new short[] {1}, new String[] {"Hyvel"}));
+                "auto", new short[] {1}, new String[] {"Hyvel"}, percent -> fail("Cancelled job reported progress")));
     }
 }

@@ -404,7 +404,11 @@ final class Dictation {
     /** Native bodies and parsing, the Keystore's key, and the result back on the main thread. */
     private final class Natives implements VoiceClient.Env {
         @Override public String local(VoiceClient.Call call, String engine, String language, short[] audio) {
-            return OfflineDecoder.transcribe(svc.getApplicationContext(), call, engine, language, audio);
+            return OfflineDecoder.transcribe(svc.getApplicationContext(), call, engine, language, audio,
+                    percent -> main.post(() -> {
+                        if (svc.handle() != 0 && !call.cancelled())
+                            svc.session("voice_progress", "ticket", call.ticket, "percent", percent);
+                    }));
         }
 
         @Override public String url(String settings, boolean cleanup) {

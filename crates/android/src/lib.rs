@@ -450,6 +450,10 @@ enum Command {
         #[serde(default)]
         text: String,
     },
+    VoiceProgress {
+        ticket: u64,
+        percent: u8,
+    },
     VoicePause,
     VoiceClose,
     VoiceShow,
@@ -641,6 +645,7 @@ impl Command {
                 };
                 s.voice_result(ticket, outcome)
             }
+            VoiceProgress { ticket, percent } => s.voice_progress(ticket, percent),
             VoicePause => s.voice_pause(),
             VoiceClose => s.voice_close(),
             VoiceShow => s.voice_show(),

@@ -5,6 +5,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 import static org.junit.Assert.*;
 
@@ -22,7 +23,8 @@ public class SpeechWorkTest {
             if (!ready) loads++;
             ready = true;
         }
-        public String decode(String language, short[] pcm) {
+        public String decode(String language, short[] pcm, IntConsumer progress) {
+            if (progress != null) progress.accept(35);
             assertTrue(ready);
             lengths.add(pcm.length);
             if (fail) throw new IllegalArgumentException("model error");
@@ -50,7 +52,7 @@ public class SpeechWorkTest {
         start();
         assertEquals(List.of(SECOND), lengths);
         assertEquals(1, work.processedSeconds());
-        assertEquals("first second", work.finish("parakeet", "en", audio));
+        assertEquals("first second", work.finish("parakeet", "en", audio, null));
         assertEquals(List.of(SECOND, SECOND * 3), lengths);
         work.close();
         assertEquals(0, work.processedSeconds());
@@ -80,21 +82,23 @@ public class SpeechWorkTest {
         assertEquals(1, loads);
         assertEquals(0, whole.processedSeconds());
         assertTrue(lengths.isEmpty());
-        assertEquals("second", whole.finish("tiny", "en", whole.recorded(audio.length)));
+        ArrayList<Integer> progress = new ArrayList<>();
+        assertEquals("second", whole.finish("tiny", "en", whole.recorded(audio.length), progress::add));
+        assertEquals(List.of(35), progress);
         assertEquals(List.of(audio.length), lengths);
     }
 
     @Test public void unmatchedVoicedTailRetriesWholeInsteadOfInsertingJustThePrefix() {
         start();
         missTail = true;
-        assertEquals("first", work.finish("parakeet", "en", audio));
+        assertEquals("first", work.finish("parakeet", "en", audio, null));
         assertEquals(List.of(SECOND, SECOND * 3, audio.length), lengths);
     }
 
     @Test public void aShortenedJournalNeverIncludesWordsFromTheDiscardedAudio() {
         start();
         short[] shorter = Arrays.copyOf(audio, SECOND / 2);
-        assertEquals("first", work.finish("parakeet", "en", shorter));
+        assertEquals("first", work.finish("parakeet", "en", shorter, null));
         assertEquals(List.of(SECOND, shorter.length), lengths);
     }
 
@@ -112,7 +116,7 @@ public class SpeechWorkTest {
         assertEquals(3, longTake.processedSeconds());
         Arrays.fill(audio, (short) 0);
         audio[SECOND * 2] = 3;
-        assertEquals("first first second", longTake.finish("parakeet", "en", audio));
+        assertEquals("first first second", longTake.finish("parakeet", "en", audio, null));
         assertEquals(List.of(SECOND, SECOND, SECOND), lengths);
     }
 
@@ -134,21 +138,21 @@ public class SpeechWorkTest {
 
     @Test public void aDifferentModelCannotReuseARecordingInProgress() {
         start();
-        assertThrows(IllegalArgumentException.class, () -> work.finish("tiny", "en", audio));
+        assertThrows(IllegalArgumentException.class, () -> work.finish("tiny", "en", audio, null));
         assertEquals(List.of(SECOND), lengths);
     }
 
     @Test public void changedOrTruncatedJournalInvalidatesSpeculation() {
         start();
         audio[0] = 3;
-        assertEquals("second", work.finish("parakeet", "en", audio));
+        assertEquals("second", work.finish("parakeet", "en", audio, null));
         assertEquals(List.of(SECOND, audio.length), lengths);
     }
 
     @Test public void shortTailIsJoinedToThePriorSection() {
         start();
         short[] shortJournal = Arrays.copyOf(audio, SECOND + 500);
-        assertEquals("first", work.finish("parakeet", "en", shortJournal));
+        assertEquals("first", work.finish("parakeet", "en", shortJournal, null));
         assertEquals(List.of(SECOND, shortJournal.length), lengths);
     }
 
@@ -156,7 +160,7 @@ public class SpeechWorkTest {
         fail = true;
         start();
         fail = false;
-        assertEquals("first", work.finish("parakeet", "en", audio));
+        assertEquals("first", work.finish("parakeet", "en", audio, null));
         assertEquals(List.of(SECOND, audio.length), lengths);
     }
 
@@ -166,7 +170,7 @@ public class SpeechWorkTest {
         assertEquals(2, jobs.size());
         drain();
         assertTrue(lengths.isEmpty());
-        assertEquals("first", work.finish("parakeet", "en", audio));
+        assertEquals("first", work.finish("parakeet", "en", audio, null));
         assertEquals(List.of(audio.length), lengths);
     }
 
@@ -176,7 +180,7 @@ public class SpeechWorkTest {
         work.close();
         work.close();
         drain();
-        assertEquals("", work.finish("parakeet", "en", audio));
+        assertEquals("", work.finish("parakeet", "en", audio, null));
         assertTrue(lengths.isEmpty());
         assertEquals(0, loads);
         assertEquals(1, aborts);
