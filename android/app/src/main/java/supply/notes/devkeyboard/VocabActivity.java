@@ -45,8 +45,8 @@ public final class VocabActivity extends Activity {
     private static final String[] CATEGORY_LABELS = {"All", "Learned / pending", "Explicitly saved", "Legacy / unknown",
             "Preferred spelling", "Never autocorrect", "Suggestions blocked"}, SORT_LABELS = {"A–Z", "Z–A", "Learning frequency"};
     /** One Rust browse batch: total words, search counts per category, rows and optional detail. */
-    private record Result(long revision, int total, int[] counts, List<WordActions> rows, WordActions selected) {}
-    private static final Result EMPTY = new Result(Long.MIN_VALUE, 0, new int[CATEGORY_LABELS.length], List.of(), null);
+    private record Result(int visit, long revision, int total, int[] counts, List<WordActions> rows, WordActions selected) {}
+    private static final Result EMPTY = new Result(-1, Long.MIN_VALUE, 0, new int[CATEGORY_LABELS.length], List.of(), null);
     private record Row(String id, String title, String subtitle, String detail, WordActions.Action forget) {}
     /** Immutable validated candidate/revision; never restore a preview across process recreation. */
     private record Preview(String candidate, String revision, List<Row> changes, String summary, boolean restore) {}
@@ -64,7 +64,7 @@ public final class VocabActivity extends Activity {
     private String search = "";
     private Category category = Category.ALL;
     private Sort sort = Sort.AZ;
-    private int position, offset, pageScroll, requests;
+    private int position, offset, pageScroll, requests, displayed = -1;
     /** Last applied Rust browse batch (EMPTY before the first), and the sort its rows were requested in. */
     private Result shown = EMPTY;
     private Preview preview;
@@ -210,7 +210,7 @@ public final class VocabActivity extends Activity {
                 List<WordActions> rows = new ArrayList<>(rowArray.length());
                 for (int i = 0; i < rowArray.length(); i++) rows.add(new WordActions(rowArray.getJSONObject(i)));
                 WordActions detail = response.isNull("selected") ? null : new WordActions(response.getJSONObject("selected"));
-                loaded = new Result(response.getLong("revision"), response.getInt("total"), counts, rows, detail);
+                loaded = new Result(visit, response.getLong("revision"), response.getInt("total"), counts, rows, detail);
             } catch (JSONException ignored) { /* Report on the active page, no private word logging. */ }
             Result result = loaded;
             ui(() -> {
@@ -374,7 +374,7 @@ public final class VocabActivity extends Activity {
     }
 
     private void captureBrowse() {
-        if (listPage.getParent() == null) return;
+        if (listPage.getParent() == null || displayed != requests || wordList.hasPendingAdapterUpdates()) return;
         int first = wordLayout.findFirstVisibleItemPosition();
         if (first >= 0) {
             position = first;
@@ -413,13 +413,17 @@ public final class VocabActivity extends Activity {
             rows.add(new Row(word.key, word.word, word.labels(), null, word.forgetLearning()));
         int restorePosition = position, restoreOffset = offset, restorePage = pageScroll;
         wordRows.submitList(rows, () -> {
-            if (detailWord != null || preview != null || destroyed) return;
+            if (detailWord != null || preview != null || destroyed || result.visit() != requests) return;
+            displayed = result.visit();
             if (!rows.isEmpty()) wordLayout.scrollToPositionWithOffset(Math.min(restorePosition, rows.size() - 1), restoreOffset);
             // A newer submit can cancel this diff's callback. Consume only a
             // committed restoration, not the first render's local returning flag.
             if (!pageRestorePending) return;
             pageRestorePending = false;
-            page.post(() -> { if (!destroyed && detailWord == null && preview == null) page.scrollTo(0, restorePage); });
+            page.post(() -> {
+                if (!destroyed && detailWord == null && preview == null && result.visit() == requests)
+                    page.scrollTo(0, restorePage);
+            });
         });
         enable(listPage, !busy);
         resizeListBox();

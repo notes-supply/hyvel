@@ -37,10 +37,17 @@ impl Voice {
 
 fn dotted_initials(prefix: &str) -> bool {
     prefix.rsplit_once('.').is_some_and(|(head, last)| {
-        last.chars().count() == 1
-            && last.ends_with(char::is_alphabetic)
+        let letter = last.trim_start_matches([' ', '\t', '\u{a0}']);
+        letter.chars().count() == 1
+            && letter.ends_with(char::is_alphabetic)
             && head.ends_with(char::is_alphabetic)
+            && (last == letter || ends_in_initial(head))
     })
+}
+
+fn ends_in_initial(prefix: &str) -> bool {
+    let mut chars = prefix.chars().rev();
+    chars.next().is_some_and(char::is_uppercase) && !chars.next().is_some_and(char::is_alphabetic)
 }
 
 fn continues_sentence(sentence: &str) -> bool {
@@ -50,7 +57,8 @@ fn continues_sentence(sentence: &str) -> bool {
     else {
         return false;
     };
-    dotted_initials(prefix)
+    ends_in_initial(prefix)
+        || dotted_initials(prefix)
         || crate::typing::word::continues_after_period(prefix)
         || matches!(prefix.split_whitespace().next_back(), Some("St" | "Mt"))
 }
@@ -65,6 +73,7 @@ fn lower_initial(sentence: &str, turkic: bool, out: &mut String) {
     if let Some(first) = head.chars().next()
         && first.is_uppercase()
         && (turkic || head != "I")
+        && !(head.len() == first.len_utf8() && words[head.len()..].starts_with('.'))
         && !head[first.len_utf8()..].contains(char::is_uppercase)
     {
         out.push_str(&sentence[..sentence.len() - words.len()]);
@@ -79,19 +88,29 @@ fn lower_initial(sentence: &str, turkic: bool, out: &mut String) {
     }
 }
 
-pub(super) fn insertion(before: Option<char>, text: &str, after: Option<char>) -> String {
+pub(super) fn insertion(before: &str, text: &str, after: &str) -> String {
     let mut result = String::with_capacity(text.len() + 2);
-    if before.zip(text.chars().next()).is_some_and(needs_space) {
+    if needs_space(before, text) {
         result.push(' ');
     }
     result.push_str(text);
-    if text.chars().next_back().zip(after).is_some_and(needs_space) {
+    if needs_space(text, after) {
         result.push(' ');
     }
     result
 }
 
-fn needs_space((left, right): (char, char)) -> bool {
+fn needs_space(before: &str, after: &str) -> bool {
+    let mut prior = before.chars().rev();
+    let mut next = after.chars();
+    let (Some(left), Some(right)) = (prior.next(), next.next()) else {
+        return false;
+    };
+    if matches!(left, '"' | '\'') && !prior.next().is_some_and(char::is_alphanumeric)
+        || matches!(right, '"' | '\'') && !next.next().is_some_and(char::is_alphanumeric)
+    {
+        return false;
+    }
     !left.is_whitespace()
         && !right.is_whitespace()
         && !"([{“‘«".contains(left)

@@ -969,8 +969,8 @@ impl Session {
             }
         }
         let ed = self.editor.as_ref();
-        let before = ed.and_then(|e| e.before.as_deref()?.chars().next_back());
-        let after = ed.and_then(|e| e.after.as_deref()?.chars().next());
+        let before = ed.and_then(|e| e.before.as_deref()).unwrap_or_default();
+        let after = ed.and_then(|e| e.after.as_deref()).unwrap_or_default();
         formatting::insertion(before, text, after)
     }
 

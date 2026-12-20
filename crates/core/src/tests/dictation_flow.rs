@@ -761,6 +761,12 @@ fn dictation_separates_words_at_both_ends_of_a_selection() {
         ("(", "hello", ")", "hello"),
         ("wait", ", really", "?", ", really"),
         ("tomorrow", "“yes”", "again", " “yes” "),
+        ("He said \"hello", "there", "\"", " there"),
+        ("He said 'hello", "there", "' today", " there"),
+        ("He said \"", "hello", "\"", "hello"),
+        ("He said \"hello\"", "again", "today", " again "),
+        ("say", "\"yes\"", "again", " \"yes\" "),
+        ("say", "hello", "\"there\"", " hello "),
     ] {
         let mut h = voice(false);
         let t = dictate(&mut h);
@@ -787,6 +793,10 @@ fn casual_messages_preserve_punctuation_acronyms_and_interior_case() {
         ("NASA called. Meet at HQ.", "NASA called. meet at HQ"),
         ("OpenAI. iOS. PhD.", "OpenAI. iOS. PhD"),
         ("Visit the U.S.", "visit the U.S."),
+        ("Ask J. R.", "ask J. R."),
+        ("J. R. called.", "J. R. called"),
+        ("Ask J.\u{a0}R. Smith.", "ask J.\u{a0}R. Smith"),
+        ("Ask J. R. Then go.", "ask J. R. Then go"),
         ("Talk to Dr. Smith tomorrow.", "talk to Dr. Smith tomorrow"),
         ("We flew to St. Louis.", "we flew to St. Louis"),
         ("The U.S. Army called.", "the U.S. Army called"),
