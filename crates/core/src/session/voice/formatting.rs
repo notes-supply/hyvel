@@ -101,6 +101,8 @@ pub(super) fn insertion(before: &str, text: &str, after: &str) -> String {
 }
 
 fn needs_space(before: &str, after: &str) -> bool {
+    const OPEN: &str = "([{“‘«";
+    const CLOSE: &str = ".,!?;:)]}”’»";
     let mut prior = before.chars().rev();
     let mut next = after.chars();
     let (Some(left), Some(right)) = (prior.next(), next.next()) else {
@@ -109,15 +111,21 @@ fn needs_space(before: &str, after: &str) -> bool {
     if right == '\'' && left.is_alphanumeric() && !has_closing_quote(next.as_str()) {
         return false;
     }
-    if matches!(left, '"' | '\'') && !prior.next().is_some_and(char::is_alphanumeric)
-        || matches!(right, '"' | '\'') && !next.next().is_some_and(char::is_alphanumeric)
+    if matches!(left, '"' | '\'')
+        && prior
+            .next()
+            .is_none_or(|c| c.is_whitespace() || c == ':' || OPEN.contains(c))
+        || matches!(right, '"' | '\'')
+            && next
+                .next()
+                .is_none_or(|c| c.is_whitespace() || CLOSE.contains(c))
     {
         return false;
     }
     !left.is_whitespace()
         && !right.is_whitespace()
-        && !"([{“‘«".contains(left)
-        && !".,!?;:)]}”’»".contains(right)
+        && !OPEN.contains(left)
+        && !CLOSE.contains(right)
         && !wide_mark(left)
         && !wide_mark(right)
         && !(han_or_kana(left) && han_or_kana(right))
