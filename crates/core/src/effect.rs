@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 39;
+pub const PROTOCOL_VERSION: u32 = 40;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -51,6 +51,8 @@ pub struct DictationView {
     /// Identity of the draft; destructive actions name it.
     pub draft: u64,
     pub phase: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
     /// Why a draft is paused, when not an ordinary pause: nothing_recorded
     /// (no audio; only speaking again) | no_speech | failed (audio kept) |
     /// full (at the length limit; only transcribing) | silenced (the system

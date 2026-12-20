@@ -1,5 +1,7 @@
 use crate::voice_api::SAMPLE_RATE;
 
+pub mod whisper;
+
 const FRAMES_PER_SECOND: usize = 25;
 const FRAME: usize = SAMPLE_RATE as usize / FRAMES_PER_SECOND;
 const HISTORY: usize = 15 * FRAMES_PER_SECOND;

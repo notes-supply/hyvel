@@ -1,5 +1,5 @@
 {
-  "protocol": 39,
+  "protocol": 40,
   "samples": [
     {"op":"commit_text","text":"hé"},
     {"op":"set_composing","text":"h"},

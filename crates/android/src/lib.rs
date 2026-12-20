@@ -450,6 +450,10 @@ enum Command {
         #[serde(default)]
         text: String,
     },
+    VoiceProgress {
+        ticket: u64,
+        percent: u8,
+    },
     VoicePause,
     VoiceClose,
     VoiceShow,
@@ -641,6 +645,7 @@ impl Command {
                 };
                 s.voice_result(ticket, outcome)
             }
+            VoiceProgress { ticket, percent } => s.voice_progress(ticket, percent),
             VoicePause => s.voice_pause(),
             VoiceClose => s.voice_close(),
             VoiceShow => s.voice_show(),
@@ -822,6 +827,13 @@ enum Query {
     SpeechLanguages {
         engine: String,
     },
+    LocalWhisper {
+        id: String,
+    },
+    InspectWhisper {
+        file: String,
+        digest: String,
+    },
     VoiceHints {
         text: String,
     },
@@ -976,6 +988,15 @@ impl Query {
             ),
             SpeechLanguages { engine } => {
                 json!({"languages": hyvel_core::config::Voice::languages_for(&engine)})
+            }
+            LocalWhisper { id } => {
+                json!({"model": hyvel_core::offline::whisper::Model::from_id(&id)})
+            }
+            InspectWhisper { file, digest } => {
+                let model = std::fs::File::open(file)
+                    .ok()
+                    .and_then(|f| hyvel_core::offline::whisper::Model::inspect(f, &digest));
+                json!({"model": model})
             }
             VoiceHints { text } => ok_json("terms", hyvel_core::offline::hints(&text)),
             VoicePreview { settings, text } => ok_json(

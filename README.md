@@ -43,8 +43,10 @@ Hyvel reads Android’s personal dictionary locally. Turn this off in
 **Typing**. Sharing new words with Android is a separate opt-in that
 makes those words available to other keyboards.
 
-Dictation starts off. Import an offline model or download one from
-Hugging Face. Offline audio stays on the device. Cloud dictation requires
+Dictation starts off. In **Dictation → Import a model**, choose a trusted
+Whisper GGML file (Tiny, Base or Small, up to 512 MiB) and select it after
+the compatibility check. You can also download a verified model from
+Hugging Face. Offline audio and vocabulary stay on the device. Cloud dictation requires
 consent and an API key. The provider receives audio. Optional cloud cleanup
 also sends the transcript, app package and field details. It omits surrounding
 text.

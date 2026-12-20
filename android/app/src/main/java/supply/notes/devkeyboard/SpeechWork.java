@@ -3,11 +3,12 @@ package supply.notes.devkeyboard;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.Executor;
+import java.util.function.IntConsumer;
 
 final class SpeechWork implements AutoCloseable {
     interface Decoder extends AutoCloseable {
         void load();
-        String decode(String language, short[] samples);
+        String decode(String language, short[] samples, IntConsumer progress);
         void abort();
         @Override void close();
     }
@@ -74,7 +75,7 @@ final class SpeechWork implements AutoCloseable {
         if (cut <= start || cut >= end || closed) return;
         short[] segment = Arrays.copyOfRange(capture, start, cut);
         try {
-            String text = decoder.decode("en", segment);
+            String text = decoder.decode("en", segment, null);
             if (text.isEmpty()) failed = true;
             else if (!closed) {
                 sections.add(new Section(cut, text));
@@ -97,7 +98,7 @@ final class SpeechWork implements AutoCloseable {
         return true;
     }
 
-    String finish(String expected, String language, short[] journal) {
+    String finish(String expected, String language, short[] journal, IntConsumer progress) {
         if (closed) return "";
         if (!expected.equals(engine)) throw new IllegalArgumentException("Dictation model changed");
         decoder.load();
@@ -105,15 +106,15 @@ final class SpeechWork implements AutoCloseable {
         if (!matchesRecording(journal)) sections.clear();
         if (!sections.isEmpty() && journal.length - through() < VoiceSignal.RATE)
             sections.remove(sections.size() - 1);
-        if (sections.isEmpty()) return decoder.decode(language, journal);
+        if (sections.isEmpty()) return decoder.decode(language, journal, progress);
         StringBuilder text = new StringBuilder();
         for (Section section : sections) text.append(section.text()).append(' ');
         short[] tail = Arrays.copyOfRange(journal, through(), journal.length);
         try {
             if (VoiceSignal.hasSignal(tail)) {
-                String last = decoder.decode(language, tail);
+                String last = decoder.decode(language, tail, null);
                 if (closed) return "";
-                if (last.isEmpty()) return decoder.decode(language, journal);
+                if (last.isEmpty()) return decoder.decode(language, journal, progress);
                 text.append(last);
             }
             return text.toString().trim();

@@ -100,6 +100,56 @@ public class SpeechModelTest {
         } catch (InterruptedException e) { throw new IOException(e); }
     }
 
+    @Test public void importedWeightsArePrivateUntilValidationAndCanBeCancelledDuringIt() throws Exception {
+        File dir = Files.createTempDirectory("speech").toFile();
+        byte[] bytes = {1, 2, 3};
+        String hash = EngineData.hex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        SpeechModel model = new SpeechModel("local-base.en-3-" + hash, "Whisper Base", 3, hash,
+                null, new SpeechModel.WhisperFile(true, false));
+        CountDownLatch checking = new CountDownLatch(1), stop = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1), done = new CountDownLatch(1);
+        try {
+            assertFalse(SpeechModel.Download.start(model, dir, null));
+            assertTrue(SpeechModel.Download.fromFile(dir, job -> new ByteArrayInputStream(bytes) {
+                @Override public void close() { done.countDown(); }
+            }, (job, file, digest) -> {
+                if (!hash.equals(digest) || !java.util.Arrays.equals(bytes, Files.readAllBytes(file.toPath())))
+                    throw new IOException();
+                if (!job.onCancel(stop::countDown)) throw new IOException();
+                checking.countDown();
+                waitFor(release);
+                return model;
+            }));
+            waitFor(checking);
+            assertFalse(model.ready(dir));
+            assertEquals(1, dir.list().length);
+            var old = SpeechModel.Download.latest;
+            assertFalse(SpeechModel.Download.start(SpeechModel.TINY, dir, null));
+            old.cancel();
+            waitFor(stop);
+            assertTrue(old.complete);
+            assertNull(old.installed);
+            assertEquals(0, dir.list().length);
+
+            CountDownLatch installed = new CountDownLatch(1);
+            assertTrue(SpeechModel.Download.fromFile(dir, job -> new ByteArrayInputStream(bytes) {
+                @Override public void close() { installed.countDown(); }
+            }, (job, file, digest) -> model));
+            waitFor(installed);
+            assertSame(model, SpeechModel.Download.latest.installed);
+            assertTrue(model.englishOnly());
+            assertTrue(model.ready(dir));
+            release.countDown();
+            waitFor(done);
+            assertNull(old.installed);
+            assertArrayEquals(bytes, Files.readAllBytes(model.file(dir).toPath()));
+            assertEquals(1, dir.list().length);
+        } finally {
+            release.countDown();
+            EngineData.deleteTree(dir);
+        }
+    }
+
     @Test public void cancelFreesTheSlotEvenWhenFilesIgnoresCancelDuringOpenOrRead() throws Exception {
         byte[] bytes = {1, 2, 3};
         SpeechModel model = new SpeechModel("test", "Test", 3,

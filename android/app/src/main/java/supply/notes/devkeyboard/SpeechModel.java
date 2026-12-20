@@ -11,13 +11,22 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** Only the runtimes ship in the APK. Each offline model has one pinned, private file. */
-record SpeechModel(String id, String label, int size, String digest, String path) {
+import org.json.JSONObject;
+
+record SpeechModel(String id, String label, int size, String digest, String path, WhisperFile custom) {
+    record WhisperFile(boolean englishOnly, boolean small) {}
+
+    SpeechModel(String id, String label, int size, String digest, String path) {
+        this(id, label, size, digest, path, null);
+    }
+
     static final SpeechModel TINY = new SpeechModel("tiny", "Whisper Tiny", 32152673,
             "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
             "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin");
@@ -35,22 +44,61 @@ record SpeechModel(String id, String label, int size, String digest, String path
 
     static SpeechModel find(String id) {
         for (SpeechModel m : LOCAL) if (m.id.equals(id)) return m;
+        if (id != null && id.startsWith("local-")) return local(NativeCore.ask("local_whisper", "id", id));
         return null;
     }
 
+    private static SpeechModel local(JSONObject response) {
+        JSONObject data = response.optJSONObject("model");
+        if (data == null) return null;
+        String digest = data.optString("digest");
+        String variant = data.optString("variant");
+        String label = "Whisper " + variant;
+        return new SpeechModel(data.optString("id"), label, data.optInt("size"), digest, null,
+                new WhisperFile(data.optBoolean("english_only"), variant.equals("Small")));
+    }
+
+    static List<SpeechModel> imported(File dir) {
+        List<SpeechModel> models = new ArrayList<>();
+        String[] files = dir.list((d, name) -> name.startsWith("local-"));
+        if (files != null) for (String file : files) {
+            SpeechModel model = find(file);
+            if (model != null && model.ready(dir)) models.add(model);
+        }
+        models.sort(Comparator.comparing(SpeechModel::label).thenComparing(SpeechModel::id));
+        return models;
+    }
+
+    private static final class UnsupportedModel extends IOException {
+        UnsupportedModel(SpeechModel model) { super(model.label + " needs an ARM64 phone."); }
+    }
+
+    static SpeechModel inspect(android.content.Context app, Download job, File file, String digest) throws IOException {
+        for (SpeechModel m : LOCAL) if (m.digest.equals(digest)) {
+            if (!m.available()) throw new UnsupportedModel(m);
+            return m;
+        }
+        SpeechModel model = local(NativeCore.ask("inspect_whisper", "file", file.getPath(), "digest", digest));
+        if (model == null || !IsolatedSpeech.check(app, job, file)) throw new IOException();
+        return model;
+    }
+
+    boolean englishOnly() { return this == ENGLISH || custom != null && custom.englishOnly(); }
     boolean available() { return this != WHISTLE || Whistle.supported(); }
     String megabytes() { return String.format(Locale.ROOT, "%.1f MB", size / 1e6); }
     String description() {
         if (this == WHISTLE) return "English, German, French, Spanish, Italian, Dutch and Polish";
-        if (this == ENGLISH) return "English only";
+        if (englishOnly()) return "English only";
+        if (custom != null) return "Multilingual";
         return this == TINY ? "99 languages" : "99 languages · higher accuracy";
     }
 
-    File file(File dir) { return new File(dir, id + "-" + digest.substring(0, 12)); }
-    boolean ready(File dir) { return file(dir).length() == size; }
+    File file(File dir) { return new File(dir, custom == null ? id + "-" + digest.substring(0, 12) : id); }
+    boolean ready(File dir) { return file(dir).isFile() && file(dir).length() == size; }
     boolean usable(File dir) { return available() && ready(dir); }
 
     interface Source { InputStream open(Download job) throws IOException; }
+    interface Inspect { SpeechModel identify(Download job, File file, String digest) throws IOException; }
 
     static Source document(android.content.ContentResolver resolver, android.net.Uri uri) {
         return job -> {
@@ -67,6 +115,10 @@ record SpeechModel(String id, String label, int size, String digest, String path
     static final class Download {
         static volatile Download latest;
         final SpeechModel model;
+        private final Inspect inspect;
+        volatile SpeechModel installed;
+        volatile int copied;
+        volatile boolean checking;
         volatile int percent;
         volatile boolean complete;
         private volatile boolean cancelled;
@@ -75,12 +127,24 @@ record SpeechModel(String id, String label, int size, String digest, String path
         private File partial;
         private FileOutputStream output;
 
-        Download(SpeechModel model) { this.model = model; }
+        Download(SpeechModel model) { this(model, null); }
 
-        static synchronized boolean start(SpeechModel model, File dir, Source source) {
-            if (!model.available() || latest != null && !latest.complete) return false;
+        private Download(SpeechModel model, Inspect inspect) {
+            this.model = model;
+            this.inspect = inspect;
+        }
+
+        static boolean start(SpeechModel model, File dir, Source source) {
+            return model.available() && model.custom == null && begin(new Download(model), dir, source);
+        }
+
+        static boolean fromFile(File dir, Source source, Inspect inspect) {
+            return source != null && inspect != null && begin(new Download(null, inspect), dir, source);
+        }
+
+        private static synchronized boolean begin(Download job, File dir, Source source) {
+            if (latest != null && !latest.complete) return false;
             if (latest == null) removeInterrupted(dir);
-            Download job = new Download(model);
             latest = job;
             new Thread(() -> job.fetch(dir, source), "hyvel-model").start();
             return true;
@@ -146,10 +210,13 @@ record SpeechModel(String id, String label, int size, String digest, String path
                     if (c.getResponseCode() != 200 || !"https".equals(c.getURL().getProtocol())) throw new IOException();
                     try (InputStream in = c.getInputStream()) { install(in, dir); }
                 } finally { c.disconnect(); }
+            } catch (UnsupportedModel e) {
+                failure = e.getMessage();
             } catch (IOException | RuntimeException e) {
-                failure = source == null
-                        ? "Couldn’t download. Check your connection and free space."
-                        : "Couldn’t import. Choose the exact " + model.label + " file and check free space.";
+                if (source == null) failure = "Couldn’t download. Check your connection and free space.";
+                else if (model != null) failure = "Couldn’t import. Choose the exact " + model.label + " file and check free space.";
+                else failure = checking ? "Can’t read this model. Choose a complete Whisper GGML file."
+                        : "Couldn’t copy the file. Check free space and the 512 MiB limit.";
             } finally {
                 synchronized (this) {
                     if (!complete) error = failure;
@@ -188,10 +255,12 @@ record SpeechModel(String id, String label, int size, String digest, String path
 
         void install(InputStream in, File dir) throws IOException {
             try {
+                int limit = model == null ? 512 * 1024 * 1024 : model.size;
                 FileOutputStream out;
+                File staging;
                 synchronized (this) {
                     if (cancelled) return;
-                    partial = new File(dir, model.id + ".part");
+                    partial = staging = File.createTempFile("speech-", ".part", dir);
                     output = out = new FileOutputStream(partial);
                 }
                 MessageDigest hash = MessageDigest.getInstance("SHA-256");
@@ -200,17 +269,22 @@ record SpeechModel(String id, String label, int size, String digest, String path
                 try (out) {
                     for (int n; !cancelled && (n = in.read(buf)) != -1;) {
                         total += n;
-                        if (total > model.size) throw new IOException();
+                        if (total > limit) throw new IOException();
                         hash.update(buf, 0, n);
                         out.write(buf, 0, n);
-                        percent = (int) (100L * total / model.size);
+                        if (model == null) copied = total;
+                        else percent = (int) (100L * total / limit);
                     }
                 }
                 if (cancelled) return;
-                if (total != model.size || !EngineData.hex(hash.digest()).equals(model.digest)) throw new IOException();
+                String digest = EngineData.hex(hash.digest());
+                checking = true;
+                SpeechModel target = model == null ? inspect.identify(this, staging, digest) : model;
+                if (target == null || total != target.size || !digest.equals(target.digest)) throw new IOException();
                 synchronized (this) {
                     if (cancelled) return;
-                    Files.move(partial.toPath(), model.file(dir).toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    Files.move(staging.toPath(), target.file(dir).toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    installed = target;
                     partial = null;
                     output = null;
                     complete = true;

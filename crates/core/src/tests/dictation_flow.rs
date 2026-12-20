@@ -871,6 +871,86 @@ fn casual_messages_preserve_punctuation_acronyms_and_interior_case() {
 }
 
 #[test]
+fn offline_progress_can_extend_only_an_advancing_transcription() {
+    let mut h = H::cfg(|c| {
+        c.voice.engine = "whisper".into();
+        c.voice.enabled = true;
+    });
+    h.key_toolbar("voice");
+    let start = h.key_toolbar("voice");
+    let ticket = transcription(&start).unwrap();
+    let (timer, _) = super::timers(&start).next_back().unwrap();
+    assert!(h.s.voice_progress(ticket + 1, 25).is_empty());
+    assert_eq!(view(&h.s.voice_progress(ticket, 25)).percent, Some(25));
+    for repeated in [0, 25, 17, 100, 255] {
+        assert!(h.s.voice_progress(ticket, repeated).is_empty());
+    }
+    let extended = h.s.timer(timer, 0);
+    assert!(!extended.contains(&Effect::VoiceCancel { ticket }));
+    let next = super::deadline(&extended, TRANSCRIBE_TIMEOUT_MS);
+    assert!(h.s.voice_progress(ticket, 25).is_empty());
+    let stalled = h.s.timer(next, 0);
+    assert!(stalled.contains(&Effect::VoiceCancel { ticket }));
+    assert_eq!(view(&stalled).percent, None);
+    let retry = act(&mut h.s, "transcribe");
+    let fresh = transcription(&retry).unwrap();
+    assert!(h.s.voice_progress(ticket, 88).is_empty());
+    assert_eq!(view(&retry).percent, None);
+    let mut timer = super::timers(&retry).next_back().unwrap().0;
+    for percent in [33, 66] {
+        assert_eq!(
+            view(&h.s.voice_progress(fresh, percent)).percent,
+            Some(percent)
+        );
+        timer = super::deadline(&h.s.timer(timer, 0), TRANSCRIBE_TIMEOUT_MS);
+    }
+    h.s.voice_progress(fresh, 99);
+    assert!(
+        h.s.timer(timer, 0)
+            .contains(&Effect::VoiceCancel { ticket: fresh })
+    );
+}
+
+#[test]
+fn cloud_deadlines_never_accept_decoder_progress() {
+    let mut h = voice(false);
+    h.key_toolbar("voice");
+    let start = h.key_toolbar("voice");
+    let ticket = transcription(&start).unwrap();
+    assert!(h.s.voice_progress(ticket, 50).is_empty());
+    let timer = super::deadline(&start, TRANSCRIBE_TIMEOUT_MS);
+    assert!(
+        h.s.timer(timer, 0)
+            .contains(&Effect::VoiceCancel { ticket })
+    );
+}
+
+#[test]
+fn offline_deadlines_allow_a_full_recording_and_keep_a_timed_out_draft() {
+    let imported = format!("local-small.en-487614201-{}", "ae".repeat(32));
+    for engine in ["whisper", imported.as_str()] {
+        let mut h = H::cfg(|c| {
+            c.voice.engine = engine.into();
+            c.voice.enabled = true;
+        });
+        h.key_toolbar("voice");
+        let started = h.key_toolbar("voice");
+        let job = transcription(&started).unwrap();
+        let (timer, delay) = super::timers(&started).next_back().unwrap();
+        assert!(delay >= crate::voice_api::MAX_SECONDS * 1000);
+        let expired = h.s.timer(timer, 0);
+        assert!(expired.contains(&Effect::VoiceCancel { ticket: job }));
+        let problem = view(&expired).problem.unwrap();
+        assert!(!problem.contains("provider"));
+        assert!(h.s.voice_result(job, text("too late")).is_empty());
+        let retry = transcription(&act(&mut h.s, "transcribe")).unwrap();
+        assert_ne!(job, retry);
+        let result = answer(&mut h.s, retry, text("retry worked"));
+        assert_eq!(review(&result).text, "retry worked");
+    }
+}
+
+#[test]
 fn finishing_hands_off_only_the_current_recording_and_its_original_engine() {
     let mut h = H::cfg(|c| {
         c.voice.engine = "parakeet".into();
