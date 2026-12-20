@@ -2203,6 +2203,7 @@ impl Session {
             MAX_SHOWN
         };
         if let Some(p) = self.edit.prediction.as_ref() {
+            let spelling = p.apostrophe_choice();
             for (i, c) in p.candidates.iter().enumerate().take(max) {
                 // A result computed before a suppression may arrive after it.
                 if c.kind != Kind::Typed && self.is_suppressed(&c.text) {
@@ -2217,6 +2218,7 @@ impl Session {
                 if !converting && at > 0 {
                     let previous = groups[at - 1];
                     groups[at] = match c.kind {
+                        _ if spelling == Some(i) => at,
                         Kind::Pack => at,
                         Kind::PackTie => previous,
                         _ if previous != 0 => MAX_SHOWN,

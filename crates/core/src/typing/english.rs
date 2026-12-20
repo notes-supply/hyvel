@@ -14,8 +14,6 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::model::TypingModel;
 
-/// The same letters with and without an apostrophe and words that sound
-/// alike. "were" and "we're" aren't here: the pairs can't tell them apart.
 const GROUPS: &[&[&str]] = &[
     &["id", "I'd"],
     &["ill", "I'll"],
@@ -160,6 +158,40 @@ fn its_context(model: &TypingModel, previous: Option<&str>, next: &str) -> ItsCo
     ItsContext::Ambiguous
 }
 
+fn missing_subject(model: &TypingModel, previous: Option<&str>, starts_sentence: bool) -> bool {
+    if starts_sentence {
+        return true;
+    }
+    let Some(prev) = previous else { return false };
+    let before = |word| model.has_pair(prev, word);
+    before("we")
+        && !before("were")
+        && !before("are")
+        && (before("they") || before("he") || before("she"))
+        && (model.has_pair("i", prev) || !(before("is") || before("was")))
+}
+
+fn predicate_after_be(model: &TypingModel, next: &str) -> bool {
+    const DETERMINERS: &[&str] = &[
+        "the", "my", "our", "his", "her", "its", "their", "your", "any", "some", "each", "either",
+        "which", "what", "whose",
+    ];
+    if next == "i" || DETERMINERS.contains(&next) {
+        return false;
+    }
+    let after = |word| model.has_pair(word, next);
+    if model.has_pair(next, "were") || model.has_pair(next, "are") {
+        return after("am") && !model.has_pair(next, "of");
+    }
+    after("am")
+        || after("are")
+        || after("be")
+        || after("were")
+        || (after("was") && after("we"))
+        || (after("very") && after("so"))
+        || ((next.ends_with("ing") || next.ends_with("ed")) && model.index(next).is_some())
+}
+
 /// The word of `word`'s group the words around it make clearly likelier,
 /// cased as `word`, or `None` to keep it (hex `ContextWords.choice`).
 /// `previous` and `next` are lowercase, `None` when unknown.
@@ -171,6 +203,13 @@ pub(crate) fn choice(
     starts_sentence: bool,
 ) -> Option<String> {
     let lower = word.to_lowercase();
+    if lower == "were" {
+        let next = next?;
+        return (!word.chars().skip(1).any(char::is_uppercase)
+            && missing_subject(model, previous, starts_sentence)
+            && predicate_after_be(model, next))
+        .then(|| carry_capital(word, WE_ARE));
+    }
     // A missed or previously rejected one-word fix needs new evidence.
     // Read the auxiliary from the dictionary's contraction. The corpus
     // splits contractions and has much better coverage for the base verb.
@@ -394,13 +433,13 @@ const FIXES: &[(&str, &str)] = &[
     ("ipohne", "iPhone"),
 ];
 
-/// Words the strip offers in place of these, but space never puts in: each
-/// is a word too.
-pub(crate) fn suggest_only(lower: &str) -> Option<&'static str> {
+const WE_ARE: &str = "we're";
+
+pub(crate) fn alternate_spelling(lower: &str) -> Option<&'static str> {
     [
         ("ill", "I'll"),
         ("id", "I'd"),
-        ("were", "we're"),
+        ("were", WE_ARE),
         ("wed", "we'd"),
         ("well", "we'll"),
         ("its", "it's"),

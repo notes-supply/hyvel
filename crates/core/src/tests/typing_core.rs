@@ -365,6 +365,151 @@ fn the_next_word_revises_the_one_before_and_one_backspace_restores_both() {
 }
 
 #[test]
+fn were_waits_for_a_predicate_and_undo_restores_the_original_pair() {
+    for mode in ["en", "auto"] {
+        for (lead, tail) in [
+            ("", "going "),
+            ("", "not "),
+            ("", "ready."),
+            ("", "back "),
+            ("", "cooked "),
+            ("", "so "),
+            ("", "meeting "),
+            ("", "here "),
+            ("", "still "),
+            ("", "really "),
+            ("we think ", "late "),
+            ("we know ", "safe "),
+            ("let us know if ", "needed "),
+            ("maybe ", "good "),
+        ] {
+            let mut f = Field::new(mode, TEXT);
+            f.type_keys(&format!("{lead}were "));
+            assert_eq!(f.text(), format!("{lead}were "), "{mode}");
+            f.type_keys(tail);
+            assert_eq!(f.text(), format!("{lead}we're {tail}"), "{mode}");
+            f.backspace();
+            assert_eq!(f.text(), format!("{lead}were {tail}"), "{mode}");
+        }
+    }
+}
+
+#[test]
+fn were_keeps_past_tense_and_inverted_questions() {
+    for mode in ["en", "auto"] {
+        for line in [
+            "we were ready ",
+            "they were going ",
+            "the lights were on ",
+            "things were good ",
+            "the people who were here ",
+            "my friends were late ",
+            "the kids were still up ",
+            "if i were going ",
+            "were you ready ",
+            "were we going ",
+            "were they late ",
+            "were there any ",
+            "were the kids ",
+            "were your shoes ",
+            "were these all ",
+            "were i to leave ",
+            "were any of them ",
+            "were most people ready ",
+            "were most of them ",
+            "were many of them ",
+            "were my shoes ",
+            "were our friends ",
+            "were you going ",
+            "were they going ",
+            "where were you ",
+            "what were they ",
+            "were both ",
+            "we are ready ",
+            "we're going ",
+            "we’re ready ",
+        ] {
+            let mut f = Field::new(mode, TEXT);
+            f.type_keys(line);
+            assert_eq!(f.text(), line.replace(" i ", " I "), "{mode}");
+        }
+    }
+}
+
+#[test]
+fn apostrophe_spellings_outrank_completions_after_backspace() {
+    for mode in ["en", "auto"] {
+        for packs in [false, true] {
+            let mut cfg = Config::default_config();
+            cfg.language = mode.into();
+            if packs {
+                cfg.word_packs = crate::packs::PACKS.iter().map(|p| p.id.into()).collect();
+            }
+            let mut f = Field {
+                e: E::with(cfg, TEXT),
+                doc: Doc::default(),
+            };
+            f.type_keys("were");
+            assert_eq!(&f.e.strip()[..2], ["were", "we're"]);
+            f.type_keys("n");
+            f.backspace();
+            assert_eq!(&f.e.strip()[..2], ["were", "we're"]);
+            let fx = f.e.pick("we're");
+            f.host(fx);
+            assert_eq!(f.text(), "we're ");
+            f.type_keys("its");
+            assert_eq!(&f.e.strip()[..2], ["its", "it's"]);
+        }
+    }
+}
+
+#[test]
+fn ordinary_completions_keep_their_slot_when_a_different_fix_appears() {
+    let mut f = Field::en();
+    f.type_keys("f");
+    assert_eq!(f.e.strip()[1], "for");
+    f.type_keys("o");
+    assert_eq!(&f.e.strip()[..3], ["fo", "for", "of"]);
+    f.type_keys(" ");
+    assert_eq!(f.text(), "of ");
+}
+
+#[test]
+fn were_honours_personal_rules_capitals_and_explicit_apostrophes() {
+    for op in [
+        VocabOp::NeverCorrect {
+            word: "were".into(),
+        },
+        VocabOp::Suppress {
+            word: "we're".into(),
+        },
+    ] {
+        let mut f = Field::en();
+        rules(&mut f, &[op]);
+        f.type_keys("were ready ");
+        assert_eq!(f.text(), "were ready ");
+    }
+    let mut f = Field::en();
+    f.e.key("shift");
+    f.type_keys("were ready ");
+    assert_eq!(f.text(), "We're ready ");
+    let mut f = Field::en();
+    f.type_keys("we’r");
+    assert_eq!(f.e.strip()[1], "we’re");
+    f.type_keys("e");
+    assert_eq!(f.e.strip(), ["we’re"]);
+    f.type_keys(" ready ");
+    assert_eq!(f.text(), "we’re ready ");
+    let mut f = Field::en();
+    let mut cfg = Config::default_config();
+    cfg.autocorrect = false;
+    let fx = f.e.s.set_config(cfg);
+    f.e.pump(fx);
+    f.type_keys("were ready ");
+    assert_eq!(f.text(), "were ready ");
+}
+
+#[test]
 fn its_after_a_conversational_lead_in_waits_for_the_next_word() {
     for mode in ["en", "auto"] {
         for (lead, tail) in [
