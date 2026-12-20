@@ -822,6 +822,13 @@ enum Query {
     SpeechLanguages {
         engine: String,
     },
+    LocalWhisper {
+        id: String,
+    },
+    InspectWhisper {
+        file: String,
+        digest: String,
+    },
     VoiceHints {
         text: String,
     },
@@ -976,6 +983,15 @@ impl Query {
             ),
             SpeechLanguages { engine } => {
                 json!({"languages": hyvel_core::config::Voice::languages_for(&engine)})
+            }
+            LocalWhisper { id } => {
+                json!({"model": hyvel_core::offline::whisper::Model::from_id(&id)})
+            }
+            InspectWhisper { file, digest } => {
+                let model = std::fs::File::open(file)
+                    .ok()
+                    .and_then(|f| hyvel_core::offline::whisper::Model::inspect(f, &digest));
+                json!({"model": model})
             }
             VoiceHints { text } => ok_json("terms", hyvel_core::offline::hints(&text)),
             VoicePreview { settings, text } => ok_json(

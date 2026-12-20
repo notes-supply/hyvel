@@ -1,4 +1,3 @@
-#include <android/asset_manager_jni.h>
 #include <dlfcn.h>
 #include <jni.h>
 #ifndef NDEBUG
@@ -42,7 +41,7 @@ static void drop_pool(whisper_context *ctx) {
     pools.erase(found);
 }
 extern "C" JNIEXPORT jlong JNICALL
-Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstring file) {
+Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject weights, jstring file) {
     try {
 #ifdef NDEBUG
         // whisper.cpp also installs this callback for ggml. Set it before either engine starts.
@@ -65,19 +64,14 @@ Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstr
                 return 0;
             }
             env->ReleaseStringUTFChars(file, path);
-        } else {
-            auto manager = AAssetManager_fromJava(env, assets);
-            if (!manager) return 0;
-            std::unique_ptr<AAsset, decltype(&AAsset_close)> model(
-                AAssetManager_open(manager, "whisper-tiny.bin", AASSET_MODE_BUFFER), AAsset_close);
-            if (!model) return 0;
-            auto data = const_cast<void *>(AAsset_getBuffer(model.get()));
-            if (!data) return 0;
-            // The weights are copied into the context, so the asset can close afterwards.
-            ctx = whisper_init_from_buffer_with_params_no_state(data, AAsset_getLength(model.get()), options);
+        } else if (weights) {
+            auto data = env->GetDirectBufferAddress(weights);
+            const auto length = env->GetDirectBufferCapacity(weights);
+            if (!data || length <= 0) return 0;
+            ctx = whisper_init_from_buffer_with_params_no_state(data, static_cast<size_t>(length), options);
         }
 #ifndef NDEBUG
-        __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "%s model %s", file ? "small" : "tiny", ctx ? "loaded" : "failed");
+        __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "model %s", ctx ? "loaded" : "failed");
 #endif
         return reinterpret_cast<jlong>(ctx);
     } catch (...) {

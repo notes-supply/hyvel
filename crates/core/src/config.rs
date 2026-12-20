@@ -283,6 +283,8 @@ impl Voice {
             ]
         } else if engine == "whistle" {
             &["auto", "en", "de", "fr", "es", "it", "nl", "pl"]
+        } else if crate::offline::whisper::Model::from_id(engine).is_some_and(|m| m.english_only) {
+            &["auto", "en"]
         } else {
             &[
                 "auto", "en_sv", "en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl",
@@ -318,7 +320,8 @@ impl Voice {
             .or_else(|| model("cleanup_model", &self.cleanup_model))
             .or_else(|| choice("mode", &self.mode, &["literal", "clean"]))
             .or_else(|| choice("cleanup_service_tier", &self.cleanup_service_tier, &["auto", "fast"]))
-            .or_else(|| choice("engine", &self.engine, &["cloud", "tiny", "whisper", "parakeet", "whistle"]))
+            .or_else(|| choice("engine", &self.engine, &["cloud", "tiny", "whisper", "parakeet", "whistle"])
+                .filter(|_| crate::offline::whisper::Model::from_id(&self.engine).is_none()))
             .or_else(|| choice("languages", &self.languages, Self::languages_for(&self.engine)))
             .or_else(|| {
                 (!valid_multiline(&self.cleanup_prompt, MAX_CLEANUP_PROMPT_CHARS)).then(|| {

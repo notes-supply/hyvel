@@ -387,6 +387,35 @@ fn language_hints_are_valid_for_the_selected_speech_model() {
 }
 
 #[test]
+fn imported_whisper_weights_keep_their_own_language_and_consent() {
+    let digest = "ae".repeat(32);
+    let mut c = Config::default();
+    c.voice.engine = format!("local-base.en-59721011-{digest}");
+    c = c.with_voice_consent(true);
+    let saved = Config::parse(&c.to_json()).unwrap();
+    assert_eq!(saved.voice.engine, c.voice.engine);
+    assert!(saved.voice.enabled);
+    assert_eq!(saved.voice.consent_version, 0);
+    assert!(crate::voice_api::url(&saved.voice, false).is_err());
+    c.voice.languages = "zh".into();
+    assert!(c.voice.problem().is_some());
+    c.voice.engine = format!("local-base-59707625-{digest}");
+    assert!(c.voice.problem().is_none());
+    assert!(crate::voice_api::url(&c.voice, false).is_err());
+    for bad in [
+        "../tiny-1",
+        "tiny-0",
+        "small-001",
+        "medium-12",
+        "base-536870913",
+        "tiny.en-2-extra",
+    ] {
+        c.voice.engine = format!("local-{bad}-{digest}");
+        assert!(c.voice.problem().is_some(), "{bad}");
+    }
+}
+
+#[test]
 fn choosing_offline_is_not_cloud_consent_and_drafts_never_change_engine() {
     let mut local = Config::default();
     local.voice.engine = "tiny".into();
