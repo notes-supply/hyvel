@@ -180,13 +180,11 @@ fn predicate_after_be(model: &TypingModel, next: &str) -> bool {
         return false;
     }
     let after = |word| model.has_pair(word, next);
-    if after("am") {
-        return true;
-    }
     if model.has_pair(next, "were") || model.has_pair(next, "are") {
-        return false;
+        return after("am") && !model.has_pair(next, "of");
     }
-    after("are")
+    after("am")
+        || after("are")
         || after("be")
         || after("were")
         || (after("was") && after("we"))
