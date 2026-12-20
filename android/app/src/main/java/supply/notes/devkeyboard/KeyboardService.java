@@ -1013,14 +1013,6 @@ public final class KeyboardService extends InputMethodService
         }
         strips.setPanelMode(hidden);
         strips.setVoiceMode(panels.voiceSurface());
-        suggestionVisibilityChanged();
-    }
-
-    /** A panel spans the keys and the strip rows it reclaimed. */
-    void suggestionVisibilityChanged() {
-        if (panels == null || keyboard == null || strips == null) return;
-        panels.size(keyboard.panelKeyHeight() + dp(strips.reclaimedHeightDp()), keyboard.presentation(),
-                dp(SPLIT_GAP_DP));
     }
 
     @Override
@@ -1273,7 +1265,7 @@ public final class KeyboardService extends InputMethodService
         @Override
         protected void dispatchDraw(android.graphics.Canvas canvas) {
             super.dispatchDraw(canvas);
-            if (keys.getVisibility() == VISIBLE) keys.drawPopup(canvas, keys.getTop());
+            if (keys.getVisibility() == VISIBLE) keys.drawPopup(canvas, keys.getLeft(), keys.getTop());
         }
 
         /**
@@ -1306,6 +1298,11 @@ public final class KeyboardService extends InputMethodService
             }
             int available = screenHeight - getPaddingBottom() - overlayAbove();
             keys.setHeightLimit(KeyboardView.keyHeightLimit(Math.max(1, available), dp(48)));
+            if (keys == keyboard && keys.getVisibility() == GONE) {
+                int width = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+                int height = keys.panelKeyHeight(width) + dp(strips.reclaimedHeightDp());
+                panels.size(height, keys.presentation(), dp(SPLIT_GAP_DP));
+            }
             super.onMeasure(widthSpec, heightSpec);
         }
     }

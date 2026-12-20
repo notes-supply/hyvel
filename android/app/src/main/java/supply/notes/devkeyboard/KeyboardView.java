@@ -87,7 +87,7 @@ final class KeyboardView extends View {
     /** Optional available space inside a panel; ordinary keyboards have no limit. */
     private int heightLimit;
     private int measuredHeightLimit = Integer.MAX_VALUE;
-    private int naturalHeight;
+    private int naturalWidth, naturalHeight;
     private JSONObject presentation;
 
     /** A key as the snapshot presents it; `actionIds`/`actionLabels`: its accessibility actions. */
@@ -183,22 +183,23 @@ final class KeyboardView extends View {
     }
 
     /** The rows follow the screen's smallest width and orientation (hex's table, in Rust). */
-    private int naturalHeight(int width) {
+    private void measureRows(int width) {
         android.content.res.Configuration c = getResources().getConfiguration();
-        return NativeCore.measure(host.handle(), width, c.smallestScreenWidthDp,
+        naturalWidth = width;
+        naturalHeight = NativeCore.measure(host.handle(), width, c.smallestScreenWidthDp,
                 c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE, density);
     }
 
     private int desiredHeight(int width) {
-        naturalHeight = naturalHeight(width);
+        measureRows(width);
         return heightLimit > 0 ? Math.min(naturalHeight, Math.min(heightLimit, measuredHeightLimit)) : naturalHeight;
     }
 
     /** The parsed snapshot is immutable to consumers; panel geometry shares this owner. */
     JSONObject presentation() { return presentation; }
     /** Panels share the keys' height limit, even if they open before the first measure. */
-    int panelKeyHeight() {
-        if (naturalHeight <= 0 && host.handle() != 0) naturalHeight = naturalHeight(getMeasuredWidth());
+    int panelKeyHeight(int width) {
+        if ((width != naturalWidth || naturalHeight <= 0) && host.handle() != 0) measureRows(width);
         int height = naturalHeight > 0 ? naturalHeight : getHeight();
         return heightLimit > 0 ? Math.min(height, heightLimit) : height;
     }
@@ -474,7 +475,7 @@ final class KeyboardView extends View {
             canvas.drawColor((Math.round(Theme.SCRIM_ALPHA * 255) << 24) | (theme.background & 0xFFFFFF));
         }
         drawTrail(canvas);
-        if (popup && drawPopupSelf) drawPopup(canvas, 0);
+        if (popup && drawPopupSelf) drawPopup(canvas, 0, 0);
         Perf.draw.add((SystemClock.elapsedRealtimeNanos() - t0) / 1000);
     }
 
@@ -608,12 +609,7 @@ final class KeyboardView extends View {
         postInvalidateOnAnimation();
     }
 
-    /**
-     * Draw the hold menu with this view's origin `dy` px below the canvas
-     * origin (the window root passes the view's top so cells above the keys
-     * land over the strips).
-     */
-    void drawPopup(Canvas canvas, float dy) {
+    void drawPopup(Canvas canvas, float dx, float dy) {
         if (!popup || cellLabels.length == 0) return;
         float pad = 4 * density, radius = 12 * density;
         float l = Float.MAX_VALUE, t = Float.MAX_VALUE, r = -Float.MAX_VALUE, b = -Float.MAX_VALUE;
@@ -624,7 +620,7 @@ final class KeyboardView extends View {
             b = Math.max(b, cellRects[i * 4 + 1] + cellRects[i * 4 + 3]);
         }
         canvas.save();
-        canvas.translate(0, dy);
+        canvas.translate(dx, dy);
         tmp.set(l - pad, t - pad, r + pad, b + pad);
         bubble(canvas, radius, theme.popup);
         for (int i = 0; i < cellLabels.length; i++) {
