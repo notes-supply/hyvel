@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.RenderNode;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
@@ -61,6 +62,7 @@ final class KeyboardView extends View {
 
     private final Host host;
     private Theme theme;
+    private final RenderNode restingKeys = new RenderNode("Resting keys");
     private final Paint keyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -105,6 +107,7 @@ final class KeyboardView extends View {
     /** Per key: its label's size (px, 0 for an icon) and its keycap's scale against hex's reference keycap. */
     private float[] labelPx = new float[0], capScale = new float[0];
     private final android.graphics.Typeface letters, small;
+    private final Metrics letterMetrics, smallMetrics;
     private String layer = "";
     /** Keycap gaps (px) from the snapshot: drawing only, touches use the rectangles. */
     private float gapX, gapY;
@@ -144,11 +147,13 @@ final class KeyboardView extends View {
         density = context.getResources().getDisplayMetrics().density;
         letters = Theme.inter(context, 400);
         small = Theme.inter(context, 500);
+        letterMetrics = new Metrics(letters);
+        smallMetrics = new Metrics(small);
         textPaint.setTextAlign(Paint.Align.CENTER);
         hintPaint.setTextAlign(Paint.Align.RIGHT);
         hintPaint.setTypeface(small);
         strokePaint.setStyle(Paint.Style.STROKE);
-        setBackgroundColor(theme.background);
+        restingKeys.setUseCompositingLayer(true, null);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         setContentDescription(context.getString(R.string.keyboard_description));
         setHapticFeedbackEnabled(true);
@@ -157,8 +162,8 @@ final class KeyboardView extends View {
     void setTheme(Theme t) {
         boolean refit = t.size != theme.size || t.hints != theme.hints;
         theme = t;
-        setBackgroundColor(t.background);
         if (refit) fitLabels();
+        else restingKeys.discardDisplayList();
         invalidate();
     }
 
@@ -227,6 +232,7 @@ final class KeyboardView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         Log.i(TAG, "bounds " + w + "x" + h + " (was " + oldw + "x" + oldh + ")");
         lift.reset();
+        restingKeys.discardDisplayList();
         bounds(w, h);
     }
 
@@ -303,8 +309,10 @@ final class KeyboardView extends View {
 
     /** `o`'s rectangle into slot `i` of `r` (x, y, w, h). */
     private static void rect(JSONObject o, float[] r, int i) throws JSONException {
-        String[] axes = {"x", "y", "w", "h"};
-        for (int j = 0; j < 4; j++) r[i * 4 + j] = (float) o.getDouble(axes[j]);
+        r[i * 4] = (float) o.getDouble("x");
+        r[i * 4 + 1] = (float) o.getDouble("y");
+        r[i * 4 + 2] = (float) o.getDouble("w");
+        r[i * 4 + 3] = (float) o.getDouble("h");
     }
 
     private void readPopup(JSONObject p) throws JSONException {
@@ -389,20 +397,29 @@ final class KeyboardView extends View {
         return keys[i].style() == 0 && label.codePointCount(0, label.length()) <= 2;
     }
 
-    /** Text size per pixel of size: advance (the wider case), ascent, descent, capital height. */
-    private float[] shape(android.graphics.Typeface face, String text) {
-        Paint p = new Paint();
-        p.setTypeface(face);
-        p.setTextSize(1000);
-        Paint.FontMetrics fm = new Paint.FontMetrics();
-        p.getFontMetrics(fm);
-        Rect cap = new Rect();
-        p.getTextBounds("H", 0, 1, cap);
-        float advance = Math.max(p.measureText(text.toUpperCase()), p.measureText(text.toLowerCase()));
-        return new float[] {advance / 1000, -fm.ascent / 1000, fm.descent / 1000, cap.height() / 1000f};
+    /** Measure both cases at the same reference size for every key of a typeface. */
+    private static final class Metrics {
+        private final Paint paint = new Paint();
+        final float ascent, lift;
+
+        Metrics(android.graphics.Typeface face) {
+            paint.setTypeface(face);
+            paint.setTextSize(1000);
+            Paint.FontMetrics fm = new Paint.FontMetrics();
+            paint.getFontMetrics(fm);
+            Rect cap = new Rect();
+            paint.getTextBounds("H", 0, 1, cap);
+            ascent = -fm.ascent / 1000;
+            lift = (cap.height() + (fm.ascent + fm.descent) / 2) / 1000;
+        }
+
+        float advance(String text) {
+            return Math.max(paint.measureText(text.toUpperCase()), paint.measureText(text.toLowerCase())) / 1000;
+        }
     }
 
     private void fitLabels() {
+        restingKeys.discardDisplayList();
         labelPx = new float[ids.length];
         capScale = new float[ids.length];
         float d = density;
@@ -415,15 +432,16 @@ final class KeyboardView extends View {
             if (k.icon() != null && Icons.has(k.icon())) continue;
             boolean letter = isLetter(i);
             float nominal = (letter ? 26 : k.style() == 0 && k.spoken().startsWith("Space") ? 14 : 17) * theme.size / 100f;
-            float[] label = shape(letter ? letters : small, k.label());
+            Metrics metrics = letter ? letterMetrics : smallMetrics;
+            float advance = metrics.advance(k.label());
             float size = nominal * d * s;
-            if (label[0] > 0) size = Math.min(size, (w - 2 * SIDE * d * s) / label[0]);
-            if (k.hint() != null && label[0] > 0 && theme.hints > 0) {
-                float[] hint = shape(small, k.hint());
+            if (advance > 0) size = Math.min(size, (w - 2 * SIDE * d * s) / advance);
+            if (k.hint() != null && advance > 0 && theme.hints > 0) {
+                float hint = smallMetrics.advance(k.hint());
                 float hintSize = HINT_DP * d * s * theme.hints / 100f, clear = CLEAR * d * s;
-                float beside = (w - 2 * (HINT_END * d * s + hint[0] * hintSize + clear)) / label[0];
-                float hintBottom = HINT_TOP * d * s + hint[1] * hintSize + clear;
-                float lift = label[3] - (label[1] - label[2]) / 2;
+                float beside = (w - 2 * (HINT_END * d * s + hint * hintSize + clear)) / advance;
+                float hintBottom = HINT_TOP * d * s + smallMetrics.ascent * hintSize + clear;
+                float lift = metrics.lift;
                 float under = lift > 0 ? (h / 2 - hintBottom) / lift : Float.MAX_VALUE;
                 size = Math.min(size, Math.max(beside, under));
             }
@@ -435,40 +453,26 @@ final class KeyboardView extends View {
     protected void onDraw(Canvas canvas) {
         long t0 = SystemClock.elapsedRealtimeNanos();
         drawCount++;
-        float radius = theme.radius * density, edge = density;
-        for (int i = 0; i < ids.length; i++) {
-            cap(i);
-            Key k = keys[i];
-            int style = k.style();
-            boolean isPressed = contains(pressed, ids[i]) || (popup && ids[i] == popupKey);
-            if (theme.edge == Theme.EDGE_SHADOW) {
-                keyPaint.setColor(theme.edgeColor);
-                canvas.drawRoundRect(tmp.left, tmp.top + edge, tmp.right, tmp.bottom + edge, radius, radius, keyPaint);
+        float radius = theme.radius * density;
+        if (canvas.isHardwareAccelerated()) {
+            // Cache one opaque keyboard. Only the keys under fingers, previews
+            // and the trail need new drawing commands during motion.
+            if (!restingKeys.hasDisplayList()) {
+                restingKeys.setPosition(0, 0, getWidth(), getHeight());
+                Canvas recording = restingKeys.beginRecording();
+                try { drawRestingKeys(recording); }
+                finally { restingKeys.endRecording(); }
             }
-            keyPaint.setColor(isPressed && style != 4 ? theme.keyPressed : theme.keyFill(style));
-            canvas.drawRoundRect(tmp, radius, radius, keyPaint);
-            if (theme.edge == Theme.EDGE_BORDER) {
-                strokePaint.setColor(theme.edgeColor);
-                strokePaint.setStrokeWidth(edge);
-                tmp.inset(edge / 2, edge / 2);
-                canvas.drawRoundRect(tmp, radius, radius, strokePaint);
-                tmp.inset(-edge / 2, -edge / 2);
+            canvas.drawRenderNode(restingKeys);
+        } else drawRestingKeys(canvas);
+        for (int id : pressed) drawPressed(canvas, id);
+        if (popup) drawPressed(canvas, popupKey);
+        if (a11yFocused != Integer.MIN_VALUE) {
+            int focused = indexOf(a11yFocused);
+            if (focused >= 0) {
+                cap(focused);
+                focusRing(canvas, radius);
             }
-            int ink = theme.keyInk(style);
-            float iconSize = Math.min(tmp.height() * 0.46f, (style == 4 ? ENTER_ICON_DP : 24) * density);
-            if (labelPx[i] > 0 || !Icons.draw(canvas, k.icon(), tmp.centerX(), tmp.centerY(), iconSize, ink)) {
-                textPaint.setTypeface(isLetter(i) ? letters : small);
-                textPaint.setTextSize(labelPx[i] > 0 ? labelPx[i] : 17 * density * capScale[i]);
-                textPaint.setColor(style == 0 && k.spoken().startsWith("Space") ? theme.hint : ink);
-                centred(canvas, k.label());
-            }
-            if (k.hint() != null && theme.hints > 0) {
-                float s = capScale[i] * density;
-                hintPaint.setTextSize(HINT_DP * s * theme.hints / 100f);
-                hintPaint.setColor(theme.hint);
-                canvas.drawText(k.hint(), tmp.right - HINT_END * s, tmp.top + HINT_TOP * s - hintPaint.ascent(), hintPaint);
-            }
-            if (ids[i] == a11yFocused) focusRing(canvas, radius);
         }
         // A hold menu dims the keys. A flick leaves the next key visible.
         if (!popup) {
@@ -479,6 +483,55 @@ final class KeyboardView extends View {
         drawTrail(canvas);
         if (popup && drawPopupSelf) drawPopup(canvas, 0, 0);
         Perf.draw.add((SystemClock.elapsedRealtimeNanos() - t0) / 1000);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        restingKeys.discardDisplayList();
+        super.onDetachedFromWindow();
+    }
+
+    private void drawRestingKeys(Canvas canvas) {
+        canvas.drawColor(theme.background);
+        for (int i = 0; i < ids.length; ++i) drawKey(canvas, i, false);
+    }
+
+    private void drawPressed(Canvas canvas, int id) {
+        int i = indexOf(id);
+        if (i >= 0 && keys[i].style() != 4) drawKey(canvas, i, true);
+    }
+
+    private void drawKey(Canvas canvas, int i, boolean down) {
+        cap(i);
+        Key k = keys[i];
+        int style = k.style();
+        float radius = theme.radius * density, edge = density;
+        if (theme.edge == Theme.EDGE_SHADOW && !down) {
+            keyPaint.setColor(theme.edgeColor);
+            canvas.drawRoundRect(tmp.left, tmp.top + edge, tmp.right, tmp.bottom + edge, radius, radius, keyPaint);
+        }
+        keyPaint.setColor(down ? theme.keyPressed : theme.keyFill(style));
+        canvas.drawRoundRect(tmp, radius, radius, keyPaint);
+        if (theme.edge == Theme.EDGE_BORDER) {
+            strokePaint.setColor(theme.edgeColor);
+            strokePaint.setStrokeWidth(edge);
+            tmp.inset(edge / 2, edge / 2);
+            canvas.drawRoundRect(tmp, radius, radius, strokePaint);
+            tmp.inset(-edge / 2, -edge / 2);
+        }
+        int ink = theme.keyInk(style);
+        float iconSize = Math.min(tmp.height() * 0.46f, (style == 4 ? ENTER_ICON_DP : 24) * density);
+        if (labelPx[i] > 0 || !Icons.draw(canvas, k.icon(), tmp.centerX(), tmp.centerY(), iconSize, ink)) {
+            textPaint.setTypeface(isLetter(i) ? letters : small);
+            textPaint.setTextSize(labelPx[i] > 0 ? labelPx[i] : 17 * density * capScale[i]);
+            textPaint.setColor(style == 0 && k.spoken().startsWith("Space") ? theme.hint : ink);
+            centred(canvas, k.label());
+        }
+        if (k.hint() != null && theme.hints > 0) {
+            float s = capScale[i] * density;
+            hintPaint.setTextSize(HINT_DP * s * theme.hints / 100f);
+            hintPaint.setColor(theme.hint);
+            canvas.drawText(k.hint(), tmp.right - HINT_END * s, tmp.top + HINT_TOP * s - hintPaint.ascent(), hintPaint);
+        }
     }
 
     /**
@@ -608,7 +661,8 @@ final class KeyboardView extends View {
             textPaint.setColor(theme.keyText);
             centred(canvas, trailPreview);
         }
-        postInvalidateOnAnimation();
+        // Active trails change on motion or decoder output. Only fading needs a clock.
+        if (!trailActive) postInvalidateOnAnimation();
     }
 
     void drawPopup(Canvas canvas, float dx, float dy) {
@@ -656,11 +710,6 @@ final class KeyboardView extends View {
 
     private void invalidatePopupHost() {
         if (!drawPopupSelf && getParent() instanceof View) ((View) getParent()).invalidate();
-    }
-
-    private static boolean contains(int[] a, int v) {
-        for (int x : a) if (x == v) return true;
-        return false;
     }
 
     // ---- touch ----------------------------------------------------------

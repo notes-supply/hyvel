@@ -4,6 +4,12 @@ plugins {
 
 apply from: rootProject.file('signing.gradle')
 
+// This client identifier ships in the APK. Never use a server or personal key.
+def giphyKey = providers.environmentVariable('HYVEL_GIPHY_API_KEY').getOrElse('').trim()
+if (giphyKey && !(giphyKey ==~ /[A-Za-z0-9_-]{8,128}/)) {
+    throw new GradleException('Invalid Hyvel GIPHY Android client key')
+}
+
 android {
     // Code namespace. The installable identity is applicationId below; the
     // display name lives in resources, so renaming never changes either.
@@ -11,12 +17,15 @@ android {
     compileSdk 36
     ndkVersion '28.2.13676358'
 
+    buildFeatures { buildConfig true }
+
     defaultConfig {
         applicationId 'supply.notes.devkeyboard.dev'
         minSdk 31
         targetSdk 36
-        versionCode 122
-        versionName '0.7.63-alpha'
+        versionCode 123
+        versionName '0.7.64-alpha'
+        buildConfigField 'String', 'GIPHY_API_KEY', '"' + giphyKey + '"'
         ndk { abiFilters 'x86_64', 'arm64-v8a' }
     }
 

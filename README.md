@@ -57,8 +57,10 @@ consent and an API key. The provider receives audio. Optional cloud cleanup
 also sends the transcript, app package and field details. It omits surrounding
 text.
 
-GIF search starts off and stays hidden in private fields.
-The optional GIPHY tab needs your own [API key](https://developers.giphy.com/dashboard/).
+GIF search is off by default and hidden in private fields.
+Official builds include Hyvel’s Android key for the GIPHY tab. If you saved
+your own key, clear it in **GIF search** to switch to Hyvel’s shared quota.
+Builds without an app key let you add a [personal key](https://developers.giphy.com/dashboard/).
 Only submitting a search in that tab sends the query to GIPHY. When an app
 opens a GIPHY GIF you share, Hyvel fetches the image from GIPHY. This needs
 an internet connection. Bundled reactions work offline. Hyvel keeps no

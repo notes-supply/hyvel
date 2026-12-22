@@ -2,8 +2,10 @@ package supply.notes.devkeyboard;
 
 import android.animation.ValueAnimator;
 import android.content.ClipDescription;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,10 +21,13 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -32,6 +37,8 @@ import java.util.function.Consumer;
 /** One visit, one app field. Search keys belong to a separate private native session. */
 final class GifPanel extends LinearLayout {
     private static final int MATCH = LayoutParams.MATCH_PARENT;
+    // A cell's height in dp is also its view type, so a mode reuses only the cells that fit it.
+    private static final int RAIL_CELL = 58, OFFLINE_CELL = 70, ONLINE_CELL = 91;
     // Slow network reads must never queue ahead of the on-device reactions.
     private static final ThreadPoolExecutor reactions = (ThreadPoolExecutor) Executors.newFixedThreadPool(1);
     private static final ThreadPoolExecutor workers = (ThreadPoolExecutor) Executors.newFixedThreadPool(3);
@@ -47,13 +54,15 @@ final class GifPanel extends LinearLayout {
     private final RecyclerView grid;
     private final GridLayoutManager layout;
     private final Cells cells = new Cells();
+    // Bundled reactions only. GIPHY forbids caching, so its images live in the cells on screen.
+    private final Map<GifSearch.Item, GifSearch.Image> pack = new HashMap<>();
     private LocalKeyboard input;
     private Future<?> request;
     private List<GifSearch.Item> items = List.of();
     private boolean online, typing, disposed;
     private int page, generation;
     private String query = "";
-    private ImageView preview;
+    private Picture preview;
     private LinearLayout actions;
 
     GifPanel(KeyboardService host, Theme theme) {
@@ -94,6 +103,8 @@ final class GifPanel extends LinearLayout {
         layout = new GridLayoutManager(host, 3);
         grid.setLayoutManager(layout);
         grid.setAdapter(cells);
+        for (int type : new int[]{RAIL_CELL, OFFLINE_CELL, ONLINE_CELL})
+            grid.getRecycledViewPool().setMaxRecycledViews(type, GifSearch.PAGE);
         grid.setPadding(dp(4), 0, dp(4), dp(4));
         body.addView(grid, MATCH, MATCH);
         message = Ui.action(host, "", 15, theme.accent, "", null);
@@ -140,7 +151,7 @@ final class GifPanel extends LinearLayout {
     }
 
     private boolean configured() {
-        return SecretStore.gifs(host).status(GifSearch.API) == SecretStore.Status.SAVED;
+        return GifSearch.BUNDLED || SecretStore.gifs(host).status(GifSearch.API) == SecretStore.Status.SAVED;
     }
 
     private void header() {
@@ -207,26 +218,46 @@ final class GifPanel extends LinearLayout {
         String text = query;
         request = load(() -> GifSearch.search(host, text, index * GifSearch.PAGE), this::results, error -> {
             if (error instanceof GifSearch.Failure failure)
-                status(failure.message, v -> host.openSettings("gifs"));
+                status(failure.getMessage(), failure.openSettings ? v -> host.openSettings("gifs") : null);
             else status("Couldn’t load GIFs. Tap to retry", v -> find(index));
         });
     }
 
     private void results(List<GifSearch.Item> matches) {
         if (matches.equals(items) && !matches.isEmpty()) return;
-        items = matches;
         if (matches.isEmpty()) {
-            grid.setAdapter(null);
-            grid.setAdapter(cells);
+            retire();
             status("No matches. Try another word", v -> edit());
             return;
         }
         message.setVisibility(GONE);
         grid.setVisibility(VISIBLE);
-        cells.notifyDataSetChanged();
+        List<GifSearch.Item> before = items;
+        items = matches;
+        if (before.isEmpty()) cells.notifyItemRangeInserted(0, items.size());
+        else changes(before, items).dispatchUpdatesTo(cells);
         grid.scrollToPosition(0);
         previous.setVisibility(page > 0 ? VISIBLE : INVISIBLE);
         next.setVisibility(online && items.size() == GifSearch.PAGE ? VISIBLE : INVISIBLE);
+    }
+
+    /** Reactions that still match keep their cell, image and place in the animation. */
+    static DiffUtil.DiffResult changes(List<GifSearch.Item> before, List<GifSearch.Item> after) {
+        return DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return before.size(); }
+            @Override public int getNewListSize() { return after.size(); }
+            @Override public boolean areItemsTheSame(int from, int to) { return before.get(from).equals(after.get(to)); }
+            @Override public boolean areContentsTheSame(int from, int to) { return true; }
+        }, false);
+    }
+
+    /** Release every cell now, even in a grid that is too hidden to lay out, and keep the views. */
+    private void retire() {
+        if (items.isEmpty()) return;
+        main.removeCallbacks(playReactions);
+        items = List.of();
+        grid.swapAdapter(null, true);
+        grid.swapAdapter(cells, true);
     }
 
     private void status(String text, OnClickListener action) {
@@ -242,6 +273,7 @@ final class GifPanel extends LinearLayout {
 
     /** Retire the last grid before switching sources, editing or leaving the field. */
     private void reset() {
+        retire();
         cancel();
         if (typing) {
             input.pause();
@@ -249,12 +281,10 @@ final class GifPanel extends LinearLayout {
             typing = false;
         }
         page = 0;
-        items = List.of();
-        grid.setAdapter(null);
+        if (disposed || online) pack.clear();
         workers.purge();
         reactions.purge();
         if (disposed) return;
-        grid.setAdapter(cells);
         header();
         fit();
     }
@@ -291,7 +321,7 @@ final class GifPanel extends LinearLayout {
     }
 
     private static void stop(ImageView view) {
-        stopAnimation(view);
+        if (view.getDrawable() instanceof AnimatedImageDrawable d) d.stop();
         view.setImageDrawable(null);
     }
 
@@ -299,73 +329,122 @@ final class GifPanel extends LinearLayout {
         if (view.getDrawable() instanceof AnimatedImageDrawable d && ValueAnimator.areAnimatorsEnabled()) d.start();
     }
 
-    private final class Cell extends RecyclerView.ViewHolder {
-        final ImageView view;
-        GifSearch.Item item;
-        Future<?> loading;
+    // The pack runs at 20 fps. Show each first frame immediately, then start
+    // the batch together so the render thread wakes once per 50 ms frame.
+    private final Runnable playReactions = () -> {
+        if (preview == null && !online && active()) onScreen(cell -> play(cell.view));
+    };
 
-        Cell(ImageView view) {
+    /** Its parent fixes its size, so a new image never lays out the whole IME window. */
+    private static final class Picture extends ImageView {
+        private boolean swapping;
+
+        Picture(Context context) { super(context); }
+
+        @Override public void setImageDrawable(Drawable image) {
+            swapping = true;
+            super.setImageDrawable(image);
+            swapping = false;
+        }
+
+        @Override public void requestLayout() { if (!swapping) super.requestLayout(); }
+    }
+
+    /** Loads, holds and plays its image only while it is on screen. */
+    private final class Cell extends RecyclerView.ViewHolder {
+        final Picture view;
+        GifSearch.Item item;
+        GifSearch.Image image;
+        Future<?> loading;
+        int turn;
+
+        Cell(Picture view, boolean remote) {
             super(view);
             this.view = view;
-            view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int margin = dp(online ? 0 : 6);
-            view.setPadding(margin, margin, margin, margin);
-            view.setBackground(Ui.rounded(online ? theme.chip : 0, 0, dp(12), 0));
-            view.setClipToOutline(true);
+            if (remote) {
+                view.setBackground(Ui.rounded(theme.chip, 0, dp(12), 0));
+                view.setClipToOutline(true);
+            } else {
+                int margin = dp(6);
+                view.setPadding(margin, margin, margin, margin);
+            }
             view.setFocusable(true);
             Ui.ripple(host, view);
-            view.setOnClickListener(v -> { if (item != null && active() && preview == null) select(item); });
+            view.setOnClickListener(v -> { if (active() && preview == null) select(item, image); });
         }
 
-        void release() {
-            if (loading != null) loading.cancel(true);
-            item = null;
-            stop(view);
-        }
-
-        void bind(GifSearch.Item entry) {
-            release();
-            item = entry;
+        void show() {
+            if (preview != null || loading != null) return;
+            GifSearch.Item entry = item;
             view.setContentDescription("Preview " + entry.title());
-            loading = load(() -> GifSearch.decode(host, entry, true), image -> {
-                if (item != entry) return;
+            if (image == null) image = pack.get(entry);
+            if (image != null) {
                 view.setImageDrawable(image.drawable());
-                if (view.isAttachedToWindow() && preview == null) play(view);
+                play(view);
+                return;
+            }
+            int current = turn;
+            loading = load(() -> GifSearch.decode(host, entry, true), loaded -> {
+                if (current != turn) return;
+                image = loaded;
+                view.setImageDrawable(loaded.drawable());
+                if (entry.local()) {
+                    pack.put(entry, loaded);
+                    main.removeCallbacks(playReactions);
+                    main.postDelayed(playReactions, 50);
+                } else play(view);
             }, error -> {
-                if (item != entry) return;
+                if (current != turn) return;
                 view.setImageDrawable(new Icons.IconDrawable("gif", theme.stripSecondary));
                 view.setContentDescription(entry.title() + ". Preview unavailable. Tap to load");
             });
+        }
+
+        /** Behind a preview. A new turn makes any load stale, even one already waiting to report. */
+        void pause() {
+            turn++;
+            if (loading != null) loading.cancel(true);
+            loading = null;
+            stop(view);
+        }
+
+        void leave() {
+            pause();
+            image = null;
         }
     }
 
     private final class Cells extends RecyclerView.Adapter<Cell> {
         @Override public int getItemCount() { return items.size(); }
+        @Override public int getItemViewType(int index) {
+            return typing ? RAIL_CELL : online ? ONLINE_CELL : OFFLINE_CELL;
+        }
         @Override public Cell onCreateViewHolder(android.view.ViewGroup parent, int type) {
-            ImageView image = new ImageView(host);
-            var lp = new RecyclerView.LayoutParams(MATCH, dp(typing ? 58 : online ? 91 : 70));
+            Picture image = new Picture(host);
+            var lp = new RecyclerView.LayoutParams(MATCH, dp(type));
             lp.setMargins(dp(3), dp(3), dp(3), dp(3));
             image.setLayoutParams(lp);
-            return new Cell(image);
+            return new Cell(image, type == ONLINE_CELL);
         }
-        @Override public void onBindViewHolder(Cell cell, int index) { cell.bind(items.get(index)); }
-        @Override public void onViewAttachedToWindow(Cell cell) { if (preview == null) play(cell.view); }
-        @Override public void onViewDetachedFromWindow(Cell cell) { stopAnimation(cell.view); }
-        @Override public void onViewRecycled(Cell cell) { cell.release(); }
+        @Override public void onBindViewHolder(Cell cell, int index) { cell.item = items.get(index); }
+        @Override public void onViewAttachedToWindow(Cell cell) { cell.show(); }
+        @Override public void onViewDetachedFromWindow(Cell cell) { cell.leave(); }
     }
 
-    private static void stopAnimation(ImageView v) {
-        if (v.getDrawable() instanceof AnimatedImageDrawable d) d.stop();
+    private void onScreen(Consumer<Cell> each) {
+        for (int i = 0; i < grid.getChildCount(); ++i)
+            each.accept((Cell) grid.getChildViewHolder(grid.getChildAt(i)));
     }
 
-    private void select(GifSearch.Item item) {
+    private void select(GifSearch.Item item, GifSearch.Image thumbnail) {
         if (typing) browse();
-        preview = new ImageView(host);
+        preview = new Picture(host);
         preview.setContentDescription(item.title());
         preview.setBackgroundColor(theme.background);
         preview.setOnClickListener(v -> closePreview());
-        grid.setVisibility(INVISIBLE);
-        for (int i = 0; i < grid.getChildCount(); ++i) stopAnimation((ImageView) grid.getChildAt(i));
+        // Hidden cells keep their places and images. The choice never waits for their loads.
+        grid.setVisibility(GONE);
+        onScreen(Cell::pause);
         int size = item.local() ? Math.max(1, Math.min(dp(150), getHeight() - dp(96))) : MATCH;
         body.addView(preview, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
         actions = Ui.row(host);
@@ -385,20 +464,30 @@ final class GifPanel extends LinearLayout {
             }));
         }
         ImageView selected = preview;
-        request = load(() -> GifSearch.decode(host, item, false), image -> {
+        Consumer<GifSearch.Image> ready = image -> {
             if (selected != preview) return;
-            preview.setImageDrawable(image.drawable());
-            if (ValueAnimator.areAnimatorsEnabled()) {
-                preview.setScaleX(.88f);
-                preview.setScaleY(.88f);
-                preview.animate().scaleX(1).scaleY(1).setDuration(150).start();
-            }
-            play(preview);
+            present(image.drawable());
             boolean direct = accepts(host.currentEditor.contentMimeTypes);
             action(send, direct ? "Insert GIF" : "Share GIF…", v -> send(item, image.length(), direct, send));
-        }, error -> {
-            if (selected == preview) action(send, "Retry GIF", v -> { closePreview(); select(item); });
+        };
+        // A bundled reaction is small enough that its thumbnail is the whole file.
+        if (thumbnail != null && item.local()) { ready.accept(thumbnail); return; }
+        if (thumbnail != null) present(thumbnail.drawable());
+        request = load(() -> GifSearch.decode(host, item, false), ready, error -> {
+            if (selected == preview) action(send, "Retry GIF", v -> { closePreview(); select(item, thumbnail); });
         });
+    }
+
+    /** Opens on the thumbnail when there is one. The full image then takes its place. */
+    private void present(Drawable image) {
+        boolean opening = preview.getDrawable() == null;
+        stop(preview);
+        preview.setImageDrawable(image);
+        play(preview);
+        if (!opening || !ValueAnimator.areAnimatorsEnabled()) return;
+        preview.setScaleX(.88f);
+        preview.setScaleY(.88f);
+        preview.animate().scaleX(1).scaleY(1).setDuration(150).start();
     }
 
     private static void action(TextView button, String text, OnClickListener listener) {
@@ -456,7 +545,7 @@ final class GifPanel extends LinearLayout {
         previous.setVisibility(page > 0 ? VISIBLE : INVISIBLE);
         next.setVisibility(items.size() == GifSearch.PAGE ? VISIBLE : INVISIBLE);
         grid.setVisibility(VISIBLE);
-        if (!disposed) for (int i = 0; i < grid.getChildCount(); ++i) play((ImageView) grid.getChildAt(i));
+        onScreen(Cell::show);
     }
 
     boolean back() {

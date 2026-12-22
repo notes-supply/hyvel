@@ -16,6 +16,14 @@ point `HYVEL_SIGNING_PROPERTIES` at your existing dev-signing.properties.
 Keep that key for upgrades. Install with
 `adb install -r android/app/build/outputs/apk/release/app-release.apk`.
 
+## GIF search
+
+The offline pack needs no setup. To include GIPHY search in a distribution,
+provide a dedicated Android API key through `HYVEL_GIPHY_API_KEY` at build
+time. It can be recovered from the APK. Keep it out of source control and use
+a separate key for each distribution. The official main push build reads
+the repository secret of the same name. Pull requests use the keyless path.
+
 ## Changes
 
 Run `mise run check` and open a PR against main. Use `mise tasks` for focused

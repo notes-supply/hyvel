@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -430,7 +431,11 @@ final class Strips {
         slots.removeAllViews();
         if (panelMode) {
             if (status.optBoolean("private")) {
-                TextView t = new Word(ctx, "Private mode");
+                TextView t = new TextView(ctx);
+                t.setText("Private mode");
+                t.setGravity(Gravity.CENTER);
+                t.setTypeface(Theme.inter(ctx, 450));
+                t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
                 t.setTextColor(theme.stripText);
                 t.setMinHeight(dp(44));
                 t.setContentDescription("Private mode");
@@ -455,12 +460,8 @@ final class Strips {
             String word = c.optString("text");
             String kind = c.optString("kind");
             // hex's strip: what was typed in quotes, Space's correction in a filled chip.
-            Word w = new Word(ctx, ConversionPanel.label(word, kind));
-            w.setTextColor(theme.stripText);
             boolean firstChoice = i == 0 && converting;
-            if (i == autocorrect || firstChoice) w.setBackground(Ui.rounded(theme.chip, 0, dp(15), 0));
-            FrameLayout slot = new FrameLayout(ctx);
-            slot.addView(w, new FrameLayout.LayoutParams(WRAP, dp(30), Gravity.CENTER));
+            Word slot = new Word(ConversionPanel.label(word, kind), i == autocorrect || firstChoice);
             slot.setContentDescription((kind.equals("segment") ? "Convert first part to "
                     : firstChoice ? "Space accepts " : i == autocorrect ? "Auto-correction "
                     : kind.equals("prediction") ? "Next word " : "Suggestion ") + word
@@ -495,14 +496,13 @@ final class Strips {
         int words = 0, dividers = 0;
         for (int i = 0; i < slots.getChildCount(); i++) {
             View child = slots.getChildAt(i);
-            if (!(child instanceof FrameLayout)) {
+            if (!(child instanceof Word word)) {
                 if (words < 3) dividers += child.getLayoutParams().width;
                 continue;
             }
-            Word word = (Word) ((FrameLayout) child).getChildAt(0);
-            widths[words] = Math.max((int) Math.ceil(word.natural()), tapWidth);
+            widths[words] = Math.max(word.natural, tapWidth);
             if (!conversions && words < 3) {
-                minimum[words] = Math.max((int) Math.ceil(word.smallest()), tapWidth);
+                minimum[words] = Math.max(word.smallest, tapWidth);
             }
             words++;
         }
@@ -510,7 +510,7 @@ final class Strips {
         words = 0;
         for (int i = 0; i < slots.getChildCount(); i++) {
             View child = slots.getChildAt(i);
-            if (!(child instanceof FrameLayout)) continue;
+            if (!(child instanceof Word)) continue;
             int width = widths[words++];
             ViewGroup.LayoutParams lp = child.getLayoutParams();
             if (lp.width != width) {
@@ -553,55 +553,52 @@ final class Strips {
         return d;
     }
 
-    /** The resource of the theme's touch feedback `attr`. */
-
-    /**
-     * A strip word in Inter at 16 dp (dp, not sp: the strip never crowds at a
-     * larger system font), shrinking to 12 dp before it is ellipsized (hex's
-     * StripText.kt).
-     */
-    private static final class Word extends TextView {
+    /** One tap target per candidate, still bound to the generation that displayed it.
+     * Fit the single line once at its final width, outside measurement and drawing. */
+    private final class Word extends View {
         private static final float SIZE = 16, MIN = 12;
-        private final Paint measure = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final float density;
+        final int natural, smallest;
+        private final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final String label;
+        private final boolean chip;
+        private String visible = "";
+        private float halfWidth, baseline;
 
-        Word(Context c, String text) {
-            super(c);
-            density = c.getResources().getDisplayMetrics().density;
-            setText(text);
-            setTypeface(Theme.inter(c, 450));
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, SIZE);
-            setGravity(Gravity.CENTER);
-            setSingleLine(true);
-            setEllipsize(TextUtils.TruncateAt.END);
-            setIncludeFontPadding(false);
-            int pad = Math.round(10 * density);
-            setPadding(pad, 0, pad, 0);
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            measure.setTypeface(getTypeface());
+        Word(String label, boolean chip) {
+            super(ctx);
+            this.label = label;
+            this.chip = chip;
+            paint.setTypeface(Theme.inter(ctx, 450));
+            paint.setTextAlign(Paint.Align.CENTER);
+            natural = (int) Math.ceil(widthAt(SIZE));
+            smallest = (int) Math.ceil(widthAt(MIN));
         }
-
-        float natural() { return widthAt(SIZE); }
-        float smallest() { return widthAt(MIN); }
 
         private float widthAt(float size) {
-            measure.setTextSize(size * density);
-            return measure.measureText(getText().toString()) + getPaddingLeft() + getPaddingRight();
+            paint.setTextSize(size * density);
+            return paint.measureText(label) + 2 * dp(10);
         }
 
-        @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
-                float room = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
-                String text = getText().toString();
-                float size = SIZE;
-                while (size > MIN) {
-                    measure.setTextSize(size * density);
-                    if (measure.measureText(text) <= room) break;
-                    size -= 0.5f;
-                }
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, Math.max(size, MIN));
+        @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+            paint.setTextSize(SIZE * density);
+            float size = SIZE, measured = natural;
+            while (measured > width && size > MIN) measured = widthAt(size -= .5f);
+            visible = measured <= width ? label : TextUtils.ellipsize(label, paint,
+                    Math.max(0, width - 2 * dp(10)), TextUtils.TruncateAt.END).toString();
+            if (chip) halfWidth = Math.min(width / 2f, paint.measureText(visible) / 2 + dp(10));
+            baseline = (height - paint.ascent() - paint.descent()) / 2;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float x = getWidth() / 2f, y = getHeight() / 2f;
+            if (chip) {
+                float radius = dp(15);
+                paint.setColor(theme.chip);
+                canvas.drawRoundRect(x - halfWidth, y - radius, x + halfWidth, y + radius,
+                        radius, radius, paint);
             }
-            super.onMeasure(widthSpec, heightSpec);
+            paint.setColor(theme.stripText);
+            canvas.drawText(visible, x, baseline, paint);
         }
     }
 
