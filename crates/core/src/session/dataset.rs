@@ -43,6 +43,7 @@ fn origin_name(o: Origin) -> &'static str {
         Origin::Candidate => "candidate",
         Origin::Voice => "voice",
         Origin::Clipboard => "clipboard",
+        Origin::Gif => "gif",
         Origin::Emoji => "emoji",
         Origin::Delete => "delete",
     }

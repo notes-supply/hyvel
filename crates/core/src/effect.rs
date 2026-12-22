@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 40;
+pub const PROTOCOL_VERSION: u32 = 41;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -385,6 +385,7 @@ impl Effect {
         let mut cfg = crate::config::Config::default_config();
         cfg.language = "en".into();
         cfg.clipboard_history = true;
+        cfg.gif_search = true;
         let mut s = crate::session::Session::new(cfg);
         crate::tests::open(&mut s, crate::tests::TEXT, "");
         s.clipboard_saved(r#"["https://x.com/demo/status/42"]"#);

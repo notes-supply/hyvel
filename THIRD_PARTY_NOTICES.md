@@ -27,6 +27,8 @@ app shows under Settings › About. `tools/licenses/gen.py --check` (part of
 
 | Asset | Source | Licence |
 |---|---|---|
+| Powered by GIPHY mark | [Official attribution marks](https://media.giphy.com/giphy-attribution-marks.zip) | [GIPHY attribution](https://developers.giphy.com/docs/api/#attribution), for use with GIPHY results only |
+| Offline GIFs, resized and re-encoded | [Animated Noto Emoji](https://googlefonts.github.io/noto-emoji-files/?view=docs) © Google | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Additional letter layouts and composition | AOSP LatinIME at 127336e9, Hex at 6019293e and [b8c538f8](https://github.com/anomalyco/hex/tree/b8c538f81349583cc2b8ccc72a35692011a74c99/ios/HEXShared/FullKeyboard), and OJ Bucao’s Workman order from [xkeyboard-config 2.49](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) | Apache-2.0, MIT and [X.Org notices](licenses/xkeyboard-config.txt) |
 | Simplified Chinese Pinyin | [AOSP PinyinIME data at 49aebad1](https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/jni/data/), [selection and conversion](tools/pinyin/generate.py) | [Apache-2.0](licenses/pinyinime.txt) |
 | Japanese kana and kanji | [Mozc dictionary_oss at a8e9db8d](https://github.com/google/mozc/tree/a8e9db8d507b46a852ae043b49594e2d2b12a259/src/data/dictionary_oss), [selection and conversion](tools/kana/generate.py) | [BSD](licenses/mozc.txt) and [IPAdic and Okinawa notices](licenses/mozc-dictionary.txt) |

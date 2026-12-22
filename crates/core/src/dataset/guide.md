@@ -102,7 +102,7 @@ Each step is one thing that happened, in time order.
 
 - Never recorded:
   - password fields, incognito or private mode, terminals, and number, URL, e-mail and filter fields;
-  - clipboard contents and voice dictation;
+  - clipboard contents, voice dictation, GIF queries, images and inserted GIF links;
   - text read from the app (what the field held before, a word the keyboard took up from it).
   - A passage always begins after unknown text.
 - `ends` / `begins` reasons:

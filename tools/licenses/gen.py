@@ -258,6 +258,11 @@ def main():
         f"the data and the {n} third-party Rust crates shipped in this APK, with the\n"
         "copyright and licence texts they require, and AndroidX\n"
         "autofill/scrolling libraries and their JVM dependencies.\n\n"
+        "Powered by GIPHY attribution mark provided by GIPHY for its API.\n"
+        "https://developers.giphy.com/docs/api/#attribution\n\n"
+        "Offline reactions, resized and re-encoded as looping GIFs for Hyvel\n"
+        "Animated Noto Emoji © Google, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/\n"
+        "https://googlefonts.github.io/noto-emoji-files/\n\n"
         + "=" * 72 + "\n" + data_section()
         + "\n" + "=" * 72 + "\nANDROIDX AUTOFILL AND SCROLLING / JVM DEPENDENCIES\n\n"
         + open(os.path.join(ROOT, "licenses/androidx/SOURCES.txt"), encoding="utf-8").read()
@@ -324,6 +329,8 @@ app shows under Settings › About. `tools/licenses/gen.py --check` (part of
 
 | Asset | Source | Licence |
 |---|---|---|
+| Powered by GIPHY mark | [Official attribution marks](https://media.giphy.com/giphy-attribution-marks.zip) | [GIPHY attribution](https://developers.giphy.com/docs/api/#attribution), for use with GIPHY results only |
+| Offline GIFs, resized and re-encoded | [Animated Noto Emoji](https://googlefonts.github.io/noto-emoji-files/?view=docs) © Google | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Additional letter layouts and composition | AOSP LatinIME at 127336e9, Hex at 6019293e and [b8c538f8](https://github.com/anomalyco/hex/tree/b8c538f81349583cc2b8ccc72a35692011a74c99/ios/HEXShared/FullKeyboard), and OJ Bucao’s Workman order from [xkeyboard-config 2.49](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) | Apache-2.0, MIT and [X.Org notices](licenses/xkeyboard-config.txt) |
 | Simplified Chinese Pinyin | [AOSP PinyinIME data at 49aebad1](https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/jni/data/), [selection and conversion](tools/pinyin/generate.py) | [Apache-2.0](licenses/pinyinime.txt) |
 | Japanese kana and kanji | [Mozc dictionary_oss at a8e9db8d](https://github.com/google/mozc/tree/a8e9db8d507b46a852ae043b49594e2d2b12a259/src/data/dictionary_oss), [selection and conversion](tools/kana/generate.py) | [BSD](licenses/mozc.txt) and [IPAdic and Okinawa notices](licenses/mozc-dictionary.txt) |

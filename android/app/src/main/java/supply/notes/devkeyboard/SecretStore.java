@@ -15,7 +15,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /**
- * The voice provider API key, encrypted with an Android Keystore AES-GCM key
+ * A provider API key, encrypted with an Android Keystore AES-GCM key
  * and bound to one endpoint: the endpoint is authenticated data, so a key
  * saved for one endpoint can never be decrypted for (sent to) another. The
  * key is never logged, never in the configuration or its export, and the
@@ -29,8 +29,12 @@ final class SecretStore {
 
     private final SharedPreferences prefs;
 
-    SecretStore(Context c) {
-        prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    SecretStore(Context c) { this(c, PREFS); }
+
+    static SecretStore gifs(Context c) { return new SecretStore(c, "hyvel-gif-secrets"); }
+
+    private SecretStore(Context c, String name) {
+        prefs = c.getSharedPreferences(name, Context.MODE_PRIVATE);
     }
 
     /** Printable ASCII without spaces: safe in an Authorization header. */

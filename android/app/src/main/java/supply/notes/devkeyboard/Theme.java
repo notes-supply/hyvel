@@ -153,7 +153,6 @@ final class Theme {
     static final float KEY_GAP_X_DP = 5.33f;
     static final float KEY_GAP_Y_DP = 11.9f;
     static final int STRIP_DP = 48;
-    static final int TOOLBAR_DP = 48;
     /** The keys behind an open hold menu are covered by the keyboard's colour at this alpha (hex's scrim). */
     static final float SCRIM_ALPHA = 0.67f;
 

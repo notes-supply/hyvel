@@ -220,9 +220,14 @@ fn holding_the_mark_pauses_recording_for_a_while() {
 }
 
 #[test]
-fn clipboard_dictation_and_the_apps_text_are_never_recorded() {
-    let mut h = H::new();
+fn external_content_and_the_apps_text_are_never_recorded() {
+    let mut h = H::cfg(|c| c.gif_search = true);
     on(&mut h);
+    assert!(
+        h.s.insert_text("gif-secret", Origin::Gif)
+            .iter()
+            .any(|e| matches!(e, crate::effect::Effect::CommitText { .. }))
+    );
     h.s.insert_text("clip-secret", Origin::Clipboard);
     h.s.insert_text("voice-secret", Origin::Voice);
     h.s.insert_text("🙂", Origin::Emoji);

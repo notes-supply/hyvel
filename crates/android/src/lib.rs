@@ -588,6 +588,7 @@ impl Command {
             InsertText { text, origin } => {
                 let origin = match origin.as_str() {
                     "emoji" => Origin::Emoji,
+                    "gif" => Origin::Gif,
                     "clipboard" => Origin::Clipboard,
                     "voice" => Origin::Voice,
                     _ => Origin::Typing,

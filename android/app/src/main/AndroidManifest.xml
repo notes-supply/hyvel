@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Explicit update checks, optional daily notifications, speech models and cloud dictation. -->
+    <!-- Explicit update checks, optional daily notifications, speech models, GIPHY search and cloud dictation. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Opt-in persisted JobScheduler task, constrained to connected networks. -->
@@ -34,6 +34,9 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>
+
+        <provider android:name=".GifProvider" android:authorities="${applicationId}.gifs"
+            android:exported="false" android:grantUriPermissions="true" />
 
         <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />

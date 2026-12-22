@@ -9,6 +9,7 @@ cut
 edit
 emoji
 enter
+gif
 globe
 keyboard
 mic

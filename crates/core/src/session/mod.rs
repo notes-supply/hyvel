@@ -658,6 +658,15 @@ impl Session {
         })
     }
 
+    fn gifs_available(&self) -> bool {
+        self.cfg.gif_search
+            && !self.is_private()
+            && self
+                .editor
+                .as_ref()
+                .is_some_and(|e| e.profile.kind == EditorKind::Text)
+    }
+
     fn status(&self) -> Status {
         let language = self.language.name();
         let private = self.is_private();
@@ -672,6 +681,7 @@ impl Session {
                 language,
                 multiple_languages: self.cfg.languages.len() > 1,
                 private,
+                gifs: self.gifs_available(),
                 can_undo: self.can_undo(),
                 can_redo: self.can_redo(),
                 text_edit: self.layers[self.active_layer()].id == "nav",
@@ -1433,6 +1443,17 @@ impl Session {
                 });
             }
             Action::SwitchIme => return fx.push(Effect::SwitchIme),
+            Action::Gif => {
+                if self.gifs_available() {
+                    fx.extend(self.cancel_all());
+                    self.finalize_composition(fx);
+                    fx.push(Effect::ShowPanel {
+                        panel: "gif".into(),
+                        clipboard: None,
+                    });
+                }
+                return;
+            }
             Action::Emoji => {
                 return fx.push(Effect::ShowPanel {
                     panel: "emoji".into(),

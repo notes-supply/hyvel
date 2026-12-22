@@ -1,4 +1,4 @@
-//! The toolbar: a fixed row of tools above the suggestions, each an action
+//! The toolbar: tools shown in place of the suggestions, each an action
 //! with a semantic icon token drawn by the host's icon catalog.
 
 use serde::{Serialize, Serializer};
@@ -6,6 +6,7 @@ use serde::{Serialize, Serializer};
 /// The tools in order: id (also the action), icon token and spoken name.
 const TOOLS: &[(&str, &str, &str)] = &[
     ("clipboard", "clipboard", "Clipboard"),
+    ("gif", "gif", "Find a GIF"),
     ("paste", "paste", "Paste"),
     ("copy", "copy", "Copy"),
     ("undo", "undo", "Undo"),
@@ -39,6 +40,7 @@ pub struct ToolState {
     pub language: &'static str,
     pub multiple_languages: bool,
     pub private: bool,
+    pub gifs: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     pub text_edit: bool,
@@ -48,7 +50,8 @@ pub struct ToolState {
 // the host actually needs an updated toolbar.
 impl Serialize for ToolState {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(TOOLS.iter().map(|&(id, icon, name)| {
+        let visible = TOOLS.iter().filter(|tool| tool.0 != "gif" || self.gifs);
+        serializer.collect_seq(visible.map(|&(id, icon, name)| {
             let (badge, spoken) = match id {
                 "language" => {
                     let profile = crate::typing::profiles::lookup(self.language);
@@ -92,6 +95,7 @@ mod tests {
             language: "sv",
             multiple_languages: true,
             private: true,
+            gifs: false,
             can_undo: false,
             can_redo: true,
             text_edit: false,

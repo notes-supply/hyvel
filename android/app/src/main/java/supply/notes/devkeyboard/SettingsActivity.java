@@ -53,7 +53,7 @@ public final class SettingsActivity extends Activity {
 
     private enum Page {
         HOME("Hyvel"), TYPING("Typing"), LANGUAGES("Languages"), PACKS("Vocabulary packs"), LAYOUT("Layout"), FEEL("Key feel"), VOICE("Dictation"),
-        CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"), THEME("Theme"), EDIT("Customize theme"), KEYS("Symbol shortcuts");
+        GIFS("GIF search"), CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"), THEME("Theme"), EDIT("Customize theme"), KEYS("Symbol shortcuts");
         final String title;
         Page(String title) { this.title = title; }
     }
@@ -231,6 +231,7 @@ public final class SettingsActivity extends Activity {
             case "about" -> Page.ABOUT;
             case "typing" -> Page.TYPING;
             case "languages" -> Page.LANGUAGES;
+            case "gifs" -> Page.GIFS;
             case "dataset" -> Page.LOG;
             case "clipboard-settings" -> Page.CLIPS;
             case "theme" -> Page.THEME;
@@ -251,8 +252,8 @@ public final class SettingsActivity extends Activity {
         String err = settings.set(key, value);
         if (err != null) status("Not saved: " + err);
         else if (key.equals("android_dictionary") || key.equals("share_dictionary")
-                || key.equals("learn_words") || key.equals("pack_order"))
-            KeyboardService.dictionarySettingsChanged();
+                || key.equals("learn_words") || key.equals("pack_order") || key.equals("gif_search"))
+            KeyboardService.reloadSettings();
         if (rebuild || err != null) rebuild();
         if (err == null && (page == Page.FEEL || page == Page.KEYS || page == Page.LAYOUT)) {
             if (preview != null) preview.session("set_config", "settings", settings.json());
@@ -302,6 +303,23 @@ public final class SettingsActivity extends Activity {
             case FEEL -> feedback(c);
             case VOICE -> dictation(c);
             case LOG -> DatasetPage.build(this, theme, c);
+            case GIFS -> {
+                Ui.switchRow(this, theme, c, "GIF search", "Show GIFs in the tools above the keys. Hidden in private fields.",
+                        settings.bool("gif_search"), on -> set("gif_search", on, true));
+                if (settings.bool("gif_search")) {
+                    c.addView(Ui.body(this, theme, "The Noto reactions work offline. Add a key to search GIPHY. "
+                            + "GIPHY receives searches you submit in its tab and image requests, "
+                            + "including when an app opens a GIF you share. "
+                            + "Hyvel keeps no search history."));
+                    c.addView(Ui.navRow(this, theme, "key", "Get a GIPHY key", "Open the developer dashboard", null,
+                            v -> {
+                                try { startActivity(new Intent(Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://developers.giphy.com/dashboard/"))); }
+                                catch (android.content.ActivityNotFoundException e) { status("No browser available"); }
+                            }));
+                    apiKey(c, true);
+                }
+            }
             case CLIPS -> clipboard(c);
             case ABOUT -> about(c);
             case THEME -> themes(c);
@@ -363,6 +381,7 @@ public final class SettingsActivity extends Activity {
         link(c, Page.PACKS, "book", "Texting (omw, tbh), AI and code");
         link(c, Page.LAYOUT, "grid", "Size, split and theme");
         link(c, Page.FEEL, "clock", "Sound, vibration and backspace");
+        link(c, Page.GIFS, "gif", settings.bool("gif_search") ? "On" : "Off");
         link(c, Page.VOICE, "mic", settings.bool("voice.enabled")
                 ? (settings.get("voice.engine").equals("cloud") ? "Cloud voice on" : "On-device voice on")
                 : "On-device or cloud");
@@ -785,7 +804,7 @@ public final class SettingsActivity extends Activity {
             Ui.switchRow(this, theme, card, name, pack.optString("description") + "\n" + sample, active.contains(id), on -> {
                 String err = settings.setPack(id, on);
                 if (err != null) { status("Not saved: " + err); rebuild(); }
-                else KeyboardService.dictionarySettingsChanged();
+                else KeyboardService.reloadSettings();
             });
             LinearLayout preview = Ui.row(this);
             TextView all = Ui.action(this, "View all " + words.length(), 14, theme.control,
@@ -1283,7 +1302,7 @@ public final class SettingsActivity extends Activity {
     private void cloudSettings(LinearLayout c) {
         text(c, "voice.endpoint", "Provider", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         text(c, "voice.model", "Model", 0);
-        apiKey(c);
+        apiKey(c, false);
         boolean clean = settings.get("voice.mode").equals("clean");
         Ui.switchRow(this, theme, c, "Clean up", "A second request fixes punctuation and filler words", clean,
                 v -> set("voice.mode", v ? "clean" : "literal", true));
@@ -1352,20 +1371,23 @@ public final class SettingsActivity extends Activity {
         rebuild();
     }
 
-    private void apiKey(LinearLayout c) {
-        SecretStore secrets = new SecretStore(this);
+    private void apiKey(LinearLayout c, boolean gifs) {
+        SecretStore secrets = gifs ? SecretStore.gifs(this) : new SecretStore(this);
         LinearLayout box = Ui.padded(this, 8, 12);
-        String endpoint = settings.voiceEndpoint();
+        String endpoint = gifs ? GifSearch.API : settings.voiceEndpoint();
         SecretStore.Status s = endpoint == null ? SecretStore.Status.NONE : secrets.status(endpoint);
         EditText key = Ui.field(this, theme, box, s == SecretStore.Status.SAVED ? "API key (saved)"
                 : s == SecretStore.Status.OTHER_ENDPOINT ? "API key (saved for another provider)" : "API key", "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setSaveEnabled(false);
         LinearLayout r = Ui.row(this);
         r.addView(Ui.button(this, theme, "Save key", true, v -> {
-            String e = settings.voiceEndpoint();
+            String e = gifs ? GifSearch.API : settings.voiceEndpoint();
             if (e == null) { status("Not saved: enter a valid HTTPS provider first"); return; }
             switch (secrets.save(e, key.getText().toString().trim())) {
-                case SAVED: key.setText(""); status("API key saved"); rebuild(); break;
+                case SAVED:
+                    if (gifs) KeyboardService.reloadSettings();
+                    key.setText(""); status("API key saved"); rebuild(); break;
                 case INVALID_KEY: status("Not saved: the key must be 8-512 printable characters, no spaces"); break;
                 case KEYSTORE_FAILED: status("Not saved: the Android keystore could not encrypt the key"); break;
                 default: status("Not saved: writing to app storage failed");
@@ -1373,7 +1395,9 @@ public final class SettingsActivity extends Activity {
         }));
         r.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 8), 1));
         r.addView(Ui.button(this, theme, "Clear", false, v -> {
-            status(secrets.clear() ? "API key cleared" : "Not cleared: writing to app storage failed");
+            boolean cleared = secrets.clear();
+            if (gifs && cleared) KeyboardService.reloadSettings();
+            status(cleared ? "API key cleared" : "Not cleared: writing to app storage failed");
             rebuild();
         }));
         box.addView(r, Ui.margins(this, 0, 8, 0, 0));
