@@ -75,6 +75,8 @@ jobs:
           dependency-graph: disabled
       - run: mise run setup:android
       - run: mise run android
+        env:
+          HYVEL_GIPHY_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.HYVEL_GIPHY_API_KEY || '' }}
       - run: mise run apk:collect
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

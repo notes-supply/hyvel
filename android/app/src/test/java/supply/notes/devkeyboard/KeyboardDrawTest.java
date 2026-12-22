@@ -172,23 +172,24 @@ public class KeyboardDrawTest {
     }
 
     /** Allocated bytes and µs per frame over `frames` frames, after warming up. */
-    static double[] measure(KeyboardView v, int frames) throws ReflectiveOperationException {
+    static double[] measure(KeyboardView v, int frames) throws Throwable {
         Canvas canvas = new Canvas();
-        for (int i = 0; i < 20_000; i++) v.onDraw(canvas);
         // The host JVM's allocation counter (android.jar hides java.lang.management from the compiler).
         Object threads = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null);
-        java.lang.reflect.Method bytes = Class.forName("com.sun.management.ThreadMXBean")
-                .getMethod("getCurrentThreadAllocatedBytes");
-        long a = (long) bytes.invoke(threads), overhead = (long) bytes.invoke(threads) - a;
-        long before = (long) bytes.invoke(threads), t0 = System.nanoTime();
+        // A primitive handle avoids counting reflection's varargs and boxed result.
+        var bytes = java.lang.invoke.MethodHandles.lookup().unreflect(Class.forName("com.sun.management.ThreadMXBean")
+                .getMethod("getCurrentThreadAllocatedBytes")).bindTo(threads);
+        // JDK 21 showed one-time allocations around frame 20,000 on the first preset.
+        for (int i = 0; i < 50_000; i++) v.onDraw(canvas);
+        long before = (long) bytes.invokeExact(), t0 = System.nanoTime();
         for (int i = 0; i < frames; i++) v.onDraw(canvas);
-        long ns = System.nanoTime() - t0, allocated = (long) bytes.invoke(threads) - before - overhead;
+        long ns = System.nanoTime() - t0, allocated = (long) bytes.invokeExact() - before;
         return new double[] {allocated, ns / 1000.0 / frames};
     }
 
     /** With a preset, and with changes on top of one (shadows or borders: one more rectangle a key). */
     @Test
-    public void aKeyboardFrameAllocatesNothing() throws Exception {
+    public void aKeyboardFrameAllocatesNothing() throws Throwable {
         String[] changes = {null, "{\"edge\":\"2\",\"radius\":\"12\",\"accent\":\"f38ba8\"}", "{\"edge\":\"1\",\"hints\":\"0\"}"};
         for (String change : changes) {
             KeyboardView v = view(Theme.preset("dark", true));

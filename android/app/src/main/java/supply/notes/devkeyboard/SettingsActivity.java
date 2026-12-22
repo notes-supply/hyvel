@@ -307,11 +307,16 @@ public final class SettingsActivity extends Activity {
                 Ui.switchRow(this, theme, c, "GIF search", "Show GIFs in the tools above the keys. Hidden in private fields.",
                         settings.bool("gif_search"), on -> set("gif_search", on, true));
                 if (settings.bool("gif_search")) {
-                    c.addView(Ui.body(this, theme, "The Noto reactions work offline. Add a key to search GIPHY. "
+                    boolean personal = SecretStore.gifs(this).status(GifSearch.API) == SecretStore.Status.SAVED;
+                    c.addView(Ui.body(this, theme, "The Noto reactions work offline. "
+                            + (GifSearch.BUNDLED ? "" : "Add a key to search GIPHY. ")
                             + "GIPHY receives searches you submit in its tab and image requests, "
                             + "including when an app opens a GIF you share. "
                             + "Hyvel keeps no search history."));
-                    c.addView(Ui.navRow(this, theme, "key", "Get a GIPHY key", "Open the developer dashboard", null,
+                    if (GifSearch.BUNDLED && !personal) break;
+                    if (GifSearch.BUNDLED) {
+                        c.addView(Ui.body(this, theme, "Your saved key is in use. Clear it to use Hyvel’s key."));
+                    } else c.addView(Ui.navRow(this, theme, "key", "Get a GIPHY key", "Open the developer dashboard", null,
                             v -> {
                                 try { startActivity(new Intent(Intent.ACTION_VIEW,
                                         android.net.Uri.parse("https://developers.giphy.com/dashboard/"))); }

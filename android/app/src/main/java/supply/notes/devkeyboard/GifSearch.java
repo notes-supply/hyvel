@@ -22,6 +22,7 @@ import java.util.Locale;
 /** No editor or clipboard access. Only an explicit GIPHY submission calls search. */
 final class GifSearch {
     static final String API = "https://api.giphy.com/v1/gifs/search";
+    static final boolean BUNDLED = !BuildConfig.GIPHY_API_KEY.isEmpty();
     static final int PAGE = 24;
     static final int MAX_QUERY = 50;
     static final int MAX_BYTES = 4 << 20;
@@ -88,6 +89,19 @@ final class GifSearch {
         throw new IOException("Invalid GIF URL");
     }
 
+    // GIPHY can omit a rendition or return an empty URL. Keep the provider's
+    // exact URL and apply the same destination and download limits to alternatives.
+    private static String rendition(JSONObject images, String fallback, String... names) throws IOException {
+        for (String name : names) {
+            JSONObject image = images.optJSONObject(name);
+            if (image == null || image.isNull("url")) continue;
+            String url = image.optString("url");
+            if (!url.isBlank()) return checked(url, true);
+        }
+        if (fallback != null) return fallback;
+        throw new IOException("Missing GIF image");
+    }
+
     static List<Item> parse(String json) throws JSONException, IOException {
         JSONArray data = new JSONObject(json).getJSONArray("data");
         if (data.length() > PAGE) throw new IOException("Unexpected result count");
@@ -95,23 +109,28 @@ final class GifSearch {
         for (int i = 0; i < data.length(); ++i) {
             JSONObject result = data.getJSONObject(i), images = result.getJSONObject("images");
             String title = result.optString("title", "");
+            String preview = rendition(images, null, "fixed_height_small", "fixed_width_small", "fixed_height", "downsized");
+            String full = rendition(images, preview, "downsized", "fixed_height", "fixed_width");
             items.add(new Item(title.isBlank() ? "GIPHY result " + (i + 1) : title,
-                    checked(images.getJSONObject("fixed_height_small").getString("url"), true),
-                    checked(images.getJSONObject("downsized").getString("url"), true),
-                    checked(result.getString("url"), false)));
+                    preview, full, checked(result.getString("url"), false)));
         }
         return items;
     }
 
     static final class Failure extends IOException {
-        final String message;
-        Failure(String message) { this.message = message; }
+        final boolean openSettings;
+        Failure(String message, boolean openSettings) {
+            super(message);
+            this.openSettings = openSettings;
+        }
     }
 
     static List<Item> search(Context context, String query, int offset) throws IOException, JSONException {
-        String key = SecretStore.gifs(context).get(API);
-        if (key == null) throw new Failure("Add a GIPHY key in Settings");
-        return parse(new String(get(url(query, key, offset), 1 << 20), StandardCharsets.UTF_8));
+        SecretStore saved = SecretStore.gifs(context);
+        boolean personal = saved.status(API) == SecretStore.Status.SAVED;
+        String key = personal ? saved.get(API) : BuildConfig.GIPHY_API_KEY;
+        if (key == null || key.isEmpty()) throw new Failure("Check your GIPHY key in Settings", true);
+        return parse(new String(get(url(query, key, offset), 1 << 20, personal), StandardCharsets.UTF_8));
     }
 
     record Image(Drawable drawable, int length) {}
@@ -137,7 +156,7 @@ final class GifSearch {
         byte[] bytes;
         if (source.startsWith("gifs/")) {
             try (var in = c.getAssets().open(source)) { bytes = AppData.readBounded(in, limit); }
-        } else bytes = get(source, limit);
+        } else bytes = get(source, limit, false);
         validate(bytes, preview ? 512 : 2048);
         return bytes;
     }
@@ -152,7 +171,7 @@ final class GifSearch {
         }
     }
 
-    private static byte[] get(String url, int limit) throws IOException {
+    private static byte[] get(String url, int limit, boolean personal) throws IOException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
         HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
         try {
@@ -161,8 +180,10 @@ final class GifSearch {
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(7000);
             int status = conn.getResponseCode();
-            if (status == 429) throw new Failure("GIPHY limit reached. Try later.");
-            if (status == 401 || status == 403) throw new Failure("Check your GIPHY key in Settings");
+            if (status == 429) throw new Failure("GIPHY limit reached. Try later.", false);
+            if (status == 401 || status == 403)
+                throw new Failure(personal ? "Check your GIPHY key in Settings"
+                        : "GIPHY access unavailable. Try again later.", personal);
             if (status != 200 || conn.getContentLengthLong() > limit) throw new IOException("GIF unavailable");
             try (var in = conn.getInputStream()) { return AppData.readBounded(in, limit); }
         } finally { conn.disconnect(); }

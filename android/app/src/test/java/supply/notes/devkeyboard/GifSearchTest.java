@@ -76,6 +76,24 @@ public class GifSearchTest {
         assertTrue(GifSearch.parse("{\"data\":[]}").isEmpty());
     }
 
+    @Test public void aMissingRenditionDoesNotLoseTheRestOfThePage() throws Exception {
+        String page = """
+                {"data":[
+                  {"url":"https://giphy.com/gifs/a","images":{
+                    "fixed_height_small":{"url":"https://media3.giphy.com/a.gif"},
+                    "downsized":{"url":""},
+                    "fixed_height":{"url":"https://media3.giphy.com/a200.gif?v=2"}}},
+                  {"url":"https://giphy.com/gifs/b","images":{
+                    "fixed_width_small":{"url":"https://media.giphy.com/b.gif"}}}
+                ]}
+                """;
+        var matches = GifSearch.parse(page);
+        assertEquals(2, matches.size());
+        assertEquals("https://media3.giphy.com/a200.gif?v=2", matches.get(0).full());
+        assertEquals("https://media.giphy.com/b.gif", matches.get(1).full());
+        assertThrows(IOException.class, () -> GifSearch.parse(page.replace("media3.giphy.com/a200", "example.com/a200")));
+    }
+
     @Test public void unexpectedDestinationsAndOversizedDecodesAreRejected() {
         for (String bad : new String[]{"http://media.giphy.com", "https://media.giphy.com.example.org",
                 "https://media.giphy.com@evil.example", "file:///data", "https://media.giphy.com:9000"}) {
