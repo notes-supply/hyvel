@@ -482,3 +482,52 @@ fn config_reload_resets_layers_and_keeps_typing_working() {
     assert_eq!(snapshot(&h.s).layer, "base");
     assert_eq!(edits(&h.tap("q")), vec![composing("q")]);
 }
+
+#[test]
+fn gif_tool_requires_consent_and_an_ordinary_non_private_field() {
+    let opens = |fx: &[Effect]| {
+        fx.iter()
+            .any(|e| matches!(e, Effect::ShowPanel {panel, ..} if panel == "gif"))
+    };
+    let visible = |fx: &[Effect]| {
+        fx.iter()
+            .any(|e| matches!(e, Effect::Status {status} if status.toolbar.gifs))
+    };
+    let mut h = H::new();
+    assert!(!opens(&h.s.toolbar_action("gif", h.t)));
+    let mut cfg = Config::default_config();
+    cfg.gif_search = true;
+    assert!(visible(&h.s.set_config(cfg)));
+    h.tap("h");
+    let fx = h.s.toolbar_action("gif", h.t);
+    assert!(opens(&fx));
+    assert_eq!(edits(&fx), vec![Effect::FinishComposing]);
+    assert!(!visible(&h.s.toolbar_action("private", h.t)));
+    assert!(!opens(&h.s.toolbar_action("gif", h.t)));
+    assert!(
+        h.s.insert_text("link", crate::session::Origin::Gif)
+            .is_empty()
+    );
+    h.s.toolbar_action("private", h.t);
+    for field in [
+        EditorProfile {
+            private: true,
+            ..TEXT
+        },
+        EditorProfile {
+            kind: EditorKind::Password,
+            ..TEXT
+        },
+        EditorProfile {
+            kind: EditorKind::Raw,
+            ..TEXT
+        },
+        EditorProfile {
+            kind: EditorKind::Number,
+            ..TEXT
+        },
+    ] {
+        assert!(!visible(&super::open(&mut h.s, field, "")));
+        assert!(!opens(&h.s.toolbar_action("gif", h.t)));
+    }
+}

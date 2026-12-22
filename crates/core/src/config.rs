@@ -75,6 +75,8 @@ pub struct Config {
     pub share_dictionary: bool,
     /// Recent copies (an hour, in memory) and pinned ones; off deletes both.
     pub clipboard_history: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gif_search: bool,
     /// Vibration strength in percent; 0 is off.
     pub haptics: u32,
     pub vibration_style: Vibration,
@@ -168,6 +170,7 @@ impl Default for Config {
             android_dictionary: true,
             share_dictionary: false,
             clipboard_history: false,
+            gif_search: false,
             haptics: DEFAULT_HAPTICS,
             vibration_style: Vibration::Hyvel,
             release_tick: true,

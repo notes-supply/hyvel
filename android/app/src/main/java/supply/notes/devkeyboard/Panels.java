@@ -21,6 +21,7 @@ final class Panels {
     private String panel = "none";
     private final View keyboard;
     private EmojiPicker emoji;
+    private GifPanel gifs;
     private DictationPanel dictation;
     private ClipboardPanel clipboard;
     private ConversionPanel conversions;
@@ -56,7 +57,7 @@ final class Panels {
      */
     void size(int height, JSONObject snapshot, int splitGap) {
         if (dictation != null && height > 0) dictation.surfaceHeight(height);
-        View sized = conversions != null ? conversions : clipboard != null ? clipboard : emoji;
+        View sized = gifs != null ? gifs : conversions != null ? conversions : clipboard != null ? clipboard : emoji;
         ViewGroup.LayoutParams lp = sized == null ? null : sized.getLayoutParams();
         if (lp != null && height > 0 && lp.height != height) {
             lp.height = height;
@@ -77,7 +78,7 @@ final class Panels {
 
     // ---- panels ----------------------------------------------------------------
 
-    /** emoji | clipboard | conversions | none. The dictation surface follows {@link #dictation}. */
+    /** emoji | gif | clipboard | conversions | none. The dictation surface follows {@link #dictation}. */
     void show(String name, JSONObject effect) {
         if (name.equals("clipboard") && clipboard != null && panel.equals("clipboard")) {
             // The same visit: keep the list and its scroll position.
@@ -95,6 +96,7 @@ final class Panels {
         }
         View content = switch (name) {
             case "conversions" -> conversions = host.conversionPanel(theme);
+            case "gif" -> gifs = new GifPanel(host, theme);
             case "emoji" -> emoji = new EmojiPicker(ctx, host, theme);
             case "clipboard" -> {
                 clipboard = new ClipboardPanel(ctx, host, theme);
@@ -142,6 +144,7 @@ final class Panels {
 
     /** Back inside the current panel; false when the panel itself should close. */
     boolean back() {
+        if (gifs != null) return gifs.back();
         if (emoji != null) return emoji.back();
         if (dictation != null) return dictation.back();
         return false;
@@ -149,6 +152,7 @@ final class Panels {
 
     /** A physical key while a panel owns typing (emoji query, transcript editor). */
     boolean key(android.view.KeyEvent event) {
+        if (gifs != null) return gifs.key(event);
         if (emoji != null) return emoji.hardwareKey(event);
         return dictation != null && dictation.key(event);
     }
@@ -161,6 +165,8 @@ final class Panels {
         if (clipboard != null) clipboard.dispose();
         clipboard = null;
         conversions = null;
+        if (gifs != null) gifs.dispose();
+        gifs = null;
         if (emoji != null) emoji.dispose();
         emoji = null;
         emojiBoundsGen = emojiWidth = emojiGap = -1;
@@ -171,7 +177,9 @@ final class Panels {
         if (clipboard != null) clipboard.opened(start, dictations);
     }
 
-    boolean fieldPanel() { return emoji != null || clipboard != null || conversions != null; }
+    boolean owns(GifPanel owner) { return gifs == owner; }
+
+    boolean fieldPanel() { return gifs != null || emoji != null || clipboard != null || conversions != null; }
 
     /** Retire field-bound panels. The dictation surface follows the core. */
     void fieldChanged() { if (fieldPanel()) show("none", null); }

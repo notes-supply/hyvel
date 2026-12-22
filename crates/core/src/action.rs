@@ -76,6 +76,7 @@ pub enum Action {
     SwitchIme,
     /// Panels and toolbar actions; also usable as keys.
     Emoji,
+    Gif,
     Clipboard,
     Voice,
     /// Cycle the selected keyboards and Automatic when available.
@@ -128,6 +129,7 @@ pub const NAMED: &[(&str, Action, &str, &str, Option<&str>)] = &[
     ("ctrl", Action::Modifier(Modifier::Ctrl), "ctrl", "Control", None),
     ("alt", Action::Modifier(Modifier::Alt), "alt", "Alt", None),
     ("emoji", Action::Emoji, "☺", "Emoji", Some("emoji")),
+    ("gif", Action::Gif, "GIF", "Find a GIF", Some("gif")),
     ("clipboard", Action::Clipboard, "📋", "Clipboard", Some("clipboard")),
     ("voice", Action::Voice, "🎤", "Voice input", Some("mic")),
     ("language", Action::Language, "lang", "Change language", Some("globe")),

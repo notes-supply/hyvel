@@ -33,6 +33,8 @@ final class KeyboardView extends View {
     interface Host {
         long handle();
 
+        default void onKeyInput() {}
+
         void applyEffects(String json);
 
         /** A session command (`NativeCore.call`), its effects applied. */
@@ -228,7 +230,7 @@ final class KeyboardView extends View {
         bounds(w, h);
     }
 
-    /** The space above changed (toolbar shown or hidden): tell the core. */
+    /** Restore the geometry when the core restarts. */
     void overlayChanged() { if (getWidth() > 0) bounds(getWidth(), getHeight()); }
 
     private void bounds(int w, int h) {
@@ -670,6 +672,7 @@ final class KeyboardView extends View {
         int action = e.getActionMasked();
         switch (action) {
             case MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                host.onKeyInput();
                 // Keys own their touches: a scrolling parent (the settings
                 // preview) must not take a hold-menu slide as a scroll.
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
@@ -760,6 +763,7 @@ final class KeyboardView extends View {
 
     /** Click a key or menu entry through the core (same path as touch). */
     private void activate(int virtualId) {
+        host.onKeyInput();
         if (virtualId >= CELL_BASE) {
             host.session("pick_alternative", "popup", popupId, "index", virtualId - CELL_BASE);
         } else {

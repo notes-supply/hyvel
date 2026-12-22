@@ -32,6 +32,12 @@ preserve your data. Android requires the same signing key for upgrades.
   **Typing → Manage Android dictionary**.
 - Copy a link and tap **Clean link** or **sharing.sh**. Hold **sharing.sh**
   to choose code lines or preview languages.
+- Tap the chevron beside suggestions to open the tools. Start typing
+  to return to suggestions without moving the keys.
+- Turn on **GIF search** in Hyvel and tap **GIF** in the tools. Search the
+  offline reactions or switch to GIPHY. Tap a result to preview it,
+  then insert it. In apps that only accept text, use Android’s share sheet
+  or insert a GIPHY link.
 
 ## Privacy
 
@@ -50,6 +56,11 @@ Hugging Face. Offline audio and vocabulary stay on the device. Cloud dictation r
 consent and an API key. The provider receives audio. Optional cloud cleanup
 also sends the transcript, app package and field details. It omits surrounding
 text.
+
+GIF search starts off and stays hidden in private fields.
+The optional GIPHY tab needs your own [API key](https://developers.giphy.com/dashboard/).
+Only submitting a search in that tab sends the query to GIPHY, which also
+serves the images. Hyvel keeps no search history.
 
 Update alerts, clipboard history and typing logs start off. Update checks
 send no typing or clipboard data. Keep exports private. A typing log can

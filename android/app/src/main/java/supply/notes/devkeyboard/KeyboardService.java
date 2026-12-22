@@ -129,7 +129,7 @@ public final class KeyboardService extends InputMethodService
     // consent change, even if the input view is hidden until after a reply.
     private static WeakReference<KeyboardService> running = new WeakReference<>(null);
 
-    static void dictionarySettingsChanged() {
+    static void reloadSettings() {
         KeyboardService service = running.get();
         if (service != null) service.reloadConfig();
     }
@@ -221,16 +221,12 @@ public final class KeyboardService extends InputMethodService
         emojiToml = null;
         hiddenKeyboardDirty = false;
         theme = Theme.of(this, themePref, themeCustom);
-        boolean toolbarShown = !getSharedPreferences("hyvel-ui", MODE_PRIVATE).getBoolean("toolbar_hidden", false);
-        strips = new Strips(this, this, theme, toolbarShown);
+        strips = new Strips(this, this, theme);
         keyboard = new KeyboardView(this, this, theme);
         keyboard.setDrawPopupSelf(false);
         InputRoot root = new InputRoot(keyboard);
         panels = new Panels(this, this, theme, keyboard);
-        // Toolbar, then suggestions, then keys: separate rows with fixed
-        // heights; notices and hold menus overlay them, never resize them.
         int match = ViewGroup.LayoutParams.MATCH_PARENT, wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
-        root.addView(strips.toolbarRow, match, dp(Theme.TOOLBAR_DP));
         root.addView(strips.suggestionRow, match, dp(Theme.STRIP_DP));
         root.addView(keyboard, match, wrap);
         root.addView(panels.panelArea, match, wrap);
@@ -982,9 +978,22 @@ public final class KeyboardService extends InputMethodService
 
     private boolean panelOpen() { return panels != null && !panels.panel().equals("none"); }
 
+    boolean gifTarget(GifPanel owner, long field, InputConnection connection) {
+        return fieldGeneration == field && panels != null && panels.owns(owner)
+                && currentEditor != null && editorKind == 0 && !EditorPolicy.privateMode(currentEditor)
+                && !privateContext() && connection != null && connection == getCurrentInputConnection()
+                && isInputViewShown();
+    }
+
+    boolean insertGifLink(String url) {
+        int before = commits;
+        session("insert_text", "origin", "gif", "text", url);
+        return commits != before;
+    }
+
     public boolean privateContext() { return lastStatus == null || lastStatus.optBoolean("private", true); }
 
-    /** A private local keyboard (emoji search, the dictation draft) uses these settings and this session's language. */
+    /** Local search and dictation drafts share the field's layout and language. */
     public String emojiSearchConfig() {
         if (emojiToml != null) return emojiToml;
         try {
@@ -1006,7 +1015,7 @@ public final class KeyboardService extends InputMethodService
             keyboard.setTouchable(!hidden);
             if (hidden) keyboard.resetAccessibilityContext();
         }
-        if (!panels.panel().equals("emoji")) emojiToml = null;
+        if (!panels.panel().equals("emoji") && !panels.panel().equals("gif")) emojiToml = null;
         if (!hidden && hiddenKeyboardDirty && keyboard != null) {
             hiddenKeyboardDirty = false;
             keyboard.refreshSnapshot();
@@ -1017,6 +1026,7 @@ public final class KeyboardService extends InputMethodService
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (strips != null) strips.pill.close(true);
         if (panelOpen()) {
             boolean back = keyCode == KeyEvent.KEYCODE_BACK;
             if (back && !panels.back()) toolbar("close-panel");
@@ -1033,18 +1043,9 @@ public final class KeyboardService extends InputMethodService
         return emojiKeys.remove(keyCode) || super.onKeyUp(keyCode, event);
     }
 
-    void toolbarVisibilityChanged(boolean visible) {
-        getSharedPreferences("hyvel-ui", MODE_PRIVATE).edit().putBoolean("toolbar_hidden", !visible).apply();
-        if (keyboard != null) {
-            keyboard.overlayChanged();
-            keyboard.requestApplyInsets();
-        }
-    }
+    @Override public void onKeyInput() { strips.pill.close(true); }
 
-    @Override
-    public int overlayAbove() {
-        return dp(Theme.STRIP_DP) + (strips != null && strips.toolbarVisible() ? dp(Theme.TOOLBAR_DP) : 0);
-    }
+    @Override public int overlayAbove() { return dp(Theme.STRIP_DP); }
 
     public void toolbar(String action) {
         dismissActionMenu();
@@ -1057,7 +1058,8 @@ public final class KeyboardService extends InputMethodService
         }
         // A toolbar mode/voice/clipboard action returns ownership to the normal
         // keyboard; no old local query survives a language or layout switch.
-        if (panels != null && panels.panel().equals("emoji") && !action.equals("backspace")) panels.show("none", null);
+        if (panels != null && (panels.panel().equals("gif")
+                || panels.panel().equals("emoji") && !action.equals("backspace"))) panels.show("none", null);
         if (action.equals("clipboard") || action.equals("recent-dictations")) {
             long start = SystemClock.elapsedRealtimeNanos();
             session("toolbar", "action", "clipboard");
@@ -1071,7 +1073,7 @@ public final class KeyboardService extends InputMethodService
         if (store.version() != configVersion) reloadConfig();
         session("cancel_all");
         // A settings change can rebuild the toolbar, including the pressed button.
-        View anchor = strips.toolbarRow.findViewWithTag("language");
+        View anchor = strips.pill.findViewWithTag("language");
         if (anchor == null || !anchor.isAttachedToWindow()) return true;
         final long owner = handle, field = fieldGeneration, request = actionMenuGeneration, version = configVersion;
         String selected = lastStatus.optString("language");
@@ -1171,7 +1173,10 @@ public final class KeyboardService extends InputMethodService
     private void retireInputActions() {
         syncPanelBack(false);
         fieldGeneration++;
-        if (strips != null) strips.toolbarRow.cancelPendingInputEvents();
+        if (strips != null) {
+            strips.suggestionRow.cancelPendingInputEvents();
+            strips.pill.close(false);
+        }
         dismissActionMenu();
         clearInline();
     }
@@ -1261,7 +1266,7 @@ public final class KeyboardService extends InputMethodService
             return insets;
         }
 
-        /** The hold menu, over the keys and the strips above them. */
+        /** The hold menu, over the keys and the strip above them. */
         @Override
         protected void dispatchDraw(android.graphics.Canvas canvas) {
             super.dispatchDraw(canvas);

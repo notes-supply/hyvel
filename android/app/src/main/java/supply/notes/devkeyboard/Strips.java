@@ -18,17 +18,7 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/**
- * The two rows above the keys, each with one job: the toolbar (the
- * configured tools in order, rendered from the core's toolbar presentation;
- * scrolls when full; the typing-log mark at its end) and the suggestion strip
- * (candidates, the private-mode mark and the microphone, what was just
- * copied, autofill chips, a password field's password manager; a dictation draft
- * puts {@link DictationRow} in the candidates' place while the keys type on).
- * Suggestions never replace the toolbar and vice versa. Emoji and clipboard
- * temporarily borrow irrelevant strip space; voice, privacy and notices
- * retain their fixed-height row.
- */
+/** Suggestions and tools share a row. Voice, privacy and logging stay outside the reveal. */
 final class Strips {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     private final Context ctx;
@@ -36,12 +26,12 @@ final class Strips {
     private final float density;
     private Theme theme;
 
-    final LinearLayout toolbarRow;
+    final ToolPill pill;
     final FrameLayout suggestionRow;
     /** Autofill chips: the scrolling ones, and the pinned ones fixed at the row's end. */
     private final LinearLayout tools, strip, slots, inlineViews, inlinePinned;
     private final HorizontalScrollView slotScroll, inlineScroll;
-    private final IconButton chevron, mic, privateMark, datasetMark, expand;
+    private final IconButton mic, privateMark, datasetMark, expand;
     /** What was just copied; in a password field, the password manager. */
     private final TextView offer, link;
     private final TextView notice;
@@ -51,32 +41,21 @@ final class Strips {
     private JSONArray candidates = new JSONArray();
     private int autocorrect = -1;
     private long candidateStrip;
-    private boolean toolbarVisible, panelMode, voiceMode, hasInline;
+    private boolean panelMode, voiceMode, hasInline;
     /** The password manager's name in a password field (null: elsewhere). */
     private String managerLabel;
     /** What each part last rendered (null: render again). */
     private String slotState, toolbarState, controlState;
 
-    Strips(Context ctx, KeyboardService host, Theme theme, boolean toolbarVisible) {
+    Strips(Context ctx, KeyboardService host, Theme theme) {
         this.ctx = ctx;
         this.host = host;
         this.theme = theme;
-        this.toolbarVisible = toolbarVisible;
         density = ctx.getResources().getDisplayMetrics().density;
 
         tools = new LinearLayout(ctx);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        HorizontalScrollView toolScroll = new HorizontalScrollView(ctx);
-        toolScroll.setFillViewport(true);
-        toolScroll.setHorizontalScrollBarEnabled(false);
-        // A fading edge shows there is more to scroll to.
-        toolScroll.setHorizontalFadingEdgeEnabled(true);
-        toolScroll.setFadingEdgeLength(dp(28));
-        toolScroll.addView(tools);
-        toolbarRow = new LinearLayout(ctx);
-        toolbarRow.setGravity(Gravity.CENTER_VERTICAL);
-        toolbarRow.addView(toolScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
         // Tap: the typing-log controls, or resume a held pause. Hold: pause
         // for 15 minutes (the core's dataset_hold; haptic from the long click).
         datasetMark = new IconButton(ctx, "record", null, v -> {
@@ -92,14 +71,6 @@ final class Strips {
                         AccessibilityNodeInfo.ACTION_LONG_CLICK, "Pause recording for 15 minutes"));
             }
         });
-        toolbarRow.addView(datasetMark, dp(44), dp(44));
-
-        chevron = new IconButton(ctx, null, null, v -> {
-            this.toolbarVisible = !this.toolbarVisible;
-            showChevron();
-            host.toolbarVisibilityChanged(this.toolbarVisible);
-        });
-        showChevron();
         privateMark = new IconButton(ctx, "shield", "Private mode on. Turn off", v -> host.toolbar("private"));
         mic = new IconButton(ctx, "mic", "Voice input", v -> host.toolbar("voice"));
         expand = new IconButton(ctx, "list", "Show all conversions", null);
@@ -141,19 +112,23 @@ final class Strips {
         });
         strip = new LinearLayout(ctx);
         strip.setGravity(Gravity.CENTER_VERTICAL);
-        strip.addView(chevron, dp(44), dp(40));
-        strip.addView(privateMark, dp(36), dp(40));
+        LinearLayout content = new LinearLayout(ctx);
+        content.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams offerSize = new LinearLayout.LayoutParams(WRAP, dp(30));
         offerSize.setMargins(dp(4), 0, dp(4), 0);
-        strip.addView(offer, offerSize);
+        content.addView(offer, offerSize);
         link = Ui.action(ctx, "", 14, theme.accent, "", null);
         link.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         link.setSingleLine();
-        strip.addView(link, WRAP, MATCH);
-        strip.addView(slotScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
-        strip.addView(inlineScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
-        strip.addView(inlinePinned, WRAP, MATCH);
-        strip.addView(expand, dp(44), dp(44));
+        content.addView(link, WRAP, MATCH);
+        content.addView(slotScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
+        content.addView(inlineScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
+        content.addView(inlinePinned, WRAP, MATCH);
+        content.addView(expand, dp(44), dp(44));
+        pill = new ToolPill(ctx, content, tools);
+        strip.addView(pill, new LinearLayout.LayoutParams(0, MATCH, 1));
+        strip.addView(privateMark, dp(40), dp(44));
+        strip.addView(datasetMark, dp(40), dp(44));
         strip.addView(mic, dp(48), dp(40));
         notice = new TextView(ctx);
         notice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -174,8 +149,6 @@ final class Strips {
         applyTheme(theme);
     }
 
-    boolean toolbarVisible() { return toolbarVisible; }
-
     private boolean hold(boolean on) {
         host.session("dataset_hold", "hold", on, "time", SessionClock.now());
         return true;
@@ -192,17 +165,12 @@ final class Strips {
         }
     }
 
-    /**
-     * A panel that is its own keyboard mode (emoji, clipboard) borrows the
-     * toolbar and an irrelevant suggestion row; a dictation draft, private
-     * mode or a notice keeps the suggestion row.
-     */
+    /** A panel borrows the strip unless it has a notice, a draft or privacy controls. */
     void setPanelMode(boolean on) {
         if (panelMode == on) return;
         panelMode = on;
-        // The stored toolbar preference belongs to the normal keyboard. Its
-        // tools remain intact while this temporary surface owns the space.
-        chevron.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) pill.close(false);
+        pill.setVisibility(on ? View.GONE : View.VISIBLE);
         ViewGroup.LayoutParams privateSize = privateMark.getLayoutParams();
         privateSize.width = dp(on ? 48 : 36);
         privateMark.setLayoutParams(privateSize);
@@ -213,20 +181,19 @@ final class Strips {
     void setVoiceMode(boolean on) {
         if (voiceMode == on) return;
         voiceMode = on;
+        if (on) pill.close(false);
         render();
         updateSuggestionVisibility();
     }
 
     int reclaimedHeightDp() {
-        return (toolbarVisible && toolbarRow.getVisibility() == View.GONE ? Theme.TOOLBAR_DP : 0)
-                + (suggestionRow.getVisibility() == View.GONE ? Theme.STRIP_DP : 0);
+        return suggestionRow.getVisibility() == View.GONE ? Theme.STRIP_DP : 0;
     }
 
     private void updateSuggestionVisibility() {
         boolean relevant = !status.optString("voice", "idle").equals("idle")
                 || status.optBoolean("private") || notice.getVisibility() == View.VISIBLE;
-        // A minimized dictation keeps both rows: the keyboard stays usable and
-        // the voice button shows the waiting draft.
+        // A minimized draft keeps its voice controls above the keys.
         int visibility = (voiceMode && notice.getVisibility() != View.VISIBLE) || (panelMode && !relevant)
                 ? View.GONE : View.VISIBLE;
         suggestionRow.setVisibility(visibility);
@@ -235,11 +202,10 @@ final class Strips {
     void applyTheme(Theme t) {
         theme = t;
         slotState = toolbarState = controlState = null;
-        toolbarRow.setBackgroundColor(t.background);
+        pill.theme(t);
         suggestionRow.setBackgroundColor(t.background);
         notice.setBackgroundColor(t.background);
         notice.setTextColor(t.stripText);
-        chevron.setTint(t.stripSecondary);
         expand.setTint(t.stripText);
         privateMark.setTint(t.accent);
         datasetMark.setTint(t.accent);
@@ -249,12 +215,6 @@ final class Strips {
         link.setTextColor(t.accent);
         dictationRow.applyTheme(t);
         render();
-    }
-
-    private void showChevron() {
-        toolbarRow.setVisibility(toolbarVisible ? View.VISIBLE : View.GONE);
-        chevron.setIcon(toolbarVisible ? "chevron_down" : "chevron_up");
-        chevron.setContentDescription(toolbarVisible ? "Hide toolbar" : "Show toolbar");
     }
 
     /** Shows `text` over the suggestion strip (same height; tap to dismiss). */
@@ -303,6 +263,7 @@ final class Strips {
     /** Autofill chips: `scrolling` in the row, `pinned` fixed at its end (Android forbids scrolling them). */
     void setInlineViews(java.util.List<View> scrolling, java.util.List<View> pinned) {
         hasInline = !scrolling.isEmpty() || !pinned.isEmpty();
+        if (hasInline) pill.close(false);
         place(inlineViews, scrolling);
         place(inlinePinned, pinned);
         inlineScroll.scrollTo(0, 0);
@@ -342,7 +303,6 @@ final class Strips {
     private int dp(float v) { return Math.round(v * density); }
 
     private void render() {
-        toolbarRow.setVisibility(!panelMode && !voiceMode && toolbarVisible ? View.VISIBLE : View.GONE);
         if (!panelMode) renderTools();
         renderSlots();
         boolean priv = status.optBoolean("private");
@@ -387,8 +347,7 @@ final class Strips {
         offer.setContentDescription(label == null ? null : (copy != null ? "Paste what you copied: " : "Open ") + label);
         Ui.leading(offer, copy != null ? "paste" : "key", theme.stripText);
         privateMark.setVisibility(priv ? View.VISIBLE : View.GONE);
-        // Visible whenever recording is on, also where it is paused (private,
-        // password or unsupported fields), so the user always knows.
+        // Keep the log controls in reach while the tools are folded away.
         datasetMark.setVisibility(dataset.equals("off") ? View.GONE : View.VISIBLE);
         datasetMark.setIcon(dataset.equals("held") ? "pause" : "record");
         datasetMark.setAlpha(dataset.equals("paused") ? 0.45f : 1f);
@@ -412,6 +371,7 @@ final class Strips {
     /** The candidates show unless a notice or the dictation row covers them. */
     private void syncStrip() {
         boolean covered = notice.getVisibility() == View.VISIBLE || dictationRow.getVisibility() == View.VISIBLE;
+        if (covered) pill.close(false);
         strip.setVisibility(covered ? View.INVISIBLE : View.VISIBLE);
     }
 
@@ -448,7 +408,7 @@ final class Strips {
             b.setBadge(it.has("badge") ? it.optString("badge") : null);
             b.setActive(it.optBoolean("active"), theme);
             if (it.optBoolean("dimmed")) b.setAlpha(0.45f);
-            tools.addView(b, new LinearLayout.LayoutParams(dp(52), dp(44)));
+            tools.addView(b, new LinearLayout.LayoutParams(dp(48), MATCH));
         }
     }
 

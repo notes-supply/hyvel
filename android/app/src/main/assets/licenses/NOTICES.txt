@@ -6,6 +6,13 @@ the data and the 32 third-party Rust crates shipped in this APK, with the
 copyright and licence texts they require, and AndroidX
 autofill/scrolling libraries and their JVM dependencies.
 
+Powered by GIPHY attribution mark provided by GIPHY for its API.
+https://developers.giphy.com/docs/api/#attribution
+
+Offline reactions, resized and re-encoded as looping GIFs for Hyvel
+Animated Noto Emoji © Google, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+https://googlefonts.github.io/noto-emoji-files/
+
 ========================================================================
 DATA
 
