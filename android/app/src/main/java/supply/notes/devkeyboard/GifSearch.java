@@ -24,6 +24,7 @@ final class GifSearch {
     static final String API = "https://api.giphy.com/v1/gifs/search";
     static final int PAGE = 24;
     static final int MAX_QUERY = 50;
+    static final int MAX_BYTES = 4 << 20;
     private static final String[] PACK = {
             "Laugh 😂 lol lmao haha funny tears skratta rolig risa jajaja",
             "Melting 🫠 awkward welp tired cringe trött derretido",
@@ -113,26 +114,30 @@ final class GifSearch {
         return parse(new String(get(url(query, key, offset), 1 << 20), StandardCharsets.UTF_8));
     }
 
-    record Image(Drawable drawable, byte[] bytes) {}
+    record Image(Drawable drawable, int length) {}
 
     static Image decode(Context host, Item item, boolean small) throws IOException {
-        byte[] bytes = image(host, item, small);
+        byte[] bytes = image(host, small ? item.preview : item.full, small);
         Drawable d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)),
                 (decoder, info, source) -> {
                     int edge = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
                     int target = small ? 240 : 560;
                     if (edge > target) decoder.setTargetSampleSize((edge + target - 1) / target);
                 });
-        return new Image(d, bytes);
+        return new Image(d, bytes.length);
     }
 
-    private static byte[] image(Context c, Item item, boolean preview) throws IOException {
-        String source = preview ? item.preview : item.full;
-        int limit = preview ? 1 << 20 : 4 << 20;
+    static void checkSource(String source) throws IOException {
+        if (!source.matches("gifs/[a-z]+\\.gif")) checked(source, true);
+    }
+
+    static byte[] image(Context c, String source, boolean preview) throws IOException {
+        checkSource(source);
+        int limit = preview ? 1 << 20 : MAX_BYTES;
         byte[] bytes;
-        if (item.local()) {
+        if (source.startsWith("gifs/")) {
             try (var in = c.getAssets().open(source)) { bytes = AppData.readBounded(in, limit); }
-        } else bytes = get(checked(source, true), limit);
+        } else bytes = get(source, limit);
         validate(bytes, preview ? 512 : 2048);
         return bytes;
     }

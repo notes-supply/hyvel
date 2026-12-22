@@ -395,7 +395,7 @@ final class GifPanel extends LinearLayout {
             }
             play(preview);
             boolean direct = accepts(host.currentEditor.contentMimeTypes);
-            action(send, direct ? "Insert GIF" : "Share GIF…", v -> send(image.bytes(), direct, send));
+            action(send, direct ? "Insert GIF" : "Share GIF…", v -> send(item, image.length(), direct, send));
         }, error -> {
             if (selected == preview) action(send, "Retry GIF", v -> { closePreview(); select(item); });
         });
@@ -416,16 +416,15 @@ final class GifPanel extends LinearLayout {
         return false;
     }
 
-    private void send(byte[] data, boolean direct, TextView button) {
+    private void send(GifSearch.Item item, int length, boolean direct, TextView button) {
         if (!active()) return;
-        Uri uri = GifProvider.offer(host, data);
+        Uri uri = GifProvider.offer(host, item, length);
         try {
             if (direct) {
                 var clip = new ClipDescription("GIF", new String[]{GifProvider.MIME});
                 var content = new InputContentInfo(uri, clip, null);
                 if (!connection.commitContent(content, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)) {
-                    GifProvider.discard(uri);
-                    action(button, "Share GIF…", v -> send(data, false, button));
+                    action(button, "Share GIF…", v -> send(item, length, false, button));
                     return;
                 }
             } else {
@@ -435,8 +434,7 @@ final class GifPanel extends LinearLayout {
                 host.startActivity(Intent.createChooser(share, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }
         } catch (RuntimeException e) {
-            GifProvider.discard(uri);
-            action(button, "Share GIF…", v -> send(data, false, button));
+            action(button, "Share GIF…", v -> send(item, length, false, button));
             host.notice("Couldn’t insert this GIF");
             return;
         }

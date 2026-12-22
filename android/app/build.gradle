@@ -15,7 +15,7 @@ android {
         applicationId 'supply.notes.devkeyboard.dev'
         minSdk 31
         targetSdk 36
-        versionCode 121
+        versionCode 122
         versionName '0.7.63-alpha'
         ndk { abiFilters 'x86_64', 'arm64-v8a' }
     }

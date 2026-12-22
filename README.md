@@ -59,8 +59,10 @@ text.
 
 GIF search starts off and stays hidden in private fields.
 The optional GIPHY tab needs your own [API key](https://developers.giphy.com/dashboard/).
-Only submitting a search in that tab sends the query to GIPHY, which also
-serves the images. Hyvel keeps no search history.
+Only submitting a search in that tab sends the query to GIPHY. When an app
+opens a GIPHY GIF you share, Hyvel fetches the image from GIPHY. This needs
+an internet connection. Bundled reactions work offline. Hyvel keeps no
+search history or saved copies of GIPHY images.
 
 Update alerts, clipboard history and typing logs start off. Update checks
 send no typing or clipboard data. Keep exports private. A typing log can

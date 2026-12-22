@@ -5,6 +5,7 @@ import org.junit.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 
 import static org.junit.Assert.*;
 
@@ -34,6 +35,35 @@ public class GifSearchTest {
               "fixed_height_small":{"url":"https://media3.giphy.com/media/id/small.gif?q=1&b=2"},
               "downsized":{"url":"https://media.giphy.com/media/id/giphy.gif"}}}]}
             """;
+
+    @Test public void delayedReceiversCanReopenEverySelectionFromTheGrantAlone() throws Exception {
+        var tokens = new ArrayList<String>();
+        for (var item : GifSearch.local("")) {
+            long size = Files.size(Path.of("src/main/assets", item.full()));
+            tokens.add(new GifProvider.Transfer(item.full(), Math.toIntExact(size)).token());
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            int i = 0;
+            for (var item : GifSearch.local("")) {
+                var transfer = GifProvider.Transfer.parse(tokens.get(i++));
+                assertEquals(item.full(), transfer.source());
+                assertEquals(Files.size(Path.of("src/main/assets", transfer.source())), transfer.length());
+            }
+        }
+        var remote = GifSearch.parse(RESPONSE).get(0).full() + "?x=a%2Fb&y=c+d";
+        assertEquals(remote, GifProvider.Transfer.parse(new GifProvider.Transfer(remote, 4096).token()).source());
+    }
+
+    @Test public void aGrantCannotSelectAnotherAssetOrTheSearchEndpoint() {
+        for (String source : new String[]{"gifs/../other.gif", "emoji.tsv", GifSearch.API,
+                "https://media.giphy.com.example.org/test.gif", "file:///test.gif"}) {
+            String token = new GifProvider.Transfer(source, 4096).token();
+            assertThrows(IOException.class, () -> GifProvider.Transfer.parse(token));
+        }
+        for (String token : new String[]{"", ".bad", "14.%", new GifProvider.Transfer("gifs/hi.gif", -1).token(),
+                new GifProvider.Transfer("gifs/hi.gif", GifSearch.MAX_BYTES + 1).token()})
+            assertThrows(IOException.class, () -> GifProvider.Transfer.parse(token));
+    }
 
     @Test public void onlineQueryIsEncodedAndResultsKeepTheirProviderLinks() throws Exception {
         String request = GifSearch.url(" vän &rating=r  ", "test+key", 24);

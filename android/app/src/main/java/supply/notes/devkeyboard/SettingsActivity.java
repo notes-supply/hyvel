@@ -308,7 +308,8 @@ public final class SettingsActivity extends Activity {
                         settings.bool("gif_search"), on -> set("gif_search", on, true));
                 if (settings.bool("gif_search")) {
                     c.addView(Ui.body(this, theme, "The Noto reactions work offline. Add a key to search GIPHY. "
-                            + "GIPHY receives searches you submit in its tab and requests for those images. "
+                            + "GIPHY receives searches you submit in its tab and image requests, "
+                            + "including when an app opens a GIF you share. "
                             + "Hyvel keeps no search history."));
                     c.addView(Ui.navRow(this, theme, "key", "Get a GIPHY key", "Open the developer dashboard", null,
                             v -> {
