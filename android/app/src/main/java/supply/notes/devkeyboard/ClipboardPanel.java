@@ -36,7 +36,7 @@ final class ClipboardPanel extends LinearLayout {
     private JSONArray recent, pinned, voice, rows;
     private int page = RECENT;
     private boolean history, closed;
-    private String blocked;
+    private String blocked, retention;
     private long started;
 
     ClipboardPanel(Context ctx, KeyboardService host, Theme theme) {
@@ -62,7 +62,7 @@ final class ClipboardPanel extends LinearLayout {
         more = icon("more", "Clipboard options", theme.stripSecondary, this::options);
         bar.addView(more);
         paste = icon("paste", "Paste the current clipboard", accent, v -> {
-            host.session("toolbar", "action", "paste");
+            host.toolbar("paste");
             if (!closed) host.toolbar("close-panel");
         });
         paste.setOnLongClickListener(v -> !closed && host.pasteShareLink());
@@ -131,7 +131,8 @@ final class ClipboardPanel extends LinearLayout {
         }
         blocked = view.optString("blocked");
         history = view.optBoolean("history");
-        Ui.enable(paste, !blocked.equals("field"));
+        retention = view.optString("retention");
+        Ui.enable(paste, !blocked.equals("field") && !blocked.equals("locked"));
         more.setVisibility(blocked.isEmpty() ? VISIBLE : GONE);
         select(page);
     }
@@ -153,6 +154,11 @@ final class ClipboardPanel extends LinearLayout {
         boolean empty = !blocked.isEmpty() || rows.length() == 0;
         message.setVisibility(empty ? VISIBLE : GONE);
         if (empty) {
+            if (grid != null) {
+                grid.setAdapter(null);
+                removeView(grid);
+                grid = null;
+            }
             message.setText(emptyMessage());
         } else if (grid == null) {
             // History is opt-in. The empty panel needs no grid or adapter.
@@ -173,11 +179,19 @@ final class ClipboardPanel extends LinearLayout {
     }
 
     private String emptyMessage() {
-        if (blocked.equals("password")) return "Use Paste to paste directly into the password field.";
+        if (blocked.equals("locked")) return "Unlock to use the clipboard.";
+        if (blocked.equals("private")) return "Clips are hidden in private mode and private fields.";
+        if (blocked.equals("password")) return "Clips are hidden in password fields. Use Paste for the current copy.";
         if (!blocked.isEmpty()) return "Tap a text field to paste.";
         if (page == VOICE) return "Your recent dictations will appear here.";
         if (page == PINNED) return "Hold a recent clip and choose Pin to keep it here.";
-        if (history) return "Copied text stays here for one hour.";
+        if (history) return switch (retention) {
+            case "ten_minutes" -> "Copies stay here for up to 10 minutes.";
+            case "day" -> "Copies stay here for up to a day.";
+            case "week" -> "Copies stay here for up to a week.";
+            case "forever" -> "Your last 20 copies stay here until you clear them.";
+            default -> "Copies stay here for up to an hour.";
+        };
         return host.privateContext() ? "Clipboard history is off." : "History is off. Hold Paste to insert a sharing.sh link.";
     }
 
@@ -276,9 +290,10 @@ final class ClipboardPanel extends LinearLayout {
                 if (item.optBoolean("editable")) option(popup, "Preview options…",
                         () -> host.clipboardPaste(id, "preview_saved"));
             }
-            option(popup, pinned ? "Unpin" : "Pin", () -> host.session("clipboard_edit", "id", id,
-                    "action", pinned ? "unpin" : "pin"));
-            option(popup, "Delete", () -> host.session("clipboard_edit", "id", id, "action", "delete"));
+            if (!item.optBoolean("sensitive")) {
+                option(popup, pinned ? "Unpin" : "Pin", () -> host.editClip(id, pinned ? "unpin" : "pin"));
+            }
+            option(popup, "Delete", () -> host.editClip(id, "delete"));
             popup.show();
         }
     }
@@ -291,7 +306,7 @@ final class ClipboardPanel extends LinearLayout {
         }
         option(popup, "Clipboard settings", () -> host.openSettings("clipboard-settings"));
         if (recent.length() > voice.length()) {
-            option(popup, "Clear recent copies", () -> host.session("clipboard_clear"));
+            option(popup, "Clear recent copies", () -> host.editClip(0, "clear"));
         }
         popup.show();
     }
