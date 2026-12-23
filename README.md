@@ -32,8 +32,10 @@ preserve your data. Android requires the same signing key for upgrades.
   **Typing → Manage Android dictionary**.
 - Copy a link and tap **Clean link** or **sharing.sh**. Hold **sharing.sh**
   to choose code lines or preview languages.
-- Tap the chevron beside suggestions to open the tools. Start typing
-  to return to suggestions without moving the keys.
+- Undo, Redo and other tools sit above suggestions. To save a row, turn on
+  **Layout → Compact toolbar**. Tap the arrow for tools and type to bring
+  suggestions back.
+- If the dictation waveform turns red, tap it to see what happened.
 - Turn on **GIF search** in Hyvel and tap **GIF** in the tools. Search the
   offline reactions or switch to GIPHY. Tap a result to preview it,
   then insert it. In apps that only accept text, use Android’s share sheet

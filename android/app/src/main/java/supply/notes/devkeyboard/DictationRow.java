@@ -31,6 +31,7 @@ final class DictationRow extends LinearLayout {
         setGravity(Gravity.CENTER_VERTICAL);
         left = new Strips.IconButton(c, "close", null, v -> run(leftAction));
         scope = new DotScopeView(c, theme);
+        scope.setOnClickListener(v -> host.toolbar("voice"));
         label = new TextView(c);
         label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         label.setTypeface(Theme.inter(c, 500));
@@ -57,7 +58,7 @@ final class DictationRow extends LinearLayout {
         primary.setFocusable(true);
         Ui.ripple(c, primary);
         addView(left, dp(44), dp(44));
-        addView(scope, new LayoutParams(0, dp(36), 1));
+        addView(scope, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
         addView(label, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         addView(skip, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)));
         addView(stop, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)));
@@ -109,23 +110,29 @@ final class DictationRow extends LinearLayout {
         if (state.equals(shown)) return;
         shown = state;
         boolean recording = phase.equals("recording"), paused = phase.equals("paused");
-        boolean failed = paused && outcome != null, cleaning = phase.equals("cleaning");
+        boolean failed = paused && (outcome != null || problem != null), cleaning = phase.equals("cleaning");
         boolean ready = phase.equals("review");
-        scope.stage(DotScope.stageOf(phase, outcome, lastSecond >= 0));
+        scope.stage(DotScope.stageOf(phase, failed, lastSecond >= 0));
         scope.setVisibility(ready ? GONE : VISIBLE);
-        // A problem takes the room it needs; the dots keep a corner of it, in coral.
-        LayoutParams lp = (LayoutParams) scope.getLayoutParams(), lb = (LayoutParams) label.getLayoutParams();
-        lp.width = failed ? dp(56) : 0;
-        lp.weight = failed ? 0 : 1;
-        lb.width = failed || ready ? 0 : LayoutParams.WRAP_CONTENT;
-        lb.weight = failed || ready ? 1 : 0;
-        scope.setLayoutParams(lp);
+        // Keep the waveform wide on failure. Tap the red dots for the full problem.
+        scope.setClickable(failed);
+        scope.setFocusable(failed);
+        scope.setImportantForAccessibility(failed ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
+        scope.setAccessibilityLiveRegion(failed ? ACCESSIBILITY_LIVE_REGION_POLITE : ACCESSIBILITY_LIVE_REGION_NONE);
+        scope.setContentDescription(failed ? (problem != null ? problem : "Dictation stopped.") + " Open dictation" : null);
+        middle.setTint(failed ? theme.scopeFail : theme.stripText);
+        // The phase and its problem are announced, never the ticking time.
+        label.setAccessibilityLiveRegion(recording || failed ? ACCESSIBILITY_LIVE_REGION_NONE : ACCESSIBILITY_LIVE_REGION_POLITE);
+        label.setVisibility(failed ? GONE : VISIBLE);
+        LayoutParams lb = (LayoutParams) label.getLayoutParams();
+        lb.width = ready ? 0 : LayoutParams.WRAP_CONTENT;
+        lb.weight = ready ? 1 : 0;
         label.setLayoutParams(lb);
-        label.setTextColor(failed ? theme.danger : recording ? theme.stripText : theme.stripSecondary);
+        label.setTextColor(recording ? theme.stripText : theme.stripSecondary);
         label.setClickable(!recording);
         label.setText(switch (phase) {
             case "recording" -> progress();
-            case "paused" -> failed ? (problem != null ? problem : "Dictation stopped.") : "Paused";
+            case "paused" -> "Paused";
             case "cleaning" -> "Cleaning up…";
             case "saving" -> "Saving…";
             case "review" -> review != null && !review.isNull("blocked") ? "Dictation ready. Tap to review"
@@ -133,8 +140,6 @@ final class DictationRow extends LinearLayout {
             default -> transcribing(percent);
         });
         label.setContentDescription(recording ? null : label.getText() + ". Open dictation");
-        // The phase and its problem are announced; the ticking time is not.
-        label.setAccessibilityLiveRegion(recording ? ACCESSIBILITY_LIVE_REGION_NONE : ACCESSIBILITY_LIVE_REGION_POLITE);
         skip.setVisibility(cleaning ? VISIBLE : GONE);
         stop.setVisibility(phase.equals("transcribing") ? VISIBLE : GONE);
         boolean capturing = recording || paused;
@@ -149,7 +154,8 @@ final class DictationRow extends LinearLayout {
         middle.setIcon(recording ? "pause" : "mic");
         middle.setContentDescription(recording ? "Pause recording" : again ? "Speak again" : "Resume recording");
         boolean insertable = ready && review != null && review.isNull("blocked") && !review.optBoolean("inserting");
-        primary.setVisibility(recording || paused && !"nothing_recorded".equals(outcome) || ready ? VISIBLE : GONE);
+        // An empty draft cannot be transcribed. Reserve its slot so the mic stays put.
+        primary.setVisibility("nothing_recorded".equals(outcome) ? INVISIBLE : capturing || ready ? VISIBLE : GONE);
         primaryAction = recording ? "stop" : ready ? "insert" : "transcribe";
         primary.setText(recording ? "Done" : ready ? "Insert" : retry ? "Retry" : "Finish");
         primary.setContentDescription(recording ? "Done, stop and transcribe" : ready ? "Insert transcript"
@@ -167,7 +173,7 @@ final class DictationRow extends LinearLayout {
             label.setText(progress());
             label.setContentDescription(readySeconds == 0 ? null :
                     elapsed(seconds) + " recorded. Transcribed through " + elapsed(readySeconds));
-            if (opened || seconds < 0) scope.stage(DotScope.stageOf(phase, null, seconds >= 0));
+            if (opened || seconds < 0) scope.stage(DotScope.stageOf(phase, false, seconds >= 0));
         }
         if (seconds >= 0) scope.loudness(db);
     }

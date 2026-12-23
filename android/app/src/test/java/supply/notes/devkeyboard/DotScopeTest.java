@@ -58,6 +58,18 @@ public class DotScopeTest {
     }
 
     @Test
+    public void reducedMotionShowsTheCurrentColourInOneFrame() {
+        DotScope s = scope();
+        s.advance(DotScope.STEP, DotScope.FAILED, -120, true);
+        assertEquals("failed", 1, s.fail(), 0);
+        s.advance(DotScope.STEP, DotScope.PROCESSING, -120, true);
+        assertEquals("retry clears the error", 0, s.fail(), 0);
+        assertEquals("processing", 1, s.cool(), 0);
+        s.advance(0, DotScope.RECORDING, -30, true);
+        assertEquals("recording clears the processing colour", 0, s.cool(), 0);
+    }
+
+    @Test
     public void theFieldAnimatesWhileDictatingAndStopsWhenIdle() {
         DotScope s = scope();
         for (int i = 0; i < 360; i++) s.advance(FRAME, DotScope.RECORDING, voice(i * FRAME), false);
@@ -70,10 +82,14 @@ public class DotScopeTest {
             frames++;
         }
         assertFalse("a pause settles and asks for no more frames (" + frames + ")", s.animating());
-        s.advance(FRAME, DotScope.FAILED, -120, false);
+        int error = DotScope.stageOf("paused", true, false);
+        s.advance(FRAME, error, -120, false);
         assertTrue("a failure turns coral", s.animating());
-        for (int i = 0; i < 240; i++) s.advance(FRAME, DotScope.FAILED, -120, false);
+        for (int i = 0; i < 240; i++) s.advance(FRAME, error, -120, false);
         assertEquals(1, s.fail(), .01);
+        int pause = DotScope.stageOf("paused", false, false);
+        for (int i = 0; i < 240; i++) s.advance(FRAME, pause, -120, false);
+        assertEquals("a normal pause clears the error colour", 0, s.fail(), .01);
     }
 
     /**

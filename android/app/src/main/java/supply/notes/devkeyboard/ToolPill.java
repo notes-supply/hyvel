@@ -25,6 +25,15 @@ final class ToolPill extends FrameLayout {
     private boolean open;
     private float progress;
 
+    static HorizontalScrollView toolScroll(Context c) {
+        HorizontalScrollView scroll = new HorizontalScrollView(c);
+        scroll.setFillViewport(true);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setHorizontalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(Ui.dp(c, 20));
+        return scroll;
+    }
+
     ToolPill(Context c, View suggestions, LinearLayout tools) {
         super(c);
         this.suggestions = suggestions;
@@ -33,11 +42,7 @@ final class ToolPill extends FrameLayout {
         LayoutParams area = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
         area.setMarginStart(button);
         addView(suggestions, area);
-        scroll = new HorizontalScrollView(c);
-        scroll.setFillViewport(true);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setHorizontalFadingEdgeEnabled(true);
-        scroll.setFadingEdgeLength(Ui.dp(c, 20));
+        scroll = toolScroll(c);
         scroll.setPaddingRelative(0, 0, inset * 2, 0);
         scroll.addView(tools);
         // The outline clips both the background and the stationary tools.
@@ -59,6 +64,12 @@ final class ToolPill extends FrameLayout {
         motion.setInterpolator(new PathInterpolator(.18f, .72f, .26f, 1));
         motion.addUpdateListener(a -> reveal((float) a.getAnimatedValue()));
         reveal(0);
+    }
+
+    void release() {
+        close(false);
+        removeView(suggestions);
+        scroll.removeAllViews();
     }
 
     void theme(Theme theme) {
