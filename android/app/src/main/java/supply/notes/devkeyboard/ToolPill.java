@@ -65,7 +65,6 @@ final class ToolPill extends FrameLayout {
 
     void theme(Theme theme) {
         tray.setBackgroundColor(theme.chip);
-        scroll.fade(theme.chip);
         arrow.setTint(theme.stripText);
         // The reveal is the feedback. A separate ripple keeps rendering after it ends.
         StateListDrawable feedback = new StateListDrawable();

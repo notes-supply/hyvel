@@ -232,7 +232,6 @@ final class Strips {
         slotState = toolbarState = controlState = null;
         if (pill != null) pill.theme(t);
         toolbarRow.setBackgroundColor(t.background);
-        for (SlideRow row : new SlideRow[] {toolbarRow, slotScroll, inlineScroll}) row.fade(t.background);
         suggestionRow.setBackgroundColor(t.background);
         notice.setBackgroundColor(t.background);
         notice.setTextColor(t.stripText);
@@ -635,9 +634,9 @@ final class Strips {
     }
 
     /**
-     * Android leaves keyboards out of its touch boost and rates a small view
-     * at 60 Hz, so a dragged row stutters on a faster screen. This asks for the
-     * full rate, and only counts in frames where the view itself redraws.
+     * Android can leave keyboards out of its touch boost, and rates a small
+     * view as needing only a normal refresh rate. This asks for the full one,
+     * and only counts in frames where the view itself redraws.
      */
     static <V extends View> V fullRate(V view) {
         if (Build.VERSION.SDK_INT >= 35) view.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_HIGH);
@@ -646,8 +645,6 @@ final class Strips {
 
     /** A row that slides sideways under faded edges. */
     static final class SlideRow extends HorizontalScrollView {
-        private int background;
-
         SlideRow(Context c, int fadeDp) {
             super(c);
             setFillViewport(fadeDp > 0);
@@ -658,14 +655,6 @@ final class Strips {
             setOverScrollMode(OVER_SCROLL_NEVER);
             fullRate(this);
         }
-
-        void fade(int color) {
-            background = color;
-            invalidate();
-        }
-
-        /** Knowing the colour, Android paints the fade instead of drawing the row through an offscreen layer. */
-        @Override public int getSolidColor() { return background; }
     }
 
     /** Tools of one width, like the keys below them. */
