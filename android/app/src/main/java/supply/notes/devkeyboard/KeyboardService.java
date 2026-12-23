@@ -1,9 +1,13 @@
 package supply.notes.devkeyboard;
 
+import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
@@ -74,7 +78,20 @@ public final class KeyboardService extends InputMethodService
     static final String OWN_COPY = "supply.notes.devkeyboard.extra.OWN_COPY";
     // ClipDescription.EXTRA_IS_SENSITIVE also applies on API 31–32, before the constant was public.
     private static final String SENSITIVE_COPY = "android.content.extra.IS_SENSITIVE";
-    private PinnedClips pinnedClips;
+    private ClipboardFiles clipFiles;
+    private KeyguardManager keyguard;
+    private int boot;
+    private final Runnable expireClips = () -> {
+        clipboardState();
+        refreshClipboard();
+    };
+    private final BroadcastReceiver screen = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            // SCREEN_OFF can precede the keyguard transition.
+            clipboardState(Intent.ACTION_SCREEN_OFF.equals(intent.getAction()));
+            refreshClipboard();
+        }
+    };
 
     private KeyboardView keyboard;
     Panels panels;
@@ -135,6 +152,14 @@ public final class KeyboardService extends InputMethodService
         if (service != null) service.reloadConfig();
     }
 
+    static void clipboardSettingsChanged(Context app, String settings) {
+        KeyboardService service = running.get();
+        if (service != null) {
+            service.clipboardState();
+            service.reloadConfig();
+        } else new ClipboardFiles(app).applySettings(app, settings);
+    }
+
     static void voiceSettingsChanged(android.content.Context app) {
         KeyboardService service = running.get();
         if (service != null) {
@@ -165,11 +190,21 @@ public final class KeyboardService extends InputMethodService
         long tSession = SystemClock.uptimeMillis();
         dictation = new Dictation(this);
         clipboard = getSystemService(ClipboardManager.class);
+        keyguard = getSystemService(KeyguardManager.class);
+        boot = ClipboardFiles.boot(this);
+        clipFiles = new ClipboardFiles(this);
+        IntentFilter events = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        events.addAction(Intent.ACTION_SCREEN_ON);
+        events.addAction(Intent.ACTION_USER_PRESENT);
+        events.addAction(Intent.ACTION_TIME_CHANGED);
+        registerReceiver(screen, events);
+        clipboardState();
         clipboard.addPrimaryClipChangedListener(clipListener);
-        pinnedClips = new PinnedClips(this);
-        pinnedClips.load(saved -> main.post(() -> {
+        clipFiles.load((pinned, recent) -> main.post(() -> {
             if (handle == 0) return;
-            session("clipboard_saved", "saved", saved);
+            clipboardState();
+            // While the service was gone it could have missed a secure lock.
+            session("clipboard_saved", "pinned", pinned, "recent", recent, "secure_start", keyguard.isDeviceSecure());
             refreshClipboard();
         }));
         AppData.get(this).ensureLoaded();
@@ -189,6 +224,8 @@ public final class KeyboardService extends InputMethodService
         if (panels != null) panels.dispose();
         timers.clear();
         clipboard.removePrimaryClipChangedListener(clipListener);
+        unregisterReceiver(screen);
+        main.removeCallbacks(expireClips);
         session("voice_pause");
         dictation.destroy(); // the journal keeps the captured audio; requests are cancelled
         suggestWorker.shutdownNow();
@@ -256,6 +293,7 @@ public final class KeyboardService extends InputMethodService
     @Override
     public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
+        clipboardState();
         // Field-bound panels close; the dictation surface follows the core's draft.
         if (panels != null) panels.fieldChanged();
         emojiKeys.clear();
@@ -300,13 +338,15 @@ public final class KeyboardService extends InputMethodService
                 kind, privateMode ? 1 : 0);
         session("start_input", "kind", kind, "multiline", multiline, "enter_action", enterAction,
                 "custom_action", EditorPolicy.customAction(info),
-                "private", privateMode, "search", search, "sel_start", lastSelStart, "sel_end", lastSelEnd,
+                "private", (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0,
+                "search", search, "sel_start", lastSelStart, "sel_end", lastSelEnd,
                 "before", before, "after", after, "restarting", restarting);
     }
 
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        clipboardState();
         if (strips != null) strips.setPasswordManager(editorKind == 1 ? passwordManagerLabel() : null);
         syncPanelBack(panelOpen());
         startViewAt = SystemClock.uptimeMillis();
@@ -354,6 +394,13 @@ public final class KeyboardService extends InputMethodService
         currentEditor = null;
         retireInputActions();
         super.onFinishInput();
+    }
+
+    @Override
+    public void onWindowShown() {
+        clipboardState();
+        refreshClipboard();
+        super.onWindowShown();
     }
 
     @Override
@@ -807,31 +854,42 @@ public final class KeyboardService extends InputMethodService
         return d != null && d.getExtras() != null && d.getExtras().getBoolean(key);
     }
 
-    private static boolean readable(ClipDescription d) {
-        return d != null && d.hasMimeType("text/*") && !flagged(d, SENSITIVE_COPY) && !flagged(d, OWN_COPY);
+    private void clipboardState() { clipboardState(false); }
+
+    private void clipboardState(boolean screenOff) {
+        boolean locked = keyguard.isDeviceSecure() && (screenOff || keyguard.isDeviceLocked() || keyguard.isKeyguardLocked());
+        session("clipboard_state", "wall", System.currentTimeMillis(), "boot", boot, "locked", locked);
+    }
+
+    private boolean readable(ClipDescription d, boolean share) {
+        return d != null && d.hasMimeType("text/*") && NativeCore.ask("clipboard_readable", "handle", handle,
+                "sensitive", flagged(d, SENSITIVE_COPY), "own", flagged(d, OWN_COPY), "share", share).optBoolean("read");
     }
 
     /** Inspect both descriptions in case a copy changes between binder calls. */
-    private String clipboardText(ClipDescription d, boolean single) {
-        if (!readable(d)) return "";
+    private ClipData clipboardData(boolean share) {
+        if (!readable(clipboard.getPrimaryClipDescription(), share)) return null;
         ClipData clip = clipboard.getPrimaryClip();
-        if (clip == null || clip.getItemCount() == 0 || !readable(clip.getDescription())) return "";
-        if (single && clip.getItemCount() != 1) return "";
+        if (clip == null || clip.getItemCount() == 0 || !readable(clip.getDescription(), share)) return null;
+        return share && clip.getItemCount() != 1 ? null : clip;
+    }
+
+    private static String clipboardText(ClipData clip) {
+        if (clip == null) return "";
         CharSequence text = clip.getItemAt(0).getText(); // Never coerce a content URI.
         return text != null && text.length() <= LinkActivity.LIMIT ? text.toString() : "";
     }
 
     private void onClipChanged() {
         if (handle == 0) return;
-        String text = "";
-        ClipDescription d = null;
-        try {
-            if (!privateContext()) d = clipboard.getPrimaryClipDescription();
-            text = clipboardText(d, false);
-        } catch (SecurityException denied) { /* Retire the previous offer too. */ }
-        session("clipboard_changed", "text", text,
+        clipboardState();
+        ClipData clip = null;
+        try { clip = clipboardData(false); }
+        catch (SecurityException denied) { /* Retire the previous offer too. */ }
+        ClipDescription d = clip == null ? null : clip.getDescription();
+        session("clipboard_changed", "text", clipboardText(clip),
                 "sensitive", flagged(d, SENSITIVE_COPY), "own", flagged(d, OWN_COPY));
-        if (!text.isEmpty()) refreshClipboard();
+        if (clip != null) refreshClipboard();
     }
 
     /** Hold Paste or choose the explicit action in the clipboard panel. */
@@ -844,7 +902,8 @@ public final class KeyboardService extends InputMethodService
         long field = fieldGeneration;
         if (currentEditor == null || privateContext() || !isInputViewShown()) return;
         try {
-            String text = clipboardText(clipboard.getPrimaryClipDescription(), true);
+            clipboardState();
+            String text = clipboardText(clipboardData(true));
             if (field == fieldGeneration && !privateContext() && isInputViewShown()) {
                 int before = commits;
                 session("clipboard_share", "text", text, "options", options);
@@ -865,7 +924,19 @@ public final class KeyboardService extends InputMethodService
         if (panels != null && panels.panel().equals("clipboard")) session("clipboard_refresh");
     }
 
-    @Override public void saveClips(String pinned) { pinnedClips.save(pinned); }
+    @Override public void saveClips(String pinned) { clipFiles.pins(pinned); }
+
+    @Override public void recentClips(String recent, long expireMs) {
+        if (recent != null) clipFiles.recents(recent);
+        main.removeCallbacks(expireClips);
+        if (expireMs >= 0) main.postDelayed(expireClips, expireMs);
+    }
+
+    void editClip(long id, String action) {
+        clipboardState();
+        if (action.equals("clear")) session("clipboard_clear");
+        else session("clipboard_edit", "id", id, "action", action);
+    }
 
     /**
      * Android's inline autofill (a password manager's logins as chips in
@@ -1072,10 +1143,14 @@ public final class KeyboardService extends InputMethodService
         if (panels != null && (panels.panel().equals("gif")
                 || panels.panel().equals("emoji") && !action.equals("backspace"))) panels.show("none", null);
         if (action.equals("clipboard") || action.equals("recent-dictations")) {
+            clipboardState();
             long start = SystemClock.elapsedRealtimeNanos();
             session("toolbar", "action", "clipboard");
             if (panels != null) panels.clipboardOpened(start, action.equals("recent-dictations"));
-        } else session("toolbar", "action", action);
+        } else {
+            if (action.equals("paste")) clipboardState();
+            session("toolbar", "action", action);
+        }
     }
 
     boolean languageMenu() {
@@ -1205,6 +1280,7 @@ public final class KeyboardService extends InputMethodService
      * types nothing; the panel then shows the clips as they are now.
      */
     void clipboardPaste(long id, String kind) {
+        clipboardState();
         int committed = commits;
         session("clipboard_paste", "id", id, "kind", kind);
         if (panels == null || !panels.panel().equals("clipboard")) return;
@@ -1216,6 +1292,7 @@ public final class KeyboardService extends InputMethodService
 
     /** A recent transcript from the clipboard panel: insert and copy return to typing. */
     void voiceRecent(long id, String action) {
+        clipboardState();
         if (!action.equals("dismiss") && panels != null) panels.show("none", null);
         session("voice_recent", "id", id, "action", action);
     }
