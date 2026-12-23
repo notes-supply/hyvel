@@ -24,7 +24,8 @@ public class ClipboardFilesTest {
     private final CountDownLatch writing = new CountDownLatch(1), resume = new CountDownLatch(1);
     private File recent, pins;
     private ClipboardFiles files;
-    private boolean pause, fail;
+    private boolean pause, fail, keyless;
+    private int forgotten;
 
     private ClipboardFiles.Sealed sealed(String name, File file, SecretKey key) {
         VoiceRecoveryFiles.Metadata record = new VoiceRecoveryFiles.Metadata() {
@@ -42,8 +43,14 @@ public class ClipboardFilesTest {
                 Files.write(file.toPath(), bytes);
             }
             @Override public void delete() throws IOException { Files.deleteIfExists(file.toPath()); }
+            @Override public void setAside() throws IOException {
+                Files.move(file.toPath(), new File(file.getPath() + ".unreadable").toPath());
+            }
         };
-        return new ClipboardFiles.Sealed(name, () -> record, () -> key, () -> {});
+        return new ClipboardFiles.Sealed(name, name.startsWith("pinned"), () -> record, () -> {
+            if (keyless) throw new java.security.KeyStoreException("Synthetic failure");
+            return key;
+        }, () -> forgotten++);
     }
 
     @Before public void setup() throws Exception {
@@ -92,6 +99,23 @@ public class ClipboardFilesTest {
         } finally { resume.countDown(); }
         assertEquals("[]", read()[1]);
         assertFalse(recent.exists());
+    }
+
+    @Test public void aKeystoreOrStorageFaultNeverCostsAPin() throws Exception {
+        files.pins("[\"pin\"]");
+        assertEquals("[\"pin\"]", read()[0]);
+        fail = true;
+        files.pins("[\"new\",\"pin\"]");
+        assertEquals("[\"pin\"]", read()[0]);
+        fail = false;
+        byte[] sealed = Files.readAllBytes(pins.toPath());
+        keyless = true;
+        assertEquals("[]", read()[0]);
+        assertArrayEquals(sealed, Files.readAllBytes(new File(tmp.getRoot(), "pins.unreadable").toPath()));
+        assertEquals(0, forgotten);
+        files.pins("[]"); // deliberate: without the key, the file set aside cannot come back
+        read();
+        assertEquals(1, forgotten);
     }
 
     @Test public void failedReplacementCannotRestoreThePreviousExpiry() throws Exception {

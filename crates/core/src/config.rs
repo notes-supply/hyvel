@@ -453,9 +453,6 @@ impl Config {
     }
 
     fn sanitize(&mut self) {
-        if !self.clipboard_history {
-            self.clipboard = ClipboardPolicy::default();
-        }
         self.share_dictionary &= self.android_dictionary && self.learn_words;
         let keep = |v: &mut String, options: &[&str], default: &str| {
             if !options.contains(&v.as_str()) {

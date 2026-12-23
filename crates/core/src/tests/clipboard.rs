@@ -743,3 +743,26 @@ fn sensitive_clips_are_masked_unpinnable_redacted_and_capped() {
         assert!(!log.contains("424242"));
     }
 }
+
+#[test]
+fn choices_wait_unused_while_history_is_off() {
+    let mut cfg = Config {
+        clipboard_history: true,
+        clipboard: ClipboardPolicy {
+            retention: Retention::Week,
+            passwords: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let chosen = cfg.clipboard;
+    cfg.clipboard_history = false;
+    let mut off = Config::parse(&serde_json::to_string(&cfg).unwrap()).unwrap();
+    assert_eq!(off.clipboard, chosen);
+    let mut h = H::cfg(|c| *c = off.clone());
+    field(&mut h, EditorKind::Password);
+    h.copy("synthetic", 0);
+    assert_eq!(panel(&mut h).blocked, Some("password"));
+    off.clipboard_history = true;
+    assert_eq!(H::cfg(|c| *c = off).s.config().clipboard, chosen);
+}

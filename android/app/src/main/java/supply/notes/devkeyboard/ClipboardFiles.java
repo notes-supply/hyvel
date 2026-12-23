@@ -19,8 +19,8 @@ final class ClipboardFiles {
 
     ClipboardFiles(Context context) {
         Context app = context.getApplicationContext();
-        pins = new Sealed(app, "pinned-clips");
-        recents = new Sealed(app, "recent-clips");
+        pins = new Sealed(app, "pinned-clips", true);
+        recents = new Sealed(app, "recent-clips", false);
     }
 
     ClipboardFiles(Sealed pins, Sealed recents) {
@@ -52,9 +52,15 @@ final class ClipboardFiles {
         });
     }
 
-    record Sealed(String name, Supplier<VoiceRecoveryFiles.Metadata> file, VoiceRecoveryFiles.Key key, Runnable forget) {
-        Sealed(Context app, String name) {
-            this(name, () -> VoiceRecoveryFiles.stored(new File(app.getNoBackupFilesDir(), name + ".enc"), 4 << 20),
+    /**
+     * `lasting`: the owner asked to keep these. A storage or Keystore fault
+     * leaves what was saved, and an unreadable file is set aside. Anything
+     * else is dropped, as an old file could hold an expired copy.
+     */
+    record Sealed(String name, boolean lasting, Supplier<VoiceRecoveryFiles.Metadata> file, VoiceRecoveryFiles.Key key,
+            Runnable forget) {
+        Sealed(Context app, String name, boolean lasting) {
+            this(name, lasting, () -> VoiceRecoveryFiles.stored(new File(app.getNoBackupFilesDir(), name + ".enc"), 4 << 20),
                     () -> SecretStore.key(alias(name)), () -> SecretStore.removeKey(alias(name)));
         }
 
@@ -63,7 +69,7 @@ final class ClipboardFiles {
         String read() {
             try { return VoiceRecoveryFiles.readList(file.get(), key, alias(name)); }
             catch (IOException | RuntimeException unreadable) {
-                erase();
+                if (!lasting) erase();
                 return "[]";
             }
         }
@@ -74,12 +80,13 @@ final class ClipboardFiles {
                     VoiceRecoveryFiles.saveList(file.get(), key, alias(name), list);
                     return;
                 } catch (IOException | RuntimeException failed) {
-                    // The old file could retain a deleted or newly expired copy.
+                    if (lasting) return;
                 }
             }
             erase();
         }
 
+        /** Without its key, a file set aside earlier is gone too. */
         private void erase() {
             try { file.get().delete(); }
             catch (IOException | RuntimeException failed) { /* Retire the key independently. */ }
