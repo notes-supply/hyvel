@@ -83,6 +83,18 @@ dependencies {
 }
 
 def repoRoot = rootProject.file('..')
+def notes = new File(repoRoot, "releases/${android.defaultConfig.versionName}.md")
+if (!notes.isFile() || notes.getText('UTF-8').isBlank()) {
+    throw new GradleException("Missing release notes: $notes")
+}
+def notesAssets = layout.buildDirectory.dir('generated/releaseNotes')
+def stageNotes = tasks.register('stageReleaseNotes', Sync) {
+    from notes
+    into notesAssets
+    rename { 'release.md' }
+}
+android.sourceSets.main.assets.srcDir(notesAssets)
+
 def nativeAbis = ['x86_64', 'arm64-v8a']
 def stageNative = tasks.register('cargoBuild', Exec) {
     group = 'build'
@@ -122,5 +134,5 @@ tasks.configureEach { t ->
     // Lint reads the staged assets: every lint task, incl. the lint-model
     // writers (generate*LintVitalReportModel), which a clean build runs.
     boolean lint = t.name.toLowerCase().contains('lint') && !t.name.contains('Test')
-    if (packaging || lint) t.dependsOn stageNative, speech, whistle
+    if (packaging || lint) t.dependsOn stageNative, speech, whistle, stageNotes
 }

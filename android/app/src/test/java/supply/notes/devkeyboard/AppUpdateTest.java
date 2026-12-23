@@ -27,7 +27,7 @@ public class AppUpdateTest {
     }
 
     private static AppUpdate newer(JSONArray releases, long installed) throws Exception {
-        return AppUpdate.newer(releases, installed, key.getPublic());
+        return AppUpdate.newer(releases, installed, key.getPublic()).offer();
     }
 
     private static String notice(JSONObject asset) throws Exception {
@@ -55,6 +55,24 @@ public class AppUpdateTest {
         assertEquals(112, newer(releases, 99).code());
         assertNull(newer(releases, 112));
         assertNull(newer(releases, 113));
+    }
+
+    @Test public void notesCoverOnlyNewerPublicBuildsNewestFirstAndNeverChangeTheApkIdentity() throws Exception {
+        JSONObject newest = release(115);
+        String body = newest.getString("body");
+        JSONArray feed = new JSONArray().put(release(113).put("body", "First"))
+                .put(release(116).put("draft", true)).put(newest).put(release(112))
+                .put(release(114).put("body", "Second"));
+        var result = AppUpdate.newer(feed, 112, key.getPublic());
+        assertEquals("# Hyvel 0.7.54-alpha\n\nRelease notes.\n\n# Hyvel 0.7.54-alpha\n\nSecond"
+                + "\n\n# Hyvel 0.7.54-alpha\n\nFirst", result.notes());
+        newest.put("body", "x".repeat(1_000_000) + body);
+        var large = AppUpdate.newer(feed, 112, key.getPublic());
+        assertTrue(large.notes().length() <= 32768);
+        assertTrue(large.notes().endsWith("First"));
+        assertEquals(result.offer().saved(), large.offer().saved());
+        assertEquals(result.offer().cacheName(), large.offer().cacheName());
+        assertEquals("", AppUpdate.newer(feed, 115, key.getPublic()).notes());
     }
 
     @Test public void authenticatesTheReleaseBeforeOfferingToDownload() throws Exception {
@@ -114,6 +132,14 @@ public class AppUpdateTest {
         other.getJSONArray("assets").getJSONObject(1).put("size", APK.length + 1);
         JSONArray feed = new JSONArray().put(release(113)).put(other);
         assertThrows(IOException.class, () -> newer(feed, 111));
+    }
+
+    @Test public void legacyOfferWithoutNotesStillHasItsPublicReleasePage() {
+        String saved = "hyvel-0.7.65-alpha-125.apk 15000000 sha256:" + "a".repeat(64);
+        AppUpdate offer = AppUpdate.restore(saved, 124);
+        assertEquals(saved, offer.saved());
+        assertEquals("https://github.com/notes-supply/hyvel/releases/tag/v0.7.65-alpha",
+                AppUpdate.releaseUrl(offer.version()));
     }
 
     @Test public void cachedOfferKeepsTheExactAssetAndExpiresOnUpgrade() throws Exception {

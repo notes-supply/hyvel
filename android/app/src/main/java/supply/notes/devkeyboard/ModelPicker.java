@@ -113,7 +113,7 @@ final class ModelPicker {
 
     private void progress(LinearLayout card, SpeechModel.Download job) {
         LinearLayout row = Ui.row(activity);
-        LinearLayout box = Ui.padded(activity, 16, 12);
+        LinearLayout box = Ui.group(activity, 16, 12);
         TextView label = Ui.text(activity, theme, "", 15, false);
         box.addView(label);
         ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);

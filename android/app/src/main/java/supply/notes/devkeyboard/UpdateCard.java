@@ -32,11 +32,10 @@ final class UpdateCard {
         activity = a;
         updates = Updates.get(a);
         this.theme = theme;
-        LinearLayout body = Ui.padded(a, 12, 12);
+        card.addView(Ui.navRow(a, theme, "keyboard", "Installed · " + updates.version,
+                "Build " + updates.installed + " · Release notes", null, v -> a.releaseNotes(true)));
+        LinearLayout body = Ui.group(a, 0, 12);
         card.addView(body);
-        TextView installed = Ui.text(a, theme, "Installed · " + updates.build(), 15, true);
-        Ui.leading(installed, "keyboard", theme.control).setCompoundDrawablePadding(Ui.dp(a, 10));
-        body.addView(installed);
         title = Ui.heading(a, theme, "");
         title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         body.addView(title);
@@ -55,11 +54,11 @@ final class UpdateCard {
         body.addView(primary, -1, -2);
         LinearLayout links = Ui.row(a);
         body.addView(links);
-        notes = Ui.action(a, "Release notes", 14, theme.control, "Release notes on GitHub",
-                v -> {
-                    AppUpdate offer = updates.offer;
-                    if (offer != null && updates.step == null) open(new Intent(Intent.ACTION_VIEW, Uri.parse(offer.notes())));
-                });
+        notes = Ui.action(a, "Release notes", 14, theme.control, "Update release notes", v -> {
+            if (updates.offer == null || updates.step != null) return;
+            if (updates.notes.isEmpty()) open(new Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdate.releaseUrl(updates.offer.version()))));
+            else a.releaseNotes(false);
+        });
         retry = Ui.action(a, "Check again", 14, theme.control, "Check again", v -> updates.check(null, null));
         for (TextView link : new TextView[]{notes, retry}) {
             link.setGravity(Gravity.CENTER);

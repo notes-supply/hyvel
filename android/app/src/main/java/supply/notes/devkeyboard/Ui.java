@@ -47,7 +47,13 @@ final class Ui {
         return l;
     }
 
-    /** A column inset 16dp at the sides, as a card's rows are. */
+    static LinearLayout group(Context c, int top, int bottom) {
+        LinearLayout l = column(c);
+        l.setPadding(0, dp(c, top), 0, dp(c, bottom));
+        return l;
+    }
+
+    /** Page gutters are outside the cards. */
     static LinearLayout padded(Context c, int top, int bottom) {
         LinearLayout l = column(c);
         l.setPadding(dp(c, 16), dp(c, top), dp(c, 16), dp(c, bottom));
@@ -77,13 +83,13 @@ final class Ui {
     static TextView section(Context c, Theme t, String s) {
         TextView v = heading(c, t, s);
         v.setTextSize(14);
-        v.setPadding(dp(c, 4), dp(c, 20), 0, dp(c, 6));
+        v.setPadding(0, dp(c, 20), 0, dp(c, 6));
         return v;
     }
 
     static TextView body(Context c, Theme t, String s) {
         TextView v = text(c, t, s, 14, true);
-        v.setPadding(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
+        v.setPadding(0, dp(c, 8), 0, dp(c, 8));
         v.setLineSpacing(0, 1.15f);
         return v;
     }
@@ -96,26 +102,48 @@ final class Ui {
         return g;
     }
 
-    /** A grouped card; rows added to it get dividers. */
+    static void cardPadding(View v, int top, int bottom) {
+        Context c = v.getContext();
+        int inset = dp(c, 12);
+        v.setPadding(inset, dp(c, top), inset, dp(c, bottom));
+    }
+
+    /** The card owns the horizontal inset for all its children and dividers. */
     static LinearLayout card(Context c, Theme t) {
         LinearLayout l = column(c);
         l.setBackground(rounded(t.card, 0, dp(c, 14), 0));
-        l.setPadding(0, dp(c, 4), 0, dp(c, 4));
+        cardPadding(l, 4, 4);
         l.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
         GradientDrawable div = new GradientDrawable();
         div.setColor(t.cardStroke);
         div.setSize(1, dp(c, 1));
         l.setDividerDrawable(div);
-        l.setDividerPadding(dp(c, 16));
         return l;
     }
 
-    static ImageView icon(Context c, Theme t, String token, int sizeDp) {
-        ImageView iv = new ImageView(c);
-        iv.setImageDrawable(new Icons.IconDrawable(token, t.text));
-        iv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
-        return iv;
+    static ImageView chevron(Context c, Theme t) {
+        // The 24dp icon only paints its middle 8dp. Align that stroke with the switch track.
+        ImageView arrow = new ImageView(c) {
+            @Override public void onRtlPropertiesChanged(int direction) {
+                super.onRtlPropertiesChanged(direction);
+                setScaleX(direction == LAYOUT_DIRECTION_RTL ? -1 : 1);
+            }
+        };
+        arrow.setImageDrawable(new Icons.IconDrawable("chevron_right", t.text));
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        arrow.setScaleType(ImageView.ScaleType.CENTER);
+        var lp = new LinearLayout.LayoutParams(dp(c, 8), dp(c, 24));
+        lp.setMarginStart(dp(c, 12));
+        arrow.setLayoutParams(lp);
+        return arrow;
+    }
+
+    private static void startIcon(TextView label, String token, int color) {
+        var icon = new Icons.IconDrawable(token, color);
+        int size = dp(label.getContext(), 22);
+        icon.setBounds(0, 0, size, size);
+        label.setCompoundDrawablesRelative(icon, null, null, null);
+        label.setCompoundDrawablePadding(dp(label.getContext(), 14));
     }
 
     /** One native text layout and one spoken label for the whole row. */
@@ -131,15 +159,15 @@ final class Ui {
     static LinearLayout navRow(Context c, Theme t, String icon, String title, String subtitle, View preview,
             View.OnClickListener l) {
         LinearLayout r = row(c);
-        r.setPadding(dp(c, 16), dp(c, 12), dp(c, 12), dp(c, 12));
+        r.setPadding(0, dp(c, 12), 0, dp(c, 12));
         r.setMinimumHeight(dp(c, 56));
         if (preview != null) r.addView(preview, dp(c, 56), dp(c, 40));
         TextView label = text(c, t, "", 16, false);
         label.setText(summary(t, title, subtitle));
         if (preview != null) label.setPaddingRelative(dp(c, 12), 0, 0, 0);
-        if (icon != null) leading(label, icon, t.control).setCompoundDrawablePadding(dp(c, 14));
+        if (icon != null) startIcon(label, icon, t.control);
         r.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-        r.addView(icon(c, t, "chevron_right", 20));
+        r.addView(chevron(c, t));
         return tap(r, label.getText().toString(), l);
     }
 
@@ -162,7 +190,7 @@ final class Ui {
         sw.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         sw.setTextColor(t.text);
         sw.setChecked(checked);
-        sw.setPadding(dp(c, 16), dp(c, 12), dp(c, 16), dp(c, 12));
+        sw.setPadding(0, dp(c, 12), 0, dp(c, 12));
         sw.setSwitchPadding(dp(c, 12));
         sw.setMinHeight(dp(c, 56));
         sw.setShowText(false);
@@ -200,8 +228,9 @@ final class Ui {
         int color = "trash".equals(icon) ? t.danger : t.control;
         TextView action = action(c, label, 16, color, label, l);
         action.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        action.setCompoundDrawablePadding(dp(c, 14));
-        return leading(action, icon, color);
+        action.setPadding(0, 0, 0, 0);
+        startIcon(action, icon, color);
+        return action;
     }
 
     /** Labelled text field; its content description is the label (stable for automation). */

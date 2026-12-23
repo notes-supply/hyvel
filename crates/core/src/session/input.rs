@@ -852,7 +852,12 @@ impl Session {
             Action::Text(t) => {
                 // Already in the shift state shown; ctrl/alt chords as keys.
                 let meta = self.meta();
-                self.copied_action(&item.action, meta, now_ms, fx);
+                if !self.copied_action(&item.action, meta, now_ms, fx) {
+                    if p.pointer.is_some() {
+                        self.dataset.end_cause();
+                    }
+                    return false;
+                }
                 let ctrl_or_alt = meta & (Modifier::Ctrl.bit() | Modifier::Alt.bit()) != 0;
                 if let Some(c) = single_ascii_alnum(t).filter(|_| ctrl_or_alt) {
                     self.finalize_composition(fx);
