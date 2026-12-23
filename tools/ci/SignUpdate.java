@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.regex.Pattern;
+import java.util.zip.ZipFile;
 
 /** Offline release step. Sign only the identity of an already signed Hyvel APK. */
 class SignUpdate {
@@ -62,6 +63,11 @@ class SignUpdate {
         Signature proof = Signature.getInstance("SHA256withRSA");
         proof.initSign((PrivateKey) store.getKey(args[2], password(args[args.length - 1])));
         proof.update(message.getBytes(StandardCharsets.UTF_8));
+        try (var zip = new ZipFile(apk.toFile())) {
+            var notes = zip.getEntry("assets/release.md");
+            if (notes == null) throw new IOException("Missing release notes");
+            System.out.println(new String(zip.getInputStream(notes).readAllBytes(), StandardCharsets.UTF_8));
+        }
         System.out.println("<!-- hyvel-android-v1:" + Base64.getEncoder().encodeToString(proof.sign()) + " -->");
     }
 }
