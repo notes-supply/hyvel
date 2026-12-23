@@ -8,6 +8,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -22,7 +23,7 @@ import java.util.Locale;
  * transport (pause, record, stop), recent dictations, the main action.
  */
 final class DictationRow extends LinearLayout {
-    private static final int SLOT_DP = 44, STATUS_DP = 84, MAIN_DP = 72, NARROW_DP = 360;
+    private static final int SLOT_DP = 44, STATUS_DP = 84, MAIN_DP = 72, NARROW_DP = 360, NARROW_STATUS_DP = 66;
     private static final int FULL = 10_000;
     private final KeyboardService host;
     private final Strips.IconButton leave, transport, recent;
@@ -40,7 +41,7 @@ final class DictationRow extends LinearLayout {
         this.host = host;
         this.theme = theme;
         setGravity(Gravity.CENTER_VERTICAL);
-        leave = new Strips.IconButton(c, "close", null, this::run);
+        leave = new Strips.IconButton(c, "close", null, null);
         scope = new DotScopeView(c, theme);
         scope.setOnClickListener(v -> host.toolbar("voice"));
         label = new TextView(c);
@@ -52,7 +53,7 @@ final class DictationRow extends LinearLayout {
         label.setEllipsize(TextUtils.TruncateAt.END);
         // The full surface: the whole problem line, the transcript, every control.
         label.setOnClickListener(v -> { if (!phase.equals("recording")) host.toolbar("voice"); });
-        transport = new Strips.IconButton(c, "pause", null, this::run);
+        transport = new Strips.IconButton(c, "pause", null, null);
         recent = new Strips.IconButton(c, "list", "Recent dictations", v -> host.toolbar("recent-dictations"));
         primary = Ui.label(c, "", 14, theme.onAccent);
         primary.setTypeface(Theme.inter(c, 600));
@@ -60,8 +61,8 @@ final class DictationRow extends LinearLayout {
         primary.setMaxLines(1);
         primary.setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_DIP);
         primary.setPadding(dp(8), 0, dp(8), 0);
-        primary.setOnClickListener(this::run);
         primary.setFocusable(true);
+        for (View slot : new View[] {leave, transport, primary}) Press.bind(slot, this::run);
         Ui.ripple(c, primary);
         addView(leave, dp(SLOT_DP), LayoutParams.MATCH_PARENT);
         addView(scope, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
@@ -75,9 +76,14 @@ final class DictationRow extends LinearLayout {
         applyTheme(theme);
     }
 
-    /** Below 360 dp the scope needs the room. The open panel and the clipboard also list recent dictations. */
+    /** Below 360 dp the scope needs some of the status's room. */
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        recent.getLayoutParams().width = MeasureSpec.getSize(widthSpec) < dp(NARROW_DP) ? 0 : dp(SLOT_DP);
+        boolean narrow = MeasureSpec.getSize(widthSpec) < dp(NARROW_DP);
+        int width = dp(narrow ? NARROW_STATUS_DP : STATUS_DP);
+        if (label.getLayoutParams().width != width) {
+            label.getLayoutParams().width = width;
+            label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, narrow ? 10 : 12);
+        }
         super.onMeasure(widthSpec, heightSpec);
     }
 
@@ -144,7 +150,8 @@ final class DictationRow extends LinearLayout {
             case "review" -> blocked ? "Ready\nTap to review" : "Ready";
             default -> "Transcribing";
         });
-        label.setContentDescription(recording ? null : ready ? "Dictation ready. Open dictation"
+        label.setContentDescription(recording ? null
+                : ready ? blocked ? "Dictation ready to review. Open dictation" : "Dictation ready. Open dictation"
                 : transcribing ? transcribing(percent) + " Open dictation" : label.getText() + ". Open dictation");
 
         set(leave, ready ? "document" : "close", ready ? "Review transcript" : "Cancel and discard recording",
@@ -180,8 +187,6 @@ final class DictationRow extends LinearLayout {
 
     /** What a slot does now. Without an action it stays empty and keeps its room. */
     private static void set(Strips.IconButton slot, String icon, String name, String action) {
-        // A finger already down must not fire what the slot has just become.
-        if (!java.util.Objects.equals(slot.getTag(), action)) slot.setPressed(false);
         slot.setTag(action);
         slot.setVisibility(action == null ? INVISIBLE : VISIBLE);
         slot.setIcon(icon);
@@ -215,16 +220,45 @@ final class DictationRow extends LinearLayout {
         return seconds < 0 ? "" : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
-    private void run(View slot) {
-        String action = (String) slot.getTag();
+    private void run(String action) {
         boolean capturing = phase.equals("recording") || phase.equals("paused");
-        switch (action == null ? "" : action) {
-            case "" -> {}
+        switch (action) {
             case "stop" -> host.toolbar("voice-stop");
             case "open" -> host.toolbar("voice");
             // A queued Cancel never deletes processing work or a transcript.
             case "discard" -> { if (capturing) act(action); }
             default -> act(action);
+        }
+    }
+
+    /**
+     * A control that changes its meaning in place, such as Skip becoming Insert.
+     * A finger already down, or a click already on its way, does what the
+     * control meant when it was touched, or nothing. The action is the tag.
+     */
+    static final class Press {
+        private boolean touched;
+        private Object meant;
+
+        void down(Object action) {
+            touched = true;
+            meant = action;
+        }
+
+        /** Without a touch, as from a screen reader, the action is the current one. */
+        boolean click(Object action) {
+            boolean same = !touched || java.util.Objects.equals(meant, action);
+            touched = false;
+            return same && action != null;
+        }
+
+        static void bind(View control, java.util.function.Consumer<String> run) {
+            Press press = new Press();
+            control.setOnTouchListener((v, event) -> {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) press.down(v.getTag());
+                return false;
+            });
+            control.setOnClickListener(v -> { if (press.click(v.getTag())) run.accept((String) v.getTag()); });
         }
     }
 

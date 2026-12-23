@@ -649,7 +649,6 @@ final class DictationPanel extends FrameLayout {
     private final class Control extends LinearLayout {
         private final ImageView circle = new ImageView(ctx);
         private final TextView label = Ui.label(ctx, "", 13, theme.stripText);
-        private String action;
 
         Control() {
             super(ctx);
@@ -669,12 +668,12 @@ final class DictationPanel extends FrameLayout {
             LayoutParams below = new LayoutParams(WRAP, WRAP);
             below.topMargin = dp(6);
             addView(label, below);
-            setOnClickListener(v -> { if (action != null && capture != null) capture.run(action); });
+            DictationRow.Press.bind(this, action -> { if (capture != null) capture.run(action); });
         }
 
         /** `filled`: the recommended action, in the accent colour. */
         void set(String icon, String text, String description, boolean filled, String run) {
-            action = run;
+            setTag(run);
             GradientDrawable fill = new GradientDrawable();
             fill.setShape(GradientDrawable.OVAL);
             fill.setColor(filled ? theme.accent : theme.key);

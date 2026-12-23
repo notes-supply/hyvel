@@ -659,8 +659,8 @@ final class Strips {
 
     /** Tools of one width, like the keys below them. */
     static final class Tools extends LinearLayout {
-        /** Ten tools fit a phone; at the hinge both groups stay near the thumbs. */
-        private static final int MIN_DP = 40, SPLIT_DP = 56;
+        /** Ten tools fit a phone. Split, six of them must end before the hinge of a 616 dp keyboard. */
+        private static final int MIN_DP = 40, SPLIT_DP = 48;
 
         Tools(Context c) {
             super(c);
