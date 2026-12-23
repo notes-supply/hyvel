@@ -461,13 +461,13 @@ impl Session {
             self.dictionary = None;
             self.stop_shortcuts();
         }
+        self.clipboard_config(&cfg, &mut fx);
         self.cfg = cfg;
         if style_changed || languages_changed {
             self.edit.last_space = None;
             self.refresh_sentence_shift(&mut fx);
         }
         self.privacy_transition(was_private, &mut fx);
-        self.clipboard_config(&mut fx);
         if !self.cfg.voice.enabled {
             self.voice_forget(&mut fx);
         }
@@ -1460,7 +1460,10 @@ impl Session {
                     clipboard: None,
                 });
             }
-            Action::Clipboard => return fx.push(self.clipboard_view(now_ms)),
+            Action::Clipboard => {
+                self.prune_clips(now_ms, fx);
+                return fx.push(self.clipboard_view(now_ms));
+            }
             Action::Voice => return self.voice_toggle(fx),
             Action::VoiceStop => return self.voice_stop_action(fx),
             Action::KanaToggle => {
@@ -1496,7 +1499,7 @@ impl Session {
                 }
                 fx.push(Effect::Notice {
                     text: if self.is_private() {
-                        "Private mode on: no learning, no clipboard history, no dictation"
+                        "Private mode on. Learning and dictation are off."
                     } else {
                         "Private mode off"
                     }
@@ -1507,7 +1510,9 @@ impl Session {
             _ => {}
         }
         let meta = self.meta();
-        self.copied_action(action, meta, now_ms, fx);
+        if !self.copied_action(action, meta, now_ms, fx) {
+            return;
+        }
         let ctrl_or_alt = meta & (Modifier::Ctrl.bit() | Modifier::Alt.bit()) != 0;
         match action {
             Action::Text(t) => {
@@ -1600,15 +1605,29 @@ impl Session {
         self.consume_modifiers(fx);
     }
 
-    fn copied_action(&mut self, action: &Action, meta: u32, now_ms: u64, fx: &mut Vec<Effect>) {
+    fn copied_action(
+        &mut self,
+        action: &Action,
+        meta: u32,
+        now_ms: u64,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
         let paste = matches!(action, Action::Context(crate::action::ContextAction::Paste))
             || meta & Modifier::Ctrl.bit() != 0
                 && matches!(action, Action::Text(t) if t.eq_ignore_ascii_case("v"));
+        if paste && self.clips_locked() {
+            self.consume_modifiers(fx);
+            fx.push(Effect::Notice {
+                text: "Unlock to paste.".into(),
+            });
+            return false;
+        }
         if paste {
             self.copied_passed(fx);
         } else {
             self.copied_edited(now_ms, fx);
         }
+        true
     }
 
     fn key_event(&mut self, key: NamedKey, meta: u32, fx: &mut Vec<Effect>) {

@@ -852,16 +852,49 @@ public final class SettingsActivity extends Activity {
         }
     }
 
+    private void clipSetting(String key, Object value) {
+        set(key, value, true);
+        KeyboardService.clipboardSettingsChanged(getApplicationContext(), settings.json());
+    }
+
+    private void clipSwitch(LinearLayout card, String key, String title, String detail) {
+        Ui.switchRow(this, theme, card, title, detail, settings.bool(key), on -> clipSetting(key, on));
+    }
+
     private void clipboard(LinearLayout c) {
+        boolean history = settings.bool("clipboard_history");
         Ui.switchRow(this, theme, c, "Clipboard history",
-                "Keep copies for an hour and pinned clips until you unpin them. Passwords are excluded.",
-                settings.bool("clipboard_history"), on -> {
-            if (on) set("clipboard_history", true, true);
+                "Keep up to 20 recent copies and 20 pinned clips on this phone.", history, on -> {
+            if (on) clipSetting("clipboard_history", true);
             else new AlertDialog.Builder(this).setTitle("Turn off clipboard history?")
                     .setMessage("This deletes recent and pinned clips from Hyvel.")
-                    .setPositiveButton("Turn off and delete", (d, w) -> set("clipboard_history", false, true))
+                    .setPositiveButton("Turn off and delete", (d, w) -> clipSetting("clipboard_history", false))
                     .setNegativeButton("Cancel", (d, w) -> rebuild()).setOnCancelListener(d -> rebuild()).show();
         });
+        if (history) {
+            choice(c, "Keep copies for", settings.get("clipboard.retention"),
+                    value -> clipSetting("clipboard.retention", value), null,
+                    "ten_minutes", "10 minutes", "hour", "1 hour", "day", "1 day", "week", "1 week",
+                    "forever", "Until I clear them");
+            clipSwitch(c, "clipboard.clear_on_lock", "Clear when the phone locks",
+                    "Remove recent copies when the phone locks or the keyboard restarts. Pins stay.");
+            clipSwitch(c, "clipboard.lock_screen", "Show clips on the lock screen",
+                    "Allow anyone to see and paste clips without unlocking.");
+            clipSwitch(c, "clipboard.passwords", "Use clips in password fields",
+                    "Show clips and keep text copied there.");
+            clipSwitch(c, "clipboard.private", "Use clips in private mode and private fields",
+                    "Show clips and keep text copied there.");
+            Ui.switchRow(this, theme, c, "Keep sensitive copies",
+                    "Hide previews and keep these copies in memory for up to an hour.",
+                    settings.bool("clipboard.sensitive"), on -> {
+                if (!on) clipSetting("clipboard.sensitive", false);
+                else new AlertDialog.Builder(this).setTitle("Keep sensitive copies?")
+                        .setMessage("Hyvel will keep text apps mark sensitive, including passwords and codes. "
+                                + "You can paste it for up to an hour. Previews are hidden and you can’t pin it.")
+                        .setPositiveButton("Keep sensitive copies", (d, w) -> clipSetting("clipboard.sensitive", true))
+                        .setNegativeButton("Cancel", (d, w) -> rebuild()).setOnCancelListener(d -> rebuild()).show();
+            });
+        }
         content.addView(Ui.section(this, theme, "Clean links"));
         content.addView(Ui.body(this, theme, "Choose Share → Clean link in another app, or tap Copy clean link in a browser address bar. "
                 + "Hyvel removes known tracking tags on this phone.\n\n"

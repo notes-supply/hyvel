@@ -68,7 +68,11 @@ opens a GIPHY GIF you share, Hyvel fetches the image from GIPHY. This needs
 an internet connection. Bundled reactions work offline. Hyvel keeps no
 search history or saved copies of GIPHY images.
 
-Update alerts, clipboard history and typing logs start off. Update checks
+Clipboard history starts off. Choose when to clear copies and where to use them.
+Pins and copies kept longer than an hour are encrypted on this phone.
+Sensitive copies stay in memory for at most an hour if you choose to keep them.
+
+Update alerts and typing logs start off. Update checks
 send no typing or clipboard data. Keep exports private. A typing log can
 reconstruct what you typed.
 

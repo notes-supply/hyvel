@@ -96,6 +96,14 @@ final class SecretStore {
 
     private static SecretKey key() throws Exception { return key(KEY_ALIAS); }
 
+    static synchronized void removeKey(String alias) {
+        try {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            ks.deleteEntry(alias);
+        } catch (Exception unavailable) { /* File deletion is independent of Keystore. */ }
+    }
+
     static synchronized SecretKey key(String alias) throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
         ks.load(null);

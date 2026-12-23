@@ -1128,7 +1128,10 @@ impl Session {
     /// Insert from a panel (emoji, clipboard, voice) through the pipeline.
     pub fn insert_text(&mut self, t: &str, origin: Origin) -> Vec<Effect> {
         let mut fx = Vec::new();
-        if !t.is_empty() && (origin != Origin::Gif || self.gifs_available()) {
+        if !t.is_empty()
+            && (origin != Origin::Gif || self.gifs_available())
+            && (origin != Origin::Clipboard || !self.clips_locked())
+        {
             self.insert(t, origin, &mut fx);
         }
         fx

@@ -33,7 +33,7 @@ final class EffectDispatcher {
     /** Everything else a host handles. */
     static final Set<String> HOST_OPS = Set.of(
             "read_context", "schedule_timer", "cancel_timer", "redraw", "haptic", "candidates", "suggest", "swipe",
-            "swipe_trail", "persist_vocab", "share_word", "notice", "open_settings", "preview_link", "switch_ime", "paste", "app_backspace", "save_clips",
+            "swipe_trail", "persist_vocab", "share_word", "notice", "open_settings", "preview_link", "switch_ime", "paste", "app_backspace", "save_clips", "recent_clips",
             "show_panel", "dictation", "status", "voice_record", "voice_pause", "voice_transcribe", "voice_clean", "voice_save",
             "voice_cancel", "voice_insert", "voice_insert_check", "copy_transcript", "session_reset");
 
@@ -84,6 +84,7 @@ final class EffectDispatcher {
         default void paste() {}
         /** Keep the pinned clips (the core's JSON list; "[]": delete them). */
         default void saveClips(String pinned) {}
+        default void recentClips(String recent, long expireMs) {}
         default void showPanel(String panel, JSONObject effect) {}
         /** The dictation draft as its surface presents it; null when there is none. */
         default void dictation(JSONObject view) {}
@@ -230,6 +231,7 @@ final class EffectDispatcher {
                         case "preview_link": t.previewLink(e.getString("url")); break;
                         case "switch_ime": t.switchIme(); break;
                         case "save_clips": t.saveClips(e.getString("pinned")); break;
+                        case "recent_clips": t.recentClips(e.optString("recent", null), e.optLong("expire_ms", -1)); break;
                         case "show_panel": t.showPanel(e.getString("panel"), e); break;
                         case "dictation": t.dictation(e.isNull("view") ? null : e.getJSONObject("view")); break;
                         case "status": t.status(e.getJSONObject("status")); break;

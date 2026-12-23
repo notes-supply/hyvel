@@ -590,6 +590,9 @@ impl Session {
     pub fn voice_recent(&mut self, id: u64, action: &str, now_ms: u64) -> Vec<Effect> {
         let mut fx = Vec::new();
         let busy = self.voice.draft.is_some() && self.voice.review().is_none();
+        if self.clips_locked() {
+            return fx;
+        }
         let usable = self.voice.transcript(id).is_some() && !self.is_private();
         match action {
             // The panel shows the list as it is now.
@@ -639,6 +642,7 @@ impl Session {
                 preview: super::clipboard::preview(t.text()),
                 age_ms: t.at_ms.map(|at| now_ms.saturating_sub(at)),
                 dictation: true,
+                sensitive: false,
                 link: None,
                 editable: false,
             })
