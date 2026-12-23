@@ -654,6 +654,8 @@ final class Strips {
             setHorizontalScrollBarEnabled(false);
             setHorizontalFadingEdgeEnabled(fadeDp > 0);
             setFadingEdgeLength(Ui.dp(c, fadeDp));
+            // A short row is mostly at one end. Android's stretch there redraws all of it through a layer.
+            setOverScrollMode(OVER_SCROLL_NEVER);
             fullRate(this);
         }
 
