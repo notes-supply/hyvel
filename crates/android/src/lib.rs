@@ -445,7 +445,6 @@ enum Command {
     ClipboardSaved {
         pinned: String,
         recent: String,
-        secure_start: bool,
     },
     /// A dictation job's result. `outcome`: text | failed (`text` says why) |
     /// empty (no audio) | full (at the length limit) | limit (stopped there)
@@ -641,11 +640,7 @@ impl Command {
                 boot,
                 locked,
             } => s.clipboard_state(time, wall, boot, locked),
-            ClipboardSaved {
-                pinned,
-                recent,
-                secure_start,
-            } => s.clipboard_saved(&pinned, &recent, secure_start),
+            ClipboardSaved { pinned, recent } => s.clipboard_saved(&pinned, &recent),
             VoiceResult {
                 time,
                 ticket,
@@ -994,10 +989,16 @@ impl Query {
                 wall,
                 boot,
             } => {
-                let mut s = Session::new(parsed(&settings).unwrap_or_default());
-                s.clipboard_state(time, wall, boot, false);
-                let (pinned, recent) = s.filter_clipboard(&pinned, &recent);
-                json!({"pinned": pinned, "recent": recent})
+                // Without a policy to apply, the host keeps what it has.
+                match parsed(&settings) {
+                    Ok(cfg) => {
+                        let mut s = Session::new(cfg);
+                        s.clipboard_state(time, wall, boot, false);
+                        let (pinned, recent) = s.filter_clipboard(&pinned, &recent);
+                        json!({"pinned": pinned, "recent": recent})
+                    }
+                    Err(_) => json!({}),
+                }
             }
             ClipboardReadable {
                 handle,

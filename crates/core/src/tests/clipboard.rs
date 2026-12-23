@@ -160,7 +160,7 @@ fn pins_outlive_clear_expiry_and_a_restart() {
     // The host keeps what `save_clips` said and gives it back on start;
     // unpinned, a clip is recent for an hour.
     let mut restarted = history();
-    restarted.s.clipboard_saved(pins, "[]", false);
+    restarted.s.clipboard_saved(pins, "[]");
     let pin = &panel(&mut restarted).pinned[0];
     assert_eq!(pin.link, Some("sharing.sh"));
     let id = pin.id;
@@ -179,13 +179,13 @@ fn pins_outlive_clear_expiry_and_a_restart() {
         saved(&h.s.clipboard_edit(keep, "delete", 2 * HOUR)),
         Some("[]")
     );
-    h.s.clipboard_saved(r#"["again"]"#, "[]", false);
+    h.s.clipboard_saved(r#"["again"]"#, "[]");
     let off = crate::config::Config::default_config();
     assert_eq!(saved(&h.s.set_config(off)), Some("[]"));
     let v = panel(&mut h);
     assert!(v.pinned.is_empty() && v.recent.is_empty());
     assert_eq!(
-        saved(&h.s.clipboard_saved(r#"["again"]"#, "[]", false)),
+        saved(&h.s.clipboard_saved(r#"["again"]"#, "[]")),
         Some("[]")
     );
 }
@@ -578,7 +578,7 @@ fn restore_uses_wall_time_across_boots_and_never_extends_a_lifetime_on_rollback(
     let list = stored_recent(&fx).unwrap();
     let mut reboot = configured(Retention::Day);
     reboot.s.clipboard_state(5, WALL + 24 * HOUR, 2, false);
-    let fx = reboot.s.clipboard_saved("[]", list, false);
+    let fx = reboot.s.clipboard_saved("[]", list);
     let kept = stored_recent(&fx).unwrap();
     assert!(!kept.contains("earlier") && kept.contains("later"));
     let view = panel_of(&[reboot.s.clipboard_view(5)]);
@@ -592,7 +592,7 @@ fn restore_uses_wall_time_across_boots_and_never_extends_a_lifetime_on_rollback(
     for (elapsed, wall, boot) in [(0, WALL - 1, 2), (25 * HOUR, WALL + HOUR, 1)] {
         let mut after = configured(Retention::Day);
         after.s.clipboard_state(elapsed, wall, boot, false);
-        let fx = after.s.clipboard_saved("[]", list, false);
+        let fx = after.s.clipboard_saved("[]", list);
         assert_eq!(stored_recent(&fx), Some("[]"));
         assert!(panel(&mut after).recent.is_empty());
     }
@@ -621,12 +621,13 @@ fn lock_gates_every_clip_action_and_clear_on_lock_preserves_pins() {
     change(&mut h, |p| p.lock_screen = true);
     assert_eq!(h.paste(id, 4, Original), [commit(url)]);
     h.s.clipboard_state(5, WALL + 5, 1, false);
-    change(&mut h, |p| p.clear_on_lock = true);
-    h.copy("short", 5);
+    let fx = change(&mut h, |p| p.clear_on_lock = true);
+    assert_eq!(stored_recent(&fx), Some("[]"), "a lock could pass unseen");
+    assert_eq!(stored_recent(&h.copy("short", 5)), None);
     let cleared = h.s.clipboard_state(6, WALL + 6, 1, true);
     assert_eq!(stored_recent(&cleared), Some("[]"));
     assert!(chip(&cleared).is_none());
-    h.s.clipboard_saved("[]", list, false);
+    h.s.clipboard_saved("[]", list);
     assert!(
         panel(&mut h).recent.is_empty(),
         "a pending read cannot undo a lock"
@@ -636,7 +637,7 @@ fn lock_gates_every_clip_action_and_clear_on_lock_preserves_pins() {
     change(&mut restarted, |p| p.clear_on_lock = true);
     restarted.s.clipboard_state(8, WALL + 8, 1, false);
     assert_eq!(
-        stored_recent(&restarted.s.clipboard_saved("[]", list, true)),
+        stored_recent(&restarted.s.clipboard_saved("[]", list)),
         Some("[]")
     );
 }
@@ -668,10 +669,9 @@ fn restricted_copies_and_pins_follow_the_permission_that_allowed_them() {
     assert!(h.paste(id, 6, Original).is_empty());
     let mut restarted = configured(Retention::Day);
     restarted.s.clipboard_state(7, WALL + 7, 1, false);
-    let fx =
-        restarted
-            .s
-            .clipboard_saved(saved(&pins).unwrap(), stored_recent(&copy).unwrap(), false);
+    let fx = restarted
+        .s
+        .clipboard_saved(saved(&pins).unwrap(), stored_recent(&copy).unwrap());
     assert_eq!(saved(&fx), Some("[]"));
     let view = panel(&mut restarted);
     assert!(view.pinned.is_empty());

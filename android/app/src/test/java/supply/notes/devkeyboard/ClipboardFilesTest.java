@@ -108,12 +108,12 @@ public class ClipboardFilesTest {
         files.pins("[\"new\",\"pin\"]");
         assertEquals("[\"pin\"]", read()[0]);
         fail = false;
-        byte[] sealed = Files.readAllBytes(pins.toPath());
         keyless = true;
         assertEquals("[]", read()[0]);
-        assertArrayEquals(sealed, Files.readAllBytes(new File(tmp.getRoot(), "pins.unreadable").toPath()));
+        keyless = false;
+        assertEquals("[\"pin\"]", read()[0]);
         assertEquals(0, forgotten);
-        files.pins("[]"); // deliberate: without the key, the file set aside cannot come back
+        files.pins("[]"); // deliberate
         read();
         assertEquals(1, forgotten);
     }

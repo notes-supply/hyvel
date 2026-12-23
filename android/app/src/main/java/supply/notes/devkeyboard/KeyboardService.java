@@ -203,8 +203,7 @@ public final class KeyboardService extends InputMethodService
         clipFiles.load((pinned, recent) -> main.post(() -> {
             if (handle == 0) return;
             clipboardState();
-            // While the service was gone it could have missed a secure lock.
-            session("clipboard_saved", "pinned", pinned, "recent", recent, "secure_start", keyguard.isDeviceSecure());
+            session("clipboard_saved", "pinned", pinned, "recent", recent);
             refreshClipboard();
         }));
         AppData.get(this).ensureLoaded();
@@ -293,7 +292,6 @@ public final class KeyboardService extends InputMethodService
     @Override
     public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
-        clipboardState();
         // Field-bound panels close; the dictation surface follows the core's draft.
         if (panels != null) panels.fieldChanged();
         emojiKeys.clear();
@@ -394,13 +392,6 @@ public final class KeyboardService extends InputMethodService
         currentEditor = null;
         retireInputActions();
         super.onFinishInput();
-    }
-
-    @Override
-    public void onWindowShown() {
-        clipboardState();
-        refreshClipboard();
-        super.onWindowShown();
     }
 
     @Override
@@ -857,7 +848,8 @@ public final class KeyboardService extends InputMethodService
     private void clipboardState() { clipboardState(false); }
 
     private void clipboardState(boolean screenOff) {
-        boolean locked = keyguard.isDeviceSecure() && (screenOff || keyguard.isDeviceLocked() || keyguard.isKeyguardLocked());
+        // Each is a call to the system. Ask the last only when one of the others says so.
+        boolean locked = (screenOff || keyguard.isDeviceLocked() || keyguard.isKeyguardLocked()) && keyguard.isDeviceSecure();
         session("clipboard_state", "wall", System.currentTimeMillis(), "boot", boot, "locked", locked);
     }
 

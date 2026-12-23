@@ -46,7 +46,7 @@ final class ClipboardFiles {
             JSONObject kept = NativeCore.ask("filter_clipboard", "settings", settings,
                     "pinned", pinned, "recent", recent, "boot", boot(app),
                     "time", SessionClock.now(), "wall", System.currentTimeMillis());
-            String p = kept.optString("pinned", "[]"), r = kept.optString("recent", "[]");
+            String p = kept.optString("pinned", pinned), r = kept.optString("recent", recent);
             if (!p.equals(pinned)) pins.replace(p);
             if (!r.equals(recent)) recents.replace(r);
         });
@@ -67,6 +67,8 @@ final class ClipboardFiles {
         private static String alias(String name) { return "hyvel-" + name + "-v1"; }
 
         String read() {
+            // A Keystore fault says nothing about the file. Leave it for the next start.
+            if (lasting) try { key.get(); } catch (Exception fault) { return "[]"; }
             try { return VoiceRecoveryFiles.readList(file.get(), key, alias(name)); }
             catch (IOException | RuntimeException unreadable) {
                 if (!lasting) erase();

@@ -399,7 +399,7 @@ impl Effect {
         cfg.gif_search = true;
         let mut s = crate::session::Session::new(cfg);
         crate::tests::open(&mut s, crate::tests::TEXT, "");
-        s.clipboard_saved(r#"["https://x.com/demo/status/42"]"#, "[]", false);
+        s.clipboard_saved(r#"["https://x.com/demo/status/42"]"#, "[]");
         s.clipboard_changed("https://example.org/?utm_source=test", false, false, 0);
         s.dataset_configure(Some("synthetic".into()));
         let status = s

@@ -60,9 +60,13 @@ impl Retention {
             Self::Forever => u64::MAX,
         }
     }
+}
 
-    fn persistent(self) -> bool {
-        self.lifetime() > HOUR
+impl ClipboardPolicy {
+    /// A lock clears copies even while no keyboard runs to see it, so then
+    /// none may wait on disk.
+    fn saves(self) -> bool {
+        self.retention.lifetime() > HOUR && !self.clear_on_lock
     }
 }
 
@@ -258,7 +262,7 @@ impl ClipHistory {
     }
 
     fn recents(&self, policy: ClipboardPolicy) -> String {
-        if !policy.retention.persistent() {
+        if !policy.saves() {
             return "[]".into();
         }
         let recent: Vec<_> = self
@@ -285,7 +289,7 @@ impl ClipHistory {
     }
 
     fn changed(&self, policy: ClipboardPolicy, wipe: bool, now: u64, fx: &mut Vec<Effect>) {
-        let recent = (wipe || policy.retention.persistent()).then(|| self.recents(policy));
+        let recent = (wipe || policy.saves()).then(|| self.recents(policy));
         self.schedule(policy, recent, now, fx);
     }
 
@@ -524,27 +528,18 @@ impl Session {
         self.clips
             .recent
             .retain(|c| c.allowed(policy) && c.remaining(policy.retention, now) > 0);
-        self.clips
-            .changed(policy, old.retention.persistent(), now, fx);
+        self.clips.changed(policy, old.saves(), now, fx);
     }
 
     /// Merge the initial read behind newer copies. A late read cannot undo
     /// Clear, switching off, or a lock that occurred during decryption.
-    pub fn clipboard_saved(
-        &mut self,
-        pinned: &str,
-        recent: &str,
-        secure_start: bool,
-    ) -> Vec<Effect> {
+    pub fn clipboard_saved(&mut self, pinned: &str, recent: &str) -> Vec<Effect> {
         let mut fx = Vec::new();
         let policy = self.cfg.clip_policy();
         let clock = self.clips.clock;
         let now = clock.time as u64;
         let pins = self.cfg.clipboard_history && !std::mem::take(&mut self.clips.disabled);
-        let recents = !std::mem::take(&mut self.clips.cleared)
-            && pins
-            && policy.retention.persistent()
-            && !(secure_start && policy.clear_on_lock);
+        let recents = !std::mem::take(&mut self.clips.cleared) && pins && policy.saves();
         for (list, is_pin, restore) in [(pinned, true, pins), (recent, false, recents)] {
             if !restore {
                 continue;
@@ -593,7 +588,7 @@ impl Session {
 
     /// Settings can change while there is no keyboard service to reload.
     pub fn filter_clipboard(&mut self, pinned: &str, recent: &str) -> (String, String) {
-        self.clipboard_saved(pinned, recent, false);
+        self.clipboard_saved(pinned, recent);
         (
             self.clips.pins(),
             self.clips.recents(self.cfg.clip_policy()),
