@@ -34,7 +34,7 @@ final class UpdateCard {
         this.theme = theme;
         card.addView(Ui.navRow(a, theme, "keyboard", "Installed · " + updates.version,
                 "Build " + updates.installed + " · Release notes", null, v -> a.releaseNotes(true)));
-        LinearLayout body = Ui.padded(a, 0, 12);
+        LinearLayout body = Ui.group(a, 0, 12);
         card.addView(body);
         title = Ui.heading(a, theme, "");
         title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

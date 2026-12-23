@@ -83,7 +83,7 @@ final class ReleaseNotes {
 
     static void show(Context c, Theme t, LinearLayout card, String notes) {
         // Only native text styles. Even links and HTML in the unsigned body are literal text.
-        LinearLayout box = Ui.padded(c, 0, 12);
+        LinearLayout box = Ui.group(c, 0, 12);
         card.addView(box);
         blocks(notes, (heading, text) -> {
             TextView view = heading ? Ui.heading(c, t, "") : Ui.body(c, t, "");

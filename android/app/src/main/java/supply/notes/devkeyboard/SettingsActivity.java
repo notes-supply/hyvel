@@ -350,7 +350,7 @@ public final class SettingsActivity extends Activity {
                 "back", theme.text));
         TextView title = Ui.heading(this, theme, section.title);
         title.setTextSize(section == Page.HOME ? 28 : 22);
-        title.setPadding(Ui.dp(this, up ? 0 : section == Page.HOME ? 4 : 20), Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        title.setPaddingRelative(Ui.dp(this, up ? 0 : section == Page.HOME ? 4 : 20), Ui.dp(this, 12), 0, Ui.dp(this, 12));
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         if (section == Page.FEEL || section == Page.KEYS || section == Page.LAYOUT) {
             String label = preview == null ? "Try keys" : "Hide keys";
@@ -382,7 +382,7 @@ public final class SettingsActivity extends Activity {
             test.setHintTextColor(theme.textSecondary);
             test.setTextColor(theme.text);
             test.setBackground(Ui.rounded(theme.card, theme.cardStroke, Ui.dp(this, 14), Ui.dp(this, 1)));
-            test.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+            Ui.cardPadding(test, 0, 0);
             test.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             test.setMinHeight(Ui.dp(this, 56));
             test.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
@@ -414,6 +414,7 @@ public final class SettingsActivity extends Activity {
             if (to == Page.PACKS) packsFromHome = menu.findViewWithTag(Page.PACKS) == v;
             show(to, 0);
         });
+        if (card == menu) Ui.cardPadding(row, 12, 12);
         row.setTag(to);
         card.addView(row);
     }
@@ -443,8 +444,7 @@ public final class SettingsActivity extends Activity {
             if (pairs[2 * i].equals(selected)) current = i;
         }
         final int index = current;
-        LinearLayout row = Ui.row(this);
-        row.addView(Ui.navRow(this, theme, null, title, names[index], null, v -> {
+        LinearLayout row = Ui.navRow(this, theme, null, title, names[index], null, v -> {
             if (names.length > 12) {
                 searchChoices(title, pairs, List.of(selected), false, codes -> pick.accept(codes.get(0)));
                 return;
@@ -453,8 +453,8 @@ public final class SettingsActivity extends Activity {
                 d.dismiss();
                 if (index != which) pick.accept(pairs[2 * which]);
             }).setNegativeButton("Cancel", null).show();
-        }), new LinearLayout.LayoutParams(0, -2, 1));
-        if (reset != null) row.addView(Ui.action(this, "Reset", 14, theme.control, "Reset " + title, v -> reset.run()));
+        });
+        if (reset != null) row.addView(Ui.action(this, "Reset", 14, theme.control, "Reset " + title, v -> reset.run()), 1);
         card.addView(row);
     }
 
@@ -470,7 +470,7 @@ public final class SettingsActivity extends Activity {
 
     private void slider(LinearLayout card, String label, int value, int min, int max, int step, IntFunction<String> format,
             IntConsumer commitValue, Runnable reset, IntConsumer changed) {
-        LinearLayout box = Ui.padded(this, 10, 10);
+        LinearLayout box = Ui.group(this, 10, 10);
         TextView shown = Ui.label(this, format.apply(value), 14, theme.control);
         header(box, label, reset).addView(shown, 1);
         SeekBar sb = new SeekBar(this);
@@ -508,7 +508,7 @@ public final class SettingsActivity extends Activity {
 
     /** A text field stored when focus leaves it or on Done; the model's reason stays on the field. */
     private EditText text(LinearLayout card, String key, String title, int inputType) {
-        LinearLayout box = Ui.padded(this, 8, 8);
+        LinearLayout box = Ui.group(this, 8, 8);
         EditText e = Ui.field(this, theme, box, title, settings.get(key), inputType);
         Runnable apply = () -> {
             String v = e.getText().toString();
@@ -614,7 +614,7 @@ public final class SettingsActivity extends Activity {
         list.setAdapter(rows);
         results.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         TextView empty = Ui.label(context, "No matching languages", 15, theme.text);
-        empty.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        empty.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
         results.addView(empty);
         list.setEmptyView(empty);
         Runnable count = () -> {
@@ -715,7 +715,7 @@ public final class SettingsActivity extends Activity {
         for (String code : codes) {
             TypingLanguage l = TypingLanguage.get(code);
             LinearLayout row = Ui.row(this);
-            LinearLayout label = Ui.padded(this, 12, 12);
+            LinearLayout label = Ui.group(this, 12, 12);
             label.addView(Ui.text(this, theme, l.name(), 16, false));
             String detail = l.nativeName().equals(l.name()) ? "" : l.nativeName();
             String support = "";
@@ -831,7 +831,7 @@ public final class SettingsActivity extends Activity {
                         .setPositiveButton("Done", null).show();
             });
             all.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            all.setPadding(Ui.dp(this, 16), 0, 0, 0);
+            all.setPadding(0, 0, 0, 0);
             preview.addView(all, new LinearLayout.LayoutParams(0, -2, 1));
             moveButtons(preview, ids, id, name, next -> {
                 settings.reloadIfChanged();
@@ -1012,7 +1012,7 @@ public final class SettingsActivity extends Activity {
      * the shape changes and drops the colour ones.
      */
     private void themes(LinearLayout card) {
-        LinearLayout box = Ui.padded(this, 10, 12), row = null;
+        LinearLayout box = Ui.group(this, 10, 12), row = null;
         android.content.res.Configuration config = getResources().getConfiguration();
         int cols = Math.max(2, Math.min(5, (int) ((config.screenWidthDp - (wide ? 312 : 0) - 64)
                 / (76 * Math.max(1, config.fontScale)))));
@@ -1106,7 +1106,7 @@ public final class SettingsActivity extends Activity {
                 reset(custom, "size"));
         android.content.ClipboardManager clip = getSystemService(android.content.ClipboardManager.class);
         LinearLayout actions = Ui.row(this);
-        actions.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 12));
+        actions.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 12));
         View[] buttons = {Ui.button(this, theme, "Copy", false, v -> {
             String shared = Theme.share(pref, custom);
             clip.setPrimaryClip(android.content.ClipData.newPlainText("Hyvel theme", shared));
@@ -1120,7 +1120,7 @@ public final class SettingsActivity extends Activity {
             actions.addView(b, lp);
         }
         c.addView(actions);
-        LinearLayout done = Ui.padded(this, 0, 12);
+        LinearLayout done = Ui.group(this, 0, 12);
         done.addView(Ui.button(this, theme, "Done", true, v -> onBackPressed()));
         c.addView(done);
     }
@@ -1128,7 +1128,7 @@ public final class SettingsActivity extends Activity {
     /** One colour: the preset's palette as chips (the chosen one ringed), then "+" to type one; labels warn on poor contrast. */
     private void colour(LinearLayout card, String k, String title, Theme base, Theme live, JSONObject custom) {
         String chosen = Theme.valid(k, custom.optString(k, null)), value = chosen != null ? chosen : base.value(k);
-        LinearLayout box = Ui.padded(this, 10, 10), chips = Ui.row(this);
+        LinearLayout box = Ui.group(this, 10, 10), chips = Ui.row(this);
         header(box, title, reset(custom, k));
         java.util.LinkedHashSet<Integer> offered = new java.util.LinkedHashSet<>();
         offered.add(Theme.hex(value));
@@ -1165,7 +1165,7 @@ public final class SettingsActivity extends Activity {
                 ? "Unreadable on these keys (%.1f:1), so Hyvel adjusts the labels or special keys"
                 : "Hard to read on these keys (%.1f:1); 4.5:1 reads well", c), 13, false);
         warn.setTextColor(theme.danger);
-        warn.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
+        warn.setPadding(0, 0, 0, Ui.dp(this, 8));
         card.addView(warn);
     }
 
@@ -1297,7 +1297,7 @@ public final class SettingsActivity extends Activity {
         sample.setBackground(Ui.rounded(Theme.mix(theme.card, theme.control, .10f), 0, Ui.dp(this, 12), 0));
         int pad = Ui.dp(this, 14);
         sample.setPadding(pad, pad, pad, pad);
-        c.addView(sample, Ui.margins(this, 12, 8, 12, 12));
+        c.addView(sample, Ui.margins(this, 0, 8, 0, 12));
         Runnable show = () -> {
             String example = NativeCore.ask("voice_preview", "settings", settings.json(),
                     "text", "See you in five.").optString("text");
@@ -1390,7 +1390,7 @@ public final class SettingsActivity extends Activity {
 
     private void apiKey(LinearLayout c, boolean gifs) {
         SecretStore secrets = gifs ? SecretStore.gifs(this) : new SecretStore(this);
-        LinearLayout box = Ui.padded(this, 8, 12);
+        LinearLayout box = Ui.group(this, 8, 12);
         String endpoint = gifs ? GifSearch.API : settings.voiceEndpoint();
         SecretStore.Status s = endpoint == null ? SecretStore.Status.NONE : secrets.status(endpoint);
         EditText key = Ui.field(this, theme, box, s == SecretStore.Status.SAVED ? "API key (saved)"

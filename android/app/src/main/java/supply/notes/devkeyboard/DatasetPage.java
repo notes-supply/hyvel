@@ -38,7 +38,6 @@ final class DatasetPage {
                     .setOnCancelListener(d -> a.rebuild()).show();
         });
         TextView status = Ui.body(a, t, "Stored: …");
-        status.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12));
         card.addView(status);
         rec.stats(s -> status.setText(s == null ? "Stored: unknown (storage busy or unreadable)." : describe(s)));
         card.addView(exportRow(a, t, rec, "Export typing log", "JSON Lines with a guide, typing history and touch data",
