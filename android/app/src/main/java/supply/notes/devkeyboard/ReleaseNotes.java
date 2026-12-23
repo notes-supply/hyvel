@@ -19,9 +19,9 @@ final class ReleaseNotes {
 
     // Share the preference budget across the page so one huge release cannot hide the rest.
     static String history(Collection<String> releases) {
-        if (releases.isEmpty()) return "";
         int budget = 32 * 1024;
-        if (releases.stream().mapToInt(s -> s.length() + 2).sum() <= budget) return String.join("\n\n", releases);
+        String all = String.join("\n\n", releases);
+        if (all.length() <= budget) return all;
         int limit = budget / releases.size() - 3;
         if (limit < 1) return "";
         StringBuilder out = new StringBuilder();

@@ -25,4 +25,11 @@ public class ReleaseNotesTest {
         ReleaseNotes.inline("**Tap** `**word**` " + literal, (text, style) -> parts.add(style + text));
         assertEquals(List.of("BOLDTap", "PLAIN ", "CODE**word**", "PLAIN " + literal), parts);
     }
+
+    @Test public void notesThatExactlyFitStayWhole() {
+        var fits = List.of("a".repeat(32 * 1024 - 27), "b".repeat(25));
+        assertEquals(String.join("\n\n", fits), ReleaseNotes.history(fits));
+        assertTrue(ReleaseNotes.history(List.of("a".repeat(32 * 1024 - 26), "b".repeat(25))).length() <= 32 * 1024);
+        assertEquals("", ReleaseNotes.history(List.of()));
+    }
 }
