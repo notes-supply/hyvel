@@ -316,7 +316,13 @@ public final class SettingsActivity extends Activity {
                             + "GIPHY receives searches you submit in its tab and image requests, "
                             + "including when an app opens a GIF you share. "
                             + "Hyvel keeps no search history."));
-                    if (GifSearch.BUNDLED && !personal) break;
+                    if (GifSearch.BUNDLED && !personal) {
+                        c.addView(Ui.linkRow(this, theme, "key", "Use a personal GIPHY key", v -> {
+                            c.removeView(v);
+                            apiKey(c, true);
+                        }));
+                        break;
+                    }
                     if (GifSearch.BUNDLED) {
                         c.addView(Ui.body(this, theme, "Your saved key is in use. Clear it to use Hyvel’s key."));
                     } else c.addView(Ui.navRow(this, theme, "key", "Get a GIPHY key", "Open the developer dashboard", null,
