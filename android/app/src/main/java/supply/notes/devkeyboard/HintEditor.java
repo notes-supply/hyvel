@@ -86,14 +86,12 @@ final class HintEditor extends SettingsActivity.EditorDialog {
             details.addView(Ui.body(context, theme, "Hints stay on this device."));
             box.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
             var card = Ui.card(context, theme);
-            int pad = Ui.dp(context, 12);
-            card.setPadding(pad, 0, pad, 0);
             card.addView(field);
             box.addView(card, new LinearLayout.LayoutParams(0, -2, 1));
         } else {
             heading("Vocabulary");
             box.addView(header);
-            var form = Ui.padded(context, 8, 8);
+            var form = Ui.group(context, 8, 8);
             form.addView(Ui.text(context, theme, "Names and phrases", 14, true));
             form.addView(field);
             form.addView(help);

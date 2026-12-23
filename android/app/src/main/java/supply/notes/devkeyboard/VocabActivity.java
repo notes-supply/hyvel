@@ -301,8 +301,7 @@ public final class VocabActivity extends Activity {
         wordList.setAdapter(wordRows); wordBox.addView(wordList, new FrameLayout.LayoutParams(-1, -1));
         empty = Ui.body(this, theme, "Loading vocabulary…");
         empty.setGravity(Gravity.CENTER);
-        int pad = Ui.dp(this, 24);
-        empty.setPadding(pad, pad, pad, pad);
+        Ui.cardPadding(empty, 24, 24);
         empty.setCompoundDrawablesWithIntrinsicBounds(null, new Icons.IconDrawable("book", theme.control), null, null);
         empty.setCompoundDrawablePadding(Ui.dp(this, 10));
         wordBox.addView(empty, new FrameLayout.LayoutParams(-1, -2));
@@ -438,9 +437,9 @@ public final class VocabActivity extends Activity {
             super(row);
             Activity c = VocabActivity.this;
             row.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
-            row.setPaddingRelative(0, 0, Ui.dp(c, 8), 0);
+            Ui.cardPadding(row, 0, 0);
             details = Ui.row(c);
-            details.setPaddingRelative(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 12));
+            details.setPadding(0, Ui.dp(c, 12), 0, Ui.dp(c, 12));
             details.setMinimumHeight(Ui.dp(c, 60));
             LinearLayout lines = Ui.column(c);
             lines.addView(label = Ui.text(c, theme, "", 16, false));
@@ -448,7 +447,7 @@ public final class VocabActivity extends Activity {
             lines.addView(tags = Ui.text(c, theme, "", 13, true));
             tags.setPadding(0, Ui.dp(c, 3), 0, 0);
             details.addView(lines, new LinearLayout.LayoutParams(0, -2, 1));
-            details.addView(chevron = Ui.icon(c, theme, "chevron_right", 20));
+            details.addView(chevron = Ui.chevron(c, theme));
             row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
             forget = Ui.action(c, "Forget", 14, theme.control, "", null);
             forget.setTypeface(Theme.inter(c, 500));
@@ -505,7 +504,8 @@ public final class VocabActivity extends Activity {
         content.addView(rules);
         if (!selected.key.equals(formWord)) { formWord = selected.key; formDraft = selected.preferred == null ? selected.word : selected.preferred; }
         content.addView(Ui.section(this, theme, "Spelling"));
-        LinearLayout spelling = Ui.padded(this, 12, 12);
+        LinearLayout spelling = Ui.column(this);
+        Ui.cardPadding(spelling, 12, 12);
         spelling.setBackground(Ui.rounded(theme.card, 0, Ui.dp(this, 14), 0));
         content.addView(spelling);
         EditText preferred = Ui.field(this, theme, spelling, "Preferred spelling", formDraft, 0);
