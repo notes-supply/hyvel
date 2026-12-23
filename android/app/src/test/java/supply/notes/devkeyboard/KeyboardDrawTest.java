@@ -47,6 +47,19 @@ public class KeyboardDrawTest {
     }
 
     @Test
+    public void toolsShareTheRowOrLeaveHalfAToolToShowThereIsMore() {
+        assertEquals(108, Strips.Tools.cell(1080, 10, 105)); // a 411 dp phone: the width of a number key
+        for (int room = 500; room <= 2600; room++) {
+            for (int count = 1; count <= 12; count++) {
+                int cell = Strips.Tools.cell(room, count, 105);
+                assertTrue(cell >= 105);
+                if (cell * count <= room) assertTrue(room - cell * count < count);
+                else assertEquals(.5f, room / (float) cell % 1, .15f);
+            }
+        }
+    }
+
+    @Test
     public void shortLandscapeSharesWidthBetweenEmojiResultsAndKeys() {
         assertEquals(840, EmojiPicker.fit(2100, 522, 117, 390, true).sideWidth());
         assertEquals(288, EmojiPicker.fit(576, 240, 48, 390, true).sideWidth());

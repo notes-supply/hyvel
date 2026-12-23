@@ -11,28 +11,18 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 
 /** Reveal the tools at their real positions without resizing the IME. */
 final class ToolPill extends FrameLayout {
     private final View suggestions;
-    private final HorizontalScrollView scroll;
+    private final Strips.SlideRow scroll;
     private final Strips.IconButton arrow;
     private final FrameLayout tray;
     private final int inset, button;
     private final ValueAnimator motion = new ValueAnimator();
     private boolean open;
     private float progress;
-
-    static HorizontalScrollView toolScroll(Context c) {
-        HorizontalScrollView scroll = new HorizontalScrollView(c);
-        scroll.setFillViewport(true);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setHorizontalFadingEdgeEnabled(true);
-        scroll.setFadingEdgeLength(Ui.dp(c, 20));
-        return scroll;
-    }
 
     ToolPill(Context c, View suggestions, LinearLayout tools) {
         super(c);
@@ -42,7 +32,7 @@ final class ToolPill extends FrameLayout {
         LayoutParams area = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
         area.setMarginStart(button);
         addView(suggestions, area);
-        scroll = toolScroll(c);
+        scroll = new Strips.SlideRow(c, 20);
         scroll.setPaddingRelative(0, 0, inset * 2, 0);
         scroll.addView(tools);
         // The outline clips both the background and the stationary tools.
@@ -60,6 +50,7 @@ final class ToolPill extends FrameLayout {
         tray.addView(scroll, new LayoutParams(area));
         addView(tray, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
         arrow = new Strips.IconButton(c, "chevron_right", "Show tools", v -> show(!open, true));
+        for (View moving : new View[] {this, tray, arrow, suggestions}) Strips.fullRate(moving);
         addView(arrow, new LayoutParams(button, button, Gravity.START | Gravity.CENTER_VERTICAL));
         motion.setInterpolator(new PathInterpolator(.18f, .72f, .26f, 1));
         motion.addUpdateListener(a -> reveal((float) a.getAnimatedValue()));
@@ -74,6 +65,7 @@ final class ToolPill extends FrameLayout {
 
     void theme(Theme theme) {
         tray.setBackgroundColor(theme.chip);
+        scroll.fade(theme.chip);
         arrow.setTint(theme.stripText);
         // The reveal is the feedback. A separate ripple keeps rendering after it ends.
         StateListDrawable feedback = new StateListDrawable();

@@ -156,7 +156,7 @@ final class ClipboardPanel extends LinearLayout {
             message.setText(emptyMessage());
         } else if (grid == null) {
             // History is opt-in. The empty panel needs no grid or adapter.
-            grid = new RecyclerView(ctx);
+            grid = Strips.fullRate(new RecyclerView(ctx));
             grid.setLayoutManager(new GridLayoutManager(ctx, 1));
             grid.setItemAnimator(null);
             grid.setHasFixedSize(true);

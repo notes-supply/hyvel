@@ -98,7 +98,7 @@ final class GifPanel extends LinearLayout {
         addView(bar, MATCH, dp(48));
 
         body = new FrameLayout(host);
-        grid = new RecyclerView(host);
+        grid = Strips.fullRate(new RecyclerView(host));
         grid.setItemAnimator(null);
         layout = new GridLayoutManager(host, 3);
         grid.setLayoutManager(layout);

@@ -84,7 +84,7 @@ final class EmojiPicker extends LinearLayout {
         palette.addView(header, new LayoutParams(MATCH, dp(48)));
 
         body = new FrameLayout(context);
-        grid = new GridView(context);
+        grid = Strips.fullRate(new GridView(context));
         grid.setColumnWidth(dp(48));
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         grid.setNumColumns(1);
