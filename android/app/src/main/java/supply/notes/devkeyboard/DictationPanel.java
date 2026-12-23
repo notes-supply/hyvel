@@ -28,7 +28,7 @@ import java.util.function.Supplier;
  * The dictation surface: the core's one draft, in place of the keys.
  * Recording, paused and processing share the capture frame (Back, state and
  * time; the dot scope; one row of round controls that keep their places:
- * Cancel, Pause or Resume, Stop or Finish). A transcript shows for review,
+ * Cancel; Pause, Resume or Stop; the next step). A transcript shows for review,
  * with Insert as the one primary action. The surface owns only two local
  * steps, editing the transcript and confirming a discard; every action
  * names the draft, so an older view can never act on a newer one. Back
@@ -491,7 +491,7 @@ final class DictationPanel extends FrameLayout {
     }
 
     private ScrollView scrolled(View content) {
-        ScrollView scroll = new ScrollView(ctx);
+        ScrollView scroll = Strips.fullRate(new ScrollView(ctx));
         scroll.addView(content);
         return scroll;
     }
@@ -501,12 +501,12 @@ final class DictationPanel extends FrameLayout {
     /**
      * Recording, paused and processing. Cancel discards the recording in one
      * tap (never offered once processing started); the recommended next
-     * action is filled; Skip cleanup replaces the row while cleaning.
+     * action is filled.
      */
     private final class Capture extends LinearLayout {
         final long draft;
         private final long owner;
-        private final TextView title, elapsed, status, skip, stop, back;
+        private final TextView title, elapsed, status, back;
         private final DotScopeView scope;
         private final Control cancel = new Control(), left = new Control(), right = new Control();
         private String phase = "";
@@ -537,7 +537,8 @@ final class DictationPanel extends FrameLayout {
             scope = new DotScopeView(ctx, theme);
             body.addView(scope, new LayoutParams(MATCH, dp(40)));
             status = Ui.text(ctx, theme, "", 15, false);
-            status.setGravity(Gravity.CENTER);
+            status.setGravity(Gravity.CENTER_HORIZONTAL);
+            status.setMinLines(2); // a line coming or going never moves the scope
             status.setPadding(dp(16), dp(4), dp(16), 0);
             status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             body.addView(status, new LayoutParams(MATCH, WRAP));
@@ -558,13 +559,6 @@ final class DictationPanel extends FrameLayout {
                 controls.addView(c, new LayoutParams(0, WRAP, 1));
             }
             row.addView(controls, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER));
-            skip = Ui.action(ctx, "Skip cleanup", 16, theme.accent, "Skip cleanup and use the original transcript",
-                    v -> run("skip_cleanup"));
-            skip.setPadding(dp(16), 0, dp(16), 0);
-            row.addView(skip, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
-            stop = Ui.action(ctx, "Stop transcription", 16, theme.accent,
-                    "Stop transcription and keep the recording", v -> run("stop_transcription"));
-            row.addView(stop, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
             row.setMinimumHeight(dp(CONTROL_ROW_DP)); // phases never move the scope
             addView(row, new LayoutParams(MATCH, WRAP));
         }
@@ -598,10 +592,8 @@ final class DictationPanel extends FrameLayout {
             cancel.setVisibility(recording || paused ? VISIBLE : INVISIBLE);
             cancel.set("close", "Cancel", "Cancel and discard recording", false, "discard");
             back.setContentDescription(recording ? "Back to keyboard, keep recording"
-
                     : paused ? "Back to keyboard, keep the paused recording" : "Back to keyboard, keep dictation");
-            skip.setVisibility(next.equals("cleaning") ? VISIBLE : GONE);
-            stop.setVisibility(next.equals("transcribing") ? VISIBLE : GONE);
+            boolean cleaning = next.equals("cleaning"), transcribing = next.equals("transcribing");
             title.setText(switch (next) {
                 case "recording" -> lastSecond >= 0 ? "Listening" : "Starting microphone…";
                 case "paused" -> "Paused";
@@ -612,7 +604,6 @@ final class DictationPanel extends FrameLayout {
             String line = paused ? problem : recording ? progress() : null;
             status.setText(line == null ? "" : line);
             status.setTextColor("failed".equals(outcome) ? theme.danger : theme.stripText);
-            status.setVisibility(line == null ? GONE : VISIBLE);
             boolean again = "nothing_recorded".equals(outcome) || "no_speech".equals(outcome);
             boolean retry = "failed".equals(outcome) || "full".equals(outcome) || "no_speech".equals(outcome);
             if (recording) {
@@ -622,10 +613,14 @@ final class DictationPanel extends FrameLayout {
                 left.set("mic", again ? "Speak again" : "Resume", again ? "Speak again" : "Resume recording", !retry, "resume");
                 right.set("check", retry ? "Retry" : "Finish",
                         retry ? "Retry transcription" : "Finish and transcribe the recording", retry, "transcribe");
+            } else if (transcribing) {
+                left.set("stop", "Stop", "Stop transcription and keep the recording", false, "stop_transcription");
+            } else if (cleaning) {
+                right.set("arrow_right", "Skip", "Skip cleanup and use the original transcript", false, "skip_cleanup");
             }
             // Positions stay: nothing recorded cannot be transcribed, a full recording not extended.
-            left.setVisibility(recording || paused && !"full".equals(outcome) ? VISIBLE : INVISIBLE);
-            right.setVisibility(recording || paused && !"nothing_recorded".equals(outcome) ? VISIBLE : INVISIBLE);
+            left.setVisibility(recording || transcribing || paused && !"full".equals(outcome) ? VISIBLE : INVISIBLE);
+            right.setVisibility(recording || cleaning || paused && !"nothing_recorded".equals(outcome) ? VISIBLE : INVISIBLE);
         }
 
         private String progress() {
@@ -637,7 +632,6 @@ final class DictationPanel extends FrameLayout {
             if (processed != readySeconds) {
                 readySeconds = processed;
                 status.setText(progress());
-                status.setVisibility(readySeconds == 0 ? GONE : VISIBLE);
             }
             if (seconds != lastSecond) {
                 title.setText(seconds >= 0 ? "Listening" : "Starting microphone…");
@@ -655,7 +649,6 @@ final class DictationPanel extends FrameLayout {
     private final class Control extends LinearLayout {
         private final ImageView circle = new ImageView(ctx);
         private final TextView label = Ui.label(ctx, "", 13, theme.stripText);
-        private String action;
 
         Control() {
             super(ctx);
@@ -675,12 +668,12 @@ final class DictationPanel extends FrameLayout {
             LayoutParams below = new LayoutParams(WRAP, WRAP);
             below.topMargin = dp(6);
             addView(label, below);
-            setOnClickListener(v -> { if (action != null && capture != null) capture.run(action); });
+            DictationRow.Press.bind(this, action -> { if (capture != null) capture.run(action); });
         }
 
         /** `filled`: the recommended action, in the accent colour. */
         void set(String icon, String text, String description, boolean filled, String run) {
-            action = run;
+            setTag(run);
             GradientDrawable fill = new GradientDrawable();
             fill.setShape(GradientDrawable.OVAL);
             fill.setColor(filled ? theme.accent : theme.key);

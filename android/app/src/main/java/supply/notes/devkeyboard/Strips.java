@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -22,18 +23,21 @@ import org.json.JSONObject;
 /** The toolbar sits above suggestions or shares their row in compact mode. */
 final class Strips {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    /** Every mark beside the suggestions. */
+    private static final int MARK_DP = 44;
     private final Context ctx;
     private final KeyboardService host;
     private final float density;
     private Theme theme;
 
     private ToolPill pill;
-    final HorizontalScrollView toolbarRow;
+    final SlideRow toolbarRow;
     final FrameLayout suggestionRow;
-    private final LinearLayout tools, strip, content, slots;
+    private final Tools tools;
+    private final LinearLayout strip, content, slots;
     /** Autofill chips: the scrolling ones, and the pinned ones fixed at the row's end. */
     private final LinearLayout inlineViews, inlinePinned;
-    private final HorizontalScrollView slotScroll, inlineScroll;
+    private final SlideRow slotScroll, inlineScroll;
     private final IconButton mic, privateMark, datasetMark, expand;
     /** What was just copied; in a password field, the password manager. */
     private final TextView offer, link;
@@ -49,6 +53,7 @@ final class Strips {
     private String managerLabel;
     /** What each part last rendered (null: render again). */
     private String slotState, toolbarState, controlState;
+    private String toolIds = "";
 
     Strips(Context ctx, KeyboardService host, Theme theme) {
         this.ctx = ctx;
@@ -56,10 +61,8 @@ final class Strips {
         this.theme = theme;
         density = ctx.getResources().getDisplayMetrics().density;
 
-        tools = new LinearLayout(ctx);
-        tools.setOrientation(LinearLayout.HORIZONTAL);
-        tools.setGravity(Gravity.CENTER_VERTICAL);
-        toolbarRow = ToolPill.toolScroll(ctx);
+        tools = new Tools(ctx);
+        toolbarRow = new SlideRow(ctx, 20);
         toolbarRow.addView(tools, WRAP, MATCH);
         // Tap: the typing-log controls, or resume a held pause. Hold: pause
         // for 15 minutes (the core's dataset_hold; haptic from the long click).
@@ -83,18 +86,15 @@ final class Strips {
         slots = new LinearLayout(ctx);
         slots.setOrientation(LinearLayout.HORIZONTAL);
         slots.setGravity(Gravity.CENTER);
-        slotScroll = new HorizontalScrollView(ctx);
+        slotScroll = new SlideRow(ctx, 16);
         slotScroll.setHorizontalScrollBarEnabled(true);
-        slotScroll.setHorizontalFadingEdgeEnabled(true);
-        slotScroll.setFadingEdgeLength(dp(16));
-        slotScroll.setFillViewport(true);
         slotScroll.addView(slots, WRAP, MATCH);
         slotScroll.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right - left != oldRight - oldLeft) sizeCandidateSlots();
         });
         inlineViews = new LinearLayout(ctx);
         inlineViews.setGravity(Gravity.CENTER_VERTICAL);
-        inlineScroll = new HorizontalScrollView(ctx);
+        inlineScroll = new SlideRow(ctx, 0);
         inlineScroll.setHorizontalScrollBarEnabled(true);
         inlineScroll.addView(inlineViews);
         inlineScroll.getViewTreeObserver().addOnScrollChangedListener(this::clipInlineViews);
@@ -129,11 +129,9 @@ final class Strips {
         content.addView(slotScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
         content.addView(inlineScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
         content.addView(inlinePinned, WRAP, MATCH);
-        content.addView(expand, dp(44), dp(44));
+        content.addView(expand, dp(MARK_DP), MATCH);
         strip.addView(content, new LinearLayout.LayoutParams(0, MATCH, 1));
-        strip.addView(privateMark, dp(40), dp(44));
-        strip.addView(datasetMark, dp(40), dp(44));
-        strip.addView(mic, dp(48), dp(40));
+        for (View mark : new View[] {privateMark, datasetMark, mic}) strip.addView(mark, dp(MARK_DP), MATCH);
         notice = new TextView(ctx);
         notice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         notice.setPadding(dp(14), dp(2), dp(14), dp(2));
@@ -201,9 +199,6 @@ final class Strips {
         panelMode = on;
         if (on) closeTools(false);
         (pill == null ? content : pill).setVisibility(on ? View.GONE : View.VISIBLE);
-        ViewGroup.LayoutParams privateSize = privateMark.getLayoutParams();
-        privateSize.width = dp(on ? 48 : 36);
-        privateMark.setLayoutParams(privateSize);
         render();
         updateSuggestionVisibility();
     }
@@ -416,34 +411,37 @@ final class Strips {
         String next = items == null ? "" : split + "/" + items;
         if (next.equals(toolbarState)) return;
         toolbarState = next;
-        tools.removeAllViews();
-        if (items == null) return;
+        if (items == null) items = new JSONArray();
+        StringBuilder order = new StringBuilder().append(split);
+        for (int i = 0; i < items.length(); i++) order.append('/').append(items.optJSONObject(i).optString("id"));
+        // Typing only dims and lights Undo and Redo. Keep the buttons, and with them the scroll position.
+        if (!order.toString().equals(toolIds)) {
+            toolIds = order.toString();
+            tools.removeAllViews();
+            for (int i = 0; i < items.length(); i++) addTool(items.optJSONObject(i).optString("id"), split);
+        }
         for (int i = 0; i < items.length(); i++) {
             JSONObject it = items.optJSONObject(i);
-            if (it == null) continue;
-            String id = it.optString("id");
-            // Leave spare space at the hinge, keeping both groups within reach.
-            if (split && id.equals("language"))
-                tools.addView(new android.widget.Space(ctx), new LinearLayout.LayoutParams(0, 1, 1));
-            if (id.equals("settings") && i > 0) {
-                View sep = new View(ctx);
-                sep.setBackgroundColor(theme.divider);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(1), dp(22));
-                lp.setMargins(dp(4), 0, dp(4), 0);
-                tools.addView(sep, lp);
-            }
-            IconButton b = new IconButton(ctx, it.optString("icon"), it.optString("spoken"), v -> host.toolbar(id));
-            if (id.equals("paste")) b.setOnLongClickListener(v -> host.pasteShareLink());
-            if (id.equals("language")) {
-                b.setTag(id);
-                b.setOnLongClickListener(v -> host.languageMenu());
-            }
-            b.setTint(it.optBoolean("active") ? theme.accent : theme.stripText);
+            boolean active = it.optBoolean("active");
+            IconButton b = tools.findViewWithTag(it.optString("id"));
+            b.setIcon(it.optString("icon"));
+            b.setContentDescription(it.optString("spoken"));
+            b.setTint(active ? theme.accent : theme.stripText);
             b.setBadge(it.has("badge") ? it.optString("badge") : null);
-            b.setActive(it.optBoolean("active"), theme);
-            if (it.optBoolean("dimmed")) b.setAlpha(0.45f);
-            tools.addView(b, new LinearLayout.LayoutParams(dp(48), MATCH));
+            b.setActive(active, theme);
+            b.setAlpha(it.optBoolean("dimmed") ? 0.45f : 1f);
         }
+    }
+
+    private void addTool(String id, boolean split) {
+        // Leave spare space at the hinge, keeping both groups within reach.
+        if (split && id.equals("language"))
+            tools.addView(new android.widget.Space(ctx), new LinearLayout.LayoutParams(0, 1, 1));
+        IconButton b = new IconButton(ctx, null, null, v -> host.toolbar(id));
+        b.setTag(id);
+        if (id.equals("paste")) b.setOnLongClickListener(v -> host.pasteShareLink());
+        if (id.equals("language")) b.setOnLongClickListener(v -> host.languageMenu());
+        tools.addView(b, 0, MATCH);
     }
 
     private void updateExpand() {
@@ -635,6 +633,58 @@ final class Strips {
         }
     }
 
+    /**
+     * Android can leave keyboards out of its touch boost, and rates a small
+     * view as needing only a normal refresh rate. This asks for the full one,
+     * and only counts in frames where the view itself redraws.
+     */
+    static <V extends View> V fullRate(V view) {
+        if (Build.VERSION.SDK_INT >= 35) view.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_HIGH);
+        return view;
+    }
+
+    /** A row that slides sideways under faded edges. */
+    static final class SlideRow extends HorizontalScrollView {
+        SlideRow(Context c, int fadeDp) {
+            super(c);
+            setFillViewport(fadeDp > 0);
+            setHorizontalScrollBarEnabled(false);
+            setHorizontalFadingEdgeEnabled(fadeDp > 0);
+            setFadingEdgeLength(Ui.dp(c, fadeDp));
+            // A short row is mostly at one end. Android's stretch there redraws all of it through a layer.
+            setOverScrollMode(OVER_SCROLL_NEVER);
+            fullRate(this);
+        }
+    }
+
+    /** Tools of one width, like the keys below them. */
+    static final class Tools extends LinearLayout {
+        /** Ten tools fit a phone. Split, six of them must end before the hinge of a 616 dp keyboard. */
+        private static final int MIN_DP = 40, SPLIT_DP = 48;
+
+        Tools(Context c) {
+            super(c);
+            setGravity(Gravity.CENTER);
+        }
+
+        /** An even share of the room, or a width that leaves half a tool showing where the rest scrolls. */
+        static int cell(int room, int count, int min) {
+            if (count * min <= room) return room / Math.max(1, count);
+            int whole = Math.max(1, (int) (room / (float) min - .5f));
+            return (int) (room / (whole + .5f));
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int count = 0;
+            for (int i = 0; i < getChildCount(); i++) if (getChildAt(i) instanceof IconButton) count++;
+            int cell = cell(MeasureSpec.getSize(widthSpec), count, Ui.dp(getContext(), MIN_DP));
+            if (count < getChildCount()) cell = Math.min(cell, Ui.dp(getContext(), SPLIT_DP));
+            for (int i = 0; i < getChildCount(); i++)
+                if (getChildAt(i) instanceof IconButton b) b.getLayoutParams().width = cell;
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
     /** An icon from the catalog with an optional text badge (the language code). */
     static final class IconButton extends View {
         private String icon;
@@ -692,8 +742,9 @@ final class Strips {
         protected void onDraw(Canvas c) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             if (active) {
+                float half = Math.min(20 * density, cx - 2 * density);
                 paint.setColor(activeFill);
-                c.drawRoundRect(cx - 20 * density, cy - 16 * density, cx + 20 * density, cy + 16 * density,
+                c.drawRoundRect(cx - half, cy - 16 * density, cx + half, cy + 16 * density,
                         12 * density, 12 * density, paint);
             }
             if (fill != 0) {
@@ -701,12 +752,19 @@ final class Strips {
                 c.drawCircle(cx, cy, 18 * density, paint);
             }
             float size = (fill != 0 ? 18 : 22) * density;
-            Icons.draw(c, icon, cx, badge == null ? cy : cy - 3 * density, size, tint);
-            if (badge != null) {
-                paint.setColor(tint);
-                paint.setTextSize(9 * density);
-                c.drawText(badge, cx + 9 * density, cy + 12 * density, paint);
+            if (badge == null) {
+                Icons.draw(c, icon, cx, cy, size, tint);
+                return;
             }
+            // Cut the badge's corner out of the icon, which stays centred like its neighbours.
+            paint.setTextSize(9 * density);
+            float x = cx + 8 * density, base = cy + 12 * density, half = paint.measureText(badge) / 2 + 1.5f * density;
+            c.save();
+            c.clipOutRect(x - half, base - 8.5f * density, x + half, base + 2 * density);
+            Icons.draw(c, icon, cx, cy, size, tint);
+            c.restore();
+            paint.setColor(tint);
+            c.drawText(badge, x, base, paint);
         }
     }
 }

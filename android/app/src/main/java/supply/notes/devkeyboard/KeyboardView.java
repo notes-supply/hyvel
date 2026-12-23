@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RenderNode;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
@@ -615,6 +616,8 @@ final class KeyboardView extends View {
             trailEndedAt = SystemClock.uptimeMillis();
             trailPreview = null;
         }
+        if (Build.VERSION.SDK_INT >= 35) setRequestedFrameRate(
+                trailActive ? REQUESTED_FRAME_RATE_CATEGORY_HIGH : REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);
         invalidate();
     }
 

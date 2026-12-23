@@ -53,7 +53,7 @@ final class ConversionPanel extends LinearLayout {
         });
         delete.setTint(theme.stripText);
         bar.addView(delete, target, target);
-        ScrollView scroll = new ScrollView(host);
+        ScrollView scroll = Strips.fullRate(new ScrollView(host));
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         Choices flow = new Choices(host);
         scroll.addView(flow, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);

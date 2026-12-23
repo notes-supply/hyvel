@@ -1,9 +1,14 @@
 package supply.notes.devkeyboard;
 
 import android.content.Context;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -12,76 +17,88 @@ import org.json.JSONObject;
 
 import java.util.Locale;
 
+/**
+ * A draft behind the keys. Every phase fills the same slots, so nothing moves
+ * from the first word to Insert: leave, the dot scope, a short status, the
+ * transport (pause, record, stop), recent dictations, the main action.
+ */
 final class DictationRow extends LinearLayout {
+    private static final int SLOT_DP = 44, STATUS_DP = 84, MAIN_DP = 72, NARROW_DP = 360, NARROW_STATUS_DP = 66;
+    private static final int FULL = 10_000;
     private final KeyboardService host;
-    private final Strips.IconButton left, middle, recent;
+    private final Strips.IconButton leave, transport, recent;
     private final DotScopeView scope;
-    private final TextView label, skip, stop, primary;
+    private final TextView label, primary;
+    private Drawable fill;
     private int readySeconds;
     private Theme theme;
     private JSONObject view;
     private String phase = "", shown = "";
     private long draft, lastSecond = Long.MIN_VALUE;
-    private String leftAction = "", middleAction = "", primaryAction = "";
 
     DictationRow(Context c, KeyboardService host, Theme theme) {
         super(c);
         this.host = host;
         this.theme = theme;
         setGravity(Gravity.CENTER_VERTICAL);
-        left = new Strips.IconButton(c, "close", null, v -> run(leftAction));
+        leave = new Strips.IconButton(c, "close", null, null);
         scope = new DotScopeView(c, theme);
         scope.setOnClickListener(v -> host.toolbar("voice"));
         label = new TextView(c);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
         label.setTypeface(Theme.inter(c, 500));
         label.setFontFeatureSettings("tnum");
-        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.setGravity(Gravity.CENTER);
         label.setMaxLines(2);
         label.setEllipsize(TextUtils.TruncateAt.END);
-        label.setPadding(dp(6), 0, dp(6), 0);
         // The full surface: the whole problem line, the transcript, every control.
         label.setOnClickListener(v -> { if (!phase.equals("recording")) host.toolbar("voice"); });
-        skip = Ui.action(c, "Skip", 14, theme.accent, "Skip cleanup and use the original transcript",
-                v -> run("skip_cleanup"));
-        stop = Ui.action(c, "Stop", 14, theme.accent, "Stop transcription and keep the recording",
-                v -> run("stop_transcription"));
-        middle = new Strips.IconButton(c, "pause", null, v -> run(middleAction));
+        transport = new Strips.IconButton(c, "pause", null, null);
         recent = new Strips.IconButton(c, "list", "Recent dictations", v -> host.toolbar("recent-dictations"));
         primary = Ui.label(c, "", 14, theme.onAccent);
         primary.setTypeface(Theme.inter(c, 600));
         primary.setGravity(Gravity.CENTER);
         primary.setMaxLines(1);
         primary.setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_DIP);
-        primary.setPadding(dp(6), 0, dp(6), 0);
-        primary.setOnClickListener(v -> run(primaryAction));
+        primary.setPadding(dp(8), 0, dp(8), 0);
         primary.setFocusable(true);
+        for (View slot : new View[] {leave, transport, primary}) Press.bind(slot, this::run);
         Ui.ripple(c, primary);
-        addView(left, dp(44), dp(44));
+        addView(leave, dp(SLOT_DP), LayoutParams.MATCH_PARENT);
         addView(scope, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
-        addView(label, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
-        addView(skip, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)));
-        addView(stop, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)));
-        addView(middle, dp(44), dp(44));
-        addView(recent, dp(44), dp(44));
-        LayoutParams button = new LayoutParams(dp(64), dp(44));
-        button.setMarginEnd(dp(4));
-        addView(primary, button);
+        addView(label, dp(STATUS_DP), LayoutParams.MATCH_PARENT);
+        addView(transport, dp(SLOT_DP), LayoutParams.MATCH_PARENT);
+        addView(recent, dp(SLOT_DP), LayoutParams.MATCH_PARENT);
+        LayoutParams main = new LayoutParams(dp(MAIN_DP), LayoutParams.MATCH_PARENT);
+        main.setMarginStart(dp(4));
+        main.setMarginEnd(dp(6));
+        addView(primary, main);
         applyTheme(theme);
+    }
+
+    /** Below 360 dp the scope needs some of the status's room. */
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        boolean narrow = MeasureSpec.getSize(widthSpec) < dp(NARROW_DP);
+        int width = dp(narrow ? NARROW_STATUS_DP : STATUS_DP);
+        if (label.getLayoutParams().width != width) {
+            label.getLayoutParams().width = width;
+            label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, narrow ? 10 : 12);
+        }
+        super.onMeasure(widthSpec, heightSpec);
     }
 
     void applyTheme(Theme t) {
         theme = t;
         setBackgroundColor(t.background);
         scope.setTheme(t);
-        left.setTint(t.stripText);
-        middle.setTint(t.stripText);
-        recent.setTint(t.stripSecondary);
-        primary.setTextColor(t.onAccent);
-        primary.setBackground(new android.graphics.drawable.InsetDrawable(
-                Ui.rounded(t.accent, 0, dp(18), 0), 0, dp(4), 0, dp(4)));
-        skip.setTextColor(t.accent);
-        stop.setTextColor(t.accent);
+        for (Strips.IconButton b : new Strips.IconButton[] {leave, transport, recent}) {
+            b.setTint(t.stripText);
+            b.setFill(t.chip);
+        }
+        int radius = dp(18);
+        fill = new ClipDrawable(Ui.rounded(t.accent, 0, radius, 0), Gravity.START, ClipDrawable.HORIZONTAL);
+        primary.setBackground(new InsetDrawable(
+                new LayerDrawable(new Drawable[] {Ui.rounded(t.chip, 0, radius, 0), fill}), 0, dp(6), 0, dp(6)));
         shown = "";
         if (view != null) render(view);
     }
@@ -111,56 +128,69 @@ final class DictationRow extends LinearLayout {
         shown = state;
         boolean recording = phase.equals("recording"), paused = phase.equals("paused");
         boolean failed = paused && (outcome != null || problem != null), cleaning = phase.equals("cleaning");
-        boolean ready = phase.equals("review");
+        boolean ready = phase.equals("review"), transcribing = phase.equals("transcribing");
         scope.stage(DotScope.stageOf(phase, failed, lastSecond >= 0));
-        scope.setVisibility(ready ? GONE : VISIBLE);
-        // Keep the waveform wide on failure. Tap the red dots for the full problem.
+        // Tap the red dots for the full problem.
         scope.setClickable(failed);
         scope.setFocusable(failed);
         scope.setImportantForAccessibility(failed ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
         scope.setAccessibilityLiveRegion(failed ? ACCESSIBILITY_LIVE_REGION_POLITE : ACCESSIBILITY_LIVE_REGION_NONE);
         scope.setContentDescription(failed ? (problem != null ? problem : "Dictation stopped.") + " Open dictation" : null);
-        middle.setTint(failed ? theme.scopeFail : theme.stripText);
         // The phase and its problem are announced, never the ticking time.
         label.setAccessibilityLiveRegion(recording || failed ? ACCESSIBILITY_LIVE_REGION_NONE : ACCESSIBILITY_LIVE_REGION_POLITE);
-        label.setVisibility(failed ? GONE : VISIBLE);
-        LayoutParams lb = (LayoutParams) label.getLayoutParams();
-        lb.width = ready ? 0 : LayoutParams.WRAP_CONTENT;
-        lb.weight = ready ? 1 : 0;
-        label.setLayoutParams(lb);
+        label.setVisibility(failed ? INVISIBLE : VISIBLE);
         label.setTextColor(recording ? theme.stripText : theme.stripSecondary);
         label.setClickable(!recording);
+        boolean blocked = review != null && !review.isNull("blocked");
         label.setText(switch (phase) {
             case "recording" -> progress();
             case "paused" -> "Paused";
-            case "cleaning" -> "Cleaning up…";
-            case "saving" -> "Saving…";
-            case "review" -> review != null && !review.isNull("blocked") ? "Dictation ready. Tap to review"
-                    : "Dictation ready";
-            default -> transcribing(percent);
+            case "cleaning" -> "Cleaning up";
+            case "saving" -> "Saving";
+            case "review" -> blocked ? "Ready\nTap to review" : "Ready";
+            default -> "Transcribing";
         });
-        label.setContentDescription(recording ? null : label.getText() + ". Open dictation");
-        skip.setVisibility(cleaning ? VISIBLE : GONE);
-        stop.setVisibility(phase.equals("transcribing") ? VISIBLE : GONE);
-        boolean capturing = recording || paused;
-        left.setVisibility(capturing || ready ? VISIBLE : GONE);
-        leftAction = ready ? "open" : "discard";
-        left.setIcon(ready ? "document" : "close");
-        left.setContentDescription(ready ? "Review transcript" : "Cancel and discard recording");
+        label.setContentDescription(recording ? null
+                : ready ? blocked ? "Dictation ready to review. Open dictation" : "Dictation ready. Open dictation"
+                : transcribing ? transcribing(percent) + " Open dictation" : label.getText() + ". Open dictation");
+
+        set(leave, ready ? "document" : "close", ready ? "Review transcript" : "Cancel and discard recording",
+                ready ? "open" : recording || paused ? "discard" : null);
         boolean again = "nothing_recorded".equals(outcome) || "no_speech".equals(outcome);
         boolean retry = "failed".equals(outcome) || "full".equals(outcome) || "no_speech".equals(outcome);
-        middle.setVisibility(recording || paused && !"full".equals(outcome) ? VISIBLE : GONE);
-        middleAction = recording ? "pause" : "resume";
-        middle.setIcon(recording ? "pause" : "mic");
-        middle.setContentDescription(recording ? "Pause recording" : again ? "Speak again" : "Resume recording");
-        boolean insertable = ready && review != null && review.isNull("blocked") && !review.optBoolean("inserting");
-        // An empty draft cannot be transcribed. Reserve its slot so the mic stays put.
-        primary.setVisibility("nothing_recorded".equals(outcome) ? INVISIBLE : capturing || ready ? VISIBLE : GONE);
-        primaryAction = recording ? "stop" : ready ? "insert" : "transcribe";
-        primary.setText(recording ? "Done" : ready ? "Insert" : retry ? "Retry" : "Finish");
+        // Stop shares its place with Pause and Resume, never with Cancel: a late tap must not discard anything.
+        if (transcribing) set(transport, "stop", "Stop transcription and keep the recording", "stop_transcription");
+        else if (recording) set(transport, "pause", "Pause recording", "pause");
+        else set(transport, "mic", again ? "Speak again" : "Resume recording",
+                    paused && !"full".equals(outcome) ? "resume" : null);
+        transport.setTint(failed ? theme.scopeFail : theme.stripText);
+
+        boolean working = transcribing || phase.equals("saving");
+        String main = working ? percent > 0 ? percent + "%" : "…" : recording ? "Done" : ready ? "Insert"
+                : cleaning ? "Skip" : retry ? "Retry" : "Finish";
+        primary.setText(main);
         primary.setContentDescription(recording ? "Done, stop and transcribe" : ready ? "Insert transcript"
+                : cleaning ? "Skip cleanup and use the original transcript"
                 : retry ? "Retry transcription" : "Finish and transcribe the recording");
-        Ui.enable(primary, !ready || insertable);
+        primary.setTag(working ? null : recording ? "stop" : ready ? "insert" : cleaning ? "skip_cleanup" : "transcribe");
+        // While it works, the button itself fills up. The status label says the same to a screen reader.
+        primary.setClickable(!working);
+        primary.setImportantForAccessibility(working ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_YES);
+        boolean solid = !working && !cleaning;
+        fill.setLevel(solid ? FULL : FULL / 100 * percent);
+        fill.setAlpha(solid ? 255 : 90);
+        primary.setTextColor(solid ? theme.onAccent : theme.stripText);
+        // An empty draft cannot be transcribed.
+        primary.setVisibility("nothing_recorded".equals(outcome) ? INVISIBLE : VISIBLE);
+        Ui.enable(primary, !ready || review != null && !blocked && !review.optBoolean("inserting"));
+    }
+
+    /** What a slot does now. Without an action it stays empty and keeps its room. */
+    private static void set(Strips.IconButton slot, String icon, String name, String action) {
+        slot.setTag(action);
+        slot.setVisibility(action == null ? INVISIBLE : VISIBLE);
+        slot.setIcon(icon);
+        slot.setContentDescription(name);
     }
 
     /** Elapsed seconds (-1: the microphone is not open yet) and loudness, while recording. */
@@ -193,12 +223,42 @@ final class DictationRow extends LinearLayout {
     private void run(String action) {
         boolean capturing = phase.equals("recording") || phase.equals("paused");
         switch (action) {
-            case "" -> {}
             case "stop" -> host.toolbar("voice-stop");
             case "open" -> host.toolbar("voice");
             // A queued Cancel never deletes processing work or a transcript.
             case "discard" -> { if (capturing) act(action); }
             default -> act(action);
+        }
+    }
+
+    /**
+     * A control that changes its meaning in place, such as Skip becoming Insert.
+     * A finger already down, or a click already on its way, does what the
+     * control meant when it was touched, or nothing. The action is the tag.
+     */
+    static final class Press {
+        private boolean touched;
+        private Object meant;
+
+        void down(Object action) {
+            touched = true;
+            meant = action;
+        }
+
+        /** Without a touch, as from a screen reader, the action is the current one. */
+        boolean click(Object action) {
+            boolean same = !touched || java.util.Objects.equals(meant, action);
+            touched = false;
+            return same && action != null;
+        }
+
+        static void bind(View control, java.util.function.Consumer<String> run) {
+            Press press = new Press();
+            control.setOnTouchListener((v, event) -> {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) press.down(v.getTag());
+                return false;
+            });
+            control.setOnClickListener(v -> { if (press.click(v.getTag())) run.accept((String) v.getTag()); });
         }
     }
 
