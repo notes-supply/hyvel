@@ -134,6 +134,14 @@ public class AppUpdateTest {
         assertThrows(IOException.class, () -> newer(feed, 111));
     }
 
+    @Test public void legacyOfferWithoutNotesStillHasItsPublicReleasePage() {
+        String saved = "hyvel-0.7.65-alpha-125.apk 15000000 sha256:" + "a".repeat(64);
+        AppUpdate offer = AppUpdate.restore(saved, 124);
+        assertEquals(saved, offer.saved());
+        assertEquals("https://github.com/notes-supply/hyvel/releases/tag/v0.7.65-alpha",
+                AppUpdate.releaseUrl(offer.version()));
+    }
+
     @Test public void cachedOfferKeepsTheExactAssetAndExpiresOnUpgrade() throws Exception {
         AppUpdate offer = newer(new JSONArray().put(release(112)), 111);
         assertEquals(offer, AppUpdate.restore(offer.saved(), 111));

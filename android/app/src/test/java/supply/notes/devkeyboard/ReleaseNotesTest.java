@@ -15,10 +15,14 @@ public class ReleaseNotesTest {
         assertEquals(List.of("H News", "P One.\n\n• Two\n• Three", "H More", "P Four"), blocks);
     }
 
+    @Test public void preferenceTextPreservesEmojiAndReplacesInvalidXml() {
+        assertEquals("Olá 👋�!�", ReleaseNotes.clean("Olá 👋\u0000!\ud800"));
+    }
+
     @Test public void onlyBoldAndCodeBecomeStyles() {
         String literal = "<img src='x'> [link](intent://x) ![image](https://x) https://x";
         var parts = new ArrayList<String>();
         ReleaseNotes.inline("**Tap** `**word**` " + literal, (text, style) -> parts.add(style + text));
-        assertEquals(List.of("PLAIN", "BOLDTap", "PLAIN ", "CODE**word**", "PLAIN " + literal), parts);
+        assertEquals(List.of("BOLDTap", "PLAIN ", "CODE**word**", "PLAIN " + literal), parts);
     }
 }

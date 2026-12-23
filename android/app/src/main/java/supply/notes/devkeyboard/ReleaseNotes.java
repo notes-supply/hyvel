@@ -9,6 +9,7 @@ import android.text.style.TypefaceSpan;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.Collection;
 import java.util.regex.Pattern;
 
 final class ReleaseNotes {
@@ -17,12 +18,14 @@ final class ReleaseNotes {
     private ReleaseNotes() {}
 
     // Share the preference budget across the page so one huge release cannot hide the rest.
-    static String history(java.util.Collection<String> releases) {
+    static String history(Collection<String> releases) {
         if (releases.isEmpty()) return "";
-        int limit = 32768 / releases.size() - 3;
+        int budget = 32 * 1024;
+        if (releases.stream().mapToInt(s -> s.length() + 2).sum() <= budget) return String.join("\n\n", releases);
+        int limit = budget / releases.size() - 3;
+        if (limit < 1) return "";
         StringBuilder out = new StringBuilder();
         for (String release : releases) {
-            if (limit < 1) break;
             if (out.length() > 0) out.append("\n\n");
             if (release.length() <= limit) out.append(release);
             else out.append(release, 0, Character.isHighSurrogate(release.charAt(limit - 1)) ? limit - 1 : limit).append('…');
@@ -38,14 +41,18 @@ final class ReleaseNotes {
             int close = body.indexOf("-->", open + 4);
             start = close < 0 ? body.length() : close + 3;
         }
-        String visible = text.append(body, start, body.length()).toString();
+        String visible = text.append(body, start, body.length()).toString().replace("\r\n", "\n").replace('\r', '\n');
         text.setLength(0);
         boolean install = false;
-        for (String line : visible.split("\\r\\n?|\\n")) {
-            if (line.startsWith("## ")) install = line.trim().equalsIgnoreCase("## Install");
-            if (!install) text.append(line).append('\n');
+        for (int i = 0; i < visible.length();) {
+            int end = visible.indexOf('\n', i);
+            if (end < 0) end = visible.length();
+            if (visible.startsWith("## ", i)) install = visible.substring(i + 3, end).trim().equalsIgnoreCase("Install");
+            if (!install) text.append(visible, i, end).append('\n');
+            i = end + 1;
         }
-        return text.toString().trim();
+        // SharedPreferences stores these strings in XML.
+        return text.toString().trim().replaceAll("[\\p{Cc}&&[^\n\t]]|\\p{Cs}|[\ufffe\uffff]", "�");
     }
 
     enum Style { PLAIN, BOLD, CODE }
@@ -55,12 +62,12 @@ final class ReleaseNotes {
         var match = INLINE.matcher(text);
         int pos = 0;
         while (match.find()) {
-            part.append(text.substring(pos, match.start()), Style.PLAIN);
+            if (pos < match.start()) part.append(text.substring(pos, match.start()), Style.PLAIN);
             if (match.group(2) != null) part.append(match.group(2), Style.CODE);
             else part.append(match.group(1), Style.BOLD);
             pos = match.end();
         }
-        part.append(text.substring(pos), Style.PLAIN);
+        if (pos < text.length()) part.append(text.substring(pos), Style.PLAIN);
     }
 
     interface Block { void add(boolean heading, String text); }
