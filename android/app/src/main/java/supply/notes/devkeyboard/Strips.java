@@ -19,7 +19,7 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Suggestions and tools share a row. Voice, privacy and logging stay outside the reveal. */
+/** The toolbar sits above suggestions or shares their row in compact mode. */
 final class Strips {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     private final Context ctx;
@@ -27,10 +27,12 @@ final class Strips {
     private final float density;
     private Theme theme;
 
-    final ToolPill pill;
+    private ToolPill pill;
+    final HorizontalScrollView toolbarRow;
     final FrameLayout suggestionRow;
+    private final LinearLayout tools, strip, content, slots;
     /** Autofill chips: the scrolling ones, and the pinned ones fixed at the row's end. */
-    private final LinearLayout tools, strip, slots, inlineViews, inlinePinned;
+    private final LinearLayout inlineViews, inlinePinned;
     private final HorizontalScrollView slotScroll, inlineScroll;
     private final IconButton mic, privateMark, datasetMark, expand;
     /** What was just copied; in a password field, the password manager. */
@@ -57,6 +59,8 @@ final class Strips {
         tools = new LinearLayout(ctx);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
+        toolbarRow = ToolPill.toolScroll(ctx);
+        toolbarRow.addView(tools, WRAP, MATCH);
         // Tap: the typing-log controls, or resume a held pause. Hold: pause
         // for 15 minutes (the core's dataset_hold; haptic from the long click).
         datasetMark = new IconButton(ctx, "record", null, v -> {
@@ -113,7 +117,7 @@ final class Strips {
         });
         strip = new LinearLayout(ctx);
         strip.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout content = new LinearLayout(ctx);
+        content = new LinearLayout(ctx);
         content.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams offerSize = new LinearLayout.LayoutParams(WRAP, dp(30));
         offerSize.setMargins(dp(4), 0, dp(4), 0);
@@ -126,8 +130,7 @@ final class Strips {
         content.addView(inlineScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
         content.addView(inlinePinned, WRAP, MATCH);
         content.addView(expand, dp(44), dp(44));
-        pill = new ToolPill(ctx, content, tools);
-        strip.addView(pill, new LinearLayout.LayoutParams(0, MATCH, 1));
+        strip.addView(content, new LinearLayout.LayoutParams(0, MATCH, 1));
         strip.addView(privateMark, dp(40), dp(44));
         strip.addView(datasetMark, dp(40), dp(44));
         strip.addView(mic, dp(48), dp(40));
@@ -166,12 +169,38 @@ final class Strips {
         }
     }
 
+    /** Move the two existing sets of controls only when the preference changes. */
+    void setCompactToolbar(boolean compact) {
+        if (compact == (pill != null)) return;
+        if (compact) {
+            toolbarRow.removeView(tools);
+            strip.removeView(content);
+            pill = new ToolPill(ctx, content, tools);
+            pill.theme(theme);
+        } else {
+            pill.release();
+            strip.removeView(pill);
+            pill = null;
+            toolbarRow.addView(tools, WRAP, MATCH);
+        }
+        View center = compact ? pill : content;
+        center.setVisibility(panelMode ? View.GONE : View.VISIBLE);
+        strip.addView(center, 0, new LinearLayout.LayoutParams(0, MATCH, 1));
+        updateSuggestionVisibility();
+    }
+
+    void closeTools(boolean animate) {
+        if (pill != null) pill.close(animate);
+    }
+
+    View languageAnchor() { return tools.findViewWithTag("language"); }
+
     /** A panel borrows the strip unless it has a notice, a draft or privacy controls. */
     void setPanelMode(boolean on) {
         if (panelMode == on) return;
         panelMode = on;
-        if (on) pill.close(false);
-        pill.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) closeTools(false);
+        (pill == null ? content : pill).setVisibility(on ? View.GONE : View.VISIBLE);
         ViewGroup.LayoutParams privateSize = privateMark.getLayoutParams();
         privateSize.width = dp(on ? 48 : 36);
         privateMark.setLayoutParams(privateSize);
@@ -182,16 +211,19 @@ final class Strips {
     void setVoiceMode(boolean on) {
         if (voiceMode == on) return;
         voiceMode = on;
-        if (on) pill.close(false);
+        if (on) closeTools(false);
         render();
         updateSuggestionVisibility();
     }
 
-    int reclaimedHeightDp() {
-        return suggestionRow.getVisibility() == View.GONE ? Theme.STRIP_DP : 0;
+    int reclaimedHeight() {
+        int rows = suggestionRow.getVisibility() == View.GONE ? 1 : 0;
+        if (pill == null && toolbarRow.getVisibility() == View.GONE) rows++;
+        return rows * dp(Theme.STRIP_DP);
     }
 
     private void updateSuggestionVisibility() {
+        toolbarRow.setVisibility(pill == null && !panelMode && !voiceMode ? View.VISIBLE : View.GONE);
         boolean relevant = !status.optString("voice", "idle").equals("idle")
                 || status.optBoolean("private") || notice.getVisibility() == View.VISIBLE;
         // A minimized draft keeps its voice controls above the keys.
@@ -203,7 +235,8 @@ final class Strips {
     void applyTheme(Theme t) {
         theme = t;
         slotState = toolbarState = controlState = null;
-        pill.theme(t);
+        if (pill != null) pill.theme(t);
+        toolbarRow.setBackgroundColor(t.background);
         suggestionRow.setBackgroundColor(t.background);
         notice.setBackgroundColor(t.background);
         notice.setTextColor(t.stripText);
@@ -264,7 +297,7 @@ final class Strips {
     /** Autofill chips: `scrolling` in the row, `pinned` fixed at its end (Android forbids scrolling them). */
     void setInlineViews(java.util.List<View> scrolling, java.util.List<View> pinned) {
         hasInline = !scrolling.isEmpty() || !pinned.isEmpty();
-        if (hasInline) pill.close(false);
+        if (hasInline) closeTools(false);
         place(inlineViews, scrolling);
         place(inlinePinned, pinned);
         inlineScroll.scrollTo(0, 0);
@@ -372,7 +405,7 @@ final class Strips {
     /** The candidates show unless a notice or the dictation row covers them. */
     private void syncStrip() {
         boolean covered = notice.getVisibility() == View.VISIBLE || dictationRow.getVisibility() == View.VISIBLE;
-        if (covered) pill.close(false);
+        if (covered) closeTools(false);
         strip.setVisibility(covered ? View.INVISIBLE : View.VISIBLE);
     }
 

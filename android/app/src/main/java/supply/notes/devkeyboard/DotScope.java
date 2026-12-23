@@ -60,11 +60,11 @@ final class DotScope {
     private final float[] laneC = new float[4], laneS = new float[4];
     private final int[] cursor = new int[LEVELS];
 
-    /** The stage for the core's draft `phase` and paused `outcome` (null: a plain pause). */
-    static int stageOf(String phase, String outcome, boolean micOpen) {
+    /** A capture error can carry a problem without a transcription outcome. */
+    static int stageOf(String phase, boolean hasProblem, boolean micOpen) {
         return switch (phase) {
             case "recording" -> micOpen ? RECORDING : STARTING;
-            case "paused" -> outcome == null ? IDLE : FAILED;
+            case "paused" -> hasProblem ? FAILED : IDLE;
             case "transcribing", "saving", "cleaning" -> PROCESSING;
             default -> IDLE;
         };

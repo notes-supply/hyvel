@@ -592,7 +592,7 @@ final class DictationPanel extends FrameLayout {
                 lastSecond = Long.MIN_VALUE;
                 readySeconds = 0;
             }
-            scope.stage(DotScope.stageOf(next, outcome, lastSecond >= 0));
+            scope.stage(DotScope.stageOf(next, outcome != null || problem != null, lastSecond >= 0));
             elapsed.setVisibility(recording ? VISIBLE : GONE);
             if (!recording) elapsed.setText("");
             cancel.setVisibility(recording || paused ? VISIBLE : INVISIBLE);
@@ -643,7 +643,7 @@ final class DictationPanel extends FrameLayout {
                 title.setText(seconds >= 0 ? "Listening" : "Starting microphone…");
                 elapsed.setText(seconds < 0 ? "" : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60));
                 lastSecond = seconds;
-                scope.stage(DotScope.stageOf(phase, null, seconds >= 0));
+                scope.stage(DotScope.stageOf(phase, false, seconds >= 0));
             }
             if (seconds >= 0) scope.loudness(db);
         }

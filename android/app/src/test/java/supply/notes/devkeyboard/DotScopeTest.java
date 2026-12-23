@@ -70,10 +70,14 @@ public class DotScopeTest {
             frames++;
         }
         assertFalse("a pause settles and asks for no more frames (" + frames + ")", s.animating());
-        s.advance(FRAME, DotScope.FAILED, -120, false);
+        int error = DotScope.stageOf("paused", true, false);
+        s.advance(FRAME, error, -120, false);
         assertTrue("a failure turns coral", s.animating());
-        for (int i = 0; i < 240; i++) s.advance(FRAME, DotScope.FAILED, -120, false);
+        for (int i = 0; i < 240; i++) s.advance(FRAME, error, -120, false);
         assertEquals(1, s.fail(), .01);
+        int pause = DotScope.stageOf("paused", false, false);
+        for (int i = 0; i < 240; i++) s.advance(FRAME, pause, -120, false);
+        assertEquals("a normal pause clears the error colour", 0, s.fail(), .01);
     }
 
     /**

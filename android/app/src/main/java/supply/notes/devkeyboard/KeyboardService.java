@@ -62,6 +62,7 @@ public final class KeyboardService extends InputMethodService
     private final ExecutorService swipeWorker = Executors.newSingleThreadExecutor(r -> new Thread(r, "hyvel-swipe"));
     private final AtomicLong latestSwipe = new AtomicLong();
     private boolean swipeTyping = true;
+    private boolean compactToolbar;
     private final AtomicLong latestSuggest = new AtomicLong();
     /** Dictation's host side: microphone, requests, the saved draft. */
     private Dictation dictation;
@@ -222,11 +223,13 @@ public final class KeyboardService extends InputMethodService
         hiddenKeyboardDirty = false;
         theme = Theme.of(this, themePref, themeCustom);
         strips = new Strips(this, this, theme);
+        strips.setCompactToolbar(compactToolbar);
         keyboard = new KeyboardView(this, this, theme);
         keyboard.setDrawPopupSelf(false);
         InputRoot root = new InputRoot(keyboard);
         panels = new Panels(this, this, theme, keyboard);
         int match = ViewGroup.LayoutParams.MATCH_PARENT, wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
+        root.addView(strips.toolbarRow, match, dp(Theme.STRIP_DP));
         root.addView(strips.suggestionRow, match, dp(Theme.STRIP_DP));
         root.addView(keyboard, match, wrap);
         root.addView(panels.panelArea, match, wrap);
@@ -431,6 +434,16 @@ public final class KeyboardService extends InputMethodService
         try {
             JSONObject s = new JSONObject(json);
             swipeTyping = s.optBoolean("swipe", true);
+            boolean compact = s.optBoolean("compact_toolbar");
+            if (compactToolbar != compact) {
+                compactToolbar = compact;
+                if (strips != null) {
+                    dismissActionMenu();
+                    strips.setCompactToolbar(compact);
+                    keyboard.overlayChanged();
+                    keyboard.requestApplyInsets();
+                }
+            }
             dictionary.configure(s.optBoolean("android_dictionary", true),
                     s.optBoolean("learn_words") && s.optBoolean("share_dictionary"));
             JSONObject voice = s.optJSONObject("voice");
@@ -1026,7 +1039,7 @@ public final class KeyboardService extends InputMethodService
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (strips != null) strips.pill.close(true);
+        if (strips != null) strips.closeTools(true);
         if (panelOpen()) {
             boolean back = keyCode == KeyEvent.KEYCODE_BACK;
             if (back && !panels.back()) toolbar("close-panel");
@@ -1043,9 +1056,9 @@ public final class KeyboardService extends InputMethodService
         return emojiKeys.remove(keyCode) || super.onKeyUp(keyCode, event);
     }
 
-    @Override public void onKeyInput() { strips.pill.close(true); }
+    @Override public void onKeyInput() { strips.closeTools(true); }
 
-    @Override public int overlayAbove() { return dp(Theme.STRIP_DP); }
+    @Override public int overlayAbove() { return dp(Theme.STRIP_DP) * (compactToolbar ? 1 : 2); }
 
     public void toolbar(String action) {
         dismissActionMenu();
@@ -1073,7 +1086,7 @@ public final class KeyboardService extends InputMethodService
         if (store.version() != configVersion) reloadConfig();
         session("cancel_all");
         // A settings change can rebuild the toolbar, including the pressed button.
-        View anchor = strips.pill.findViewWithTag("language");
+        View anchor = strips.languageAnchor();
         if (anchor == null || !anchor.isAttachedToWindow()) return true;
         final long owner = handle, field = fieldGeneration, request = actionMenuGeneration, version = configVersion;
         String selected = lastStatus.optString("language");
@@ -1174,8 +1187,9 @@ public final class KeyboardService extends InputMethodService
         syncPanelBack(false);
         fieldGeneration++;
         if (strips != null) {
+            strips.toolbarRow.cancelPendingInputEvents();
             strips.suggestionRow.cancelPendingInputEvents();
-            strips.pill.close(false);
+            strips.closeTools(false);
         }
         dismissActionMenu();
         clearInline();
@@ -1305,7 +1319,7 @@ public final class KeyboardService extends InputMethodService
             keys.setHeightLimit(KeyboardView.keyHeightLimit(Math.max(1, available), dp(48)));
             if (keys == keyboard && keys.getVisibility() == GONE) {
                 int width = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
-                int height = keys.panelKeyHeight(width) + dp(strips.reclaimedHeightDp());
+                int height = keys.panelKeyHeight(width) + strips.reclaimedHeight();
                 panels.size(height, keys.presentation(), dp(SPLIT_GAP_DP));
             }
             super.onMeasure(widthSpec, heightSpec);

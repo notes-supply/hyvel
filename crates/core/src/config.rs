@@ -99,6 +99,9 @@ pub struct Config {
     pub delete_rate: u32,
     /// Digits above the letters.
     pub number_row: bool,
+    /// Reveal tools over the suggestions instead of keeping a separate row.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub compact_toolbar: bool,
     /// What to use when the keyboard has room for two thumb halves.
     pub wide_layout: WideLayout,
     pub keyboard_height: usize,
@@ -183,6 +186,7 @@ impl Default for Config {
             hold_ms: 300,
             delete_rate: 20,
             number_row: true,
+            compact_toolbar: false,
             wide_layout: WideLayout::Split,
             keyboard_height: 100,
             keyboard_size: None,
@@ -597,6 +601,9 @@ mod tests {
     fn settings_round_trip_and_ignore_what_they_do_not_know() {
         let c = Config::default_config();
         assert_eq!(Config::parse(&c.to_json()).unwrap(), c);
+        assert!(!c.compact_toolbar);
+        let compact = Config::parse(r#"{"compact_toolbar":true}"#).unwrap();
+        assert!(Config::parse(&compact.to_json()).unwrap().compact_toolbar);
         assert_eq!(c.writing_style, WritingStyle::Standard);
         for style in [WritingStyle::Casual, WritingStyle::Sentences] {
             let changed = Config {
@@ -610,6 +617,7 @@ mod tests {
         )
         .unwrap();
         assert!(!c.swipe);
+        assert!(!c.compact_toolbar);
         assert_eq!((c.theme.as_str(), c.keyboard_height), ("auto", 125));
         assert_eq!((c.hold_ms, c.delete_rate), (100, 30));
         let c = Config::parse(

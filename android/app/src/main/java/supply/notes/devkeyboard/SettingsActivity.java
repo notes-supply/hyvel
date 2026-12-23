@@ -252,7 +252,8 @@ public final class SettingsActivity extends Activity {
         String err = settings.set(key, value);
         if (err != null) status("Not saved: " + err);
         else if (key.equals("android_dictionary") || key.equals("share_dictionary")
-                || key.equals("learn_words") || key.equals("pack_order") || key.equals("gif_search"))
+                || key.equals("learn_words") || key.equals("pack_order") || key.equals("gif_search")
+                || key.equals("compact_toolbar"))
             KeyboardService.reloadSettings();
         if (rebuild || err != null) rebuild();
         if (err == null && (page == Page.FEEL || page == Page.KEYS || page == Page.LAYOUT)) {
@@ -384,7 +385,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout c = card(menu);
         link(c, Page.TYPING, "globe", languageSummary());
         link(c, Page.PACKS, "book", "Texting (omw, tbh), AI and code");
-        link(c, Page.LAYOUT, "grid", "Size, split and theme");
+        link(c, Page.LAYOUT, "grid", "Size, split, toolbar and theme");
         link(c, Page.FEEL, "clock", "Sound, vibration and backspace");
         link(c, Page.GIFS, "gif", settings.bool("gif_search") ? "On" : "Off");
         link(c, Page.VOICE, "mic", settings.bool("voice.enabled")
@@ -978,6 +979,8 @@ public final class SettingsActivity extends Activity {
                 v -> set("keyboard_height", v, false), () -> set("keyboard_height", 100, true),
                 this::previewHeight);
         toggle(c, "number_row", "Number row", "Digits above the letters");
+        toggle(c, "compact_toolbar", "Compact toolbar",
+                "Save a row. Tap the arrow for tools like Undo and Redo. Type to bring suggestions back.");
         Ui.switchRow(this, theme, c, "Split on wide screens",
                 "Keep keys near your thumbs when unfolded. The cover screen stays full width.",
                 settings.get("wide_layout").equals("split"), on -> set("wide_layout", on ? "split" : "full", false));

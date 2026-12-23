@@ -1,5 +1,4 @@
-//! The toolbar: tools shown in place of the suggestions, each an action
-//! with a semantic icon token drawn by the host's icon catalog.
+//! Each toolbar action has a semantic icon token drawn by the host's icon catalog.
 
 use serde::{Serialize, Serializer};
 
