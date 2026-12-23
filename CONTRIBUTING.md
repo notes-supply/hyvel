@@ -37,8 +37,9 @@ third-party sources and terms in [the notices generator](tools/licenses/gen.py).
 ## Public prerelease
 
 Commit `releases/<versionName>.md` with each version bump. Use `##` headings,
-paragraphs, `-` bullets, `**bold**` and `code` spans. Omit installation steps
-and the signature. The build bundles these notes in the APK.
+paragraphs, `-` bullets, `**bold**` and `code` spans. The build bundles these
+notes in the APK. An `## Install` section shows only on GitHub. Leave out the
+signature.
 
 Tag the successful main push commit. Set `RELEASE_REPOSITORY=notes-supply/hyvel`,
 `RELEASE_CI_RUN` and `RELEASE_TAG` in the environment. Run

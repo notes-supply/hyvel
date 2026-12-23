@@ -64,8 +64,8 @@ public class AppUpdateTest {
                 .put(release(116).put("draft", true)).put(newest).put(release(112))
                 .put(release(114).put("body", "Second"));
         var result = AppUpdate.newer(feed, 112, key.getPublic());
-        assertEquals("## Hyvel 0.7.54-alpha\n\nRelease notes.\n\n## Hyvel 0.7.54-alpha\n\nSecond"
-                + "\n\n## Hyvel 0.7.54-alpha\n\nFirst", result.notes());
+        assertEquals("# Hyvel 0.7.54-alpha\n\nRelease notes.\n\n# Hyvel 0.7.54-alpha\n\nSecond"
+                + "\n\n# Hyvel 0.7.54-alpha\n\nFirst", result.notes());
         newest.put("body", "x".repeat(1_000_000) + body);
         var large = AppUpdate.newer(feed, 112, key.getPublic());
         assertTrue(large.notes().length() <= 32768);

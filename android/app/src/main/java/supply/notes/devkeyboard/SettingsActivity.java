@@ -1430,7 +1430,7 @@ public final class SettingsActivity extends Activity {
         String text = updates.notes;
         if (page == Page.INSTALLED) {
             try (var in = getAssets().open("release.md")) {
-                text = "## Hyvel " + version + "\n\n" + ReleaseNotes.clean(new String(AppData.readAll(in), StandardCharsets.UTF_8));
+                text = "# Hyvel " + version + "\n\n" + ReleaseNotes.clean(new String(AppData.readAll(in), StandardCharsets.UTF_8));
             } catch (IOException e) {
                 text = "Couldn’t read the installed release notes.";
             }

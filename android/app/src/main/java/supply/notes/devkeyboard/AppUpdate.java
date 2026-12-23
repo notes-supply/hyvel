@@ -120,7 +120,7 @@ record AppUpdate(String version, long code, long size, String digest) {
             }
             if (publicCode > installed) {
                 String text = ReleaseNotes.clean(description);
-                if (!text.isEmpty()) history.put(publicCode, "## Hyvel " + tag.substring(1) + "\n\n" + text);
+                if (!text.isEmpty()) history.put(publicCode, "# Hyvel " + tag.substring(1) + "\n\n" + text);
             }
         }
         if (best == null || incomplete) throw new IOException("No complete public APK");

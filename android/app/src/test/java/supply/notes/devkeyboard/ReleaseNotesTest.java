@@ -11,8 +11,8 @@ public class ReleaseNotesTest {
         String text = ReleaseNotes.clean("<!-- hidden\nheader -->## News\r\n\r\nOne<!-- signed -->.\r\n\r\n"
                 + "- Two\n- Three\n## Install\nDownload\n### Step\nTap\n## More\nFour<!-- unfinished");
         var blocks = new ArrayList<String>();
-        ReleaseNotes.blocks(text, (heading, part) -> blocks.add((heading ? "H " : "P ") + part));
-        assertEquals(List.of("H News", "P One.\n\n• Two\n• Three", "H More", "P Four"), blocks);
+        ReleaseNotes.blocks("# Hyvel 1.0\n\n" + text, (level, part) -> blocks.add(level + " " + part));
+        assertEquals(List.of("1 Hyvel 1.0", "2 News", "0 One.\n\n• Two\n• Three", "2 More", "0 Four"), blocks);
     }
 
     @Test public void preferenceTextPreservesEmojiAndReplacesInvalidXml() {

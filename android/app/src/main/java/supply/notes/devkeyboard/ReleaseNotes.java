@@ -70,30 +70,33 @@ final class ReleaseNotes {
         if (pos < text.length()) part.append(text.substring(pos), Style.PLAIN);
     }
 
-    interface Block { void add(boolean heading, String text); }
+    /** Level 1 names a version, 2 a section in its notes, 0 is text. */
+    interface Block { void add(int level, String text); }
 
     static void blocks(String notes, Block block) {
         StringBuilder body = new StringBuilder();
         int headings = 0;
         for (String line : notes.split("\n")) {
-            if (line.startsWith("## ") && headings++ < 100) {
-                if (body.length() > 0) block.add(false, body.toString().trim());
+            int level = line.startsWith("# ") ? 1 : line.startsWith("## ") ? 2 : 0;
+            if (level > 0 && headings++ < 100) {
+                if (body.length() > 0) block.add(0, body.toString().trim());
                 body.setLength(0);
-                block.add(true, line.substring(3));
+                block.add(level, line.substring(level + 1));
             } else {
                 if (body.length() > 0) body.append('\n');
                 body.append(line.startsWith("- ") ? "• " + line.substring(2) : line);
             }
         }
-        if (body.length() > 0) block.add(false, body.toString().trim());
+        if (body.length() > 0) block.add(0, body.toString().trim());
     }
 
     static void show(Context c, Theme t, LinearLayout card, String notes) {
         // Only native text styles. Even links and HTML in the unsigned body are literal text.
         LinearLayout box = Ui.group(c, 0, 12);
         card.addView(box);
-        blocks(notes, (heading, text) -> {
-            TextView view = heading ? Ui.heading(c, t, "") : Ui.body(c, t, "");
+        blocks(notes, (level, text) -> {
+            TextView view = level > 0 ? Ui.heading(c, t, "") : Ui.body(c, t, "");
+            if (level == 2) view.setTextSize(16);
             SpannableStringBuilder styled = new SpannableStringBuilder();
             inline(text, (part, style) -> {
                 if (style == Style.PLAIN) styled.append(part);
