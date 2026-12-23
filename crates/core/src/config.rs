@@ -73,8 +73,9 @@ pub struct Config {
     pub learn_words: bool,
     pub android_dictionary: bool,
     pub share_dictionary: bool,
-    /// Recent copies (an hour, in memory) and pinned ones; off deletes both.
+    /// Switching off deletes recents and pins.
     pub clipboard_history: bool,
+    pub clipboard: ClipboardPolicy,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub gif_search: bool,
     /// Vibration strength in percent; 0 is off.
@@ -114,6 +115,29 @@ pub struct Config {
     #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
     pub theme_custom: serde_json::Map<String, serde_json::Value>,
     pub voice: Voice,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipboardPolicy {
+    pub retention: Retention,
+    pub clear_on_lock: bool,
+    pub lock_screen: bool,
+    pub passwords: bool,
+    pub private: bool,
+    pub sensitive: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Retention {
+    TenMinutes,
+    Day,
+    Week,
+    Forever,
+    #[default]
+    #[serde(other)]
+    Hour,
 }
 
 /// Older settings always wrote `unfolded_split`, even when left at its
@@ -173,6 +197,7 @@ impl Default for Config {
             android_dictionary: true,
             share_dictionary: false,
             clipboard_history: false,
+            clipboard: ClipboardPolicy::default(),
             gif_search: false,
             haptics: DEFAULT_HAPTICS,
             vibration_style: Vibration::Hyvel,
@@ -428,6 +453,9 @@ impl Config {
     }
 
     fn sanitize(&mut self) {
+        if !self.clipboard_history {
+            self.clipboard = ClipboardPolicy::default();
+        }
         self.share_dictionary &= self.android_dictionary && self.learn_words;
         let keep = |v: &mut String, options: &[&str], default: &str| {
             if !options.contains(&v.as_str()) {
