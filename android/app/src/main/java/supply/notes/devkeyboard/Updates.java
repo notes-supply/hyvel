@@ -31,6 +31,7 @@ final class Updates {
     final String version;
     final long installed;
     AppUpdate offer;
+    String notes = "";
     long checked;
     Step step;
     int percent;
@@ -50,7 +51,10 @@ final class Updates {
         } catch (PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
         prefs = preferences(app);
         offer = AppUpdate.restore(prefs.getString("offer", ""), installed);
-        if (prefs.getLong("installed", -1) == installed) checked = prefs.getLong("checked", 0);
+        if (prefs.getLong("installed", -1) == installed) {
+            checked = prefs.getLong("checked", 0);
+            if (offer != null) notes = prefs.getString("notes", "");
+        }
         retireFiles(offer);
         if (offer == null) UpdateJob.dismiss(app);
     }
@@ -100,9 +104,9 @@ final class Updates {
         AppUpdate.Call request = begin(Step.CHECK, jobDone);
         if (request == null) return false;
         io.execute(() -> {
-            AppUpdate found;
+            AppUpdate.Check result;
             try {
-                found = request.releases(app, network, installed);
+                result = request.releases(app, network, installed);
             } catch (Exception e) {
                 String message = e instanceof SecurityException
                         ? "Couldn’t verify this release with your installed app’s signing key."
@@ -112,6 +116,8 @@ final class Updates {
             }
             main.execute(() -> {
                 if (request != active) return;
+                AppUpdate found = result.offer();
+                notes = result.notes();
                 checked = System.currentTimeMillis();
                 if (!java.util.Objects.equals(offer, found)) {
                     UpdateJob.dismiss(app);
@@ -119,7 +125,7 @@ final class Updates {
                 }
                 offer = found;
                 prefs.edit().putLong("checked", checked).putLong("installed", installed)
-                        .putString("offer", found == null ? "" : found.saved()).apply();
+                        .putString("offer", found == null ? "" : found.saved()).putString("notes", notes).apply();
                 finish(request, null, null);
                 // Open About screens have already acknowledged the result in changed().
                 if (jobDone != null && found != null && unseen() && UpdateJob.notify(app, found)) {

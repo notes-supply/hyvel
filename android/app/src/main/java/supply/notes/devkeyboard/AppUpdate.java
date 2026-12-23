@@ -28,6 +28,7 @@ import java.security.MessageDigest;
 import java.security.PublicKey;
 import java.security.cert.CertificateFactory;
 import java.util.Base64;
+import java.util.TreeMap;
 import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
 
@@ -40,7 +41,7 @@ record AppUpdate(String version, long code, long size, String digest) {
     String cacheName() {
         return EngineData.hex(EngineData.sha256().digest(saved().getBytes(StandardCharsets.UTF_8))) + ".apk";
     }
-    String notes() { return REPO + "tag/v" + version; }
+    static String releaseUrl(String version) { return REPO + "tag/v" + version; }
     String url() { return REPO + "download/v" + version + "/" + name(); }
     String saved() { return name() + " " + size + " " + digest; }
 
@@ -86,7 +87,10 @@ record AppUpdate(String version, long code, long size, String digest) {
         } catch (GeneralSecurityException | PackageManager.NameNotFoundException e) { throw new SecurityException(e); }
     }
 
-    static AppUpdate newer(JSONArray releases, long installed, PublicKey key) throws JSONException, IOException {
+    record Check(AppUpdate offer, String notes) {}
+
+    static Check newer(JSONArray releases, long installed, PublicKey key) throws JSONException, IOException {
+        var history = new TreeMap<Long, String>();
         String body = "";
         AppUpdate best = null;
         boolean incomplete = false;
@@ -95,26 +99,34 @@ record AppUpdate(String version, long code, long size, String digest) {
             if (release.getBoolean("draft")) continue;
             String tag = release.getString("tag_name");
             JSONArray assets = release.getJSONArray("assets");
+            String description = release.optString("body", "");
+            long publicCode = installed;
             for (int j = 0; j < assets.length(); j++) {
                 JSONObject asset = assets.getJSONObject(j);
                 var match = APK.matcher(asset.getString("name"));
                 if (!match.matches()) continue;
                 long code = Long.parseLong(match.group(2));
-                if (best != null && code < best.code) continue;
                 AppUpdate next = new AppUpdate(match.group(1), code, asset.optLong("size"), asset.optString("digest"));
+                boolean complete = next.valid() && tag.equals("v" + next.version)
+                        && next.url().equals(asset.optString("browser_download_url"))
+                        && "uploaded".equals(asset.optString("state"));
+                if (complete) publicCode = Math.max(publicCode, code);
+                if (best != null && code < best.code) continue;
                 if (best == null || code > best.code) incomplete = false;
                 else if (!best.equals(next)) incomplete = true;
                 best = next;
-                body = release.optString("body", "");
-                if (!next.valid() || !tag.equals("v" + next.version)
-                        || !next.url().equals(asset.optString("browser_download_url"))
-                        || !"uploaded".equals(asset.optString("state"))) incomplete = true;
+                body = description;
+                if (!complete) incomplete = true;
+            }
+            if (publicCode > installed) {
+                String text = ReleaseNotes.clean(description);
+                if (!text.isEmpty()) history.put(publicCode, "## Hyvel " + tag.substring(1) + "\n\n" + text);
             }
         }
         if (best == null || incomplete) throw new IOException("No complete public APK");
-        if (best.code <= installed) return null;
+        if (best.code <= installed) return new Check(null, "");
         best.authenticate(body, key);
-        return best;
+        return new Check(best, ReleaseNotes.history(history.descendingMap().values()));
     }
 
     /** One request, including GitHub's single redirect to its asset storage. */
@@ -154,7 +166,7 @@ record AppUpdate(String version, long code, long size, String digest) {
             return c;
         }
 
-        AppUpdate releases(Context app, Network network, long installed) throws IOException, JSONException {
+        Check releases(Context app, Network network, long installed) throws IOException, JSONException {
             try {
                 var c = open(network, new URL(FEED));
                 if (c.getResponseCode() != 200) throw new IOException();

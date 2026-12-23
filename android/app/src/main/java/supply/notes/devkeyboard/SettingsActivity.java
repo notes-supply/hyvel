@@ -53,7 +53,8 @@ public final class SettingsActivity extends Activity {
 
     private enum Page {
         HOME("Hyvel"), TYPING("Typing"), LANGUAGES("Languages"), PACKS("Vocabulary packs"), LAYOUT("Layout"), FEEL("Key feel"), VOICE("Dictation"),
-        GIFS("GIF search"), CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"), THEME("Theme"), EDIT("Customize theme"), KEYS("Symbol shortcuts");
+        GIFS("GIF search"), CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"),
+        INSTALLED("Release notes"), UPDATE("Release notes"), THEME("Theme"), EDIT("Customize theme"), KEYS("Symbol shortcuts");
         final String title;
         Page(String title) { this.title = title; }
     }
@@ -155,6 +156,7 @@ public final class SettingsActivity extends Activity {
         return switch (page) {
             case HOME -> null;
             case EDIT -> Page.THEME;
+            case INSTALLED, UPDATE -> Page.ABOUT;
             case LANGUAGES -> Page.TYPING;
             case PACKS -> packsFromHome ? (wide ? null : Page.HOME) : Page.TYPING;
             case KEYS, THEME -> Page.LAYOUT;
@@ -328,6 +330,7 @@ public final class SettingsActivity extends Activity {
             }
             case CLIPS -> clipboard(c);
             case ABOUT -> about(c);
+            case INSTALLED, UPDATE -> notes(c);
             case THEME -> themes(c);
             case EDIT -> editor(c);
         }
@@ -1410,6 +1413,32 @@ public final class SettingsActivity extends Activity {
         }));
         box.addView(r, Ui.margins(this, 0, 8, 0, 0));
         c.addView(box);
+    }
+
+    void releaseNotes(boolean installed) {
+        show(installed ? Page.INSTALLED : Page.UPDATE, 0);
+    }
+
+    private void notes(LinearLayout card) {
+        String version = updates.version;
+        String text = updates.notes;
+        if (page == Page.INSTALLED) {
+            try (var in = getAssets().open("release.md")) {
+                text = "## Hyvel " + version + "\n\n" + ReleaseNotes.clean(new String(AppData.readAll(in), StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                text = "Couldn’t read the installed release notes.";
+            }
+        } else if (updates.offer != null) version = updates.offer.version();
+        else {
+            show(Page.ABOUT, 0);
+            return;
+        }
+        ReleaseNotes.show(this, theme, card, text);
+        String url = AppUpdate.releaseUrl(version);
+        card.addView(Ui.navRow(this, theme, "globe", "Open release on GitHub", version, null, v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))); }
+            catch (android.content.ActivityNotFoundException | SecurityException e) { status("No browser available"); }
+        }));
     }
 
     private void about(LinearLayout c) {
