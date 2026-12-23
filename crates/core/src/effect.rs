@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 41;
+pub const PROTOCOL_VERSION: u32 = 42;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -28,6 +28,8 @@ pub struct ClipItem {
     /// Absent for pins and transcripts from a previous session.
     pub age_ms: Option<u64>,
     pub dictation: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sensitive: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<&'static str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -40,7 +42,8 @@ pub struct ClipboardView {
     pub recent: Vec<ClipItem>,
     pub pinned: Vec<ClipItem>,
     pub history: bool,
-    /// Why a clip cannot be typed now: field (none open) | password.
+    pub retention: crate::config::Retention,
+    /// field (none open) | password | private | locked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked: Option<&'static str>,
 }
@@ -277,10 +280,18 @@ pub enum Effect {
     /// own (others get `Context` paste): Termux's paste shortcut, or the
     /// clip as text.
     Paste,
-    /// Keep the pinned clips (a JSON array of their texts, newest pin
+    /// Keep the pinned clips (a JSON array of pins, newest pin
     /// first; `[]`: delete them) where no backup or export reaches.
     SaveClips {
         pinned: String,
+    },
+    /// Next expiration and, only when storage changes, the sealed list's
+    /// new contents. "[]" deletes the file without needing its key.
+    RecentClips {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        recent: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        expire_ms: Option<u64>,
     },
     CopyTranscript {
         ticket: u64,
@@ -388,7 +399,7 @@ impl Effect {
         cfg.gif_search = true;
         let mut s = crate::session::Session::new(cfg);
         crate::tests::open(&mut s, crate::tests::TEXT, "");
-        s.clipboard_saved(r#"["https://x.com/demo/status/42"]"#);
+        s.clipboard_saved(r#"["https://x.com/demo/status/42"]"#, "[]", false);
         s.clipboard_changed("https://example.org/?utm_source=test", false, false, 0);
         s.dataset_configure(Some("synthetic".into()));
         let status = s
@@ -486,6 +497,10 @@ impl Effect {
             Effect::Paste,
             Effect::SaveClips {
                 pinned: r#"["pinned clip"]"#.into(),
+            },
+            Effect::RecentClips {
+                recent: Some("[]".into()),
+                expire_ms: Some(60_000),
             },
             Effect::CopyTranscript {
                 ticket: 3,

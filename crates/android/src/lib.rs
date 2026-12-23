@@ -405,7 +405,13 @@ enum Command {
         hold: bool,
         time: u64,
     },
-    /// `own`: one of Hyvel's own copies. Text is empty unless both are false.
+    ClipboardState {
+        time: u64,
+        wall: u64,
+        boot: i32,
+        locked: bool,
+    },
+    /// Content is empty if the description did not pass clipboard_readable.
     ClipboardChanged {
         text: String,
         sensitive: bool,
@@ -436,9 +442,10 @@ enum Command {
     ClipboardClear {
         time: u64,
     },
-    /// The pinned clips saved by `save_clips`, as the keyboard starts.
     ClipboardSaved {
-        saved: String,
+        pinned: String,
+        recent: String,
+        secure_start: bool,
     },
     /// A dictation job's result. `outcome`: text | failed (`text` says why) |
     /// empty (no audio) | full (at the length limit) | limit (stopped there)
@@ -628,7 +635,17 @@ impl Command {
             ClipboardEdit { id, action, time } => s.clipboard_edit(id, &action, time),
             ClipboardRefresh { time } => vec![s.clipboard_view(time)],
             ClipboardClear { time } => s.clipboard_clear(time),
-            ClipboardSaved { saved } => s.clipboard_saved(&saved),
+            ClipboardState {
+                time,
+                wall,
+                boot,
+                locked,
+            } => s.clipboard_state(time, wall, boot, locked),
+            ClipboardSaved {
+                pinned,
+                recent,
+                secure_start,
+            } => s.clipboard_saved(&pinned, &recent, secure_start),
             VoiceResult {
                 time,
                 ticket,
@@ -809,6 +826,20 @@ fn word_action(s: &mut Session, index: usize, strip: u64, word: &str, action: &s
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Query {
+    FilterClipboard {
+        settings: String,
+        pinned: String,
+        recent: String,
+        time: u64,
+        wall: u64,
+        boot: i32,
+    },
+    ClipboardReadable {
+        handle: jlong,
+        sensitive: bool,
+        own: bool,
+        share: bool,
+    },
     CleanLink {
         text: String,
         shared: bool,
@@ -955,6 +986,27 @@ impl Query {
         use Query::*;
         let parsed = |settings: &str| Config::parse(settings);
         let value = match self {
+            FilterClipboard {
+                settings,
+                pinned,
+                recent,
+                time,
+                wall,
+                boot,
+            } => {
+                let mut s = Session::new(parsed(&settings).unwrap_or_default());
+                s.clipboard_state(time, wall, boot, false);
+                let (pinned, recent) = s.filter_clipboard(&pinned, &recent);
+                json!({"pinned": pinned, "recent": recent})
+            }
+            ClipboardReadable {
+                handle,
+                sensitive,
+                own,
+                share,
+            } => json!({
+                "read": SESSIONS.get(handle).is_some_and(|h| h.lock().clipboard_readable(sensitive, own, share))
+            }),
             CleanLink {
                 text,
                 shared,

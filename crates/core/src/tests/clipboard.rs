@@ -3,6 +3,7 @@
 use super::TEXT;
 use super::typing_features::{H, commit, edits};
 use crate::action::ContextAction;
+use crate::config::{ClipboardPolicy, Config, Retention};
 use crate::effect::{ClipboardView, Copied, Effect};
 use crate::session::ClipPaste::{Original, SavedLink, Shortcut};
 use crate::session::{ClipPaste, EditorKind, EditorProfile};
@@ -159,7 +160,7 @@ fn pins_outlive_clear_expiry_and_a_restart() {
     // The host keeps what `save_clips` said and gives it back on start;
     // unpinned, a clip is recent for an hour.
     let mut restarted = history();
-    restarted.s.clipboard_saved(pins);
+    restarted.s.clipboard_saved(pins, "[]", false);
     let pin = &panel(&mut restarted).pinned[0];
     assert_eq!(pin.link, Some("sharing.sh"));
     let id = pin.id;
@@ -173,16 +174,20 @@ fn pins_outlive_clear_expiry_and_a_restart() {
     assert_eq!(panel(&mut restarted).recent[0].preview, post);
 
     // Deleting a pin, or switching history off, deletes it from the phone.
+    field(&mut h, EditorKind::Text);
     assert_eq!(
         saved(&h.s.clipboard_edit(keep, "delete", 2 * HOUR)),
         Some("[]")
     );
-    h.s.clipboard_saved(r#"["again"]"#);
+    h.s.clipboard_saved(r#"["again"]"#, "[]", false);
     let off = crate::config::Config::default_config();
     assert_eq!(saved(&h.s.set_config(off)), Some("[]"));
     let v = panel(&mut h);
     assert!(v.pinned.is_empty() && v.recent.is_empty());
-    assert_eq!(saved(&h.s.clipboard_saved(r#"["again"]"#)), Some("[]"));
+    assert_eq!(
+        saved(&h.s.clipboard_saved(r#"["again"]"#, "[]", false)),
+        Some("[]")
+    );
 }
 
 #[test]
@@ -487,5 +492,254 @@ fn a_retained_link_retires_on_plain_paste_clear_or_replacement() {
                 .is_empty(),
             "{action}"
         );
+    }
+}
+
+fn configured(retention: Retention) -> H {
+    H::cfg(|cfg| {
+        cfg.clipboard_history = true;
+        cfg.clipboard.retention = retention;
+    })
+}
+
+fn change(h: &mut H, update: impl FnOnce(&mut ClipboardPolicy)) -> Vec<Effect> {
+    let mut cfg = h.s.config().clone();
+    update(&mut cfg.clipboard);
+    h.s.set_config(cfg)
+}
+
+fn stored_recent(fx: &[Effect]) -> Option<&str> {
+    fx.iter().rev().find_map(|e| match e {
+        Effect::RecentClips { recent, .. } => recent.as_deref(),
+        _ => None,
+    })
+}
+
+const WALL: u64 = 1_800_000_000_000;
+
+#[test]
+fn retention_expires_at_the_boundary_and_only_long_choices_are_saved() {
+    let legacy = Config::parse(r#"{"clipboard_history":true}"#).unwrap();
+    assert!(legacy.clipboard_history);
+    assert_eq!(legacy.clipboard, ClipboardPolicy::default());
+    assert_eq!(legacy.clipboard.retention, Retention::Hour);
+    for (retention, limit) in [
+        (Retention::TenMinutes, HOUR / 6),
+        (Retention::Hour, HOUR),
+        (Retention::Day, 24 * HOUR),
+        (Retention::Week, 168 * HOUR),
+        (Retention::Forever, 365 * 24 * HOUR),
+    ] {
+        let mut h = configured(retention);
+        h.s.clipboard_state(0, WALL, 1, false);
+        let fx = h.copy("sample", 0);
+        let id = chip(&fx).unwrap().id;
+        assert_eq!(stored_recent(&fx).is_some(), limit > HOUR);
+        assert_eq!(h.paste(id, limit - 1, Original), [commit("sample")]);
+        let fx = h.s.clipboard_state(limit, WALL + limit, 1, false);
+        if retention == Retention::Forever {
+            assert_eq!(h.paste(id, limit, Original), [commit("sample")]);
+        } else {
+            assert!(h.paste(id, limit, Original).is_empty());
+            assert_eq!(stored_recent(&fx), (limit > HOUR).then_some("[]"));
+        }
+    }
+}
+
+#[test]
+fn shorter_retention_prunes_immediately_and_history_off_erases_everything() {
+    let mut h = configured(Retention::Week);
+    h.s.clipboard_state(0, WALL, 3, false);
+    h.copy("old", 0);
+    h.s.clipboard_state(25 * HOUR, WALL + 25 * HOUR, 3, false);
+    h.copy("new", 25 * HOUR);
+    let fx = change(&mut h, |p| p.retention = Retention::Day);
+    let list = stored_recent(&fx).unwrap();
+    assert!(!list.contains("old") && list.contains("new"));
+    let fx = change(&mut h, |p| p.retention = Retention::Hour);
+    assert_eq!(stored_recent(&fx), Some("[]"));
+    let id = panel(&mut h).recent[0].id;
+    h.s.clipboard_edit(id, "pin", 25 * HOUR);
+    h.copy("other", 25 * HOUR);
+    let fx = h.s.set_config(Config::default());
+    assert_eq!((saved(&fx), stored_recent(&fx)), (Some("[]"), Some("[]")));
+    assert!(chip(&fx).is_none());
+    assert!(h.paste(id, 25 * HOUR, Original).is_empty());
+    assert!(panel(&mut h).recent.is_empty());
+}
+
+#[test]
+fn restore_uses_wall_time_across_boots_and_never_extends_a_lifetime_on_rollback() {
+    let mut h = configured(Retention::Day);
+    h.s.clipboard_state(0, WALL, 1, false);
+    h.copy("earlier", 0);
+    h.s.clipboard_state(HOUR, WALL + HOUR, 1, false);
+    let fx = h.copy("later", HOUR);
+    let list = stored_recent(&fx).unwrap();
+    let mut reboot = configured(Retention::Day);
+    reboot.s.clipboard_state(5, WALL + 24 * HOUR, 2, false);
+    let fx = reboot.s.clipboard_saved("[]", list, false);
+    let kept = stored_recent(&fx).unwrap();
+    assert!(!kept.contains("earlier") && kept.contains("later"));
+    let view = panel_of(&[reboot.s.clipboard_view(5)]);
+    assert_eq!(view.recent.len(), 1);
+    assert_eq!(view.recent[0].age_ms, Some(23 * HOUR));
+    assert!(
+        reboot
+            .paste(view.recent[0].id, HOUR + 5, Original)
+            .is_empty()
+    );
+    for (elapsed, wall, boot) in [(0, WALL - 1, 2), (25 * HOUR, WALL + HOUR, 1)] {
+        let mut after = configured(Retention::Day);
+        after.s.clipboard_state(elapsed, wall, boot, false);
+        let fx = after.s.clipboard_saved("[]", list, false);
+        assert_eq!(stored_recent(&fx), Some("[]"));
+        assert!(panel(&mut after).recent.is_empty());
+    }
+}
+
+#[test]
+fn lock_gates_every_clip_action_and_clear_on_lock_preserves_pins() {
+    let mut h = configured(Retention::Week);
+    h.s.clipboard_state(0, WALL, 1, false);
+    let pin = chip(&h.copy("pin", 0)).unwrap().id;
+    h.s.clipboard_edit(pin, "pin", 0);
+    let url = "https://x.com/demo/status/42";
+    let fx = h.copy(url, 1);
+    let id = chip(&fx).unwrap().id;
+    let list = stored_recent(&fx).unwrap();
+    assert!(chip(&h.s.clipboard_state(2, WALL + 2, 1, true)).is_none());
+    let v = panel(&mut h);
+    assert_eq!(v.blocked, Some("locked"));
+    assert!(v.recent.is_empty() && v.pinned.is_empty());
+    assert!(!h.s.clipboard_readable(false, false, false));
+    assert!(h.paste(id, 3, Original).is_empty());
+    assert!(h.paste(pin, 3, Original).is_empty());
+    assert!(h.s.clipboard_share(url, 3, true).is_empty());
+    assert!(edits(&h.key_toolbar("paste")).is_empty());
+    assert!(h.s.clipboard_edit(id, "pin", 3).is_empty());
+    change(&mut h, |p| p.lock_screen = true);
+    assert_eq!(h.paste(id, 4, Original), [commit(url)]);
+    h.s.clipboard_state(5, WALL + 5, 1, false);
+    change(&mut h, |p| p.clear_on_lock = true);
+    h.copy("short", 5);
+    let cleared = h.s.clipboard_state(6, WALL + 6, 1, true);
+    assert_eq!(stored_recent(&cleared), Some("[]"));
+    assert!(chip(&cleared).is_none());
+    h.s.clipboard_saved("[]", list, false);
+    assert!(
+        panel(&mut h).recent.is_empty(),
+        "a pending read cannot undo a lock"
+    );
+    assert_eq!(h.paste(pin, 7, Original), [commit("pin")]);
+    let mut restarted = configured(Retention::Week);
+    change(&mut restarted, |p| p.clear_on_lock = true);
+    restarted.s.clipboard_state(8, WALL + 8, 1, false);
+    assert_eq!(
+        stored_recent(&restarted.s.clipboard_saved("[]", list, true)),
+        Some("[]")
+    );
+}
+
+#[test]
+fn restricted_copies_and_pins_follow_the_permission_that_allowed_them() {
+    let mut h = configured(Retention::Day);
+    h.s.clipboard_state(0, WALL, 1, false);
+    h.copy("normal", 0);
+    h.key_toolbar("private");
+    assert_eq!(panel(&mut h).blocked, Some("private"));
+    assert!(!h.s.clipboard_readable(false, false, false));
+    change(&mut h, |p| p.private = true);
+    let id = chip(&h.copy("private copy", 1)).unwrap().id;
+    assert_eq!(h.paste(id, 2, Original), [commit("private copy")]);
+    let pins = h.s.clipboard_edit(id, "pin", 3);
+    h.key_toolbar("private");
+    field(&mut h, EditorKind::Password);
+    assert_eq!(panel(&mut h).blocked, Some("password"));
+    assert!(!h.s.clipboard_readable(false, false, false));
+    change(&mut h, |p| p.passwords = true);
+    let copy = h.copy("password field", 4);
+    let id = chip(&copy).unwrap().id;
+    assert_eq!(h.paste(id, 5, Original), [commit("password field")]);
+    field(&mut h, EditorKind::Text);
+    assert_eq!(saved(&change(&mut h, |p| p.private = false)), Some("[]"));
+    let fx = change(&mut h, |p| p.passwords = false);
+    assert!(!stored_recent(&fx).unwrap().contains("password field"));
+    assert!(h.paste(id, 6, Original).is_empty());
+    let mut restarted = configured(Retention::Day);
+    restarted.s.clipboard_state(7, WALL + 7, 1, false);
+    let fx =
+        restarted
+            .s
+            .clipboard_saved(saved(&pins).unwrap(), stored_recent(&copy).unwrap(), false);
+    assert_eq!(saved(&fx), Some("[]"));
+    let view = panel(&mut restarted);
+    assert!(view.pinned.is_empty());
+    assert_eq!(view.recent.len(), 1);
+    assert_eq!(view.recent[0].preview, "normal");
+}
+
+#[test]
+fn app_private_fields_require_their_own_permission_even_with_password_access() {
+    let mut h = history();
+    let id = chip(&h.copy("sample", 0)).unwrap().id;
+    change(&mut h, |p| p.passwords = true);
+    for kind in [EditorKind::Text, EditorKind::Password] {
+        h.s.finish_input();
+        let profile = EditorProfile {
+            private: true,
+            kind,
+            ..TEXT
+        };
+        h.s.start_input(profile, Utf16(0), Utf16(0), None, None, false);
+        assert_eq!(panel(&mut h).blocked, Some("private"));
+        assert!(!h.s.clipboard_readable(false, false, false));
+        assert!(h.paste(id, 1, Original).is_empty());
+        change(&mut h, |p| p.private = true);
+        assert!(h.s.clipboard_readable(false, false, false));
+        assert_eq!(h.paste(id, 2, Original), [commit("sample")]);
+        change(&mut h, |p| p.private = false);
+    }
+}
+
+#[test]
+fn sensitive_clips_are_masked_unpinnable_redacted_and_capped() {
+    let secret = "https://x.com/synthetic/status/424242";
+    for (retention, limit) in [
+        (Retention::Forever, HOUR),
+        (Retention::TenMinutes, HOUR / 6),
+    ] {
+        let mut h = configured(retention);
+        h.s.dataset_configure(Some("synthetic".into()));
+        assert!(!h.s.clipboard_readable(true, false, false));
+        change(&mut h, |p| p.sensitive = true);
+        assert!(h.s.clipboard_readable(true, false, false));
+        assert!(!h.s.clipboard_readable(true, true, false));
+        assert!(!h.s.clipboard_readable(true, false, true));
+        let pin = chip(&h.copy(secret, 0)).unwrap().id;
+        h.s.clipboard_edit(pin, "pin", 0);
+        let fx = h.s.clipboard_changed(secret, true, false, 0);
+        assert_eq!(saved(&fx), Some("[]"));
+        assert!(panel(&mut h).pinned.is_empty());
+        let id = chip(&fx).unwrap().id;
+        assert!(chip(&fx).unwrap().link.is_none());
+        let view = panel(&mut h);
+        assert!(view.recent[0].sensitive && !view.recent[0].editable);
+        assert!(!serde_json::to_string(&view).unwrap().contains("424242"));
+        let pin = h.s.clipboard_edit(id, "pin", 1);
+        assert!(panel_of(&pin).pinned.is_empty());
+        for batch in [fx, pin, h.copy("ordinary", 2)] {
+            assert!(!serde_json::to_string(&batch).unwrap().contains("424242"));
+        }
+        assert!(h.paste(id, 3, SavedLink).is_empty());
+        assert_eq!(h.paste(id, limit - 1, Original), [commit(secret)]);
+        assert!(h.paste(id, limit, Original).is_empty());
+        let again = h.s.clipboard_changed(secret, true, false, limit);
+        let id = chip(&again).unwrap().id;
+        assert!(chip(&change(&mut h, |p| p.sensitive = false)).is_none());
+        assert!(h.paste(id, limit + 1, Original).is_empty());
+        h.s.dataset_configure(None);
+        let log = String::from_utf8(crate::dataset::to_jsonl(&h.s.take_dataset_records())).unwrap();
+        assert!(!log.contains("424242"));
     }
 }
