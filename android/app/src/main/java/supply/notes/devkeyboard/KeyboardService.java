@@ -614,7 +614,7 @@ public final class KeyboardService extends InputMethodService
     @Override
     public void malformed(String json, Exception e) {
         Diagnostics.record(DiagnosticLog.Event.MALFORMED_EFFECT);
-        Log.e(TAG, "bad effects", e);
+        Log.e(TAG, "bad effects"); // A JSON exception can include clipboard text.
     }
 
     /** The current InputConnection as the dispatcher's editor. */
@@ -856,9 +856,7 @@ public final class KeyboardService extends InputMethodService
     @Override public void previewLink(String url) {
         if (currentEditor == null || privateContext() || !isInputViewShown()) return;
         // Keep the preview in its own transient task, away from Settings and Recents.
-        startActivity(new Intent(this, LinkActivity.class).setAction(Intent.ACTION_SEND)
-                .setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
-                .putExtra(LinkActivity.EDIT, true)
+        startActivity(LinkActivity.preview(this, url)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
                         | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_NO_HISTORY));
     }

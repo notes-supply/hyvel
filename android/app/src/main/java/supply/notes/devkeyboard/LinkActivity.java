@@ -38,7 +38,21 @@ import java.util.function.Supplier;
 /** Android Share and selected text. An incoming intent alone never writes the clipboard. */
 public final class LinkActivity extends Activity {
     static final int LIMIT = 10_000;
-    static final String EDIT = "supply.notes.devkeyboard.EDIT_PREVIEW";
+    private static final String EDIT = "supply.notes.devkeyboard.EDIT_PREVIEW";
+    private static String pending, token;
+
+    /** Only an opaque, one-use id enters Android's task and intent history. */
+    static Intent preview(Context context, String url) {
+        String id = java.util.UUID.randomUUID().toString();
+        token = id;
+        pending = url;
+        new android.os.Handler(context.getMainLooper()).postDelayed(() -> {
+            if (id.equals(token)) pending = token = null;
+        }, 10_000);
+        return new Intent(context, LinkActivity.class).setAction(EDIT).putExtra(EDIT, id);
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() { return source; }
 
     static JSONObject link(CharSequence text, boolean shared) {
         return text == null || text.length() > LIMIT ? new JSONObject()
@@ -71,7 +85,13 @@ public final class LinkActivity extends Activity {
         Intent input = getIntent();
         boolean send = Intent.ACTION_SEND.equals(input.getAction());
         CharSequence text = null;
-        if ("text/plain".equals(input.getType()) && (send || Intent.ACTION_PROCESS_TEXT.equals(input.getAction()))) {
+        if (EDIT.equals(input.getAction())) {
+            text = (String) getLastNonConfigurationInstance();
+            if (token != null && token.equals(input.getStringExtra(EDIT))) {
+                text = pending;
+                pending = token = null;
+            }
+        } else if ("text/plain".equals(input.getType()) && (send || Intent.ACTION_PROCESS_TEXT.equals(input.getAction()))) {
             text = input.getCharSequenceExtra(send ? Intent.EXTRA_TEXT : Intent.EXTRA_PROCESS_TEXT);
         }
         link = link(text, true);
@@ -106,7 +126,7 @@ public final class LinkActivity extends Activity {
             String[] pending = state.getStringArray("draft");
             if (file) lines(pending[0], pending[1]);
             else translate(new ArrayList<>(Arrays.asList(pending)));
-        } else if (state == null && input.getBooleanExtra(EDIT, false)) {
+        } else if (state == null && EDIT.equals(input.getAction())) {
             editPreview();
         }
     }
@@ -201,6 +221,7 @@ public final class LinkActivity extends Activity {
         if (preview && (file || !link.isNull("languages"))) {
             row.addView(icon(file ? "code" : "globe", file ? "Choose lines" : "Translate preview", v -> editPreview()));
         }
+        if (EDIT.equals(getIntent().getAction())) return;
         row.addView(icon("share", "Share " + label, v -> {
             Intent out = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, target);
             startActivity(Intent.createChooser(out, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
