@@ -58,6 +58,18 @@ public class DotScopeTest {
     }
 
     @Test
+    public void reducedMotionShowsTheCurrentColourInOneFrame() {
+        DotScope s = scope();
+        s.advance(DotScope.STEP, DotScope.FAILED, -120, true);
+        assertEquals("failed", 1, s.fail(), 0);
+        s.advance(DotScope.STEP, DotScope.PROCESSING, -120, true);
+        assertEquals("retry clears the error", 0, s.fail(), 0);
+        assertEquals("processing", 1, s.cool(), 0);
+        s.advance(0, DotScope.RECORDING, -30, true);
+        assertEquals("recording clears the processing colour", 0, s.cool(), 0);
+    }
+
+    @Test
     public void theFieldAnimatesWhileDictatingAndStopsWhenIdle() {
         DotScope s = scope();
         for (int i = 0; i < 360; i++) s.advance(FRAME, DotScope.RECORDING, voice(i * FRAME), false);

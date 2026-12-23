@@ -94,7 +94,7 @@ final class DotScopeView extends View {
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         scope.layout(w, h, density);
-        scope.advance(0, stage, -120, false);
+        scope.advance(0, stage, -120, !ValueAnimator.areAnimatorsEnabled());
         wake();
     }
 

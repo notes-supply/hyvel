@@ -193,7 +193,13 @@ final class DotScope {
      */
     void advance(float dt, int next, float db, boolean still) {
         stage = next;
-        if (still) enter = 1;
+        if (still) {
+            // This may be the only frame for the new stage, even mid-fade.
+            enter = 1;
+            springs[COOL] = stage == PROCESSING ? 1 : 0;
+            springs[FAIL] = stage == FAILED ? 1 : 0;
+            springs[COOL + 1] = springs[FAIL + 1] = 0;
+        }
         pending += Math.min(.25f, Math.max(0, dt));
         float stepped = 0;
         while (pending >= STEP) {
