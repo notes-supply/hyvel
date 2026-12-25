@@ -394,7 +394,7 @@ final class Strips {
         updateSuggestionVisibility();
     }
 
-    void dictationFeedback(float used, float db) { dictationRow.feedback(used, db); }
+    void dictationFeedback(boolean open, float used, float db) { dictationRow.feedback(open, used, db); }
 
     /** The candidates show unless a notice or the dictation row covers them. */
     private void syncStrip() {

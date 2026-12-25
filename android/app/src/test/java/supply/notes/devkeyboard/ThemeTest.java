@@ -65,6 +65,10 @@ public class ThemeTest {
         Theme custom = Theme.resolve("dark", true, new JSONObject().put("accent", "72e5c4"));
         assertEquals(0xff72e5c4, custom.scope);
         assertNotEquals(Theme.preset("dark", true).scopeCool, custom.scopeCool);
+        // Neither amber nor the cool colour reads on this grey as it is.
+        Theme grey = Theme.resolve("light", false, new JSONObject().put("background", "999999").put("accent", "000000")
+                .put("text", "000000"));
+        assertTrue(Theme.apart(grey.scopePaused, grey.scope) && Theme.contrast(grey.scopePaused, grey.background) >= 3);
     }
 
     @Test

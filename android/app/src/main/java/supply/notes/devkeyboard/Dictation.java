@@ -55,6 +55,8 @@ final class Dictation {
     private SpeechWork prepared;
     /** When the recording's audio began (0: the microphone is not open yet), and the longest it may be. */
     private long since, maxMs = 1;
+    /** How much of the longest recording the draft holds (below 0: not known, as for a restored one). */
+    private float used = -1;
     private float shownDb = -120;
     /** The newest loudness from the capture thread; NaN once the main thread took it. */
     private final AtomicReference<Float> newestDb = new AtomicReference<>(Float.NaN);
@@ -138,6 +140,8 @@ final class Dictation {
                 || !snapshot().isEmpty()) return;
         VoiceRecoveryFiles.Draft draft = pending;
         pending = null;
+        used = -1;
+        feedback();
         svc.session("voice_restore", "snapshot", draft.snapshot());
         String restored = snapshot();
         if (restored.isEmpty()) {
@@ -280,6 +284,7 @@ final class Dictation {
         if (!resume) {
             Diagnostics.beginVoice(svc);
             draftId = UUID.randomUUID().toString(); // a Discard during the start retires exactly this one
+            used = 0;
             saved = snapshot();
         }
         String id = draftId, snapshot = saved;
@@ -355,9 +360,11 @@ final class Dictation {
         };
     }
 
+    /** To the bar, whose view is rebuilt whenever the keyboard's is. */
     void feedback() {
-        if (since == 0) svc.dictationFeedback(-1, -120);
-        else svc.dictationFeedback((SystemClock.elapsedRealtime() - since) / (float) maxMs, shownDb);
+        boolean open = recording != 0 && since != 0;
+        if (open) used = (SystemClock.elapsedRealtime() - since) / (float) maxMs;
+        svc.dictationFeedback(open, used, shownDb);
     }
 
     /** The whole journal, once capture has stopped and saved its end; empty is never sent. */

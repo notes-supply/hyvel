@@ -56,6 +56,9 @@ final class DotScopeView extends View {
     void stage(int next) {
         if (stage == next) return;
         stage = next;
+        // At once, not after the calm frame that may be waiting.
+        removeCallbacks(tick);
+        queued = false;
         wake();
     }
 

@@ -1277,7 +1277,9 @@ public final class KeyboardService extends InputMethodService
     }
 
     /** See {@link DictationRow#feedback}. What it shows and offers is {@link #lastDictation}. */
-    void dictationFeedback(float used, float db) { if (strips != null) strips.dictationFeedback(used, db); }
+    void dictationFeedback(boolean open, float used, float db) {
+        if (strips != null) strips.dictationFeedback(open, used, db);
+    }
 
     @Override
     public void notice(String text) {

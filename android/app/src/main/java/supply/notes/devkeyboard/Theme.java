@@ -227,8 +227,8 @@ final class Theme {
         scopeCore = ink(mix(scope, stripText, .38f), scope, background);
         scopeCool = ink(mix(scope, r[COOL], .45f), scope, background);
         // Amber, unless the theme's own dots already are.
-        int amber = ink(focus, mix(focus, stripText, .25f), background);
-        scopePaused = apart(amber, scope) ? amber : ink(r[COOL], stripText, background);
+        int amber = toward(stripText, focus, background);
+        scopePaused = apart(amber, scope) ? amber : toward(stripText, r[COOL], background);
         scopePausedCore = ink(mix(scopePaused, stripText, .38f), scopePaused, background);
         radius = number(custom, 0);
         edge = number(custom, 1);
@@ -255,6 +255,13 @@ final class Theme {
         if (worst(c, bgs) >= 3) return c;
         if (worst(fallback, bgs) >= 3) return fallback;
         return worst(WHITE, bgs) >= worst(BLACK, bgs) ? WHITE : BLACK;
+    }
+
+    /** `c`, moved toward `text` only as far as it takes to read at 3:1 on `bg`. */
+    private static int toward(int text, int c, int bg) {
+        float t = 0;
+        while (t < 1 && contrast(mix(c, text, t), bg) < 3) t += .125f;
+        return mix(c, text, t);
     }
 
     /** Two colours nobody would call the same. */

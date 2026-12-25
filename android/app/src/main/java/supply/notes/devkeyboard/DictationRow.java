@@ -35,8 +35,7 @@ final class DictationRow extends LinearLayout {
     private final Main main;
     private long draft;
     private boolean listening;
-    /** How much of the longest recording this draft holds, as far as this row has seen. */
-    private float used;
+    private float used = Main.NO_RING;
 
     DictationRow(Context c, KeyboardService host, Theme theme) {
         super(c);
@@ -77,7 +76,6 @@ final class DictationRow extends LinearLayout {
         if (view.optLong("draft") != draft) {
             draft = view.optLong("draft");
             listening = false;
-            used = Main.NO_RING;
             scope.restart();
         }
         String shows = view.optString("shows");
@@ -105,8 +103,7 @@ final class DictationRow extends LinearLayout {
         display.setContentDescription(display.getTag() == null ? state : state + ". " + spoken((String) display.getTag()));
         main.paused = paused;
         set(main, view, "button");
-        if (starts) main.fill(Math.max(0, used));
-        else if (!listening) main.fill(reading ? Main.NO_RING : paused ? used : percent / 100f);
+        main.fill(reading ? Main.NO_RING : listening || paused ? used : percent / 100f);
     }
 
     private static void set(View control, JSONObject view, String slot) {
@@ -119,13 +116,13 @@ final class DictationRow extends LinearLayout {
         control.invalidate();
     }
 
-    /** The recording's `length` as a part of the longest (below 0: the microphone is not open yet), and its loudness. */
-    void feedback(float length, float db) {
+    /** Whether the microphone is open, how much of the longest recording is `used` (below 0: not known), and its loudness. */
+    void feedback(boolean open, float used, float db) {
+        this.used = used;
+        if (listening || main.paused) main.fill(used);
         if (!listening) return;
-        scope.stage(length < 0 ? DotScope.STARTING : DotScope.RECORDING);
-        if (length < 0) return;
-        scope.loudness(db);
-        main.fill(used = length);
+        scope.stage(open ? DotScope.RECORDING : DotScope.STARTING);
+        if (open) scope.loudness(db);
     }
 
     private void run(String action) {
