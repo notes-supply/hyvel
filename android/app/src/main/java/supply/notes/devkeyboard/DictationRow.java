@@ -79,7 +79,7 @@ final class DictationRow extends LinearLayout {
             scope.restart();
         }
         String shows = view.optString("shows");
-        boolean reading = shows.equals("words"), paused = shows.equals("paused");
+        boolean reading = shows.equals("words"), unheard = shows.equals("unheard"), paused = unheard || shows.equals("paused");
         boolean starts = shows.equals("listening") && !listening;
         listening = shows.equals("listening");
         words.setText(view.optString("text"));
@@ -87,7 +87,7 @@ final class DictationRow extends LinearLayout {
         scope.setVisibility(reading ? INVISIBLE : VISIBLE);
         display.setForeground(reading ? flash : null);
         if (starts) scope.stage(DotScope.STARTING);
-        else if (!listening) scope.stage(paused ? DotScope.PAUSED : DotScope.PROCESSING);
+        else if (!listening) scope.stage(unheard ? DotScope.UNHEARD : paused ? DotScope.PAUSED : DotScope.PROCESSING);
         // Two minutes of speech outlast most screen timeouts, which would end the recording.
         setKeepScreenOn(!reading && !paused);
 
@@ -95,7 +95,7 @@ final class DictationRow extends LinearLayout {
         back.setVisibility(back.getTag() == null ? INVISIBLE : VISIBLE);
         set(display, view, "tap");
         int percent = view.optInt("percent");
-        String state = reading ? words.getText().toString() : listening ? "Recording" : paused ? "Paused" : "Transcribing"
+        String state = reading ? words.getText().toString() : listening ? "Recording" : unheard ? "No speech was recognized" : paused ? "Paused" : "Transcribing"
                 + (percent > 0 ? " " + percent + "%" : "");
         // Announced, but never into an open microphone.
         display.setAccessibilityLiveRegion(listening ? ACCESSIBILITY_LIVE_REGION_NONE : ACCESSIBILITY_LIVE_REGION_POLITE);

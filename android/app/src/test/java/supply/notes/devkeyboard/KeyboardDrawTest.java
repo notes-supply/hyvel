@@ -194,9 +194,14 @@ public class KeyboardDrawTest {
                 .getMethod("getCurrentThreadAllocatedBytes")).bindTo(threads);
         // JDK 21 showed one-time allocations around frame 20,000 on the first preset.
         for (int i = 0; i < 50_000; i++) v.onDraw(canvas);
-        long before = (long) bytes.invokeExact(), t0 = System.nanoTime();
-        for (int i = 0; i < frames; i++) v.onDraw(canvas);
-        long ns = System.nanoTime() - t0, allocated = (long) bytes.invokeExact() - before;
+        // On a busy machine they come later, once. A frame that allocates does so in every round.
+        long allocated = Long.MAX_VALUE, ns = Long.MAX_VALUE;
+        for (int round = 0; round < 3; round++) {
+            long before = (long) bytes.invokeExact(), t0 = System.nanoTime();
+            for (int i = 0; i < frames; i++) v.onDraw(canvas);
+            ns = Math.min(ns, System.nanoTime() - t0);
+            allocated = Math.min(allocated, (long) bytes.invokeExact() - before);
+        }
         return new double[] {allocated, ns / 1000.0 / frames};
     }
 

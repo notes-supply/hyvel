@@ -520,7 +520,7 @@ fn each_state_offers_one_way_on_and_one_way_back_and_takes_nothing_else() {
         (
             "no speech",
             || result(text(" \n ")),
-            "No speech was recognized. Tap to continue.",
+            "unheard",
             [Some(Resume), Some(Resume), Some(Discard)],
         ),
         (
@@ -554,6 +554,7 @@ fn each_state_offers_one_way_on_and_one_way_back_and_takes_nothing_else() {
             Shows::Listening => "listening",
             Shows::Working { .. } => "working",
             Shows::Paused => "paused",
+            Shows::Unheard => "unheard",
             Shows::Words { text } => text,
         };
         assert_eq!(shown, shows, "{name}");
