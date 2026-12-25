@@ -94,9 +94,9 @@ impl Phase {
         Phase::Paused { next, problem }
     }
 
-    fn held() -> Phase {
+    fn held(next: Next) -> Phase {
         Phase::Paused {
-            next: Next::Transcribe,
+            next,
             problem: None,
         }
     }
@@ -462,7 +462,7 @@ impl Session {
         match &mut d.phase {
             Phase::Recording => {
                 fx.push(Effect::VoicePause { ticket: d.ticket });
-                d.phase = Phase::held();
+                d.phase = Phase::held(Next::Transcribe);
             }
             Phase::Review(r) => r.attempt = None,
             _ => {}
@@ -510,7 +510,11 @@ impl Session {
                     Next::Resume => (Resume, Some(Resume)),
                     Next::Retry => (Retry, None),
                 };
-                let shows = problem.as_deref().map_or(Shows::Paused, words);
+                let shows = match (problem, next) {
+                    (Some(problem), _) => words(problem),
+                    (None, Next::Resume) => Shows::Unheard,
+                    (None, _) => Shows::Paused,
+                };
                 (shows, Some(button), tap, Some(Discard))
             }
             Phase::Transcribing(job) => {
@@ -564,11 +568,11 @@ impl Session {
         match action {
             // The user's own pause is no interruption: the field stays the target.
             Pause => {
-                d.phase = Phase::held();
+                d.phase = Phase::held(Next::Transcribe);
                 fx.push(Effect::VoicePause { ticket });
             }
             Stop => {
-                d.phase = Phase::held();
+                d.phase = Phase::held(Next::Transcribe);
                 fx.push(Effect::VoiceCancel { ticket });
             }
             Resume | Transcribe | Retry => {
@@ -746,8 +750,9 @@ impl Session {
                 format!("Couldn't transcribe: {}.", clause(&why)),
             ),
             (Phase::Transcribing(_), VoiceOutcome::Text(text, _)) if text.trim().is_empty() => {
-                let text = "No speech was recognized. Tap to continue.";
-                (Next::Resume, text.into())
+                d.phase = Phase::held(Next::Resume);
+                self.voice_changed(&mut fx);
+                return fx;
             }
             (Phase::Transcribing(_), VoiceOutcome::Text(text, at_ms)) => {
                 let clean = d.options.engine == "cloud" && d.options.mode == "clean";
@@ -1122,7 +1127,7 @@ impl Session {
             return fx;
         }
         let phase = if r.phase == "audio" {
-            Phase::held()
+            Phase::held(Next::Transcribe)
         } else {
             let version = if r.edited.as_ref() == Some(&r.text) {
                 "edited"

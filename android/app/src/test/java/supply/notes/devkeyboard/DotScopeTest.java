@@ -120,6 +120,34 @@ public class DotScopeTest {
         assertTrue(lit > 0);
     }
 
+    @Test
+    public void nothingHeardIsAFlatLineAroundAMarkInThePausedColour() {
+        DotScope s = scope();
+        for (int i = 0; i < 240; i++) s.advance(FRAME, DotScope.RECORDING, voice(i * FRAME), false);
+        for (int i = 0; i < 60; i++) s.advance(FRAME, DotScope.PROCESSING, -120, false);
+        for (int i = 0; i < 240; i++) s.advance(FRAME, DotScope.UNHEARD, -120, false);
+        assertTrue("at rest", s.settled());
+        flatAroundAMark(s);
+        // Without animations one frame has to do, with nothing left over from the work before it.
+        s.reset();
+        for (int i = 0; i < 60; i++) s.advance(.05f, DotScope.RECORDING, -25, true);
+        s.advance(DotScope.STEP, DotScope.PROCESSING, -120, true);
+        s.advance(DotScope.STEP, DotScope.UNHEARD, -120, true);
+        flatAroundAMark(s);
+    }
+
+    private static void flatAroundAMark(DotScope s) {
+        assertEquals("all in the paused colour", 0, dots(s, 0));
+        float middle = 322 * 2.625f / 2, line = 48 * 2.625f / 2, pitch = DotScope.PITCH_DP * 2.625f;
+        boolean mark = false;
+        for (int p = 2 * s.start[DotScope.LEVELS + DotScope.LEVELS / 2]; p < s.points.length; p += 2) {
+            boolean flat = Math.abs(s.points[p + 1] - line) < pitch / 2, inMark = Math.abs(s.points[p] - middle) < 4 * pitch;
+            assertTrue("bright only on the line or in the mark", flat || inMark);
+            mark |= inMark && !flat;
+        }
+        assertTrue("the mark stands out", mark);
+    }
+
     /**
      * A frame allocates nothing; prints its cost on this JVM (the report's
      * number; a phone is slower, about 3–5×).

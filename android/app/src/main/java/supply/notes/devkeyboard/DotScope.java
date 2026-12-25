@@ -9,14 +9,16 @@ package supply.notes.devkeyboard;
  * lights where a trace passes and fades like phosphor; loudness travels out
  * from the middle; in silence the braid breathes (5.5 s). Paused is Hyvel's
  * own: the voice stops where it was, the braid winds to a halt around a pause
- * mark, and its colour spreads from there; resuming draws it back in. Pure
+ * mark, and its colour spreads from there; resuming draws it back in. Unheard
+ * is a pause with nothing in it: the braid falls flat and the mark is a
+ * question, which shakes its head once. Pure
  * arithmetic: the geometry is computed in {@link #layout} and a frame allocates
  * nothing. Its output is the dots sorted into {@link #LEVELS} brightness steps,
  * then the same steps again for those in the paused colour, one draw call a
  * step ({@link #points}, {@link #start}, {@link #count}).
  */
 final class DotScope {
-    static final int STARTING = 0, RECORDING = 1, PROCESSING = 2, PAUSED = 3;
+    static final int STARTING = 0, RECORDING = 1, PROCESSING = 2, PAUSED = 3, UNHEARD = 4;
     static final int LEVELS = 16;
     static final float STEP = 1 / 240f;
     static final float PITCH_DP = 3.25f;
@@ -25,7 +27,7 @@ final class DotScope {
     private static final float AMP_OMEGA = TAU * 6.5f, FADE_OMEGA = TAU / .28f, PAUSE_OMEGA = TAU / .55f, EDGE_FADE_DP = 18;
     private static final float[] SPEEDS = {.8f, 1.25f, 1.85f, 2.6f}, WEIGHTS = {.55f, .42f, .30f, .20f},
             FREQS = {1.4f, 2.4f, 3.8f, 5.6f};
-    private static final int HISTORY = 512, AMP = 0, COOL = 2, PAUSE = 4, LUT = 256, LUT_SCALE = 32;
+    private static final int HISTORY = 512, AMP = 0, COOL = 2, PAUSE = 4, HUSH = 6, LUT = 256, LUT_SCALE = 32;
     private static final float K_ROOM_FALL = k(.30f), K_ROOM_RISE = k(6), K_ATTACK = k(.04f), K_PEAK_FALL = k(3),
             K_ENV_RISE = k(.022f), K_ENV_FALL = k(.15f), K_LIVE_RISE = k(.22f), K_LIVE_FALL = k(.36f), K_DIM = k(.16f),
             K_HALT = k(.2f);
@@ -41,10 +43,13 @@ final class DotScope {
         for (int i = 0; i <= LUT; i++) CURVE[i] = (float) Math.pow(i / (double) LUT, .8);
     }
 
+    /** The question mark, a row a string, as thick as the pause's bars. */
+    private static final String[] QUESTION = {" #### ", "##  ##", "    ##", "   ## ", "  ##  ", "      ", "  ##  "};
+
     // Loudness and motion.
     private float peak = -30, room = -55, pending;
-    private float level, envelope, live, dim, carrier, time, enter, flow;
-    private final float[] springs = new float[6];
+    private float level, envelope, live, dim, carrier, time, enter, flow, asked;
+    private final float[] springs = new float[8];
     private static final float[] PHASES = {.1f, 1.7f, 3.3f, 4.6f, 2.4f, .6f, 5.1f, 1.9f};
     private final float[] phases = PHASES.clone();
     private final float[] history = new float[HISTORY];
@@ -167,6 +172,11 @@ final class DotScope {
     /** How far the pause has spread: 0 none of the field, 1 all of it. */
     float paused() { return clamp01(springs[PAUSE]); }
 
+    private boolean held() { return stage >= PAUSED; }
+
+    /** Held with only its slow breath left to draw. */
+    boolean settled() { return held() && paused() > .99f && (stage == PAUSED || asked > 1); }
+
     /**
      * hex's DotScopeAutoLevel for one step: `db` (dBFS) to 0..1 between the
      * room's level and the recent peak, which rises in 0.04 s and falls in 3 s.
@@ -191,9 +201,11 @@ final class DotScope {
         if (still) {
             // This may be the only frame for the new stage, even mid-fade.
             enter = 1;
+            if (tails != null) java.util.Arrays.fill(tails, 0);
             springs[COOL] = stage == PROCESSING ? 1 : 0;
-            springs[PAUSE] = stage == PAUSED ? 1 : 0;
-            springs[COOL + 1] = springs[PAUSE + 1] = 0;
+            springs[PAUSE] = held() ? 1 : 0;
+            springs[HUSH] = stage == UNHEARD ? 1 : 0;
+            springs[COOL + 1] = springs[PAUSE + 1] = springs[HUSH + 1] = 0;
         }
         pending += Math.min(.25f, Math.max(0, dt));
         float stepped = 0;
@@ -211,24 +223,26 @@ final class DotScope {
         float input = Math.min(1, level * GAIN);
         envelope += (input - envelope) * (input > envelope ? K_ENV_RISE : K_ENV_FALL);
         spring(springs, AMP, envelope, AMP_OMEGA, STEP);
-        float liveTarget = recording || stage == PAUSED ? 1 : stage == STARTING ? REST_LIVE : 0;
+        float liveTarget = recording || held() ? 1 : stage == STARTING ? REST_LIVE : 0;
         live += (liveTarget - live) * (liveTarget > live ? K_LIVE_RISE : K_LIVE_FALL);
         dim += ((stage == STARTING ? 1 : 0) - dim) * K_DIM;
         spring(springs, COOL, stage == PROCESSING ? 1 : 0, FADE_OMEGA, STEP);
-        spring(springs, PAUSE, stage == PAUSED ? 1 : 0, PAUSE_OMEGA, STEP);
-        if (stage != PAUSED) {
+        spring(springs, PAUSE, held() ? 1 : 0, PAUSE_OMEGA, STEP);
+        spring(springs, HUSH, stage == UNHEARD ? 1 : 0, PAUSE_OMEGA, STEP);
+        if (!held()) {
             history[head] = Math.max(0, springs[AMP]) * live;
             head = (head + 1) % HISTORY;
         }
         if (still) return;
         enter += STEP;
+        asked = stage == UNHEARD ? asked + STEP : 0;
         time = (time + STEP) % (BREATH * 64);
         float pace = STEP * TAU * (1 - paused()), go = (.6f + 1.1f * Math.min(1, envelope * 1.6f)) * pace;
         for (int k = 0; k < 8; k++) phases[k] = (phases[k] + SPEEDS[k & 3] * go) % TAU;
         float turn = stage == PROCESSING ? .9f : .14f + .3f * envelope;
         carrier = (carrier + turn * pace) % TAU;
         // The braid comes to rest crossing in the middle, so both sides of the mark match.
-        if (stage == PAUSED) carrier += (float) Math.IEEEremainder(crossing - carrier, Math.PI) * K_HALT;
+        if (held()) carrier += (float) Math.IEEEremainder(crossing - carrier, Math.PI) * K_HALT;
         if (stage == PROCESSING) flow = (flow + STEP * flowSpacing / 1.1f) % flowSpacing;
     }
 
@@ -241,10 +255,11 @@ final class DotScope {
     }
 
     private void frame(float elapsed, boolean still) {
-        float mid = (rows - 1) / 2f, half = Math.max(.01f, mid - .55f), cool = cool(), paused = paused();
+        float mid = (rows - 1) / 2f, half = Math.max(.01f, mid - .55f), cool = cool(), paused = paused(), hush = clamp01(springs[HUSH]);
         float breath = still ? .5f : .5f + .5f * (float) Math.sin(time * TAU / BREATH);
         float rest = (.55f + .35f * breath) * (.35f + .65f * live) * (1 - .72f * dim)
                 * (1 + 1.6f * cool) + paused * half * (.4f + .15f * breath);
+        rest *= 1 - hush;
         // The paused colour's edge (dp from the middle), bright while it moves.
         float edge = paused * (halfWidth + 24) - 4, crest = 4.4f * paused * (1 - paused);
         float startDim = 1 - .55f * dim;
@@ -258,7 +273,7 @@ final class DotScope {
             float sign = t == 0 ? 1 : -1, gain = t == 0 ? 1 : .85f;
             for (int s = 0; s < samples; s++) {
                 float open = 1 - smoothstep(Math.max(0, reveal - 14), Math.max(.001f, reveal), own[s]);
-                float a = past(delay[s]) * gain, spread = 0;
+                float a = past(delay[s]) * gain * (1 - hush), spread = 0;
                 for (int k = 0; k < 4; k++) spread += laneSin[k * samples + s] * laneC[k] - laneCos[k * samples + s] * laneS[k];
                 float helix = (rest + half * .55f * a * reach[s]) * (helixSin[s] * cosC - helixCos[s] * sinC);
                 float y = half * (float) Math.tanh((helix + half * .72f * a * spread * reach[s]) / half) * ends[s] * open;
@@ -277,6 +292,9 @@ final class DotScope {
         java.util.Arrays.fill(count, 0);
         int dots = cols * rows;
         float bar = (mid - .5f) * smoothstep(0, .6f, paused);
+        // Three swings, dying out within a second.
+        int shake = Math.round(4 * (float) (Math.sin(asked * TAU * 3.2) * Math.exp(-asked / .3)) * smoothstep(0, .12f, asked));
+        int left = (cols - QUESTION[0].length() + 1) / 2 + shake, top = (rows - QUESTION.length) / 2;
         for (int i = 0; i < cols; i++) {
             // The mark: two bars, two dots wide, for an odd or even number of columns.
             float beside = Math.abs(i - (cols - 1) / 2f);
@@ -285,7 +303,8 @@ final class DotScope {
                 int n = j * cols + i;
                 float l0 = light(0, i, j, n, keep), l1 = light(1, i, j, n + dots, keep);
                 float power = 1 - (1 - Math.min(1, l0)) * (1 - Math.min(1, l1));
-                if (inBar) power = Math.max(power, clamp01(bar - Math.abs(j - mid) + .5f) * paused);
+                if (inBar) power = Math.max(power, clamp01(bar - Math.abs(j - mid) + .5f) * (paused - hush));
+                if (hush > 0 && asks(i - left, j - top)) power = Math.max(power, hush);
                 float floor = floorRow[j] * presence;
                 float alpha = floor + (FULL - floor) * CURVE[(int) (power * LUT)];
                 int b = (int) (alpha * window[i] * (LEVELS - 1) + .5f) + (fromMiddle[n] < edge ? LEVELS : 0);
@@ -300,6 +319,10 @@ final class DotScope {
             points[at] = dotX[n % cols];
             points[at + 1] = dotY[n / cols];
         }
+    }
+
+    private static boolean asks(int i, int j) {
+        return j >= 0 && j < QUESTION.length && i >= 0 && i < QUESTION[j].length() && QUESTION[j].charAt(i) == '#';
     }
 
     /** Trace `t`'s light on dot (`i`, `j`): now, or its fading phosphor at `tail`. */

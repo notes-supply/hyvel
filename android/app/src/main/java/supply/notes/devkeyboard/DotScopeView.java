@@ -52,7 +52,7 @@ final class DotScopeView extends View {
         wake();
     }
 
-    /** {@link DotScope#STARTING} … {@link DotScope#PAUSED}. */
+    /** {@link DotScope#STARTING} … {@link DotScope#UNHEARD}. */
     void stage(int next) {
         if (stage == next) return;
         stage = next;
@@ -89,7 +89,7 @@ final class DotScopeView extends View {
         invalidate();
         if (!still) {
             queued = true;
-            boolean calm = stage == DotScope.PROCESSING || stage == DotScope.PAUSED && scope.paused() > .99f;
+            boolean calm = stage == DotScope.PROCESSING || scope.settled();
             if (calm) postOnAnimationDelayed(tick, CALM_FRAME_MS);
             else postOnAnimation(tick);
         }

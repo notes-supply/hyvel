@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 44;
+pub const PROTOCOL_VERSION: u32 = 45;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -82,6 +82,8 @@ pub enum Shows {
     },
     /// A recording held until it is continued or finished.
     Paused,
+    /// A recording without a word in it, held for more speech.
+    Unheard,
     /// Something to read: a problem or the transcript.
     Words { text: String },
 }
