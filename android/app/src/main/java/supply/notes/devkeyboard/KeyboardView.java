@@ -519,7 +519,8 @@ final class KeyboardView extends View {
             canvas.drawRoundRect(tmp, radius, radius, strokePaint);
             tmp.inset(-edge / 2, -edge / 2);
         }
-        int ink = theme.keyInk(style);
+        // A pressed key loses its accent, and with it the accent's ink.
+        int ink = down ? theme.keyText : theme.keyInk(style);
         float iconSize = Math.min(tmp.height() * 0.46f, (style == 4 ? ENTER_ICON_DP : 24) * density);
         if (labelPx[i] > 0 || !Icons.draw(canvas, k.icon(), tmp.centerX(), tmp.centerY(), iconSize, ink)) {
             textPaint.setTypeface(isLetter(i) ? letters : small);

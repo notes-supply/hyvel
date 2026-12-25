@@ -23,8 +23,8 @@ android {
         applicationId 'supply.notes.devkeyboard.dev'
         minSdk 31
         targetSdk 36
-        versionCode 129
-        versionName '0.7.69-alpha'
+        versionCode 130
+        versionName '0.7.70-alpha'
         buildConfigField 'String', 'GIPHY_API_KEY', '"' + giphyKey + '"'
         ndk { abiFilters 'x86_64', 'arm64-v8a' }
     }

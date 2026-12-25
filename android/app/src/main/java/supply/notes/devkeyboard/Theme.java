@@ -35,6 +35,7 @@ final class Theme {
                     "catppuccin-macchiato", "Macchiato", "catppuccin-mocha", "Mocha"},
             {"Tokyo Night", "tokyonight", "Auto", "tokyonight-day", "Day", "tokyonight-storm", "Storm",
                     "tokyonight-moon", "Moon", "tokyonight-night", "Night"},
+            {"Blood", "blood", "Blood", "blood-hemo", "Hemo"},
             {"Developer", "dracula", "Dracula", "nord", "Nord", "onedark", "One Dark", "kanagawa", "Kanagawa"},
             {"", "gruvbox", "Gruvbox", "gruvbox-light", "Light", "gruvbox-dark", "Dark"},
             {"", "solarized", "Solarized", "solarized-light", "Light", "solarized-dark", "Dark"},
@@ -113,6 +114,11 @@ final class Theme {
             // Kanagawa wave (github.com/rebelot/kanagawa.nvim lua/kanagawa @bb85e4bf, MIT): sumiInk0, 4, 5, 6,
             // fujiWhite; hints springViolet1 (fujiGray is 2.8:1 on sumiInk4); crystalBlue, samuraiRed, springBlue.
             "kanagawa 16161d 2a2a37 363646 54546d dcd7ba 938aa9 7e9cd8 16161d e82424 7fb4ca | 957fb8 7aa89f 98bb6c e6c384 ffa066 d27e99 e46876",
+            // Blood (github.com/anomalyco/blood site/ @aa70b39e, MIT), blood-lang.org's two looks. Blood (landing.css):
+            // the sheet's ground, its greys, crimson for a pressed key; white, ink-2; its red with the ground's black
+            // on it, as its stamps have. Hemo (Kawaii.css): the plum cards, their rims, cream, rose, pink on plum.
+            "blood 0a0a0a 1c1c1c 262626 4b1a26 ffffff 8a8a8a dc1f3a 0a0a0a ff4258 8a8a8a 4c1f2e 141414 dc1f3a | f23652 c0182f f2f2f2 686868",
+            "blood-hemo 161127 3d2240 544061 8a6f9e fff3ec c5b0ce ff93ae 2a1626 ff5e90 cdb8ff 8a6f9e 1d1730 ff93ae | ffe6a3 ffb8cc ff86a7 f1d5e3",
             // Everforest medium (github.com/sainnhe/everforest autoload/everforest.vim @85a86eb6, MIT): window bg2,
             // keys bg0, bg1, bg5 (dark: bg_dim; bg1, bg3, bg5), fg, grey2 (dark: grey1); green on bg0, red, blue
             // (light: blue, as bg0 is 2.8:1 on its green; aqua).
