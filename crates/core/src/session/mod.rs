@@ -714,6 +714,7 @@ impl Session {
         if self.is_private() && !was_private {
             self.voice_cancel_internal(fx);
         }
+        self.push_dictation(fx);
     }
 
     // ---- geometry -------------------------------------------------------

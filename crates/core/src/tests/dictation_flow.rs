@@ -638,9 +638,14 @@ fn a_locked_phone_gives_out_only_what_was_dictated_on_it() {
     lock(&mut h, false);
     assert!(transcription(&press(&mut h)).is_some());
 
+    // What starts there works there, also when it fails first.
     let mut h = voice(false);
     lock(&mut h, true);
     let t = dictate(&mut h);
+    let fx =
+        h.s.voice_result(t, VoiceOutcome::Failed("no network connection".into()));
+    assert_eq!(view(&fx).button, Some(Retry));
+    let t = transcription(&press(&mut h)).unwrap();
     assert!(insert_request(&answer(&mut h.s, t, text("a reply"))).is_some());
 }
 
@@ -666,6 +671,69 @@ fn an_unsaved_transcript_is_put_away_only_once_it_is_saved() {
     let fx = h.s.voice_result(again, VoiceOutcome::Saved);
     assert_eq!(dictation(&fx), Some(None));
     assert_eq!(panel(&mut h).recent[0].preview, "only copy");
+}
+
+/// Dictates, but the transcript cannot be saved.
+fn dictate_unsaved(h: &mut H, words: &str) {
+    let t = dictate(h);
+    let save = saving(&h.s.voice_result(t, text(words))).unwrap();
+    h.s.voice_result(save, VoiceOutcome::Failed("disk full".into()));
+}
+
+#[test]
+fn an_unsaved_transcript_outlives_a_private_field_and_a_restart() {
+    let failed = || VoiceOutcome::Failed("disk full".into());
+    let mut h = voice(false);
+    dictate_unsaved(&mut h, "only copy");
+    let snapshot = h.s.voice_snapshot().unwrap();
+    // Out of sight in a private field, but its files stay until it is saved.
+    let save = saving(&input(&mut h, true)).expect("saved again first");
+    assert!(h.s.dictation().is_none() && h.s.voice_snapshot().is_some());
+    h.s.voice_result(save, failed());
+    assert!(h.s.dictation().is_none() && h.s.voice_snapshot().is_some());
+    assert!(waiting(&input(&mut h, false)).starts_with("Couldn't save"));
+    let mut field = Field::with("");
+    tap_insert(&mut h.s, &mut field);
+    assert_eq!(field.text, "only copy");
+
+    let mut h = voice(false);
+    dictate_unsaved(&mut h, "only copy");
+    let save = saving(&input(&mut h, true)).unwrap();
+    h.s.voice_result(save, VoiceOutcome::Saved);
+    assert!(h.s.voice_snapshot().is_none(), "saved, so it may go");
+
+    let mut h = voice(false);
+    let save = saving(&h.s.voice_restore(&snapshot)).unwrap();
+    h.s.voice_result(save, failed());
+    assert!(
+        saving(&act(&mut h.s, Dismiss)).is_some(),
+        "saved again first"
+    );
+    assert!(h.s.voice_snapshot().is_some());
+}
+
+#[test]
+fn any_later_save_counts_for_every_transcript() {
+    let mut h = voice(false);
+    dictate_unsaved(&mut h, "first");
+    let fx = tap_insert(&mut h.s, &mut Field::with(""));
+    h.s.voice_result(saving(&fx).unwrap(), VoiceOutcome::Saved);
+    let id = panel(&mut h).recent[0].id;
+    let fx = h.s.voice_recent(id, "insert", 0);
+    let mut refusing = Field::with("");
+    refusing.accepts = false;
+    host_insert(&mut h.s, &fx, &mut refusing);
+    assert_eq!(dictation(&act(&mut h.s, Dismiss)), Some(None));
+}
+
+#[test]
+fn a_restored_list_leaves_out_what_could_only_insert_nothing() {
+    let mut h = voice(false);
+    h.s.voice_transcripts_restore(
+        r#"[{"original":" ","version":"original"},{"original":"kept","edited":"","version":"edited"}]"#,
+    );
+    let recent = panel(&mut h).recent;
+    assert_eq!((recent.len(), recent[0].preview.as_str()), (1, "kept"));
 }
 
 /// Leaves the field and inserts the transcript that then waits.

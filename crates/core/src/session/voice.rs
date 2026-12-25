@@ -11,7 +11,9 @@
 //! `VoiceSave`) before anything may insert it. It stays there, for a one-tap
 //! insert or copy from the clipboard panel, until the user dismisses it, it
 //! is pushed out by newer ones, or voice input is turned off: a failed,
-//! misplaced or wrongly confirmed insertion never loses it.
+//! misplaced or wrongly confirmed insertion never loses it. The host keeps
+//! the draft's files as long as there is a draft, and `voice_retire` ends one
+//! only once its transcript is saved.
 //!
 //! [`Session::dictation`] is the one table of what each state shows and
 //! offers; an action it does not offer does nothing.
@@ -114,6 +116,9 @@ struct Transcript {
     at_ms: Option<u64>,
     #[serde(skip)]
     id: u64,
+    /// In the host's file; otherwise the draft's files are its only copy.
+    #[serde(skip)]
+    saved: bool,
     original: String,
     cleaned: Option<String>,
     /// original | cleaned
@@ -140,8 +145,8 @@ impl Transcript {
     }
 
     fn valid(&self) -> bool {
-        valid_draft(&self.original)
-            && self.cleaned.as_ref().is_none_or(|t| valid_draft(t))
+        valid_text(&self.original)
+            && self.cleaned.as_ref().is_none_or(|t| valid_text(t))
             && matches!(self.version.as_str(), "original" | "cleaned")
     }
 }
@@ -243,8 +248,8 @@ pub(super) struct VoiceState {
     draft: Option<Draft>,
     /// Newest first.
     transcripts: VecDeque<Transcript>,
-    /// The last save failed: the list in memory is the only one.
-    unsaved: bool,
+    /// The newest save's ticket.
+    saving: u64,
     /// The projection last sent.
     sent: Option<DictationView>,
 }
@@ -266,6 +271,13 @@ impl VoiceState {
             }
             _ => None,
         }
+    }
+
+    /// The draft holds the only durable copy of its transcript.
+    fn unsaved(&self) -> bool {
+        let id = self.draft_transcript();
+        id.and_then(|id| self.transcript(id))
+            .is_some_and(|t| !t.saved)
     }
 
     fn review(&self) -> Option<&Review> {
@@ -331,7 +343,7 @@ impl Session {
 
     /// The microphone, which the bar of an unfinished dictation covers.
     pub(super) fn voice_start(&mut self, fx: &mut Vec<Effect>) {
-        if self.voice.draft.is_some() || !self.voice_allowed(fx) {
+        if !self.voice_allowed(fx) || self.voice.draft.is_some() {
             return;
         }
         self.finalize_composition(fx);
@@ -387,7 +399,8 @@ impl Session {
     /// Ends the draft without inserting it (discard, privacy, voice off):
     /// its capture or request is cancelled. Its transcript stays recent.
     pub(super) fn voice_cancel_internal(&mut self, fx: &mut Vec<Effect>) {
-        if let Some(d) = &self.voice.draft {
+        if let Some(d) = &mut self.voice.draft {
+            d.field = None;
             if !matches!(d.phase, Phase::Review(_)) {
                 fx.push(Effect::VoiceCancel { ticket: d.ticket });
             }
@@ -397,25 +410,35 @@ impl Session {
 
     /// Voice input turned off: the draft and every saved transcript go.
     pub(super) fn voice_forget(&mut self, fx: &mut Vec<Effect>) {
+        let any = !self.voice.transcripts.is_empty();
+        self.voice.transcripts.clear();
         self.voice_cancel_internal(fx);
-        if !self.voice.transcripts.is_empty() {
-            self.voice.transcripts.clear();
+        if any {
             self.voice_persist(fx);
         }
     }
 
-    /// The transcripts changed outside a dictation's own save: the host saves
-    /// them (its acknowledgement names no job and changes nothing).
+    /// The transcripts changed outside a dictation's own save.
     fn voice_persist(&mut self, fx: &mut Vec<Effect>) {
         let ticket = self.next_id();
+        self.voice_save_list(ticket, fx);
+    }
+
+    fn voice_save_list(&mut self, ticket: u64, fx: &mut Vec<Effect>) {
+        self.voice.saving = ticket;
         fx.push(Effect::VoiceSave { ticket });
     }
 
+    /// Ends the draft, whose files go with it: an unsaved transcript is saved first.
     fn voice_retire(&mut self, fx: &mut Vec<Effect>) {
-        self.voice.draft = None;
-        if self.voice.unsaved {
-            self.voice_persist(fx);
+        match self.voice.draft_transcript() {
+            Some(id) if self.voice.unsaved() => self.voice_save_version(id, Then::Close, fx),
+            _ => self.voice_end(fx),
         }
+    }
+
+    fn voice_end(&mut self, fx: &mut Vec<Effect>) {
+        self.voice.draft = None;
         self.voice_changed(fx);
     }
 
@@ -461,7 +484,8 @@ impl Session {
     /// What the bar shows and offers now: the whole of its behaviour.
     pub(crate) fn dictation(&self) -> Option<DictationView> {
         use DictationAction::*;
-        let d = self.voice.draft.as_ref()?;
+        // Private mode ends every draft; one still being saved stays out of sight.
+        let d = self.voice.draft.as_ref().filter(|_| !self.is_private())?;
         let working = |percent| Shows::Working { percent };
         let words = |text: &str| Shows::Words { text: text.into() };
         // Whoever holds a locked phone gets only what was dictated there.
@@ -570,11 +594,7 @@ impl Session {
             }
             Insert => self.voice_begin_insert(false, fx),
             Discard => self.voice_cancel_internal(fx),
-            // Its files go with the draft, so an unsaved transcript is saved first.
-            Dismiss => match self.voice.draft_transcript() {
-                Some(id) if self.voice.unsaved => self.voice_save_version(id, Then::Close, fx),
-                _ => self.voice_retire(fx),
-            },
+            Dismiss => self.voice_retire(fx),
             Recent => {}
         }
         self.voice_changed(fx);
@@ -590,7 +610,7 @@ impl Session {
         }
         let own = self.voice.draft_transcript() == Some(id);
         let waiting = self.voice.review().is_some();
-        let busy = self.voice.draft.is_some() && (!waiting || self.voice.unsaved && !own);
+        let busy = self.voice.draft.is_some() && (!waiting || self.voice.unsaved() && !own);
         let usable = !self.is_private();
         if let Some(t) = self.voice.transcript_mut(id).filter(|_| usable) {
             match action {
@@ -658,6 +678,7 @@ impl Session {
         self.voice.transcripts.push_front(Transcript {
             id,
             at_ms: Some(at_ms),
+            saved: false,
             original,
             cleaned: None,
             edited: None,
@@ -683,10 +704,17 @@ impl Session {
         fx
     }
 
-    /// The result of the draft's current job (recording, transcription,
-    /// save or cleanup). Any other ticket is stale and changes nothing.
+    /// The result of a save or of the draft's current job (recording,
+    /// transcription, save or cleanup). Any other ticket is stale and changes
+    /// nothing.
     pub fn voice_result(&mut self, ticket: u64, outcome: VoiceOutcome) -> Vec<Effect> {
         let mut fx = Vec::new();
+        // Every save holds the whole list, so the newest one speaks for all.
+        if ticket == self.voice.saving && matches!(outcome, VoiceOutcome::Saved) {
+            for t in &mut self.voice.transcripts {
+                t.saved = true;
+            }
+        }
         let Some(d) = self.voice.draft.as_mut().filter(|d| d.ticket == ticket) else {
             return fx;
         };
@@ -698,7 +726,6 @@ impl Session {
             }
             (Phase::Recording, VoiceOutcome::Silenced) => (Next::Transcribe, SILENCED.into()),
             (Phase::Recording, VoiceOutcome::Failed(why)) => {
-                d.field = None;
                 let text = format!("{}. Tap to continue.", clause(&why));
                 (Next::Transcribe, text)
             }
@@ -709,13 +736,10 @@ impl Session {
                 self.voice_retire(&mut fx);
                 return fx;
             }
-            (Phase::Transcribing(_), VoiceOutcome::Failed(why)) => {
-                d.field = None;
-                (
-                    Next::Retry,
-                    format!("Couldn't transcribe: {}.", clause(&why)),
-                )
-            }
+            (Phase::Transcribing(_), VoiceOutcome::Failed(why)) => (
+                Next::Retry,
+                format!("Couldn't transcribe: {}.", clause(&why)),
+            ),
             (Phase::Transcribing(_), VoiceOutcome::Text(text, _)) if text.trim().is_empty() => {
                 let text = "No speech was recognized. Tap to continue.";
                 (Next::Resume, text.into())
@@ -728,7 +752,6 @@ impl Session {
             }
             (&Phase::Saving { id, then }, outcome) => {
                 let saved = matches!(outcome, VoiceOutcome::Saved);
-                self.voice.unsaved = !saved;
                 let original = self
                     .voice
                     .transcripts
@@ -753,8 +776,6 @@ impl Session {
                 } else if saved {
                     self.voice_reviewed(id, None, &mut fx);
                 } else {
-                    // Kept in memory and shown: never inserted unsaved by itself.
-                    d.field = None;
                     self.voice_reviewed(id, Some(UNSAVED), &mut fx);
                 }
                 return fx;
@@ -789,7 +810,7 @@ impl Session {
             d.phase = Phase::Saving { id, then };
         }
         let ticket = self.voice_ticket();
-        fx.push(Effect::VoiceSave { ticket });
+        self.voice_save_list(ticket, fx);
         self.voice_changed(fx);
     }
 
@@ -811,7 +832,7 @@ impl Session {
                 } else {
                     "Transcription took too long. Your recording is saved."
                 };
-                (d.field, d.phase) = (None, Phase::paused(Next::Retry, text));
+                d.phase = Phase::paused(Next::Retry, text);
                 self.voice_changed(fx);
             }
             Phase::Cleaning(id) => {
@@ -831,7 +852,7 @@ impl Session {
     }
 
     /// Transcript `id` is ready: an uninterrupted dictation inserts it into
-    /// its field; otherwise it waits on the bar.
+    /// its field; otherwise, or with a `problem`, it waits on the bar.
     fn voice_reviewed(&mut self, id: u64, problem: Option<&'static str>, fx: &mut Vec<Effect>) {
         let Some(d) = &mut self.voice.draft else {
             return;
@@ -840,7 +861,8 @@ impl Session {
             problem,
             ..Review::of(id)
         });
-        if d.field.is_some_and(|f| self.voice_target_safe(f)) {
+        let field = d.field.filter(|_| problem.is_none());
+        if field.is_some_and(|f| self.voice_target_safe(f)) {
             self.voice_begin_insert(true, fx);
         }
         self.voice_changed(fx);
@@ -939,7 +961,11 @@ impl Session {
             return fx;
         };
         if applied {
-            self.voice_retire(&mut fx);
+            // The field has the text now, so it need not wait for a save.
+            if self.voice.unsaved() {
+                self.voice_persist(&mut fx);
+            }
+            self.voice_end(&mut fx);
             return fx;
         }
         self.restore_mirror(*rollback);
@@ -1065,7 +1091,7 @@ impl Session {
             .filter(Transcript::valid)
             .take(MAX_TRANSCRIPTS)
         {
-            t.id = self.next_id();
+            (t.id, t.saved) = (self.next_id(), true);
             self.voice.transcripts.push_back(t);
         }
         self.voice.transcripts.truncate(MAX_TRANSCRIPTS);
@@ -1083,7 +1109,7 @@ impl Session {
             });
             return fx;
         };
-        if r.options.engine != self.cfg.voice.engine {
+        if r.phase == "audio" && r.options.engine != self.cfg.voice.engine {
             fx.push(Effect::Notice {
                 text: "The draft belongs to another dictation engine".into(),
             });
@@ -1103,6 +1129,7 @@ impl Session {
             let restored = Transcript {
                 id: 0,
                 at_ms: None,
+                saved: false,
                 original: r.original,
                 cleaned: r.cleaned,
                 edited: r.edited,
