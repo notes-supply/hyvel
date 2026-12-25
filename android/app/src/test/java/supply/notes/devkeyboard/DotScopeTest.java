@@ -126,8 +126,18 @@ public class DotScopeTest {
         for (int i = 0; i < 240; i++) s.advance(FRAME, DotScope.RECORDING, voice(i * FRAME), false);
         for (int i = 0; i < 60; i++) s.advance(FRAME, DotScope.PROCESSING, -120, false);
         for (int i = 0; i < 240; i++) s.advance(FRAME, DotScope.UNHEARD, -120, false);
-        assertEquals("all in the paused colour", 0, dots(s, 0));
         assertTrue("at rest", s.settled());
+        flatAroundAMark(s);
+        // Without animations one frame has to do, with nothing left over from the work before it.
+        s.reset();
+        for (int i = 0; i < 60; i++) s.advance(.05f, DotScope.RECORDING, -25, true);
+        s.advance(DotScope.STEP, DotScope.PROCESSING, -120, true);
+        s.advance(DotScope.STEP, DotScope.UNHEARD, -120, true);
+        flatAroundAMark(s);
+    }
+
+    private static void flatAroundAMark(DotScope s) {
+        assertEquals("all in the paused colour", 0, dots(s, 0));
         float middle = 322 * 2.625f / 2, line = 48 * 2.625f / 2, pitch = DotScope.PITCH_DP * 2.625f;
         boolean mark = false;
         for (int p = 2 * s.start[DotScope.LEVELS + DotScope.LEVELS / 2]; p < s.points.length; p += 2) {

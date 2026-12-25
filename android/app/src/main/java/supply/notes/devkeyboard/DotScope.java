@@ -201,6 +201,7 @@ final class DotScope {
         if (still) {
             // This may be the only frame for the new stage, even mid-fade.
             enter = 1;
+            if (tails != null) java.util.Arrays.fill(tails, 0);
             springs[COOL] = stage == PROCESSING ? 1 : 0;
             springs[PAUSE] = held() ? 1 : 0;
             springs[HUSH] = stage == UNHEARD ? 1 : 0;
