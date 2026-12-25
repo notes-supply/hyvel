@@ -3,6 +3,7 @@ package supply.notes.devkeyboard;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -29,6 +30,8 @@ final class DictationRow extends LinearLayout {
     private final FrameLayout display;
     private final DotScopeView scope;
     private final TextView words;
+    /** A tap on words; the dots answer one themselves, and this would cover it. */
+    private final Drawable flash;
     private final Main main;
     private long draft;
     private boolean listening;
@@ -48,7 +51,7 @@ final class DictationRow extends LinearLayout {
         words.setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_DIP);
         words.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         display = new FrameLayout(c);
-        display.setForeground(c.getDrawable(Ui.themeRes(c, android.R.attr.selectableItemBackground)));
+        flash = c.getDrawable(Ui.themeRes(c, android.R.attr.selectableItemBackground));
         display.addView(scope, MATCH, MATCH);
         display.addView(words, MATCH, MATCH);
         main = new Main(c);
@@ -84,6 +87,7 @@ final class DictationRow extends LinearLayout {
         words.setText(view.optString("text"));
         words.setVisibility(reading ? VISIBLE : INVISIBLE);
         scope.setVisibility(reading ? INVISIBLE : VISIBLE);
+        display.setForeground(reading ? flash : null);
         if (starts) scope.stage(DotScope.STARTING);
         else if (!listening) scope.stage(paused ? DotScope.PAUSED : DotScope.PROCESSING);
         // Two minutes of speech outlast most screen timeouts, which would end the recording.

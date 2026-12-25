@@ -244,7 +244,7 @@ final class DotScope {
         float mid = (rows - 1) / 2f, half = Math.max(.01f, mid - .55f), cool = cool(), paused = paused();
         float breath = still ? .5f : .5f + .5f * (float) Math.sin(time * TAU / BREATH);
         float rest = (.55f + .35f * breath) * (.35f + .65f * live) * (1 - .72f * dim)
-                * (1 + 1.6f * cool) + paused * half * (.28f + .2f * breath);
+                * (1 + 1.6f * cool) + paused * half * (.4f + .15f * breath);
         // The paused colour's edge (dp from the middle), bright while it moves.
         float edge = paused * (halfWidth + 24) - 4, crest = 4.4f * paused * (1 - paused);
         float startDim = 1 - .55f * dim;
@@ -269,7 +269,7 @@ final class DotScope {
                     light = .9f * cool * (float) Math.exp(-(d / 8.5f) * (d / 8.5f));
                 }
                 float ahead = (own[s] - edge) / 7, mark = 1 - paused * (1 - smoothstep(13, 24, own[s]));
-                light += crest * (float) Math.exp(-ahead * ahead) + paused * (.1f + .2f * breath);
+                light += crest * (float) Math.exp(-ahead * ahead) + paused * (.32f + .2f * breath);
                 bright[t * samples + s] = ((.3f + .7f * Math.min(1, a * 1.8f)) * (.45f + .55f * ends[s]) * startDim + light) * open * mark;
             }
         }
