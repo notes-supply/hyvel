@@ -328,7 +328,7 @@ pub enum Effect {
         settings: String,
         text: String,
     },
-    /// Save the recent transcripts and the draft durably now, then report
+    /// Save the recent transcripts durably now, then report
     /// `saved` (or `failed`): nothing inserts a transcript before.
     VoiceSave {
         ticket: u64,

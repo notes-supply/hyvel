@@ -1463,7 +1463,7 @@ impl Session {
                 self.prune_clips(now_ms, fx);
                 return fx.push(self.clipboard_view(now_ms));
             }
-            Action::Voice => return self.voice_toggle(fx),
+            Action::Voice => return self.voice_start(fx),
             Action::KanaToggle => {
                 if self.latched_layer == 0 && (self.kana_abc || self.kana_flick()) {
                     fx.extend(self.cancel_all());

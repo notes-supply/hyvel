@@ -45,7 +45,9 @@ final class Dictation {
 
     /** Read from disk, waiting for a field to be restored into. */
     private VoiceRecoveryFiles.Draft pending;
-    private boolean loaded, unreadable, warned, recentLoaded, retryDiscard;
+    private boolean loaded, unreadable, recentLoaded, retryDiscard;
+    /** Until when a second tap discards the unreadable draft. */
+    private long warnedUntil;
     private long recoveryGeneration;
     /** The recording the core asked for (0: none) and its capture once the microphone may open. */
     private long recording;
@@ -73,7 +75,7 @@ final class Dictation {
     private void reload() {
         long generation = ++recoveryGeneration;
         pending = null;
-        unreadable = warned = false;
+        unreadable = false;
         loaded = false;
         retryDiscard = false;
         boolean enabled = svc.voiceEnabled, readRecent = enabled && !recentLoaded;
@@ -170,14 +172,12 @@ final class Dictation {
         });
     }
 
-    /** The transcripts and draft are written now; the core waits for this before inserting. */
+    /** The transcripts are written now; the core waits for this before inserting. */
     private void save(long ticket) {
-        String list = transcripts(), snapshot = snapshot(), id = draftId;
-        if (id != null) saved = snapshot;
+        String list = transcripts();
         VoiceRecoveryFiles.IO.execute(() -> {
             try {
                 files.saveTranscripts(list);
-                if (id != null) files.checkpoint(id, snapshot);
                 result(ticket, "saved", "");
             } catch (IOException e) {
                 result(ticket, "failed", "storage unavailable");
@@ -186,13 +186,13 @@ final class Dictation {
     }
 
     /**
-     * The microphone when no draft exists: false while the saved draft is
-     * still loading. One that cannot be read is discarded only by a second tap.
+     * The microphone: false while the saved draft is still loading. One that
+     * cannot be read is discarded only by a second tap soon after a warning.
      */
     boolean mayStart() {
         if (retryDiscard) reload();
         // When voice is off this button opens Settings, even during recovery.
-        if (!svc.voiceEnabled || svc.lastDictation != null) return true;
+        if (!svc.voiceEnabled) return true;
         if (!loaded) {
             svc.notice("Loading unfinished dictation; try again in a moment");
             return false;
@@ -203,16 +203,20 @@ final class Dictation {
             svc.openSettings("voice");
             return false;
         }
-        if (unreadable && !warned) {
-            warned = true;
-            svc.notice("Your unfinished dictation couldn't be read. Tap the microphone again to discard it.");
+        long now = SystemClock.elapsedRealtime();
+        if (unreadable && now > warnedUntil) {
+            warnedUntil = now + 15_000;
+            svc.notice("Your unfinished dictation couldn't be read. Close this and tap the microphone again to discard it.");
             return false;
         }
         if (unreadable) VoiceRecoveryFiles.IO.execute(() -> {
             try { files.delete(null); }
-            catch (IOException e) { notice("Saved dictation could not be discarded"); }
+            catch (IOException e) {
+                notice("Saved dictation could not be discarded");
+                main.post(() -> unreadable = true);
+            }
         });
-        unreadable = warned = false;
+        unreadable = false;
         return true;
     }
 

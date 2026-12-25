@@ -71,6 +71,7 @@ final class DictationRow extends LinearLayout {
     void render(JSONObject view) {
         if (view.optLong("draft") != draft) {
             draft = view.optLong("draft");
+            listening = false;
             scope.restart();
         }
         String shows = view.optString("shows");
@@ -102,7 +103,8 @@ final class DictationRow extends LinearLayout {
     private static void set(View control, JSONObject view, String slot) {
         String action = view.optString(slot, null);
         control.setTag(action);
-        control.setEnabled(action != null);
+        control.setClickable(action != null);
+        if (action == null) control.setPressed(false);
         control.setContentDescription(action == null ? null : spoken(action));
         control.setImportantForAccessibility(action == null ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_YES);
         control.invalidate();
