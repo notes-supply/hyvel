@@ -86,7 +86,7 @@ impl Host {
     fn insert(&mut self, ticket: u64) {
         assert!(!self.s.is_private());
         let usable = self.below(6) > 0;
-        let observed = usable.then(|| Observed {
+        let observed = usable.then_some(Observed {
             sel_start: Utf16(0),
             sel_end: Utf16(0),
             before: None,
