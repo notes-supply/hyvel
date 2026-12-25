@@ -1066,7 +1066,7 @@ public final class SettingsActivity extends Activity {
                 TextView label = Ui.text(this, theme, name, 12, !on);
                 label.setGravity(Gravity.CENTER);
                 cell.addView(label, Ui.margins(this, 0, 4, 0, 0));
-                String spoken = (g[0].isEmpty() || i > 1 ? "" : g[0] + " ") + name;
+                String spoken = (g[0].isEmpty() || g[0].equals(name) || i > 1 ? "" : g[0] + " ") + name;
                 Ui.tap(cell, "Theme: " + spoken + (on ? ", selected" : ""), v -> {
                     if (on) return;
                     JSONObject custom = settings.object("theme_custom");
