@@ -32,6 +32,8 @@ final class DictationRow extends LinearLayout {
     private final Main main;
     private long draft;
     private boolean listening;
+    /** How much of the longest recording this draft holds, as far as this row has seen. */
+    private float used;
 
     DictationRow(Context c, KeyboardService host, Theme theme) {
         super(c);
@@ -72,32 +74,35 @@ final class DictationRow extends LinearLayout {
         if (view.optLong("draft") != draft) {
             draft = view.optLong("draft");
             listening = false;
+            used = Main.NO_RING;
             scope.restart();
         }
         String shows = view.optString("shows");
-        boolean reading = shows.equals("words"), starts = shows.equals("listening") && !listening;
+        boolean reading = shows.equals("words"), paused = shows.equals("paused");
+        boolean starts = shows.equals("listening") && !listening;
         listening = shows.equals("listening");
         words.setText(view.optString("text"));
         words.setVisibility(reading ? VISIBLE : INVISIBLE);
         scope.setVisibility(reading ? INVISIBLE : VISIBLE);
         if (starts) scope.stage(DotScope.STARTING);
-        else if (!listening) scope.stage(DotScope.PROCESSING);
+        else if (!listening) scope.stage(paused ? DotScope.PAUSED : DotScope.PROCESSING);
         // Two minutes of speech outlast most screen timeouts, which would end the recording.
-        setKeepScreenOn(!reading);
+        setKeepScreenOn(!reading && !paused);
 
         set(back, view, "back");
         back.setVisibility(back.getTag() == null ? INVISIBLE : VISIBLE);
         set(display, view, "tap");
         int percent = view.optInt("percent");
-        String state = reading ? words.getText().toString() : listening ? "Recording" : "Transcribing"
+        String state = reading ? words.getText().toString() : listening ? "Recording" : paused ? "Paused" : "Transcribing"
                 + (percent > 0 ? " " + percent + "%" : "");
         // Announced, but never into an open microphone.
         display.setAccessibilityLiveRegion(listening ? ACCESSIBILITY_LIVE_REGION_NONE : ACCESSIBILITY_LIVE_REGION_POLITE);
         display.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         display.setContentDescription(display.getTag() == null ? state : state + ". " + spoken((String) display.getTag()));
+        main.paused = paused;
         set(main, view, "button");
-        if (starts) main.fill(0);
-        else if (!listening) main.fill(reading ? Main.NO_RING : percent / 100f);
+        if (starts) main.fill(Math.max(0, used));
+        else if (!listening) main.fill(reading ? Main.NO_RING : paused ? used : percent / 100f);
     }
 
     private static void set(View control, JSONObject view, String slot) {
@@ -110,13 +115,13 @@ final class DictationRow extends LinearLayout {
         control.invalidate();
     }
 
-    /** How much of the longest recording is `used` (below 0: the microphone is not open yet), and its loudness. */
-    void feedback(float used, float db) {
+    /** The recording's `length` as a part of the longest (below 0: the microphone is not open yet), and its loudness. */
+    void feedback(float length, float db) {
         if (!listening) return;
-        scope.stage(used < 0 ? DotScope.STARTING : DotScope.RECORDING);
-        if (used < 0) return;
+        scope.stage(length < 0 ? DotScope.STARTING : DotScope.RECORDING);
+        if (length < 0) return;
         scope.loudness(db);
-        main.fill(used);
+        main.fill(used = length);
     }
 
     private void run(String action) {
@@ -180,6 +185,7 @@ final class DictationRow extends LinearLayout {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float density;
         Theme theme;
+        boolean paused;
         private float filled = NO_RING;
 
         Main(Context c) {
@@ -207,7 +213,7 @@ final class DictationRow extends LinearLayout {
                 paint.setStrokeWidth(STROKE * density);
                 paint.setColor(theme.divider);
                 c.drawCircle(x, y, r, paint);
-                paint.setColor(theme.accent);
+                paint.setColor(paused ? theme.scopePaused : theme.accent);
                 if (filled > 0) c.drawArc(x - r, y - r, x + r, y + r, -90, 360 * Math.min(1, filled), false, paint);
             }
             String icon = action == null ? "check" : switch (action) {

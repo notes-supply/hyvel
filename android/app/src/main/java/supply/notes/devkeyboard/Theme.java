@@ -143,8 +143,8 @@ final class Theme {
     final int radius, edge, edgeColor, hints, size;
     /** Strips (toolbar and suggestions). */
     final int stripText, stripSecondary, divider, chip;
-    /** The dictation scope's dots: its ink, the lit core, while it works. */
-    final int scope, scopeCore, scopeCool;
+    /** The dictation scope's dots: its ink, the lit core, while it works, and both while paused. */
+    final int scope, scopeCore, scopeCool, scopePaused, scopePausedCore;
     /** Settings app. */
     final int page, card, cardStroke, text, textSecondary, danger, control;
     /** The preset's palette, opaque and distinct: the colours offered when editing. */
@@ -226,6 +226,10 @@ final class Theme {
         scope = ink(accent, mix(accent, stripText, .5f), background);
         scopeCore = ink(mix(scope, stripText, .38f), scope, background);
         scopeCool = ink(mix(scope, r[COOL], .45f), scope, background);
+        // Amber, unless the theme's own dots already are.
+        int amber = ink(focus, mix(focus, stripText, .25f), background);
+        scopePaused = apart(amber, scope) ? amber : ink(r[COOL], stripText, background);
+        scopePausedCore = ink(mix(scopePaused, stripText, .38f), scopePaused, background);
         radius = number(custom, 0);
         edge = number(custom, 1);
         hints = number(custom, 2);
@@ -251,6 +255,13 @@ final class Theme {
         if (worst(c, bgs) >= 3) return c;
         if (worst(fallback, bgs) >= 3) return fallback;
         return worst(WHITE, bgs) >= worst(BLACK, bgs) ? WHITE : BLACK;
+    }
+
+    /** Two colours nobody would call the same. */
+    static boolean apart(int a, int b) {
+        int d = 0;
+        for (int s = 0; s < 24; s += 8) d += Math.abs((a >> s & 0xFF) - (b >> s & 0xFF));
+        return d > 110;
     }
 
     private static double worst(int c, int... bgs) {

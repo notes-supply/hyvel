@@ -481,7 +481,7 @@ fn each_state_offers_one_way_on_and_one_way_back_and_takes_nothing_else() {
                 act(&mut h.s, Pause);
                 h
             },
-            "Paused. Tap to continue.",
+            "paused",
             [Some(Transcribe), Some(Resume), Some(Discard)],
         ),
         (
@@ -553,6 +553,7 @@ fn each_state_offers_one_way_on_and_one_way_back_and_takes_nothing_else() {
         let shown = match &view.shows {
             Shows::Listening => "listening",
             Shows::Working { .. } => "working",
+            Shows::Paused => "paused",
             Shows::Words { text } => text,
         };
         assert_eq!(shown, shows, "{name}");
@@ -774,7 +775,9 @@ fn a_restart_restores_every_version_without_opening_the_mic_or_paying_again() {
         let snapshot = old.s.voice_snapshot().unwrap();
         assert!(!snapshot.contains("api_key"));
         let mut reopened = voice(false);
-        no_external_work(&reopened.s.voice_restore(&snapshot));
+        let fx = reopened.s.voice_restore(&snapshot);
+        no_external_work(&fx);
+        assert_eq!(view(&fx).shows, Shows::Paused, "as if it never closed");
         let t = transcription(&press(&mut reopened)).unwrap();
         let fx = answer(&mut reopened.s, t, text("recovered"));
         assert!(insert_request(&fx).is_some(), "asked for in this field");
