@@ -5,6 +5,7 @@ mod clipboard;
 mod contextual;
 mod dataset;
 mod dictation_flow;
+mod dictation_rules;
 mod emoji;
 mod flick;
 mod hold_menu;

@@ -826,6 +826,7 @@ fn a_restart_restores_every_version_without_opening_the_mic_or_paying_again() {
     let good = h.s.voice_snapshot().unwrap();
     for changed in [
         good.replace("\"version\":2", "\"version\":9"),
+        good.replace("original words", " "),
         "x".repeat(512 * 1024 + 1),
     ] {
         let mut reopened = voice(true);

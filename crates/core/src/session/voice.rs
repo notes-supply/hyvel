@@ -786,6 +786,7 @@ impl Session {
                         let clean = d.options.format_transcript(&clean);
                         if let Some(t) = self.voice.transcript_mut(id) {
                             (t.cleaned, t.version) = (Some(clean), "cleaned".into());
+                            t.saved = false;
                         }
                         self.voice_save_version(id, Then::Insert, &mut fx);
                     }
@@ -1205,7 +1206,8 @@ impl Recovery {
             && r.text.is_empty()
             && r.cleaned.is_none()
             && r.edited.is_none();
-        let review = r.phase == "review" && versions.contains(&Some(&r.text));
+        let review =
+            r.phase == "review" && valid_text(&r.original) && versions.contains(&Some(&r.text));
         let valid = r.version == 2
             && versions
                 .into_iter()
