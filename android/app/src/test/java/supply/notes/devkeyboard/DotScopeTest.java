@@ -63,6 +63,52 @@ public class DotScopeTest {
         assertEquals("processing", 1, s.cool(), 0);
         s.advance(0, DotScope.RECORDING, -30, true);
         assertEquals("recording clears the processing colour", 0, s.cool(), 0);
+        s.advance(0, DotScope.PAUSED, -120, true);
+        assertEquals("paused", 0, dots(s, 0));
+        s.advance(0, DotScope.RECORDING, -30, true);
+        assertEquals("recording clears the paused colour", 0, dots(s, DotScope.LEVELS));
+    }
+
+    /** The dots in the ordinary colour (`from` 0) or the paused one (`from` LEVELS). */
+    private static int dots(DotScope s, int from) {
+        int n = 0;
+        for (int b = from; b < from + DotScope.LEVELS; b++) n += s.count[b];
+        return n;
+    }
+
+    /** The farthest or nearest of those dots from the field's middle. */
+    private static double span(DotScope s, int from, boolean farthest) {
+        float left = Float.MAX_VALUE, right = 0, top = Float.MAX_VALUE, bottom = 0;
+        for (int p = 0; p < s.points.length; p += 2) {
+            left = Math.min(left, s.points[p]);
+            right = Math.max(right, s.points[p]);
+            top = Math.min(top, s.points[p + 1]);
+            bottom = Math.max(bottom, s.points[p + 1]);
+        }
+        double best = farthest ? 0 : Double.MAX_VALUE;
+        for (int p = 2 * s.start[from]; p < 2 * (s.start[from] + dots(s, from)); p += 2) {
+            double d = Math.hypot(s.points[p] - (left + right) / 2, s.points[p + 1] - (top + bottom) / 2);
+            best = farthest ? Math.max(best, d) : Math.min(best, d);
+        }
+        return best;
+    }
+
+    @Test
+    public void aPauseTakesTheWholeFieldFromTheMiddleAndResumingGivesItBack() {
+        for (float width : new float[]{200, 322, 325, 700}) {
+            DotScope s = new DotScope();
+            s.layout(Math.round(width * 2.625f), Math.round(48 * 2.625f), 2.625f);
+            s.reset();
+            for (int i = 0; i < 240; i++) s.advance(FRAME, DotScope.RECORDING, voice(i * FRAME), false);
+            assertEquals("none while recording", 0, dots(s, DotScope.LEVELS));
+            for (int i = 0; i < 12; i++) s.advance(FRAME, DotScope.PAUSED, -120, false);
+            assertTrue("on its way after 0.1 s", dots(s, 0) > 0 && dots(s, DotScope.LEVELS) > 0);
+            assertTrue("from the middle out", span(s, DotScope.LEVELS, true) < span(s, 0, false));
+            for (int i = 0; i < 120; i++) s.advance(FRAME, DotScope.PAUSED, -120, false);
+            assertEquals("everywhere within a second", 0, dots(s, 0));
+            for (int i = 0; i < 120; i++) s.advance(FRAME, DotScope.RECORDING, -30, false);
+            assertEquals("gone within a second", 0, dots(s, DotScope.LEVELS));
+        }
     }
 
     @Test

@@ -15,7 +15,8 @@ import android.view.View;
 final class DotScopeView extends View {
     /** Input older than this is silence (the recorder delivers every 50 ms). */
     private static final long STALE_NS = 300_000_000L;
-    private static final long PROCESSING_FRAME_MS = 1000 / 20;
+    /** Enough for work in progress and a pause's slow breath. */
+    private static final long CALM_FRAME_MS = 1000 / 20;
     private final DotScope scope = new DotScope();
     private final Paint[] paints = new Paint[DotScope.LEVELS];
     private final float density;
@@ -51,10 +52,13 @@ final class DotScopeView extends View {
         wake();
     }
 
-    /** {@link DotScope#STARTING} … {@link DotScope#PROCESSING}. */
+    /** {@link DotScope#STARTING} … {@link DotScope#PAUSED}. */
     void stage(int next) {
         if (stage == next) return;
         stage = next;
+        // At once, not after the calm frame that may be waiting.
+        removeCallbacks(tick);
+        queued = false;
         wake();
     }
 
@@ -85,7 +89,8 @@ final class DotScopeView extends View {
         invalidate();
         if (!still) {
             queued = true;
-            if (stage == DotScope.PROCESSING) postOnAnimationDelayed(tick, PROCESSING_FRAME_MS);
+            boolean calm = stage == DotScope.PROCESSING || stage == DotScope.PAUSED && scope.paused() > .99f;
+            if (calm) postOnAnimationDelayed(tick, CALM_FRAME_MS);
             else postOnAnimation(tick);
         }
     }
@@ -113,13 +118,17 @@ final class DotScopeView extends View {
         float cool = scope.cool();
         int ink = Theme.mix(theme.scope, theme.scopeCool, cool), core = Theme.mix(theme.scopeCore, theme.scopeCool, cool);
         float[] points = scope.points;
-        for (int b = 1; b < DotScope.LEVELS; b++) {
-            int n = scope.count[b];
-            if (n == 0) continue;
-            float lit = b / (float) (DotScope.LEVELS - 1);
+        for (int b = 0; b < 2 * DotScope.LEVELS; b++) {
+            if (b == DotScope.LEVELS) {
+                ink = theme.scopePaused;
+                core = theme.scopePausedCore;
+            }
+            int n = scope.count[b], level = b % DotScope.LEVELS;
+            if (n == 0 || level == 0) continue;
+            float lit = level / (float) (DotScope.LEVELS - 1);
             int color = Theme.mix(ink, core, Math.min(.9f, lit * lit));
-            paints[b].setColor(color & 0xFFFFFF | Math.round(lit * (color >>> 24)) << 24);
-            canvas.drawPoints(points, scope.start[b] * 2, n * 2, paints[b]);
+            paints[level].setColor(color & 0xFFFFFF | Math.round(lit * (color >>> 24)) << 24);
+            canvas.drawPoints(points, scope.start[b] * 2, n * 2, paints[level]);
         }
     }
 }

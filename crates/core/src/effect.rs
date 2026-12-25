@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 43;
+pub const PROTOCOL_VERSION: u32 = 44;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -80,7 +80,9 @@ pub enum Shows {
         #[serde(skip_serializing_if = "Option::is_none")]
         percent: Option<u8>,
     },
-    /// Something to read: a pause, a problem or the transcript.
+    /// A recording held until it is continued or finished.
+    Paused,
+    /// Something to read: a problem or the transcript.
     Words { text: String },
 }
 

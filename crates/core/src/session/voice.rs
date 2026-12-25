@@ -62,10 +62,11 @@ impl Transcription {
 #[derive(Clone, Debug)]
 enum Phase {
     Recording,
-    /// Capture stopped with the audio kept; `text` says why.
+    /// Capture stopped with the audio kept; `problem` says what went wrong,
+    /// if anything did.
     Paused {
         next: Next,
-        text: String,
+        problem: Option<String>,
     },
     Transcribing(Transcription),
     /// Transcript `id` is being saved.
@@ -88,13 +89,16 @@ enum Then {
 }
 
 impl Phase {
-    fn paused(next: Next, text: impl Into<String>) -> Phase {
-        let text = text.into();
-        Phase::Paused { next, text }
+    fn failed(next: Next, problem: impl Into<String>) -> Phase {
+        let problem = Some(problem.into());
+        Phase::Paused { next, problem }
     }
 
     fn held() -> Phase {
-        Phase::paused(Next::Transcribe, "Paused. Tap to continue.")
+        Phase::Paused {
+            next: Next::Transcribe,
+            problem: None,
+        }
     }
 }
 
@@ -500,13 +504,14 @@ impl Session {
                 Some(Pause),
                 Some(Discard),
             ),
-            Phase::Paused { next, text } => {
+            Phase::Paused { next, problem } => {
                 let (button, tap) = match next {
                     Next::Transcribe => (Transcribe, Some(Resume)),
                     Next::Resume => (Resume, Some(Resume)),
                     Next::Retry => (Retry, None),
                 };
-                (words(text), Some(button), tap, Some(Discard))
+                let shows = problem.as_deref().map_or(Shows::Paused, words);
+                (shows, Some(button), tap, Some(Discard))
             }
             Phase::Transcribing(job) => {
                 let percent = Some(job.percent).filter(|&p| p > 0);
@@ -800,7 +805,7 @@ impl Session {
             }
             _ => return fx,
         };
-        d.phase = Phase::paused(next, text);
+        d.phase = Phase::failed(next, text);
         self.voice_changed(&mut fx);
         fx
     }
@@ -833,7 +838,7 @@ impl Session {
                 } else {
                     "Transcription took too long. Your recording is saved."
                 };
-                d.phase = Phase::paused(Next::Retry, text);
+                d.phase = Phase::failed(Next::Retry, text);
                 self.voice_changed(fx);
             }
             Phase::Cleaning(id) => {
@@ -1117,8 +1122,7 @@ impl Session {
             return fx;
         }
         let phase = if r.phase == "audio" {
-            let text = "Your last dictation is still here. Tap to continue.";
-            Phase::paused(Next::Transcribe, text)
+            Phase::held()
         } else {
             let version = if r.edited.as_ref() == Some(&r.text) {
                 "edited"

@@ -65,6 +65,10 @@ public class ThemeTest {
         Theme custom = Theme.resolve("dark", true, new JSONObject().put("accent", "72e5c4"));
         assertEquals(0xff72e5c4, custom.scope);
         assertNotEquals(Theme.preset("dark", true).scopeCool, custom.scopeCool);
+        // Neither amber nor the cool colour reads on this grey as it is.
+        Theme grey = Theme.resolve("light", false, new JSONObject().put("background", "999999").put("accent", "000000")
+                .put("text", "000000"));
+        assertTrue(Theme.apart(grey.scopePaused, grey.scope) && Theme.contrast(grey.scopePaused, grey.background) >= 3);
     }
 
     @Test
@@ -77,7 +81,8 @@ public class ThemeTest {
             assertTrue(at + ": strip words", Theme.contrast(t.stripText, t.background) >= 4.5);
             assertTrue(at + ": hint on key", Theme.contrast(t.hint, t.key) >= 3);
             assertTrue(at + ": ink on accent", Theme.contrast(t.onAccent, t.accent) >= 3);
-            for (int dot : new int[]{t.scope, t.scopeCore, t.scopeCool})
+            assertTrue(at + ": a pause changes the colour", Theme.apart(t.scopePaused, t.scope));
+            for (int dot : new int[]{t.scope, t.scopeCore, t.scopeCool, t.scopePaused, t.scopePausedCore})
                 assertTrue(at + " voice dots", Theme.contrast(dot, t.background) >= 3);
             assertTrue(at + ": keys stand out", Theme.contrast(t.key, t.background) >= 1.1
                     || Theme.contrast(t.keyFunction, t.background) >= 1.1);
