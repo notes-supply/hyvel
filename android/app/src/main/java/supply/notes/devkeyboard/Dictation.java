@@ -46,13 +46,15 @@ final class Dictation {
     /** Read from disk, waiting for a field to be restored into. */
     private VoiceRecoveryFiles.Draft pending;
     private boolean loaded, unreadable, recentLoaded, retryDiscard;
+    /** Until when a second tap discards the unreadable draft. */
+    private long warnedUntil;
     private long recoveryGeneration;
     /** The recording the core asked for (0: none) and its capture once the microphone may open. */
     private long recording;
     private VoiceRecorder.Take take;
     private SpeechWork prepared;
-    /** When the recording's audio began (0: the microphone is not open yet). */
-    private long since;
+    /** When the recording's audio began (0: the microphone is not open yet), and the longest it may be. */
+    private long since, maxMs = 1;
     private float shownDb = -120;
     /** The newest loudness from the capture thread; NaN once the main thread took it. */
     private final AtomicReference<Float> newestDb = new AtomicReference<>(Float.NaN);
@@ -170,14 +172,12 @@ final class Dictation {
         });
     }
 
-    /** The transcripts and draft are written now; the core waits for this before inserting. */
+    /** The transcripts are written now; the core waits for this before inserting. */
     private void save(long ticket) {
-        String list = transcripts(), snapshot = snapshot(), id = draftId;
-        if (id != null) saved = snapshot;
+        String list = transcripts();
         VoiceRecoveryFiles.IO.execute(() -> {
             try {
                 files.saveTranscripts(list);
-                if (id != null) files.checkpoint(id, snapshot);
                 result(ticket, "saved", "");
             } catch (IOException e) {
                 result(ticket, "failed", "storage unavailable");
@@ -186,46 +186,44 @@ final class Dictation {
     }
 
     /**
-     * The voice button when no draft exists: false while the saved draft is
-     * still loading or cannot be read (the surface then offers to discard it).
+     * The microphone: false while the saved draft is still loading. One that
+     * cannot be read is discarded only by a second tap soon after a warning.
      */
     boolean mayStart() {
-        boolean idle = svc.lastStatus == null || svc.lastStatus.optString("voice", "idle").equals("idle");
         if (retryDiscard) reload();
         // When voice is off this button opens Settings, even during recovery.
-        if (!svc.voiceEnabled || !idle) return true;
-        if (loaded && !unreadable) {
-            SpeechModel model = svc.localModel;
-            if (model == null || model.usable(svc.getNoBackupFilesDir())) return true;
+        if (!svc.voiceEnabled) return true;
+        if (!loaded) {
+            svc.notice("Loading unfinished dictation; try again in a moment");
+            return false;
+        }
+        SpeechModel model = svc.localModel;
+        if (model != null && !model.usable(svc.getNoBackupFilesDir())) {
             svc.notice(model.available() ? "Set up " + model.label() + " in Dictation" : "Choose another model for this device");
             svc.openSettings("voice");
             return false;
         }
-        if (!loaded) svc.notice("Loading unfinished dictation; try again in a moment");
-        else if (svc.panels != null) svc.panels.showUnreadable();
-        return false;
-    }
-
-    void discardUnreadable() {
-        VoiceRecoveryFiles.IO.execute(() -> {
-            try {
-                files.delete(null);
-                main.post(() -> {
-                    unreadable = false;
-                    pending = null;
-                    if (svc.panels != null) svc.panels.dictation(svc.lastDictation);
-                    svc.notice("Saved unfinished dictation discarded");
-                });
-            } catch (IOException e) {
+        long now = SystemClock.elapsedRealtime();
+        if (unreadable && now > warnedUntil) {
+            warnedUntil = now + 15_000;
+            svc.notice("Your unfinished dictation couldn't be read. Close this and tap the microphone again to discard it.");
+            return false;
+        }
+        if (unreadable) VoiceRecoveryFiles.IO.execute(() -> {
+            try { files.delete(null); }
+            catch (IOException e) {
                 notice("Saved dictation could not be discarded");
+                main.post(() -> unreadable = true);
             }
         });
+        unreadable = false;
+        return true;
     }
 
     // ---- effects -------------------------------------------------------------------
 
     void effect(String op, JSONObject e, boolean applied) throws JSONException {
-        long ticket = e.getLong("ticket");
+        long ticket = e.optLong("ticket");
         switch (op) {
             case "voice_record" -> record(ticket, e.getInt("max_seconds") * VoiceSignal.RATE,
                     e.getBoolean("resume"), e.getString("engine"));
@@ -242,7 +240,7 @@ final class Dictation {
                 Diagnostics.record(DiagnosticLog.Event.VOICE_INSERT_RESULT, applied ? 1 : 0);
                 svc.session("voice_insert_checked", "ticket", ticket, "applied", applied);
             }
-            case "copy_transcript" -> copy(ticket, e.getString("text"));
+            case "copy_transcript" -> copy(e.getString("text"));
             default -> svc.unknown(op);
         }
     }
@@ -290,6 +288,7 @@ final class Dictation {
         recording = ticket;
         take = null;
         since = 0;
+        maxMs = max * 1000L / VoiceSignal.RATE;
         feedback();
 
         VoiceRecoveryFiles.IO.execute(() -> {
@@ -302,7 +301,7 @@ final class Dictation {
                 Arrays.fill(audio, (short) 0);
             } catch (IOException | InterruptedException e) {
                 result(ticket, "failed", resume ? "Saved recording could not be read"
-                        : "Could not start recoverable dictation; existing data was not overwritten");
+                        : "The recording couldn't start");
                 return;
             }
             SpeechWork work = have >= max ? null : OfflineDecoder.prepare(engine,
@@ -312,7 +311,7 @@ final class Dictation {
                     if (work != null) work.close();
                     return;
                 }
-                if (have >= max) result(ticket, "full", "");
+                if (have >= max) result(ticket, "limit", "");
                 else {
                     prepared = work;
                     take = recorder.start(ticket, max - have, capture(ticket, id, have, work));
@@ -357,9 +356,8 @@ final class Dictation {
     }
 
     void feedback() {
-        long seconds = since == 0 ? -1 : (SystemClock.elapsedRealtime() - since) / 1000;
-        svc.dictationFeedback(seconds, since == 0 ? -120 : shownDb,
-                prepared == null ? 0 : prepared.processedSeconds());
+        if (since == 0) svc.dictationFeedback(-1, -120);
+        else svc.dictationFeedback((SystemClock.elapsedRealtime() - since) / (float) maxMs, shownDb);
     }
 
     /** The whole journal, once capture has stopped and saved its end; empty is never sent. */
@@ -483,8 +481,8 @@ final class Dictation {
         return new EditorObservation(start, end, before == null ? null : before.toString(), null);
     }
 
-    /** Copy, marked as Hyvel's own so clipboard history skips it (it is a recent dictation already); the core closes the draft on success. */
-    private void copy(long ticket, String text) {
+    /** Copy, marked as Hyvel's own so clipboard history skips it (it is a recent dictation already). */
+    private void copy(String text) {
         boolean copied = false;
         ClipboardManager clipboard = svc.getSystemService(ClipboardManager.class);
         if (!svc.privateContext() && clipboard != null) {
@@ -499,7 +497,6 @@ final class Dictation {
                 // no text or provider details in logs
             }
         }
-        svc.session("voice_copy_result", "ticket", ticket, "success", copied);
         String message = copied ? "Transcript copied. Paste it where you want." : "Transcript could not be copied.";
         svc.notice(message);
         if (!svc.isInputViewShown()) Toast.makeText(svc, message, Toast.LENGTH_LONG).show();

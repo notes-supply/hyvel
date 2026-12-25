@@ -8,8 +8,8 @@ import android.widget.FrameLayout;
 import org.json.JSONObject;
 
 /**
- * Panels that temporarily replace the key surface (emoji, clipboard, the
- * dictation surface), built from standard widgets
+ * Panels that temporarily replace the key surface (emoji, GIFs, the
+ * clipboard, conversions), built from standard widgets
  * styled with the shared {@link Theme}. Every action goes back through the
  * Rust session via the service. The strips above the keys are {@link Strips}.
  */
@@ -22,12 +22,10 @@ final class Panels {
     private final View keyboard;
     private EmojiPicker emoji;
     private GifPanel gifs;
-    private DictationPanel dictation;
     private ClipboardPanel clipboard;
     private ConversionPanel conversions;
     private int emojiBoundsGen = -1, emojiWidth = -1, emojiGap = -1;
     private String emojiLayer;
-    private boolean dictationUnreadable;
 
     Panels(Context ctx, KeyboardService host, Theme theme, View keyboard) {
         this.ctx = ctx;
@@ -47,8 +45,7 @@ final class Panels {
 
     String panel() { return panel; }
 
-    /** The dictation surface owns the key area (strips are hidden meanwhile). */
-    boolean voiceSurface() { return panel.equals("dictation"); }
+    boolean open() { return !panel.equals("none"); }
 
     /**
      * The open panel's height: the keys' and the strip rows' it reclaimed.
@@ -56,7 +53,6 @@ final class Panels {
      * split's middle gap).
      */
     void size(int height, JSONObject snapshot, int splitGap) {
-        if (dictation != null && height > 0) dictation.surfaceHeight(height);
         View sized = gifs != null ? gifs : conversions != null ? conversions : clipboard != null ? clipboard : emoji;
         ViewGroup.LayoutParams lp = sized == null ? null : sized.getLayoutParams();
         if (lp != null && height > 0 && lp.height != height) {
@@ -78,7 +74,7 @@ final class Panels {
 
     // ---- panels ----------------------------------------------------------------
 
-    /** emoji | gif | clipboard | conversions | none. The dictation surface follows {@link #dictation}. */
+    /** emoji | gif | clipboard | conversions | none */
     void show(String name, JSONObject effect) {
         if (name.equals("clipboard") && clipboard != null && panel.equals("clipboard")) {
             // The same visit: keep the list and its scroll position.
@@ -103,7 +99,6 @@ final class Panels {
                 clipboard.render(effect == null ? null : effect.optJSONObject("clipboard"));
                 yield clipboard;
             }
-            case "dictation" -> dictation = new DictationPanel(ctx, host, theme);
             default -> null;
         };
         if (content == null) {
@@ -118,50 +113,20 @@ final class Panels {
         host.panelChanged();
     }
 
-    /**
-     * The core's dictation projection. An open draft takes the key surface; a
-     * minimized or finished one returns it (the unreadable-storage notice is
-     * the host's own and stays until the user leaves it).
-     */
-    void dictation(JSONObject view) {
-        if (view != null && view.optBoolean("open")) {
-            if (!panel.equals("dictation")) show("dictation", null);
-            if (dictation != null) dictation.render(view);
-        } else if (panel.equals("dictation") && (view != null || !dictationUnreadable)) {
-            show("none", null);
-        }
-    }
-
-    /** The saved draft could not be read (storage, not the core, knows this). */
-    void showUnreadable() {
-        if (!panel.equals("dictation")) show("dictation", null);
-        dictationUnreadable = true;
-        if (dictation != null) dictation.showUnreadable();
-    }
-
-    void voiceFeedback(long seconds, float db, int processed) { if (dictation != null) dictation.feedback(seconds, db, processed); }
-
-
     /** Back inside the current panel; false when the panel itself should close. */
     boolean back() {
         if (gifs != null) return gifs.back();
-        if (emoji != null) return emoji.back();
-        if (dictation != null) return dictation.back();
-        return false;
+        return emoji != null && emoji.back();
     }
 
-    /** A physical key while a panel owns typing (emoji query, transcript editor). */
+    /** A physical key while a panel's search owns typing. */
     boolean key(android.view.KeyEvent event) {
         if (gifs != null) return gifs.key(event);
-        if (emoji != null) return emoji.hardwareKey(event);
-        return dictation != null && dictation.key(event);
+        return emoji != null && emoji.hardwareKey(event);
     }
 
     /** Search/query callbacks and private native sessions never survive the input view. */
     void dispose() {
-        if (dictation != null) dictation.dispose();
-        dictation = null;
-        dictationUnreadable = false;
         if (clipboard != null) clipboard.dispose();
         clipboard = null;
         conversions = null;
@@ -179,8 +144,6 @@ final class Panels {
 
     boolean owns(GifPanel owner) { return gifs == owner; }
 
-    boolean fieldPanel() { return gifs != null || emoji != null || clipboard != null || conversions != null; }
-
-    /** Retire field-bound panels. The dictation surface follows the core. */
-    void fieldChanged() { if (fieldPanel()) show("none", null); }
+    /** A panel belongs to the field it was opened in. */
+    void fieldChanged() { if (open()) show("none", null); }
 }

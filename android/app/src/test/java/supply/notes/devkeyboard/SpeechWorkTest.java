@@ -51,11 +51,9 @@ public class SpeechWorkTest {
     @Test public void decodesWhileRecordingAndFinishesWithOnlyTheRemainingJournal() {
         start();
         assertEquals(List.of(SECOND), lengths);
-        assertEquals(1, work.processedSeconds());
         assertEquals("first second", work.finish("parakeet", "en", audio, null));
         assertEquals(List.of(SECOND, SECOND * 3), lengths);
         work.close();
-        assertEquals(0, work.processedSeconds());
         drain();
         assertEquals(1, loads);
         assertEquals(1, closes);
@@ -80,7 +78,6 @@ public class SpeechWorkTest {
         whole.append(audio, audio.length);
         drain();
         assertEquals(1, loads);
-        assertEquals(0, whole.processedSeconds());
         assertTrue(lengths.isEmpty());
         ArrayList<Integer> progress = new ArrayList<>();
         assertEquals("second", whole.finish("tiny", "en", whole.recorded(audio.length), progress::add));
@@ -113,7 +110,6 @@ public class SpeechWorkTest {
         drain();
         longTake.append(audio, SECOND);
         drain();
-        assertEquals(3, longTake.processedSeconds());
         Arrays.fill(audio, (short) 0);
         audio[SECOND * 2] = 3;
         assertEquals("first first second", longTake.finish("parakeet", "en", audio, null));

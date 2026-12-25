@@ -21,5 +21,4 @@ settings
 shield
 shift
 shift_locked
-stop
 undo

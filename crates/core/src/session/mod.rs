@@ -673,7 +673,6 @@ impl Session {
         Status {
             language,
             private,
-            voice: self.voice.state_name(),
             voice_available: self.cfg.voice.enabled && !private,
             content_profile: self.content_profile(),
             split: self.layers_mode == Mode::Split,
@@ -715,6 +714,7 @@ impl Session {
         if self.is_private() && !was_private {
             self.voice_cancel_internal(fx);
         }
+        self.push_dictation(fx);
     }
 
     // ---- geometry -------------------------------------------------------
@@ -1464,8 +1464,7 @@ impl Session {
                 self.prune_clips(now_ms, fx);
                 return fx.push(self.clipboard_view(now_ms));
             }
-            Action::Voice => return self.voice_toggle(fx),
-            Action::VoiceStop => return self.voice_stop_action(fx),
+            Action::Voice => return self.voice_start(fx),
             Action::KanaToggle => {
                 if self.latched_layer == 0 && (self.kana_abc || self.kana_flick()) {
                     fx.extend(self.cancel_all());

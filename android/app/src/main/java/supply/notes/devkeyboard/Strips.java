@@ -23,8 +23,8 @@ import org.json.JSONObject;
 /** The toolbar sits above suggestions or shares their row in compact mode. */
 final class Strips {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
-    /** Every mark beside the suggestions. */
-    private static final int MARK_DP = 44;
+    /** Every mark beside the suggestions, and the controls of the dictation row over them. */
+    static final int MARK_DP = 44;
     private final Context ctx;
     private final KeyboardService host;
     private final float density;
@@ -48,7 +48,9 @@ final class Strips {
     private JSONArray candidates = new JSONArray();
     private int autocorrect = -1;
     private long candidateStrip;
-    private boolean panelMode, voiceMode, hasInline;
+    private boolean panelMode, hasInline;
+    /** The open panel started below the suggestion row, which stays until it closes. */
+    private boolean rowKept;
     /** The password manager's name in a password field (null: elsewhere). */
     private String managerLabel;
     /** What each part last rendered (null: render again). */
@@ -145,6 +147,7 @@ final class Strips {
         dictationRow = new DictationRow(ctx, host, theme);
         dictationRow.setVisibility(View.GONE);
         suggestionRow = new FrameLayout(ctx);
+        suggestionRow.setOutlineProvider(null); // raised over a panel, never shadowed
         suggestionRow.addView(strip, MATCH, MATCH);
         suggestionRow.addView(dictationRow, MATCH, MATCH);
         suggestionRow.addView(notice, MATCH, MATCH);
@@ -193,38 +196,38 @@ final class Strips {
 
     View languageAnchor() { return tools.findViewWithTag("language"); }
 
-    /** A panel borrows the strip unless it has a notice, a draft or privacy controls. */
+    /** A panel borrows the strip unless a draft or private mode needs it. */
     void setPanelMode(boolean on) {
         if (panelMode == on) return;
         panelMode = on;
+        rowKept = on && (dictationRow.getVisibility() == View.VISIBLE || status.optBoolean("private"));
         if (on) closeTools(false);
         (pill == null ? content : pill).setVisibility(on ? View.GONE : View.VISIBLE);
         render();
         updateSuggestionVisibility();
     }
 
-    void setVoiceMode(boolean on) {
-        if (voiceMode == on) return;
-        voiceMode = on;
-        if (on) closeTools(false);
-        render();
-        updateSuggestionVisibility();
-    }
-
     int reclaimedHeight() {
-        int rows = suggestionRow.getVisibility() == View.GONE ? 1 : 0;
+        int rows = panelMode && !rowKept ? 1 : 0;
         if (pill == null && toolbarRow.getVisibility() == View.GONE) rows++;
         return rows * dp(Theme.STRIP_DP);
     }
 
+    /**
+     * An open panel keeps its place: a suggestion row it started below stays,
+     * and one that comes up later, such as for a notice, lies over its top.
+     */
     private void updateSuggestionVisibility() {
-        toolbarRow.setVisibility(pill == null && !panelMode && !voiceMode ? View.VISIBLE : View.GONE);
-        boolean relevant = !status.optString("voice", "idle").equals("idle")
-                || status.optBoolean("private") || notice.getVisibility() == View.VISIBLE;
-        // A minimized draft keeps its voice controls above the keys.
-        int visibility = (voiceMode && notice.getVisibility() != View.VISIBLE) || (panelMode && !relevant)
-                ? View.GONE : View.VISIBLE;
-        suggestionRow.setVisibility(visibility);
+        toolbarRow.setVisibility(pill == null && !panelMode ? View.VISIBLE : View.GONE);
+        boolean needed = dictationRow.getVisibility() == View.VISIBLE || notice.getVisibility() == View.VISIBLE
+                || status.optBoolean("private");
+        suggestionRow.setVisibility(!panelMode || rowKept || needed ? View.VISIBLE : View.GONE);
+        int overlap = panelMode && !rowKept ? dp(Theme.STRIP_DP) : 0;
+        suggestionRow.setTranslationZ(overlap);
+        if (suggestionRow.getLayoutParams() instanceof LinearLayout.LayoutParams place && place.bottomMargin != -overlap) {
+            place.bottomMargin = -overlap;
+            suggestionRow.setLayoutParams(place);
+        }
     }
 
     void applyTheme(Theme t) {
@@ -335,23 +338,21 @@ final class Strips {
         if (!panelMode) renderTools();
         renderSlots();
         boolean priv = status.optBoolean("private");
-        String voice = status.optString("voice", "idle");
-        boolean draft = !voice.equals("idle");
-        boolean showInline = hasInline && !panelMode && !voiceMode;
+        boolean showInline = hasInline && !panelMode;
         slotScroll.setVisibility(showInline ? View.GONE : View.VISIBLE);
         inlineScroll.setVisibility(showInline ? View.VISIBLE : View.GONE);
         inlinePinned.setVisibility(showInline ? View.VISIBLE : View.GONE);
         String dataset = status.optString("dataset", "off");
         JSONObject copy = status.optJSONObject("copied");
         boolean address = host.editorKind == 7 && !priv;
-        String nextControlState = address + "/" + showInline + "/" + panelMode + "/" + voiceMode + "/" + priv + "/" + voice + "/"
+        String nextControlState = address + "/" + showInline + "/" + panelMode + "/" + priv + "/"
                 + status.optBoolean("voice_available", false) + "/" + dataset + "/" + copy + "/" + managerLabel;
         if (nextControlState.equals(controlState)) return;
         controlState = nextControlState;
         // What was just copied (never in a password field), or there the
         // password manager, before the candidates; autofill chips replace it.
         String label = copy != null ? copy.optString("label", null) : managerLabel;
-        boolean available = !showInline && !panelMode && !voiceMode;
+        boolean available = !showInline && !panelMode;
         boolean shortcut = address || copy != null && copy.has("link");
         offer.setMaxWidth(dp(shortcut ? 108 : 200));
         offer.setVisibility(label != null && available ? View.VISIBLE : View.GONE);
@@ -381,21 +382,19 @@ final class Strips {
         datasetMark.setIcon(dataset.equals("held") ? "pause" : "record");
         datasetMark.setAlpha(dataset.equals("paused") ? 0.45f : 1f);
         datasetMark.setContentDescription(datasetDescription());
-        // Starts a dictation; a draft has the dictation row in the strip's place.
-        mic.setVisibility(!showInline && !panelMode && !draft ? View.VISIBLE : View.GONE);
+        mic.setVisibility(available ? View.VISIBLE : View.GONE);
         mic.setAlpha(status.optBoolean("voice_available", false) ? 1f : 0.55f);
     }
 
-    /** The core's dictation projection: a draft behind the keys takes this row (null: none). */
+    /** The core's dictation projection: a draft takes the suggestions' place (null: none). */
     void setDictation(JSONObject view) {
-        boolean row = view != null && !view.optBoolean("open");
-        if (row) dictationRow.render(view);
-        dictationRow.setVisibility(row ? View.VISIBLE : View.GONE);
+        if (view != null) dictationRow.render(view);
+        dictationRow.setVisibility(view != null ? View.VISIBLE : View.GONE);
         syncStrip();
         updateSuggestionVisibility();
     }
 
-    void dictationFeedback(long seconds, float db, int processed) { dictationRow.feedback(seconds, db, processed); }
+    void dictationFeedback(float used, float db) { dictationRow.feedback(used, db); }
 
     /** The candidates show unless a notice or the dictation row covers them. */
     private void syncStrip() {
@@ -445,17 +444,16 @@ final class Strips {
     }
 
     private void updateExpand() {
-        expand.setVisibility(!panelMode && !voiceMode && !hasInline && candidates.length() > 3
+        expand.setVisibility(!panelMode && !hasInline && candidates.length() > 3
                 && ConversionPanel.hasChoices(candidates) ? View.VISIBLE : View.GONE);
     }
 
     private void renderSlots() {
         updateExpand();
-        String voice = status.optString("voice", "idle");
         // One bounded presentation key, not a cache of past slates. The
         // strip ID is part of the key because listeners must retain the ID
         // of the slate that produced them, including stale queued clicks.
-        String next = panelMode ? "panel/" + voice + "/" + status.optBoolean("private")
+        String next = panelMode ? "panel/" + status.optBoolean("private")
                 : "candidates/" + candidateStrip + "/" + autocorrect;
         if (next.equals(slotState)) return;
         slotState = next;

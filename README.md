@@ -35,7 +35,8 @@ preserve your data. Android requires the same signing key for upgrades.
 - Undo, Redo and other tools sit above suggestions. To save a row, turn on
   **Layout → Compact toolbar**. Tap the arrow for tools and type to bring
   suggestions back.
-- If the dictation waveform turns red, tap it to see what happened.
+- Tap the microphone to dictate, then the same spot to finish. Tap the
+  waveform to pause.
 - Turn on **GIF search** in Hyvel and tap **GIF** in the tools. Search the
   offline reactions or switch to GIPHY. Tap a result to preview it,
   then insert it. In apps that only accept text, use Android’s share sheet

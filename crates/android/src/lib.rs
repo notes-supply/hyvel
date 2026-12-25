@@ -35,7 +35,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use hyvel_core::config::Config;
 use hyvel_core::dataset::{self, MotionInput, Outbox};
-use hyvel_core::effect::{Effect, PROTOCOL_VERSION};
+use hyvel_core::effect::{DictationAction, Effect, PROTOCOL_VERSION};
 use hyvel_core::emoji::{EmojiCatalog, merge_recent};
 use hyvel_core::layout::{Bounds, Screen};
 use hyvel_core::predict::Prediction;
@@ -447,8 +447,7 @@ enum Command {
         recent: String,
     },
     /// A dictation job's result. `outcome`: text | failed (`text` says why) |
-    /// empty (no audio) | full (at the length limit) | limit (stopped there)
-    /// | silenced (by the system) | saved (the transcripts are durable).
+    /// empty (no audio) | limit (the recording is full) | silenced (by the system) | saved (the transcripts are durable).
     VoiceResult {
         time: u64,
         ticket: u64,
@@ -461,14 +460,10 @@ enum Command {
         percent: u8,
     },
     VoicePause,
-    VoiceClose,
-    VoiceShow,
-    /// An action on the draft's surface (see `Session::voice_action`).
+    /// A control of the draft's bar (see `Session::voice_action`).
     VoiceAction {
         draft: u64,
-        action: String,
-        #[serde(default)]
-        text: Option<String>,
+        action: DictationAction,
     },
     VoiceRestore {
         snapshot: String,
@@ -477,7 +472,7 @@ enum Command {
     VoiceTranscripts {
         saved: String,
     },
-    /// insert | copy | dismiss a recent transcript (the clipboard panel).
+    /// insert | copy | version | dismiss a recent transcript (the clipboard panel).
     VoiceRecent {
         id: u64,
         action: String,
@@ -495,10 +490,6 @@ enum Command {
     VoiceInsertChecked {
         ticket: u64,
         applied: bool,
-    },
-    VoiceCopyResult {
-        ticket: u64,
-        success: bool,
     },
 }
 
@@ -650,7 +641,6 @@ impl Command {
                 let outcome = match outcome.as_str() {
                     "text" => VoiceOutcome::Text(text, time),
                     "empty" => VoiceOutcome::Empty,
-                    "full" => VoiceOutcome::Full,
                     "limit" => VoiceOutcome::Limit,
                     "silenced" => VoiceOutcome::Silenced,
                     "saved" => VoiceOutcome::Saved,
@@ -660,13 +650,7 @@ impl Command {
             }
             VoiceProgress { ticket, percent } => s.voice_progress(ticket, percent),
             VoicePause => s.voice_pause(),
-            VoiceClose => s.voice_close(),
-            VoiceShow => s.voice_show(),
-            VoiceAction {
-                draft,
-                action,
-                text,
-            } => s.voice_action(draft, &action, text),
+            VoiceAction { draft, action } => s.voice_action(draft, action),
             VoiceRestore { snapshot } => s.voice_restore(&snapshot),
             VoiceTranscripts { saved } => {
                 s.voice_transcripts_restore(&saved);
@@ -691,7 +675,6 @@ impl Command {
                 s.voice_insert_observed(ticket, observed)
             }
             VoiceInsertChecked { ticket, applied } => s.voice_insert_checked(ticket, applied),
-            VoiceCopyResult { ticket, success } => s.voice_copy_result(ticket, success),
         }
     }
 }

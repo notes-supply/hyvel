@@ -9,8 +9,7 @@ import android.view.View;
 /**
  * {@link DotScope} on screen: one view, one paint per brightness step,
  * {@code drawPoints} per step. Frames come from vsync (postOnAnimation) only
- * while it is shown and the scope still moves; a still scope draws its last
- * frame without asking for more. Colours are the theme's, mixed once per
+ * while it is shown. Colours are the theme's, mixed once per
  * frame into the paints (no allocation).
  */
 final class DotScopeView extends View {
@@ -21,7 +20,7 @@ final class DotScopeView extends View {
     private final Paint[] paints = new Paint[DotScope.LEVELS];
     private final float density;
     private Theme theme;
-    private int stage = DotScope.IDLE;
+    private int stage = DotScope.STARTING;
     private float db = -120;
     private long inputAt, frameAt;
     private boolean queued;
@@ -52,7 +51,7 @@ final class DotScopeView extends View {
         wake();
     }
 
-    /** {@link DotScope#IDLE} … {@link DotScope#FAILED}. */
+    /** {@link DotScope#STARTING} … {@link DotScope#PROCESSING}. */
     void stage(int next) {
         if (stage == next) return;
         stage = next;
@@ -84,7 +83,7 @@ final class DotScopeView extends View {
         float level = now - inputAt < STALE_NS ? db : -120;
         scope.advance(dt, stage, level, still);
         invalidate();
-        if (scope.animating() && !still) {
+        if (!still) {
             queued = true;
             if (stage == DotScope.PROCESSING) postOnAnimationDelayed(tick, PROCESSING_FRAME_MS);
             else postOnAnimation(tick);
@@ -110,10 +109,9 @@ final class DotScopeView extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        // The ink: pearl or graphite, toward the cool tone while it works and coral on a failure.
-        float cool = scope.cool(), fail = scope.fail();
-        int ink = Theme.mix(Theme.mix(theme.scope, theme.scopeCool, cool), theme.scopeFail, fail);
-        int core = Theme.mix(Theme.mix(theme.scopeCore, theme.scopeCool, cool), theme.scopeFail, fail);
+        // The ink: pearl or graphite, toward the cool tone while it works.
+        float cool = scope.cool();
+        int ink = Theme.mix(theme.scope, theme.scopeCool, cool), core = Theme.mix(theme.scopeCore, theme.scopeCool, cool);
         float[] points = scope.points;
         for (int b = 1; b < DotScope.LEVELS; b++) {
             int n = scope.count[b];

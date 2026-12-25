@@ -27,14 +27,14 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
 
     LocalKeyboard(Context context, Theme theme, String settingsJson,
             boolean liftToType, Listener listener) {
-        this(context, theme, settingsJson, liftToType, listener, LocalInput.MAX_QUERY_UNITS, false);
+        this(context, theme, settingsJson, liftToType, listener, LocalInput.MAX_QUERY_UNITS);
     }
     LocalKeyboard(Context context, Theme theme, String settingsJson,
-            boolean liftToType, Listener listener, int maxUnits, boolean multiline) {
+            boolean liftToType, Listener listener, int maxUnits) {
         this.listener = listener;
         tactile = new Haptics(context);
         this.liftToType = liftToType;
-        input = new LocalInput(this, maxUnits, multiline);
+        input = new LocalInput(this, maxUnits);
         handle = NativeCore.create(settingsJson, listener instanceof EmojiListener);
         view = new KeyboardView(context, this, theme);
         restart();
@@ -42,17 +42,7 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
 
     KeyboardView view() { return view; }
     String query() { return input.query(); }
-    int cursor() { return input.selectionEnd(); }
     void load(String text) { input.load(text); restart(); }
-    void select(int at) {
-        if (handle == 0) return;
-        session("cancel_all");
-        input.finishComposing();
-        input.setSelection(at, at);
-        session("update_selection", "sel_start", at, "sel_end", at, "cand_start", -1, "cand_end", -1);
-        readContext();
-    }
-
     void clear() {
         if (handle == 0) return;
         timers.clear();
@@ -88,13 +78,6 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
 
     void backspace() { if (handle != 0) session("toolbar", "action", "backspace"); }
 
-    void navigate(String key) {
-        if (handle == 0) return;
-        input.key(key, 0);
-        select(input.selectionEnd());
-        if (handle != 0) listener.selected(input.selectionEnd());
-    }
-
     /** No pending hold/repeat, native session or query survives panel retirement. */
     void dispose() {
         timers.clear();
@@ -110,7 +93,7 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
     private void restart() {
         if (handle == 0) return;
         // Only the emoji picker gives its main Backspace an app destination.
-        // Previews and transcript edits use the ordinary local text editor.
+        // Previews use the ordinary local text editor.
         int kind = listener instanceof EmojiListener ? 8 : 3;
         session("start_input", "kind", kind, "multiline", false, "enter_action", true, "private", true,
                 "search", false, "sel_start", input.selectionStart(), "sel_end", input.selectionEnd(),

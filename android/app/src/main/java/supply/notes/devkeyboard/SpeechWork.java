@@ -24,7 +24,6 @@ final class SpeechWork implements AutoCloseable {
     private final ArrayList<Section> sections = new ArrayList<>();
     private boolean scanning;
     private int written, scanned;
-    private volatile int processed;
     private volatile boolean closed, failed;
 
     SpeechWork(String engine, Executor worker, Decoder decoder, int capacity, Breaks breaks) {
@@ -77,14 +76,9 @@ final class SpeechWork implements AutoCloseable {
         try {
             String text = decoder.decode("en", segment, null);
             if (text.isEmpty()) failed = true;
-            else if (!closed) {
-                sections.add(new Section(cut, text));
-                processed = cut / VoiceSignal.RATE;
-            }
+            else if (!closed) sections.add(new Section(cut, text));
         } finally { Arrays.fill(segment, (short) 0); }
     }
-
-    int processedSeconds() { return closed || failed ? 0 : processed; }
 
     synchronized short[] recorded(int saved) {
         if (closed || capture == null || saved != written) return null;

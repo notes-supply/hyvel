@@ -201,6 +201,7 @@ impl Clip {
             sensitive: self.sensitive,
             link: self.link.as_ref().map(|l| l.0),
             editable: self.editable,
+            version: None,
         }
     }
 }
@@ -499,6 +500,7 @@ impl Session {
         if change || expired {
             self.push_status(&mut fx);
         }
+        self.push_dictation(&mut fx);
         fx
     }
 

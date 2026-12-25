@@ -84,8 +84,6 @@ pub enum Action {
     KanaToggle,
     /// Toggle manual private mode for this session.
     Private,
-    /// Stop a live recording (the recording strip's stop chip); never starts one.
-    VoiceStop,
     /// Toggle the text-editing layer (`nav`): the toolbar's non-gesture
     /// route to navigation keys.
     TextEdit,
@@ -139,7 +137,6 @@ pub const NAMED: &[(&str, Action, &str, &str, Option<&str>)] = &[
     ("private", Action::Private, "priv", "Private mode", Some("shield")),
     ("settings", Action::Settings, "⚙", "Keyboard settings", Some("settings")),
     ("switch-ime", Action::SwitchIme, "🌐", "Switch keyboard", Some("keyboard")),
-    ("voice-stop", Action::VoiceStop, "■", "Stop recording", Some("stop")),
 ];
 
 type Named = (
