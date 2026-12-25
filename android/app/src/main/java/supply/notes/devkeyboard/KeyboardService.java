@@ -103,9 +103,8 @@ public final class KeyboardService extends InputMethodService
     private static final int SPLIT_GAP_DP = 96;
     private boolean hiddenKeyboardDirty;
     /**
-     * Last status and pending review panel from the core. Rotation and fold
-     * recreate the input view; the new strip must show the voice state (a
-     * recording in progress) and the review at once, not a blank toolbar.
+     * Last status from the core. Rotation and fold recreate the input view,
+     * which must show it at once, not a blank toolbar.
      */
     JSONObject lastStatus;
     /** Latest core slate, including results delivered before the input view exists. */
@@ -273,12 +272,6 @@ public final class KeyboardService extends InputMethodService
         if (lastStatus != null) strips.setStatus(lastStatus);
         strips.setCandidates(lastCandidates, lastAutocorrect, candidateStrip);
         strips.setDictation(lastDictation);
-        if (lastDictation != null) {
-            panels.dictation(lastDictation);
-            // Local transcript edits update the core without a projection, so
-            // the cached one may predate them: ask the core to resend it.
-            if (handle != 0) session("voice_show");
-        }
         dictation.feedback();
         Log.i("HyvelPerf", "startup create_input_view_ms=" + (SystemClock.uptimeMillis() - t0));
         return root;
@@ -292,7 +285,6 @@ public final class KeyboardService extends InputMethodService
     @Override
     public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
-        // Field-bound panels close; the dictation surface follows the core's draft.
         if (panels != null) panels.fieldChanged();
         emojiKeys.clear();
         retireInputActions();
@@ -527,7 +519,7 @@ public final class KeyboardService extends InputMethodService
     @Override
     public void redraw(boolean layout) {
         if (keyboard == null) return;
-        if (panels != null && panels.fieldPanel()) {
+        if (panelOpen()) {
             // Opening a panel and inserting from it can both request key
             // redraws. Take one fresh snapshot on return to the keys.
             hiddenKeyboardDirty = true;
@@ -590,7 +582,6 @@ public final class KeyboardService extends InputMethodService
         // The draft must survive recreated views (rotation, fold, restart).
         lastDictation = view;
         if (strips != null) strips.setDictation(view);
-        if (panels != null) panels.dictation(view);
     }
 
     @Override
@@ -1050,7 +1041,7 @@ public final class KeyboardService extends InputMethodService
 
     // ---- panels -------------------------------------------------------------
 
-    private boolean panelOpen() { return panels != null && !panels.panel().equals("none"); }
+    private boolean panelOpen() { return panels != null && panels.open(); }
 
     boolean gifTarget(GifPanel owner, long field, InputConnection connection) {
         return fieldGeneration == field && panels != null && panels.owns(owner)
@@ -1067,7 +1058,7 @@ public final class KeyboardService extends InputMethodService
 
     public boolean privateContext() { return lastStatus == null || lastStatus.optBoolean("private", true); }
 
-    /** Local search and dictation drafts share the field's layout and language. */
+    /** Local search shares the field's layout and language. */
     public String emojiSearchConfig() {
         if (emojiToml != null) return emojiToml;
         try {
@@ -1084,7 +1075,7 @@ public final class KeyboardService extends InputMethodService
         dismissActionMenu();
         syncPanelBack(panelOpen());
         if (strips == null || panels == null) return;
-        boolean hidden = panels.fieldPanel();
+        boolean hidden = panels.open();
         if (keyboard != null) {
             keyboard.setTouchable(!hidden);
             if (hidden) keyboard.resetAccessibilityContext();
@@ -1095,7 +1086,6 @@ public final class KeyboardService extends InputMethodService
             keyboard.refreshSnapshot();
         }
         strips.setPanelMode(hidden);
-        strips.setVoiceMode(panels.voiceSurface());
     }
 
     @Override
@@ -1125,9 +1115,7 @@ public final class KeyboardService extends InputMethodService
         dismissActionMenu();
         if (action.equals("voice") && !dictation.mayStart()) return;
         if (action.equals("close-panel")) {
-            // Leaving the dictation surface keeps its draft (pausing capture).
-            if (panels.voiceSurface()) session("voice_close");
-            if (!panels.panel().equals("none")) panels.show("none", null);
+            if (panels.open()) panels.show("none", null);
             return;
         }
         // A toolbar mode/voice/clipboard action returns ownership to the normal
@@ -1280,26 +1268,16 @@ public final class KeyboardService extends InputMethodService
         else refreshClipboard();
     }
 
-    void voiceDiscardUnreadable() { dictation.discardUnreadable(); }
-
     /** A recent transcript from the clipboard panel: insert and copy return to typing. */
     void voiceRecent(long id, String action) {
         clipboardState();
-        if (!action.equals("dismiss") && panels != null) panels.show("none", null);
+        boolean used = action.equals("insert") || action.equals("copy");
+        if (used && panels != null) panels.show("none", null);
         session("voice_recent", "id", id, "action", action);
     }
 
-    /**
-     * Elapsed seconds (-1: the microphone is not open yet) and the newest
-     * loudness (dBFS) of the recording, for whatever presents it (the
-     * dictation row, the surface). State, problem and transcript are the
-     * core's `dictation` projection ({@link #lastDictation}).
-     */
-    void dictationFeedback(long seconds, float db, int processed) {
-        if (strips != null) strips.dictationFeedback(seconds, db, processed);
-        if (panels != null) panels.voiceFeedback(seconds, db, processed);
-    }
-
+    /** See {@link DictationRow#feedback}. What it shows and offers is {@link #lastDictation}. */
+    void dictationFeedback(float used, float db) { if (strips != null) strips.dictationFeedback(used, db); }
 
     @Override
     public void notice(String text) {

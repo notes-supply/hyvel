@@ -7,13 +7,13 @@ package supply.notes.devkeyboard;
  * 0.04 s), followed by an envelope (release 0.15 s) and a critically damped
  * spring, stepped at 240 Hz. Two braided traces cross a grid of dots; a dot
  * lights where a trace passes and fades like phosphor; loudness travels out
- * from the middle; at rest the braid breathes (5.5 s). Pure arithmetic: the
+ * from the middle; in silence the braid breathes (5.5 s). Pure arithmetic: the
  * geometry is computed in {@link #layout} and a frame allocates nothing. Its
  * output is the dots sorted into {@link #LEVELS} brightness steps, one draw
  * call a step ({@link #points}, {@link #start}, {@link #count}).
  */
 final class DotScope {
-    static final int IDLE = 0, STARTING = 1, RECORDING = 2, PROCESSING = 3, FAILED = 4;
+    static final int STARTING = 0, RECORDING = 1, PROCESSING = 2;
     static final int LEVELS = 16;
     static final float STEP = 1 / 240f;
     static final float PITCH_DP = 3.25f;
@@ -22,7 +22,7 @@ final class DotScope {
     private static final float AMP_OMEGA = TAU * 6.5f, FADE_OMEGA = TAU / .28f, EDGE_FADE_DP = 18;
     private static final float[] SPEEDS = {.8f, 1.25f, 1.85f, 2.6f}, WEIGHTS = {.55f, .42f, .30f, .20f},
             FREQS = {1.4f, 2.4f, 3.8f, 5.6f};
-    private static final int HISTORY = 512, AMP = 0, COOL = 2, FAIL = 4, LUT = 256, LUT_SCALE = 32;
+    private static final int HISTORY = 512, AMP = 0, COOL = 2, LUT = 256, LUT_SCALE = 32;
     private static final float K_ROOM_FALL = k(.30f), K_ROOM_RISE = k(6), K_ATTACK = k(.04f), K_PEAK_FALL = k(3),
             K_ENV_RISE = k(.022f), K_ENV_FALL = k(.15f), K_LIVE_RISE = k(.22f), K_LIVE_FALL = k(.36f), K_DIM = k(.16f);
     /** By distance from a trace (rows, 1/32 steps): its core and its glow; and brightness to alpha. */
@@ -40,13 +40,11 @@ final class DotScope {
     // Loudness and motion.
     private float peak = -30, room = -55, pending;
     private float level, envelope, live, dim, carrier, time, enter, flow;
-    private final float[] springs = new float[6];
+    private final float[] springs = new float[4];
     private static final float[] PHASES = {.1f, 1.7f, 3.3f, 4.6f, 2.4f, .6f, 5.1f, 1.9f};
     private final float[] phases = PHASES.clone();
     private final float[] history = new float[HISTORY];
-    private int head, quiet, stage = IDLE;
-    /** The last frame changed what is drawn. */
-    private boolean changed = true;
+    private int head, stage = STARTING;
 
     // Geometry (layout) and the frame's output.
     int cols, rows;
@@ -59,16 +57,6 @@ final class DotScope {
     final int[] start = new int[LEVELS], count = new int[LEVELS];
     private final float[] laneC = new float[4], laneS = new float[4];
     private final int[] cursor = new int[LEVELS];
-
-    /** A capture error can carry a problem without a transcription outcome. */
-    static int stageOf(String phase, boolean hasProblem, boolean micOpen) {
-        return switch (phase) {
-            case "recording" -> micOpen ? RECORDING : STARTING;
-            case "paused" -> hasProblem ? FAILED : IDLE;
-            case "transcribing", "saving", "cleaning" -> PROCESSING;
-            default -> IDLE;
-        };
-    }
 
     private static float k(float tau) { return (float) (1 - Math.exp(-STEP / tau)); }
 
@@ -94,8 +82,6 @@ final class DotScope {
     void reset() {
         float keepPeak = peak, keepRoom = room;
         level = envelope = live = dim = carrier = time = enter = flow = pending = 0;
-        quiet = 0;
-        changed = true;
         java.util.Arrays.fill(springs, 0);
         java.util.Arrays.fill(history, 0);
         if (tails != null) java.util.Arrays.fill(tails, 0);
@@ -170,8 +156,6 @@ final class DotScope {
 
     float cool() { return clamp01(springs[COOL]); }
 
-    float fail() { return clamp01(springs[FAIL]); }
-
     /**
      * hex's DotScopeAutoLevel for one step: `db` (dBFS) to 0..1 between the
      * room's level and the recent peak, which rises in 0.04 s and falls in 3 s.
@@ -197,8 +181,7 @@ final class DotScope {
             // This may be the only frame for the new stage, even mid-fade.
             enter = 1;
             springs[COOL] = stage == PROCESSING ? 1 : 0;
-            springs[FAIL] = stage == FAILED ? 1 : 0;
-            springs[COOL + 1] = springs[FAIL + 1] = 0;
+            springs[COOL + 1] = 0;
         }
         pending += Math.min(.25f, Math.max(0, dt));
         float stepped = 0;
@@ -210,36 +193,21 @@ final class DotScope {
         if (cols > 0) frame(stepped, still);
     }
 
-    /**
-     * False once a paused or failed field has settled (the braid stands
-     * still, nothing fades): the caller stops asking for frames. Recording,
-     * starting and processing always move.
-     */
-    boolean animating() {
-        if (stage == RECORDING || stage == STARTING || stage == PROCESSING) return true;
-        return enter < .42f || changed || quiet < HISTORY || Math.abs(live - (stage == IDLE ? REST_LIVE : 0)) > 1e-3f
-                || Math.abs(springs[COOL]) > 1e-3f || Math.abs(springs[FAIL] - (stage == FAILED ? 1 : 0)) > 1e-3f;
-    }
-
     private void step(float db, boolean still) {
         boolean recording = stage == RECORDING;
         level = recording ? autoLevel(db) : 0;
         float input = Math.min(1, level * GAIN);
         envelope += (input - envelope) * (input > envelope ? K_ENV_RISE : K_ENV_FALL);
         spring(springs, AMP, envelope, AMP_OMEGA, STEP);
-        float liveTarget = recording ? 1 : stage == IDLE || stage == STARTING ? REST_LIVE : 0;
+        float liveTarget = recording ? 1 : stage == STARTING ? REST_LIVE : 0;
         live += (liveTarget - live) * (liveTarget > live ? K_LIVE_RISE : K_LIVE_FALL);
         dim += ((stage == STARTING ? 1 : 0) - dim) * K_DIM;
         spring(springs, COOL, stage == PROCESSING ? 1 : 0, FADE_OMEGA, STEP);
-        spring(springs, FAIL, stage == FAILED ? 1 : 0, FADE_OMEGA, STEP);
         float amp = Math.max(0, springs[AMP]) * live;
         history[head] = amp;
         head = (head + 1) % HISTORY;
-        quiet = amp < 1e-3f ? Math.min(quiet + 1, HISTORY) : 0;
         if (still) return;
         enter += STEP;
-        // A pause or a failure holds the braid where it is; dictating, it breathes and travels.
-        if (stage == IDLE || stage == FAILED) return;
         time = (time + STEP) % (BREATH * 64);
         float go = (.6f + 1.1f * Math.min(1, envelope * 1.6f)) * STEP * TAU;
         for (int k = 0; k < 8; k++) phases[k] = (phases[k] + SPEEDS[k & 3] * go) % TAU;
@@ -259,9 +227,9 @@ final class DotScope {
     private void frame(float elapsed, boolean still) {
         float mid = (rows - 1) / 2f, half = Math.max(.01f, mid - .55f), cool = cool();
         float breath = still ? .5f : .5f + .5f * (float) Math.sin(time * TAU / BREATH);
-        float rest = (.55f + .35f * breath) * (.35f + .65f * live) * (stage == IDLE ? .48f : 1 - .72f * dim)
+        float rest = (.55f + .35f * breath) * (.35f + .65f * live) * (1 - .72f * dim)
                 * (1 + 1.6f * cool);
-        float idleDim = stage == IDLE ? .58f : 1 - .55f * dim;
+        float startDim = 1 - .55f * dim;
         float reveal = (halfWidth + 14) * (.5f - .5f * (float) Math.cos(Math.PI * Math.min(1, enter / .42f)));
         float cosC = (float) Math.cos(carrier), sinC = (float) Math.sin(carrier);
         for (int t = 0; t < 2; t++) {
@@ -282,13 +250,12 @@ final class DotScope {
                     float d = ((x[s] - flow + flowSpacing / 2) % flowSpacing + flowSpacing) % flowSpacing - flowSpacing / 2;
                     light = .9f * cool * (float) Math.exp(-(d / 8.5f) * (d / 8.5f));
                 }
-                bright[t * samples + s] = ((.3f + .7f * Math.min(1, a * 1.8f)) * (.45f + .55f * ends[s]) * idleDim + light) * open;
+                bright[t * samples + s] = ((.3f + .7f * Math.min(1, a * 1.8f)) * (.45f + .55f * ends[s]) * startDim + light) * open;
             }
         }
         float keep = (float) Math.exp(-elapsed / PHOSPHOR), presence = .5f + .5f * Math.max(live, cool);
         java.util.Arrays.fill(count, 0);
         int dots = cols * rows;
-        boolean differs = false;
         for (int i = 0; i < cols; i++) {
             for (int j = 0; j < rows; j++) {
                 int n = j * cols + i;
@@ -297,12 +264,10 @@ final class DotScope {
                 float floor = floorRow[j] * presence;
                 float alpha = floor + (FULL - floor) * CURVE[(int) (power * LUT)];
                 int b = (int) (alpha * window[i] * (LEVELS - 1) + .5f);
-                differs |= bucket[n] != b;
                 bucket[n] = (byte) b;
                 count[b]++;
             }
         }
-        if (elapsed > 0) changed = differs;
         for (int b = 1; b < LEVELS; b++) start[b] = start[b - 1] + count[b - 1];
         System.arraycopy(start, 0, cursor, 0, LEVELS);
         for (int n = 0; n < dots; n++) {

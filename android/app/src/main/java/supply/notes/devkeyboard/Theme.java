@@ -22,7 +22,7 @@ import java.util.function.IntUnaryOperator;
  * renderers keep their paints and read the ints, never a lookup per frame.
  * Light and Dark, the keyboard's typeface (Inter) and the key palettes
  * (Black, White, Navy, Forest, Ember, Burgundy: KeyColors.kt) are hex's; the
- * scope uses the theme accent and error colour. The
+ * scope uses the theme accent. The
  * other presets are their projects' official palettes (sources in DATA).
  */
 final class Theme {
@@ -143,8 +143,8 @@ final class Theme {
     final int radius, edge, edgeColor, hints, size;
     /** Strips (toolbar and suggestions). */
     final int stripText, stripSecondary, divider, chip;
-    /** The dictation scope's dots: its ink, the lit core, while it works, on a failure. */
-    final int scope, scopeCore, scopeCool, scopeFail;
+    /** The dictation scope's dots: its ink, the lit core, while it works. */
+    final int scope, scopeCore, scopeCool;
     /** Settings app. */
     final int page, card, cardStroke, text, textSecondary, danger, control;
     /** The preset's palette, opaque and distinct: the colours offered when editing. */
@@ -226,7 +226,6 @@ final class Theme {
         scope = ink(accent, mix(accent, stripText, .5f), background);
         scopeCore = ink(mix(scope, stripText, .38f), scope, background);
         scopeCool = ink(mix(scope, r[COOL], .45f), scope, background);
-        scopeFail = ink(r[ERROR], stripText, background);
         radius = number(custom, 0);
         edge = number(custom, 1);
         hints = number(custom, 2);

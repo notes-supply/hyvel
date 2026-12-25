@@ -173,7 +173,7 @@ fn emoji_keys_delete_in_the_app_and_only_the_header_edits_the_query() {
             .contains(&Effect::AppBackspace)
     );
     assert!(h.tap("Backspace").contains(&Effect::AppBackspace));
-    // The local preview and transcript editor keep their own Backspace.
+    // The settings preview keeps its own Backspace.
     super::open(
         &mut h.s,
         EditorProfile {

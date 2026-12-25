@@ -1,7 +1,6 @@
 package supply.notes.devkeyboard;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -9,10 +8,10 @@ import org.junit.Test;
 public class DotScopeTest {
     private static final float FRAME = 1 / 120f; // the Fold7's display rate
 
-    /** The suggestion row's scope on the Fold7's cover screen: 190 × 36 dp at 2.625. */
+    /** The dictation row's scope on the Fold7's cover screen: 322 × 48 dp at 2.625. */
     private static DotScope scope() {
         DotScope s = new DotScope();
-        s.layout(Math.round(190 * 2.625f), Math.round(36 * 2.625f), 2.625f);
+        s.layout(Math.round(322 * 2.625f), Math.round(48 * 2.625f), 2.625f);
         s.reset();
         return s;
     }
@@ -60,36 +59,19 @@ public class DotScopeTest {
     @Test
     public void reducedMotionShowsTheCurrentColourInOneFrame() {
         DotScope s = scope();
-        s.advance(DotScope.STEP, DotScope.FAILED, -120, true);
-        assertEquals("failed", 1, s.fail(), 0);
         s.advance(DotScope.STEP, DotScope.PROCESSING, -120, true);
-        assertEquals("retry clears the error", 0, s.fail(), 0);
         assertEquals("processing", 1, s.cool(), 0);
         s.advance(0, DotScope.RECORDING, -30, true);
         assertEquals("recording clears the processing colour", 0, s.cool(), 0);
     }
 
     @Test
-    public void theFieldAnimatesWhileDictatingAndStopsWhenIdle() {
+    public void aVoiceLightsTheDots() {
         DotScope s = scope();
         for (int i = 0; i < 360; i++) s.advance(FRAME, DotScope.RECORDING, voice(i * FRAME), false);
-        assertTrue(s.animating());
         int lit = 0;
-        for (int b = DotScope.LEVELS / 2; b < DotScope.LEVELS; b++) lit += s.count[b];        assertTrue("a voice lights dots", lit > 0);
-        int frames = 0;
-        while (s.animating() && frames < 1000) {
-            s.advance(FRAME, DotScope.IDLE, -120, false);
-            frames++;
-        }
-        assertFalse("a pause settles and asks for no more frames (" + frames + ")", s.animating());
-        int error = DotScope.stageOf("paused", true, false);
-        s.advance(FRAME, error, -120, false);
-        assertTrue("a failure turns coral", s.animating());
-        for (int i = 0; i < 240; i++) s.advance(FRAME, error, -120, false);
-        assertEquals(1, s.fail(), .01);
-        int pause = DotScope.stageOf("paused", false, false);
-        for (int i = 0; i < 240; i++) s.advance(FRAME, pause, -120, false);
-        assertEquals("a normal pause clears the error colour", 0, s.fail(), .01);
+        for (int b = DotScope.LEVELS / 2; b < DotScope.LEVELS; b++) lit += s.count[b];
+        assertTrue(lit > 0);
     }
 
     /**

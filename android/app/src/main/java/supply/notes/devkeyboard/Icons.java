@@ -62,14 +62,13 @@ final class Icons {
         def("arrow_right", "M5 12 H19", "M13 6 L19 12 L13 18");
         def("arrow_up", "M12 19 V5", "M6 11 L12 5 L18 11");
         def("arrow_down", "M12 5 V19", "M6 13 L12 19 L18 13");
-        def("stop", "!R7 7 10 10 2");
         def("close", "M6 6 L18 18", "M18 6 L6 18");
         def("more", "!O12 5 1.8", "!O12 12 1.8", "!O12 19 1.8");
         def("chevron_down", "M6 9 L12 15 L18 9");
-        def("chevron_up", "M6 15 L12 9 L18 15");
         def("chevron_right", "M9 6 L15 12 L9 18");
         def("back", "M19 12 H5", "M11 18 L5 12 L11 6");
         def("check", "M5 12.5 L10 17.5 L19.5 7");
+        def("retry", "M18.6 8.2 A7.6 7.6 0 1 0 19.6 12", "M19.2 3.8 V8.6 H14.4");
         def("plus", "M12 5 V19", "M5 12 H19");
         def("width", "M4 6 V18", "M20 6 V18", "M5 12 H19", "M8 9 L5 12 L8 15", "M16 9 L19 12 L16 15");
         def("clock", "O12 12 9", "M12 7 V12 L15.5 14");

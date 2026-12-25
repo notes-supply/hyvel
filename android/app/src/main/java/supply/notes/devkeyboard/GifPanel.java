@@ -194,7 +194,7 @@ final class GifPanel extends LinearLayout {
                             if (!online && typing) results(GifSearch.local(text));
                         }
                         @Override public void done() { submit(); }
-                    }, GifSearch.MAX_QUERY, false);
+                    }, GifSearch.MAX_QUERY);
             addView(input.view(), new LayoutParams(MATCH, 0, 1));
         }
         input.resume();

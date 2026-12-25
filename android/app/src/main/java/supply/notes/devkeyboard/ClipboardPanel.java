@@ -225,6 +225,7 @@ final class ClipboardPanel extends LinearLayout {
         private final TextView text = Ui.label(ctx, "", 15, theme.keyText);
         private final TextView age;
         private final LinearLayout body = Ui.column(ctx);
+        private Strips.IconButton version;
 
         Cell(LinearLayout row, int type) {
             super(row);
@@ -248,6 +249,8 @@ final class ClipboardPanel extends LinearLayout {
             });
             row.addView(body, new LayoutParams(0, WRAP, 1));
             if (type == VOICE) {
+                version = icon("undo", "", theme.hint, v -> dictation("version"));
+                row.addView(version);
                 row.addView(icon("copy", "Copy dictation", theme.hint, v -> dictation("copy")));
                 row.addView(icon("close", "Dismiss dictation", theme.hint, v -> dictation("dismiss")));
             } else {
@@ -266,6 +269,12 @@ final class ClipboardPanel extends LinearLayout {
             itemView.cancelPendingInputEvents();
             String preview = item.optString("preview");
             text.setText(preview);
+            if (version != null) {
+                boolean cleaned = item.optString("version").equals("cleaned");
+                version.setVisibility(item.has("version") ? VISIBLE : GONE);
+                version.setIcon(cleaned ? "undo" : "redo");
+                version.setContentDescription(cleaned ? "Use the original words" : "Use the cleaned-up text");
+            }
             boolean spoken = item.optBoolean("dictation");
             long ms = item.optLong("age_ms", -1);
             long minutes = ms / 60_000;

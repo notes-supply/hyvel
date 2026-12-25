@@ -7,8 +7,6 @@ package supply.notes.devkeyboard;
  */
 final class LocalInput implements EffectDispatcher.Editor {
     static final int MAX_QUERY_UNITS = 96;
-    /** The core's transcript bound in characters; each takes at most two UTF-16 units. */
-    static final int MAX_TRANSCRIPT_CHARS = 16_000, MAX_TRANSCRIPT_UNITS = 2 * MAX_TRANSCRIPT_CHARS;
 
     interface Host {
         void changed(String query);
@@ -19,7 +17,6 @@ final class LocalInput implements EffectDispatcher.Editor {
 
     private final Host host;
     private final int maxUnits;
-    private final boolean multiline;
     private String text = "";
     private String beforeBatch = "";
     private int start, end;
@@ -27,25 +24,17 @@ final class LocalInput implements EffectDispatcher.Editor {
     private boolean closed;
     private boolean done;
 
-    LocalInput(Host host, int maxUnits, boolean multiline) {
+    LocalInput(Host host, int maxUnits) {
         this.host = host;
         this.maxUnits = maxUnits;
-        this.multiline = multiline;
     }
 
     void load(String value) {
-        if (value.length() > maxUnits || (multiline && !editableText(value)))
+        if (value.length() > maxUnits)
             throw new IllegalArgumentException("Local text out of bounds");
         text = beforeBatch = value;
         start = end = value.length();
         finishComposing();
-    }
-
-    static boolean editableText(String value) {
-        return value.length() <= MAX_TRANSCRIPT_UNITS
-                && value.codePointCount(0, value.length()) <= MAX_TRANSCRIPT_CHARS
-                && value.codePoints().noneMatch(c -> Character.isISOControl(c)
-                        && c != '\n' && c != '\r' && c != '\t');
     }
 
     String query() { return text; }
@@ -130,8 +119,7 @@ final class LocalInput implements EffectDispatcher.Editor {
     }
 
     @Override public void key(String key, int meta) {
-        if (key.equals("enter") && multiline) commit("\n");
-        else if (key.equals("enter") || key.equals("escape")) done = true;
+        if (key.equals("enter") || key.equals("escape")) done = true;
         else if (meta == 0 && key.equals("left") && start == end && start > 0) {
             start = end = text.offsetByCodePoints(start, -1);
         } else if (meta == 0 && key.equals("right") && start == end && end < text.length()) {
@@ -147,16 +135,13 @@ final class LocalInput implements EffectDispatcher.Editor {
         if (action.equals("select_all")) { start = 0; end = text.length(); }
     }
 
-    @Override public void editorAction() { if (multiline) commit("\n"); else done = true; }
+    @Override public void editorAction() { done = true; }
 
     private boolean replace(int lo, int hi, String replacement, boolean composing) {
         if (!range(lo, hi)) return false;
-        String line = multiline ? replacement.replace("\r\n", "\n").replace('\r', '\n')
-                : replacement.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
+        String line = replacement.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
         if (text.length() - (hi - lo) + line.length() > maxUnits) return false;
-        String next = text.substring(0, lo) + line + text.substring(hi);
-        if (multiline && !editableText(next)) return false;
-        text = next;
+        text = text.substring(0, lo) + line + text.substring(hi);
         start = end = lo + line.length();
         composingStart = composing ? lo : -1;
         composingEnd = composing ? end : -1;

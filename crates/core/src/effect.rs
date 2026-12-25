@@ -2,14 +2,14 @@
 //! effects are applied by the Java adapter to the current `InputConnection`
 //! inside one batch edit per call.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::action::{ContextAction, NamedKey};
 use crate::text::Utf16;
 
 /// Bumped when a JNI signature or the effect or snapshot JSON shape changes.
 /// The adapter refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 42;
+pub const PROTOCOL_VERSION: u32 = 43;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -34,6 +34,9 @@ pub struct ClipItem {
     pub link: Option<&'static str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub editable: bool,
+    /// The version in use of a transcript that has two: original | cleaned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -48,43 +51,58 @@ pub struct ClipboardView {
     pub blocked: Option<&'static str>,
 }
 
-/// The one unfinished dictation, as its surface and the strip present it.
+/// The unfinished dictation as its bar shows it: a display between two
+/// controls. The core decides what each does now and takes nothing else, so
+/// the host draws a state without knowing which one it is.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DictationView {
-    /// Identity of the draft; destructive actions name it.
+    /// Identity of the draft; every action names it.
     pub draft: u64,
-    pub phase: &'static str,
+    #[serde(flatten)]
+    pub shows: Shows,
+    /// The one button: always the next step towards text in the field.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub percent: Option<u8>,
-    /// Why a draft is paused, when not an ordinary pause: nothing_recorded
-    /// (no audio; only speaking again) | no_speech | failed (audio kept) |
-    /// full (at the length limit; only transcribing) | silenced (the system
-    /// gave the microphone to another app, such as a call; audio kept).
+    pub button: Option<DictationAction>,
+    /// A tap on the display.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub outcome: Option<&'static str>,
-    /// The surface is presented; otherwise the draft waits behind the
-    /// strip's voice button and the keyboard is usable.
-    pub open: bool,
-    /// The last actionable problem with this draft.
+    pub tap: Option<DictationAction>,
+    /// One step back.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub problem: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub review: Option<ReviewView>,
+    pub back: Option<DictationAction>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ReviewView {
-    /// The selected version: what Insert and Copy use.
-    pub text: String,
-    pub original: String,
-    pub cleaned: Option<String>,
-    pub edited: Option<String>,
-    /// original | cleaned | edited
-    pub version: &'static str,
-    /// Why Insert is unavailable now: empty | private | field.
-    pub blocked: Option<&'static str>,
-    pub inserting: bool,
-    pub copying: bool,
+#[serde(tag = "shows", rename_all = "snake_case")]
+pub enum Shows {
+    /// The microphone's level.
+    Listening,
+    Working {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        percent: Option<u8>,
+    },
+    /// Something to read: a pause, a problem or the transcript.
+    Words { text: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationAction {
+    Transcribe,
+    /// Transcribe again after a failure.
+    Retry,
+    /// Use the original instead of waiting for its cleanup.
+    Skip,
+    Insert,
+    Pause,
+    Resume,
+    /// Open the recent dictations (the host's own panel).
+    Recent,
+    /// Throw the recording away.
+    Discard,
+    /// Stop transcribing and keep the recording.
+    Stop,
+    /// Put the transcript away; it stays among the recent ones.
+    Dismiss,
 }
 
 /// Machine state for the host's strips. No display text is parsed back:
@@ -94,8 +112,6 @@ pub struct Status {
     /// auto | en | sv
     pub language: &'static str,
     pub private: bool,
-    /// idle | recording | paused | transcribing | cleaning | review
-    pub voice: &'static str,
     /// Cloud voice can be started here (enabled and not private).
     pub voice_available: bool,
     /// prose | code (web addresses, terminals and filters)
@@ -250,8 +266,7 @@ pub enum Effect {
         #[serde(skip_serializing_if = "Option::is_none")]
         clipboard: Option<ClipboardView>,
     },
-    /// The dictation draft changed (None: there is none). Sent only on
-    /// change, and again after `start_input` (views may be recreated).
+    /// The dictation draft changed (None: there is none).
     Dictation {
         view: Option<DictationView>,
     },
@@ -294,7 +309,6 @@ pub enum Effect {
         expire_ms: Option<u64>,
     },
     CopyTranscript {
-        ticket: u64,
         text: String,
     },
     /// Stop recording `ticket`, keeping its journal; the microphone is released.
@@ -411,8 +425,8 @@ impl Effect {
         s.set_config(recovery);
         let draft = serde_json::json!({
             "version": 2, "phase": "review", "options": s.config().voice,
-            "original": "original sample", "cleaned": "Cleaned sample.",
-            "edited": "Edited\nsample", "text": "Edited\nsample",
+            "original": "original sample", "cleaned": "Cleaned\nsample.",
+            "text": "Cleaned\nsample.",
         });
         let review = s
             .voice_restore(&draft.to_string())
@@ -503,7 +517,6 @@ impl Effect {
                 expire_ms: Some(60_000),
             },
             Effect::CopyTranscript {
-                ticket: 3,
                 text: "sample transcript".into(),
             },
             Effect::VoicePause { ticket: 1 },

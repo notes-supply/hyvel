@@ -3,11 +3,13 @@
 //! observation → commit → confirmation), interruption and recovery, typing
 //! while recording, capture outcomes, deadlines and cleanup. Synthetic text
 //! only; `Field` plays the Android editor at the effect boundary.
+use DictationAction::*;
+
 use super::TEXT;
 use super::clipboard::{panel, panel_of};
 use super::typing_features::{H, commit, edits};
 use crate::config::VOICE_CONSENT_VERSION;
-use crate::effect::{DictationView, Effect, ReviewView};
+use crate::effect::{DictationAction, DictationView, Effect, Shows};
 use crate::session::{EditorKind, EditorProfile, Observed, Session, VoiceOutcome};
 use crate::text::Utf16;
 use crate::voice_api::{CLEANUP_TIMEOUT_MS, TRANSCRIBE_TIMEOUT_MS};
@@ -93,17 +95,23 @@ fn view(fx: &[Effect]) -> DictationView {
     dictation(fx).flatten().expect("dictation shown")
 }
 
-fn review(fx: &[Effect]) -> ReviewView {
-    view(fx).review.expect("review shown")
+fn words(view: &DictationView) -> &str {
+    match &view.shows {
+        Shows::Words { text } => text,
+        other => panic!("{other:?} has no words"),
+    }
 }
 
-fn draft(s: &mut Session) -> u64 {
-    view(&s.voice_show()).draft
+/// The transcript that waits on the bar for a tap on Insert.
+fn waiting(fx: &[Effect]) -> String {
+    let view = view(fx);
+    assert_eq!(view.button, Some(Insert), "{view:?}");
+    words(&view).into()
 }
 
-fn act(s: &mut Session, action: &str) -> Vec<Effect> {
-    let d = draft(s);
-    s.voice_action(d, action, None)
+fn act(s: &mut Session, action: DictationAction) -> Vec<Effect> {
+    let draft = s.dictation().expect("a draft").draft;
+    s.voice_action(draft, action)
 }
 
 fn insert_request(fx: &[Effect]) -> Option<u64> {
@@ -182,7 +190,7 @@ fn host_insert(s: &mut Session, fx: &[Effect], field: &mut Field) -> Vec<Effect>
 
 /// A deliberate Insert tap, played through the host.
 fn tap_insert(s: &mut Session, field: &mut Field) -> Vec<Effect> {
-    let mut out = act(s, "insert");
+    let mut out = act(s, Insert);
     out.extend(host_insert(s, &out.clone(), field));
     out
 }
@@ -230,7 +238,7 @@ fn a_transcript_is_saved_before_any_insertion_and_stays_recent_until_dismissed()
     // A failed save: kept and shown, never inserted by itself.
     let failed =
         h.s.voice_result(save, VoiceOutcome::Failed("disk full".into()));
-    assert!(insert_request(&failed).is_none() && review(&failed).text == "never lost");
+    assert!(insert_request(&failed).is_none() && waiting(&failed).starts_with("Couldn't save"));
     let mut field = Field::with("");
     tap_insert(&mut h.s, &mut field);
     assert_eq!(field.text, "never lost");
@@ -248,7 +256,7 @@ fn a_transcript_is_saved_before_any_insertion_and_stays_recent_until_dismissed()
     let fx = h.s.voice_recent(items[0].id, "copy", 0);
     assert!(
         fx.iter()
-            .any(|e| matches!(e, Effect::CopyTranscript { text, .. } if text == "never lost"))
+            .any(|e| matches!(e, Effect::CopyTranscript { text } if text == "never lost"))
     );
     // Kept across a restart; never shown or used in a private field.
     let mut reopened = voice(false);
@@ -295,15 +303,16 @@ fn the_draft_is_kept_until_the_editor_applied_all_of_it_and_inserts_once() {
         h.s.voice_insert_observed(ticket, Field::with("").observed());
     assert_eq!(edits(&observed), [commit("keep this draft")]);
     let failed = h.s.voice_insert_checked(ticket, false);
-    assert!(view(&failed).problem.is_some() && h.s.voice_snapshot().is_some());
+    assert!(waiting(&failed).starts_with("The app didn't take the text"));
+    assert!(h.s.voice_snapshot().is_some());
     assert!(
         h.s.voice_insert_checked(ticket, true).is_empty(),
         "late confirmation"
     );
     let mut field = Field::with("");
-    let first = act(&mut h.s, "insert");
+    let first = act(&mut h.s, Insert);
     assert!(
-        insert_request(&act(&mut h.s, "insert")).is_none(),
+        insert_request(&act(&mut h.s, Insert)).is_none(),
         "a second tap joins"
     );
     let done = host_insert(&mut h.s, &first, &mut field);
@@ -321,7 +330,7 @@ fn a_changed_or_lost_field_never_receives_the_text_unasked() {
         let mut h = voice(false);
         let t = dictate_and_leave(&mut h);
         answer(&mut h.s, t, text("owned"));
-        let ticket = insert_request(&act(&mut h.s, "insert")).unwrap();
+        let ticket = insert_request(&act(&mut h.s, Insert)).unwrap();
         input(&mut h, private);
         let late =
             h.s.voice_insert_observed(ticket, Field::with("").observed());
@@ -348,11 +357,9 @@ fn a_changed_or_lost_field_never_receives_the_text_unasked() {
     let t = dictate(&mut h);
     h.s.finish_input();
     let fx = answer(&mut h.s, t, text("kept result"));
-    assert!(insert_request(&fx).is_none() && review(&fx).blocked == Some("field"));
-    assert!(
-        insert_request(&act(&mut h.s, "insert")).is_none(),
-        "no field"
-    );
+    assert!(insert_request(&fx).is_none() && waiting(&fx) == "kept result");
+    let fx = act(&mut h.s, Insert);
+    assert!(insert_request(&fx).is_none() && waiting(&fx).starts_with("No text field"));
     input(&mut h, false);
     let mut field = Field::with("");
     tap_insert(&mut h.s, &mut field);
@@ -365,14 +372,10 @@ fn typing_continues_while_recording_and_the_result_follows_the_cursor() {
     let fx = h.key_toolbar("voice");
     recording(&fx).unwrap();
     assert!(
-        !view(&fx).open && view(&fx).phase == "recording",
-        "recording shows in the suggestion row; the keys stay"
-    );
-    assert!(
         !edits(&h.type_word("hi")).is_empty(),
         "the keys type meanwhile"
     );
-    let t = transcription(&h.key_toolbar("voice-stop")).expect("the strip's stop transcribes");
+    let t = transcription(&h.key_toolbar("voice")).expect("the same button transcribes");
     let fx = answer(&mut h.s, t, text("there"));
     let mut field = Field::with("hi");
     host_insert(&mut h.s, &fx, &mut field);
@@ -382,7 +385,6 @@ fn typing_continues_while_recording_and_the_result_follows_the_cursor() {
     );
     // Hiding the keyboard still stops the microphone.
     let (t, _) = recording(&h.key_toolbar("voice")).unwrap();
-    h.s.voice_close();
     assert!(
         h.s.window_hidden()
             .contains(&Effect::VoicePause { ticket: t })
@@ -396,7 +398,7 @@ fn hiding_pauses_and_resuming_appends_to_the_same_audio_as_a_new_job() {
     assert!(!resume, "a new journal");
     let fx = h.s.window_hidden();
     assert!(fx.contains(&Effect::VoicePause { ticket: first }));
-    assert_eq!(view(&fx).phase, "paused");
+    assert_eq!(view(&fx).tap, Some(Resume));
     assert!(
         h.s.voice_pause()
             .iter()
@@ -404,7 +406,7 @@ fn hiding_pauses_and_resuming_appends_to_the_same_audio_as_a_new_job() {
         "never destructive"
     );
     let saved = h.s.voice_snapshot().unwrap();
-    let (second, resume) = recording(&act(&mut h.s, "resume")).unwrap();
+    let (second, resume) = recording(&act(&mut h.s, Resume)).unwrap();
     assert!(resume && second != first, "appends to the journal");
     assert_eq!(h.s.voice_snapshot().unwrap(), saved);
     assert!(
@@ -414,86 +416,212 @@ fn hiding_pauses_and_resuming_appends_to_the_same_audio_as_a_new_job() {
     // The recording stops itself at the length limit: transcribed like Stop.
     let t = transcription(&h.s.voice_result(second, VoiceOutcome::Limit)).unwrap();
     let fx = answer(&mut h.s, t, text("both segments"));
-    assert!(
-        insert_request(&fx).is_none(),
-        "after leaving: a deliberate insert"
-    );
-    assert_eq!(review(&fx).text, "both segments");
+    assert!(insert_request(&fx).is_some(), "resumed in this field");
 
-    // Pause on the surface is no interruption: the result inserts by itself.
+    // The user's own pause is no interruption.
     let mut h = voice(false);
     recording(&h.key_toolbar("voice")).unwrap();
-    act(&mut h.s, "pause");
-    let t = transcription(&act(&mut h.s, "transcribe")).unwrap();
+    act(&mut h.s, Pause);
+    let t = transcription(&h.key_toolbar("voice")).unwrap();
     assert!(insert_request(&answer(&mut h.s, t, text("paused here"))).is_some());
+    // Left, then asked for in another field: it goes there. Left again: it waits.
+    let mut h = voice(false);
+    recording(&h.key_toolbar("voice")).unwrap();
+    h.s.finish_input();
+    input(&mut h, false);
+    let t = transcription(&act(&mut h.s, Transcribe)).unwrap();
+    let mut there = voice(false);
+    recording(&there.key_toolbar("voice")).unwrap();
+    there.s.finish_input();
+    input(&mut there, false);
+    let left = transcription(&act(&mut there.s, Transcribe)).unwrap();
+    there.s.finish_input();
+    input(&mut there, false);
+    assert!(insert_request(&answer(&mut h.s, t, text("here"))).is_some());
+    assert_eq!(waiting(&answer(&mut there.s, left, text("here"))), "here");
+}
+
+/// The whole bar: what each state shows and what its three controls do.
+#[test]
+fn each_state_offers_one_way_on_and_one_way_back_and_takes_nothing_else() {
+    type Row = (
+        &'static str,
+        fn() -> H,
+        &'static str,
+        [Option<DictationAction>; 3],
+    );
+    fn recorded() -> H {
+        let mut h = voice(true);
+        h.key_toolbar("voice");
+        h
+    }
+    fn result(outcome: VoiceOutcome) -> H {
+        let mut h = voice(true);
+        let t = dictate(&mut h);
+        answer(&mut h.s, t, outcome);
+        h
+    }
+    let rows: [Row; 9] = [
+        (
+            "recording",
+            recorded,
+            "listening",
+            [Some(Transcribe), Some(Pause), Some(Discard)],
+        ),
+        (
+            "paused",
+            || {
+                let mut h = recorded();
+                act(&mut h.s, Pause);
+                h
+            },
+            "Paused. Tap to continue.",
+            [Some(Transcribe), Some(Resume), Some(Discard)],
+        ),
+        (
+            "silenced",
+            || {
+                let mut h = voice(true);
+                let (t, _) = recording(&h.key_toolbar("voice")).unwrap();
+                h.s.voice_result(t, VoiceOutcome::Silenced);
+                h
+            },
+            "Another app took the microphone. Tap to continue.",
+            [Some(Transcribe), Some(Resume), Some(Discard)],
+        ),
+        (
+            "microphone failed",
+            || {
+                let mut h = voice(true);
+                let (t, _) = recording(&h.key_toolbar("voice")).unwrap();
+                let why = VoiceOutcome::Failed("Microphone unavailable".into());
+                h.s.voice_result(t, why);
+                h
+            },
+            "Microphone unavailable. Tap to continue.",
+            [Some(Transcribe), Some(Resume), Some(Discard)],
+        ),
+        (
+            "transcribing",
+            || {
+                let mut h = voice(true);
+                dictate(&mut h);
+                h
+            },
+            "working",
+            [None, None, Some(Stop)],
+        ),
+        (
+            "no speech",
+            || result(text(" \n ")),
+            "No speech was recognized. Tap to continue.",
+            [Some(Resume), Some(Resume), Some(Discard)],
+        ),
+        (
+            "request failed",
+            || result(VoiceOutcome::Failed("no network connection.".into())),
+            "Couldn't transcribe: no network connection.",
+            [Some(Retry), None, Some(Discard)],
+        ),
+        (
+            "cleaning",
+            || result(text("words")),
+            "working",
+            [Some(Skip), None, None],
+        ),
+        (
+            "waiting",
+            || {
+                let mut h = voice(true);
+                let t = dictate_and_leave(&mut h);
+                let (c, _) = cleanup(&answer(&mut h.s, t, text("words"))).unwrap();
+                answer(&mut h.s, c, text("Words."));
+                h
+            },
+            "Words.",
+            [Some(Insert), Some(Recent), Some(Dismiss)],
+        ),
+    ];
+    for (name, reach, shows, offers) in rows {
+        let view = reach().s.dictation().unwrap();
+        let shown = match &view.shows {
+            Shows::Listening => "listening",
+            Shows::Working { .. } => "working",
+            Shows::Words { text } => text,
+        };
+        assert_eq!(shown, shows, "{name}");
+        assert_eq!([view.button, view.tap, view.back], offers, "{name}");
+        for action in [
+            Transcribe, Retry, Skip, Insert, Pause, Resume, Recent, Discard, Stop, Dismiss,
+        ] {
+            let mut h = reach();
+            let fx = h.s.voice_action(view.draft, action);
+            if offers.contains(&Some(action)) {
+                assert_eq!(fx.is_empty(), action == Recent, "{name}: {action:?}");
+            } else {
+                assert!(fx.is_empty(), "{name}: {action:?} came too late");
+            }
+            assert!(h.s.voice_action(view.draft + 100, action).is_empty());
+        }
+    }
 }
 
 #[test]
-fn every_failure_keeps_the_draft_says_why_and_offers_the_retry_that_fits() {
-    for resume in [true, false] {
-        for how in ["empty", "silent", "failed", "timed out"] {
-            let mut h = voice(false);
-            h.key_toolbar("voice");
-            let fx = h.key_toolbar("voice");
-            let t = transcription(&fx).unwrap();
-            let fx = match how {
-                "empty" => h.s.voice_result(t, VoiceOutcome::Empty),
-                "silent" => h.s.voice_result(t, text(" \n ")),
-                "failed" => {
-                    h.s.voice_result(t, VoiceOutcome::Failed("no network connection".into()))
-                }
-                _ => {
-                    let fx = h.s.timer(super::deadline(&fx, TRANSCRIBE_TIMEOUT_MS), 0);
-                    assert!(
-                        fx.contains(&Effect::VoiceCancel { ticket: t }),
-                        "the request is cancelled"
-                    );
-                    fx
-                }
-            };
-            no_external_work(&fx);
-            assert!(
-                view(&fx).problem.is_some() && h.s.voice_snapshot().is_some(),
-                "{how}"
-            );
-            let next = act(&mut h.s, if resume { "resume" } else { "transcribe" });
-            let started = if resume {
-                recording(&next).is_some()
-            } else {
-                transcription(&next).is_some()
-            };
-            assert_eq!(
-                started,
-                resume || how != "empty",
-                "{how}: an empty capture is never sent"
-            );
-            assert!(h.s.voice_result(t, text("late")).is_empty());
-        }
-    }
-    // The microphone failed or the system silenced it (a call): audio kept, resumable.
-    for outcome in [
-        VoiceOutcome::Failed("Microphone unavailable".into()),
-        VoiceOutcome::Silenced,
-    ] {
-        let silenced = matches!(outcome, VoiceOutcome::Silenced);
+fn a_failure_keeps_the_audio_and_an_empty_recording_leaves_nothing_behind() {
+    for how in ["silent", "failed", "timed out"] {
         let mut h = voice(false);
-        let (t, _) = recording(&h.key_toolbar("voice")).unwrap();
-        let fx = h.s.voice_result(t, outcome);
-        assert_eq!(view(&fx).outcome, silenced.then_some("silenced"));
-        assert!(view(&fx).problem.is_some());
-        assert!(recording(&act(&mut h.s, "resume")).is_some());
+        h.key_toolbar("voice");
+        let fx = h.key_toolbar("voice");
+        let t = transcription(&fx).unwrap();
+        let fx = match how {
+            "silent" => h.s.voice_result(t, text(" \n ")),
+            "failed" => {
+                h.s.voice_result(t, VoiceOutcome::Failed("no network connection".into()))
+            }
+            _ => {
+                let fx = h.s.timer(super::deadline(&fx, TRANSCRIBE_TIMEOUT_MS), 0);
+                assert!(
+                    fx.contains(&Effect::VoiceCancel { ticket: t }),
+                    "the request is cancelled"
+                );
+                fx
+            }
+        };
+        no_external_work(&fx);
+        assert!(h.s.voice_snapshot().is_some(), "{how}");
+        let next = h.key_toolbar("voice");
+        assert_eq!(recording(&next).is_some(), how == "silent", "{how}");
+        assert_eq!(transcription(&next).is_some(), how != "silent", "{how}");
+        assert!(h.s.voice_result(t, text("late")).is_empty());
     }
-    // Resuming at the length limit: only Transcribe is left.
+    let mut h = voice(false);
+    let t = dictate(&mut h);
+    let fx = h.s.voice_result(t, VoiceOutcome::Empty);
+    assert_eq!(dictation(&fx), Some(None));
+    assert!(fx.iter().any(|e| matches!(e, Effect::Notice { .. })));
+    assert!(h.s.voice_snapshot().is_none());
+    // Resuming a full recording: there is nothing to add, so it is transcribed.
     let mut h = voice(false);
     h.key_toolbar("voice");
     h.s.window_hidden();
-    let (t, _) = recording(&act(&mut h.s, "resume")).unwrap();
+    let (t, _) = recording(&act(&mut h.s, Resume)).unwrap();
+    assert!(transcription(&h.s.voice_result(t, VoiceOutcome::Limit)).is_some());
+}
+
+#[test]
+fn a_waiting_transcript_is_hidden_while_the_phone_is_locked() {
+    let mut h = voice(false);
+    let t = dictate_and_leave(&mut h);
     assert_eq!(
-        view(&h.s.voice_result(t, VoiceOutcome::Full)).outcome,
-        Some("full")
+        waiting(&answer(&mut h.s, t, text("private words"))),
+        "private words"
     );
-    assert!(recording(&act(&mut h.s, "resume")).is_none());
-    assert!(transcription(&act(&mut h.s, "transcribe")).is_some());
+    let locked = view(&h.s.clipboard_state(h.t, 0, 1, true));
+    assert_eq!(words(&locked), "Unlock to use your dictation.");
+    assert_eq!([locked.button, locked.tap], [None, None]);
+    assert!(h.s.voice_action(locked.draft, Insert).is_empty());
+    let open = h.s.clipboard_state(h.t, 0, 1, false);
+    assert_eq!(waiting(&open), "private words");
 }
 
 #[test]
@@ -508,48 +636,52 @@ fn a_restart_restores_every_version_without_opening_the_mic_or_paying_again() {
         assert!(!snapshot.contains("api_key"));
         let mut reopened = voice(false);
         no_external_work(&reopened.s.voice_restore(&snapshot));
-        no_external_work(&reopened.key_toolbar("voice"));
-        let t = transcription(&act(&mut reopened.s, "transcribe")).unwrap();
+        let t = transcription(&reopened.key_toolbar("voice")).unwrap();
         let fx = answer(&mut reopened.s, t, text("recovered"));
-        assert!(insert_request(&fx).is_none(), "restored: deliberate only");
+        assert!(insert_request(&fx).is_some(), "asked for in this field");
     }
 
     let mut h = voice(true);
     let t = dictate_and_leave(&mut h);
     let (c, _) = cleanup(&answer(&mut h.s, t, text("original words"))).unwrap();
     let pending = voice(true).s.voice_restore(&h.s.voice_snapshot().unwrap());
-    assert_eq!(
-        review(&pending).text,
-        "original words",
-        "outlives a pending cleanup"
-    );
-    let r = review(&answer(&mut h.s, c, text("Cleaned words.")));
-    assert_eq!(r.version, "cleaned");
-    let d = draft(&mut h.s);
-    h.s.voice_action(d, "edit", Some("My edit.".into()));
+    assert_eq!(waiting(&pending), "original words", "outlives its cleanup");
+    let fx = answer(&mut h.s, c, text("Cleaned words."));
+    assert_eq!(waiting(&fx), "Cleaned words.");
     let mut reopened = voice(true);
     reopened
         .s
         .voice_transcripts_restore(&h.s.voice_transcripts());
     let fx = reopened.s.voice_restore(&h.s.voice_snapshot().unwrap());
     no_external_work(&fx);
-    let restored = review(&fx);
-    assert_eq!(
-        (
-            restored.text.as_str(),
-            restored.original.as_str(),
-            restored.cleaned.as_deref()
-        ),
-        ("My edit.", "original words", Some("Cleaned words."))
-    );
-    assert_eq!(
-        panel(&mut reopened).recent.len(),
-        1,
-        "the draft's transcript is the saved one"
-    );
+    assert_eq!(waiting(&fx), "Cleaned words.");
+    let recent = panel(&mut reopened).recent;
+    assert_eq!(recent.len(), 1, "the draft's transcript is the saved one");
     let mut field = Field::with("");
     tap_insert(&mut reopened.s, &mut field);
-    assert_eq!(field.text, "My edit.");
+    assert_eq!(field.text, "Cleaned words.");
+
+    // Up to build 126 a transcript could be edited: that text is kept.
+    let edited = |s: String| {
+        s.replace(
+            "\"version\":\"cleaned\"",
+            "\"edited\":\"My edit.\",\"version\":\"edited\"",
+        )
+        .replace(
+            "\"text\":\"Cleaned words.\"",
+            "\"edited\":\"My edit.\",\"text\":\"My edit.\"",
+        )
+    };
+    let mut upgraded = voice(true);
+    upgraded
+        .s
+        .voice_transcripts_restore(&edited(h.s.voice_transcripts()));
+    let fx = upgraded
+        .s
+        .voice_restore(&edited(h.s.voice_snapshot().unwrap()));
+    assert_eq!(waiting(&fx), "My edit.");
+    let recent = panel(&mut upgraded).recent;
+    assert_eq!((recent.len(), recent[0].preview.as_str()), (1, "My edit."));
 
     // A malformed or oversized snapshot restores nothing and starts nothing.
     let good = h.s.voice_snapshot().unwrap();
@@ -565,20 +697,18 @@ fn a_restart_restores_every_version_without_opening_the_mic_or_paying_again() {
 
 #[test]
 fn a_cancel_at_any_point_a_private_field_and_withdrawn_consent_never_upload() {
-    // Discard while recording, paused, transcribing or cleaning: the job is
-    // cancelled and its late result does nothing.
-    for at in ["recording", "paused", "transcribing", "cleaning"] {
+    // Discarded while recording or paused, also after stopping a request:
+    // the job is cancelled and its late result does nothing.
+    for at in ["recording", "paused", "transcribing"] {
         let mut h = voice(true);
         let (mut job, _) = recording(&h.key_toolbar("voice")).unwrap();
         if at == "paused" {
-            act(&mut h.s, "pause");
-        } else if at != "recording" {
+            act(&mut h.s, Pause);
+        } else if at == "transcribing" {
             job = transcription(&h.key_toolbar("voice")).unwrap();
-            if at == "cleaning" {
-                job = cleanup(&answer(&mut h.s, job, text("words"))).unwrap().0;
-            }
+            act(&mut h.s, Stop);
         }
-        let fx = act(&mut h.s, "discard");
+        let fx = act(&mut h.s, Discard);
         assert!(fx.contains(&Effect::VoiceCancel { ticket: job }), "{at}");
         assert_eq!(dictation(&fx), Some(None));
         assert!(h.s.voice_result(job, text("late")).is_empty(), "{at}");
@@ -681,7 +811,7 @@ fn a_failed_skipped_timed_out_or_late_cleanup_keeps_the_saved_original() {
         h.s.set_config(cfg);
         let fx = match how {
             "failed" => h.s.voice_result(c, VoiceOutcome::Failed("refused".into())),
-            "skipped" => act(&mut h.s, "skip_cleanup"),
+            "skipped" => act(&mut h.s, Skip),
             _ => h.s.timer(super::deadline(&fx, CLEANUP_TIMEOUT_MS), 0),
         };
         if how != "failed" {
@@ -696,7 +826,7 @@ fn a_failed_skipped_timed_out_or_late_cleanup_keeps_the_saved_original() {
 }
 
 #[test]
-fn dictation_keeps_formatting_choices_across_engines_review_and_copy() {
+fn dictation_keeps_formatting_choices_across_engines_the_bar_and_copy() {
     for engine in ["tiny", "parakeet", "whisper", "whistle", "cloud"] {
         for (capitals, period, expected) in [
             (true, true, "See you in five."),
@@ -713,19 +843,21 @@ fn dictation_keeps_formatting_choices_across_engines_review_and_copy() {
             });
             let transcribe = dictate_and_leave(&mut h);
             let fx = answer(&mut h.s, transcribe, text(" See you in five. "));
-            assert_eq!(review(&fx).text, expected, "{engine}");
-            assert_eq!(panel(&mut h).recent[0].preview, expected);
-            let copy = act(&mut h.s, "copy");
+            assert_eq!(waiting(&fx), expected, "{engine}");
+            let recent = panel(&mut h).recent;
+            assert_eq!(recent[0].preview, expected);
+            let copy = h.s.voice_recent(recent[0].id, "copy", 0);
+            assert_eq!(dictation(&copy), Some(None), "used: it stops waiting");
             assert!(
                 copy.iter()
-                    .any(|e| matches!(e, Effect::CopyTranscript { text, .. } if text == expected))
+                    .any(|e| matches!(e, Effect::CopyTranscript { text } if text == expected))
             );
         }
     }
 }
 
 #[test]
-fn dictation_formats_each_automatic_version_once_but_leaves_edits_alone() {
+fn each_version_is_formatted_once_and_the_original_stays_a_tap_away() {
     let mut h = voice(true);
     let mut cfg = h.s.config().clone();
     cfg.voice.final_period = false;
@@ -738,36 +870,38 @@ fn dictation_formats_each_automatic_version_once_but_leaves_edits_alone() {
     cfg.voice.sentence_capitals = true;
     h.s.set_config(cfg);
     let fx = answer(&mut h.s, clean, text("On my way! Meet at five."));
-    let r = review(&fx);
-    assert_eq!(r.text, "on my way! meet at five");
-    assert_eq!(r.original, "on my way");
-    let id = draft(&mut h.s);
-    h.s.voice_action(id, "edit", Some("Meet at six.".into()));
-    let fx = h.s.voice_show();
-    assert_eq!(review(&fx).text, "Meet at six.");
+    assert_eq!(waiting(&fx), "on my way! meet at five");
+    let id = panel(&mut h).recent[0].id;
+    for (version, shown) in [
+        ("original", "on my way"),
+        ("cleaned", "on my way! meet at five"),
+    ] {
+        let fx = h.s.voice_recent(id, "version", h.t);
+        assert!(saving(&fx).is_some());
+        let item = &panel_of(&fx).recent[0];
+        assert_eq!(item.version.as_deref(), Some(version));
+        assert_eq!(item.preview, shown);
+        assert_eq!(waiting(&fx), shown);
+    }
 }
 
 #[test]
 fn stopping_transcription_keeps_the_recording_and_rejects_late_answers() {
     let mut h = voice(false);
     let first = dictate(&mut h);
-    let stopped = act(&mut h.s, "stop_transcription");
+    let stopped = act(&mut h.s, Stop);
     assert!(stopped.contains(&Effect::VoiceCancel { ticket: first }));
-    assert_eq!(view(&stopped).phase, "paused");
+    assert_eq!(view(&stopped).tap, Some(Resume));
     assert!(h.s.voice_result(first, text("late")).is_empty());
     assert!(h.s.voice_snapshot().is_some());
-    let second = transcription(&act(&mut h.s, "transcribe")).unwrap();
+    let second = transcription(&act(&mut h.s, Transcribe)).unwrap();
     assert_ne!(second, first);
     assert!(h.s.voice_result(first, text("even later")).is_empty());
     let fx = h.s.voice_result(second, text("Try again."));
-    assert_eq!(view(&fx).phase, "saving");
-    assert!(act(&mut h.s, "stop_transcription").is_empty());
+    assert!(act(&mut h.s, Stop).is_empty(), "too late to stop");
     let saved = answer(&mut h.s, saving(&fx).unwrap(), VoiceOutcome::Saved);
     assert!(insert_request(&saved).is_some());
-    assert!(
-        h.s.voice_action(view(&stopped).draft, "stop_transcription", None)
-            .is_empty()
-    );
+    assert!(h.s.voice_action(view(&stopped).draft, Stop).is_empty());
     assert!(h.s.voice_transcripts().contains("Try again."));
     assert!(!h.s.voice_transcripts().contains("late"));
 }
@@ -881,7 +1015,11 @@ fn offline_progress_can_extend_only_an_advancing_transcription() {
     let ticket = transcription(&start).unwrap();
     let (timer, _) = super::timers(&start).next_back().unwrap();
     assert!(h.s.voice_progress(ticket + 1, 25).is_empty());
-    assert_eq!(view(&h.s.voice_progress(ticket, 25)).percent, Some(25));
+    let percent = |fx: &[Effect]| match view(fx).shows {
+        Shows::Working { percent } => percent,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(percent(&h.s.voice_progress(ticket, 25)), Some(25));
     for repeated in [0, 25, 17, 100, 255] {
         assert!(h.s.voice_progress(ticket, repeated).is_empty());
     }
@@ -891,17 +1029,14 @@ fn offline_progress_can_extend_only_an_advancing_transcription() {
     assert!(h.s.voice_progress(ticket, 25).is_empty());
     let stalled = h.s.timer(next, 0);
     assert!(stalled.contains(&Effect::VoiceCancel { ticket }));
-    assert_eq!(view(&stalled).percent, None);
-    let retry = act(&mut h.s, "transcribe");
+    assert_eq!(view(&stalled).button, Some(Retry));
+    let retry = act(&mut h.s, Retry);
     let fresh = transcription(&retry).unwrap();
     assert!(h.s.voice_progress(ticket, 88).is_empty());
-    assert_eq!(view(&retry).percent, None);
+    assert_eq!(percent(&retry), None);
     let mut timer = super::timers(&retry).next_back().unwrap().0;
-    for percent in [33, 66] {
-        assert_eq!(
-            view(&h.s.voice_progress(fresh, percent)).percent,
-            Some(percent)
-        );
+    for now in [33, 66] {
+        assert_eq!(percent(&h.s.voice_progress(fresh, now)), Some(now));
         timer = super::deadline(&h.s.timer(timer, 0), TRANSCRIBE_TIMEOUT_MS);
     }
     h.s.voice_progress(fresh, 99);
@@ -940,13 +1075,12 @@ fn offline_deadlines_allow_a_full_recording_and_keep_a_timed_out_draft() {
         assert!(delay >= crate::voice_api::MAX_SECONDS * 1000);
         let expired = h.s.timer(timer, 0);
         assert!(expired.contains(&Effect::VoiceCancel { ticket: job }));
-        let problem = view(&expired).problem.unwrap();
-        assert!(!problem.contains("provider"));
+        assert!(!words(&view(&expired)).contains("provider"));
         assert!(h.s.voice_result(job, text("too late")).is_empty());
-        let retry = transcription(&act(&mut h.s, "transcribe")).unwrap();
+        let retry = transcription(&act(&mut h.s, Retry)).unwrap();
         assert_ne!(job, retry);
         let result = answer(&mut h.s, retry, text("retry worked"));
-        assert_eq!(review(&result).text, "retry worked");
+        assert!(insert_request(&result).is_some());
     }
 }
 
@@ -968,11 +1102,11 @@ fn finishing_hands_off_only_the_current_recording_and_its_original_engine() {
         ticket
     };
     assert_eq!(record(&started), first);
-    assert!(act(&mut h.s, "pause").contains(&Effect::VoicePause { ticket: first }));
+    assert!(act(&mut h.s, Pause).contains(&Effect::VoicePause { ticket: first }));
     let mut config = h.s.config().clone();
     config.voice.sentence_capitals = false;
     h.s.set_config(config);
-    let next = record(&act(&mut h.s, "resume"));
+    let next = record(&act(&mut h.s, Resume));
     assert_ne!(first, next);
     let stop = h.key_toolbar("voice");
     let job = transcription(&stop).unwrap();
@@ -986,5 +1120,5 @@ fn finishing_hands_off_only_the_current_recording_and_its_original_engine() {
     assert_eq!(handoff(&stop), next);
     assert!(!stop.contains(&Effect::VoicePause { ticket: next }));
     answer(&mut h.s, job, VoiceOutcome::Failed("try again".into()));
-    assert_eq!(handoff(&act(&mut h.s, "transcribe")), 0);
+    assert_eq!(handoff(&act(&mut h.s, Retry)), 0);
 }

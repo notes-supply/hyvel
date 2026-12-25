@@ -16,7 +16,7 @@ import java.util.function.LongConsumer;
 /**
  * Decodes the core's effect list (see crates/core/src/effect.rs) and routes
  * each effect to a {@link Target}: the keyboard service, or a local keyboard
- * (emoji search, the transcript editor) whose only editor is its own text.
+ * (emoji and GIF search) whose only editor is its own text.
  * One decoder, so both hosts see the same contract and a unit test can
  * exercise every operation against a recording target, checked against the
  * golden file generated from the Rust enum: a new, renamed or unhandled
@@ -86,7 +86,7 @@ final class EffectDispatcher {
         default void saveClips(String pinned) {}
         default void recentClips(String recent, long expireMs) {}
         default void showPanel(String panel, JSONObject effect) {}
-        /** The dictation draft as its surface presents it; null when there is none. */
+        /** What the dictation row shows and offers; null when there is no draft. */
         default void dictation(JSONObject view) {}
         default void status(JSONObject status) {}
         /**

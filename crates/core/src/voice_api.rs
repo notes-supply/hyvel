@@ -50,7 +50,7 @@ pub fn valid_text(text: &str) -> bool {
     !text.trim().is_empty() && valid_draft(text)
 }
 
-/// An edited transcript may be empty, but never oversized or controlled.
+/// Text that may be stored: possibly none, never oversized or controlled.
 pub fn valid_draft(text: &str) -> bool {
     valid_multiline(text, MAX_TRANSCRIPT_CHARS)
 }
