@@ -23,7 +23,7 @@ pub const DELETE_RATE: (u32, u32) = (5, 50);
 #[rustfmt::skip] // a table: one-per-line would hide the families
 pub const THEMES: &[&str] = &[
     "auto", "dynamic", "light", "dark", "white", "black", "navy", "forest", "ember", "burgundy",
-    "catppuccin", "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha",
+    "blood", "blood-hemo", "catppuccin", "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha",
     "tokyonight", "tokyonight-day", "tokyonight-storm", "tokyonight-moon", "tokyonight-night",
     "dracula", "nord", "onedark", "kanagawa", "gruvbox", "gruvbox-light", "gruvbox-dark", "solarized",
     "solarized-light", "solarized-dark", "rosepine", "rosepine-dawn", "rosepine-main", "rosepine-moon",
