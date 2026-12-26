@@ -3,6 +3,7 @@ package supply.notes.hyvel;
 import android.os.SystemClock;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.function.ToIntFunction;
 
 /** The Blood library. Main thread only, but where it says otherwise. */
@@ -45,6 +46,15 @@ final class Core {
     /** The words that nobody has measured yet, one to a line, each after its weight. */
     static native int words(long app, ByteBuffer out);
 
+    // And these say text, for `text`. Any thread may call them.
+
+    /** The page to come back to, by name. */
+    static native int place(long app, ByteBuffer out);
+    /** What a file can be called as a dictation model; nothing if it is none. */
+    static native int imported(ByteBuffer file, byte[] digest, ByteBuffer out);
+    /** The files that the settings need and the APK hasn't, one to a line: its name, size, digest and address. */
+    static native int wanted(byte[] settings, ByteBuffer out);
+
     /** All that one of those has to say, from here to the limit: in `room`, or in a larger one that takes its place. */
     static ByteBuffer all(ByteBuffer room, ToIntFunction<ByteBuffer> from) {
         int n = from.applyAsInt(room);
@@ -54,14 +64,12 @@ final class Core {
         return room;
     }
 
+    static String text(ToIntFunction<ByteBuffer> from) { return StandardCharsets.UTF_8.decode(all(Surface.room(1 << 14), from)).toString(); }
+
     /** `speech/dot.h`. Any thread. */
     static native boolean quick();
-    /** The page to come back to, by name. */
-    static native String place(long app);
-    /** What a file can be called as a dictation model, or "". Any thread. */
-    static native String imported(ByteBuffer file, byte[] digest);
-    /** The keyboard's colours: its keys, the words in its strip, the quieter ones there, and what is behind it all. */
-    static native int[] ink(long host);
+    /** The keyboard's colours: its keys (0), the words in its strip (1), the quieter ones there (2), and what is behind it all (3). */
+    static native int ink(long host, int which);
 
     // The typing models, dictionaries and emoji.
 
@@ -79,8 +87,6 @@ final class Core {
     static native long emoji(byte[] drawn, byte[] table);
     /** Hands the box over, with the emoji used last; to nobody when `host` is 0. */
     static native void stock(long host, long emoji, byte[] recents, long ms);
-    /** The files that the settings need and the APK hasn't, one to a line: its name, size, digest and address. Any thread. */
-    static native String wanted(byte[] settings);
     /** Answers order 47 with the language's dictionary, a mapped file, or null if there is none. */
     static native void convert(long host, ByteBuffer dictionary, long ms);
 
@@ -96,11 +102,11 @@ final class Core {
     /** False if anything is left. */
     static native boolean clear(long store, long epoch);
     /** What there is, as `settings.Log`. */
-    static native String look(long store, boolean on, long room);
+    static native int look(long store, boolean on, long room, ByteBuffer out);
     /** Begins an export of what is stored now, or 0. Any thread may do its steps, one at a time. */
     static native long export(long store, boolean hex, long wall, long elapsed, long offset, byte[] text);
     /** 0 once all of it is in the file `to`, 1 while there is more, 2 if it can't go on. */
     static native int step(long export, int to, long epoch);
     /** What to tell the person of it. `left`: the file is whole (0), was not and is removed again (1), or lies there incomplete (2). */
-    static native String end(long export, long epoch, int left);
+    static native int end(long export, long epoch, int left, ByteBuffer out);
 }

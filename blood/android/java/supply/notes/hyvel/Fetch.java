@@ -37,14 +37,15 @@ public final class Fetch extends JobService {
     /** How getting a file ended, when it isn't here. What was another file than promised isn't tried again until someone asks, or the next start. */
     static final Map<String, Integer> STUCK = new ConcurrentHashMap<>();
 
-    private record Wanted(String name, long size, String digest, String url) {}
+    record Wanted(String name, long size, String digest, String url) {}
 
     static File dir(Context c) { return new File(c.getNoBackupFilesDir(), "fetched"); }
 
     static List<String> stuck() { return STUCK.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.toList()); }
 
-    private static List<Wanted> wanted(Context c) {
-        return Arrays.stream(Core.wanted(Errands.bytes(Errands.settings(c))).split("\n")).filter(line -> !line.isEmpty()).map(line -> line.split(" "))
+    static List<Wanted> wanted(Context c) {
+        byte[] settings = Errands.bytes(Errands.settings(c));
+        return Arrays.stream(Core.text(out -> Core.wanted(settings, out)).split("\n")).filter(line -> !line.isEmpty()).map(line -> line.split(" "))
                 .map(w -> new Wanted(w[0], Long.parseLong(w[1]), w[2], w[3])).collect(Collectors.toList());
     }
 

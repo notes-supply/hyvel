@@ -91,7 +91,7 @@ public final class SettingsActivity extends Activity {
         refresh();
     }
 
-    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("place", Core.place(app)); }
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("place", Core.text(name -> Core.place(app, name))); }
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); open(intent); refresh(); }
     @Override public void onRequestPermissionsResult(int code, String[] what, int[] how) {
         super.onRequestPermissionsResult(code, what, how);

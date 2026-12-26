@@ -278,9 +278,6 @@ public final class FetchTest {
         assertNull(jobs.getPendingJob(JOB));
     }
 
-    /** Name, then size: what the settings ask for now. */
-    private List<String[]> wanted() { return Core.wanted(Errands.bytes(Errands.settings(c))).lines().map(l -> l.split(" ")).toList(); }
-
     /** `HYVEL_SEED` and `HYVEL_ROUNDS` play others. */
     @Test public void whateverGoesWrongAllOfItIsHereInTheEndAndNothingElseIsEverUsed() throws Exception {
         long seed = Long.parseLong(System.getenv().getOrDefault("HYVEL_SEED", "500000"));
@@ -314,7 +311,8 @@ public final class FetchTest {
                     if (!one.getName().endsWith(".part")) assertNull(past.toString(), Fetch.open(c, one.getName()));
                     Hand.settle();
                 }
-                boolean lacks = wanted().stream().anyMatch(w -> !new File(Fetch.dir(c), w[0]).exists() && Fetch.STUCK.getOrDefault(w[0], 0) != Errands.BROKEN);
+                boolean lacks = Fetch.wanted(c).stream()
+                        .anyMatch(w -> !new File(Fetch.dir(c), w.name()).exists() && Fetch.STUCK.getOrDefault(w.name(), 0) != Errands.BROKEN);
                 boolean waits = again || jobs.getPendingJob(JOB) != null;
                 assertTrue(past + ": something is missing, and Android knows of it", waits || !lacks);
                 int how = r.nextInt(6);
@@ -331,8 +329,8 @@ public final class FetchTest {
             Fetch.again(c);
             Hand.settle();
             for (int i = 0; i < 3 && (again || jobs.getPendingJob(JOB) != null); i++) { jobs.cancel(JOB); again = through(); }
-            for (String[] w : wanted()) assertNotNull(past + ": " + w[0], Fetch.open(c, w[0]));
-            for (String[] w : wanted()) assertFalse(past + ": half of " + w[0], new File(Fetch.dir(c), w[0] + ".part").exists());
+            for (Fetch.Wanted w : Fetch.wanted(c)) assertNotNull(past + ": " + w.name(), Fetch.open(c, w.name()));
+            for (Fetch.Wanted w : Fetch.wanted(c)) assertFalse(past + ": half of " + w.name(), new File(Fetch.dir(c), w.name() + ".part").exists());
         }
     }
 

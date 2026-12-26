@@ -249,19 +249,13 @@ abstract class Keys extends Drawn {
                 if ((bits & 1) != 0) meta |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
                 if ((bits & 2) != 0) meta |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
                 if ((bits & 4) != 0) meta |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
-                key(ic, amount & 0xFFFF, meta);
+                int flags = KeyEvent.FLAG_SOFT_KEYBOARD | KeyEvent.FLAG_KEEP_TOUCH_MODE;
+                long now = SystemClock.uptimeMillis();
+                for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) ic.sendKeyEvent(new KeyEvent(now, now, action, amount & 0xFFFF, 0, meta, -1, 0, flags));
             }
             case 9 -> ic.performContextMenuAction(new int[] {android.R.id.selectAll, android.R.id.cut, android.R.id.copy, android.R.id.paste}[amount]);
             default -> throw new IllegalStateException("edit " + what);
         }
         return true;
-    }
-
-    /** A key's down and up. */
-    static void key(InputConnection ic, int code, int meta) {
-        long now = SystemClock.uptimeMillis();
-        for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
-            ic.sendKeyEvent(new KeyEvent(now, now, action, code, 0, meta, -1, 0, KeyEvent.FLAG_SOFT_KEYBOARD | KeyEvent.FLAG_KEEP_TOUCH_MODE));
-        }
     }
 }

@@ -250,8 +250,9 @@ final class Errands {
                     String digest = copy(in, part, 512L << 20, n -> {
                         if (n - last[0] >= 1 << 20 && !mine.get()) told.by(25, last[0] = n, "");
                         return !mine.get();
-                    }), name;
-                    name = Core.imported(map(part), bytes(digest));
+                    });
+                    ByteBuffer model = map(part);
+                    String name = Core.text(out -> Core.imported(model, bytes(digest), out));
                     // One that isn't Hyvel's own must also open, apart from everything else.
                     if (name.startsWith("local-") && !Speech.works(c, part, "own whisper")) name = "";
                     if (mine.get()) part.delete(); else told.by(14, 0, name);

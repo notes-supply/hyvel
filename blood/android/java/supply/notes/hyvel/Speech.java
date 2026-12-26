@@ -86,10 +86,8 @@ public final class Speech extends Service {
 
     /** Whether a model that just arrived hears on this phone: it listens to a second of silence. One a person chose is tried where it can do no harm. */
     static boolean works(Context c, File file, String how) {
-        byte[] silence = new byte[32000];
-        if (apart(how)) return apart(c, null, 0, file, how, "en", "", silence) != null;
-        boolean works = here(null, -1, file, how, "en", "", silence) != null;
-        rest();
+        boolean works = decode(c, null, -1, file, how, "en", "", new byte[32000]) != null;
+        if (!apart(how)) rest();
         return works;
     }
 

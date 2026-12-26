@@ -48,8 +48,8 @@ public final class Phoney {
 
     /** As if everything the settings ask for had come before. */
     static void fetched(android.content.Context c) throws Exception {
-        for (String line : Core.wanted(Errands.bytes(Errands.settings(c))).lines().toList()) {
-            Path to = Fetch.dir(c).toPath().resolve(line.split(" ")[0]);
+        for (Fetch.Wanted w : Fetch.wanted(c)) {
+            Path to = Fetch.dir(c).toPath().resolve(w.name());
             Files.createDirectories(to.getParent());
             if (!Files.exists(to)) Files.write(to, file(to.getFileName().toString()));
         }

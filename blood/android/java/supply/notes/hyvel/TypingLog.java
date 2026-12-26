@@ -98,7 +98,7 @@ final class TypingLog {
     /** What there is, as `settings.Log`. */
     void look(Consumer<String> to) {
         boolean on = on();
-        disk.execute(() -> { String found = Core.look(store, on, room()); c.getMainExecutor().execute(() -> to.accept(found)); });
+        disk.execute(() -> { String found = Core.text(out -> Core.look(store, on, room(), out)); c.getMainExecutor().execute(() -> to.accept(found)); });
     }
 
     // Exports.
@@ -121,7 +121,8 @@ final class TypingLog {
                 } catch (IOException | RuntimeException e) { whole = false; }
                 if (!whole) try { gone = DocumentsContract.deleteDocument(c.getContentResolver(), to); } catch (IOException | RuntimeException e) { /* Then the person is told to. */ }
                 boolean ok = whole;
-                String said = Core.end(export, epoch, whole ? 0 : gone ? 1 : 2);
+                int left = whole ? 0 : gone ? 1 : 2;
+                String said = Core.text(out -> Core.end(export, epoch, left, out));
                 c.getMainExecutor().execute(() -> done.accept(ok, said));
             });
         });

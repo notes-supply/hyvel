@@ -155,7 +155,7 @@ public class KeyboardService extends InputMethodService {
     private void bars() {
         int dark = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         var bars = getWindow().getWindow().getInsetsController();
-        if (bars != null) bars.setSystemBarsAppearance(Color.luminance(Core.ink(keys.core)[3]) > 0.5f ? dark : 0, dark);
+        if (bars != null) bars.setSystemBarsAppearance(Color.luminance(Core.ink(keys.core, 3)) > 0.5f ? dark : 0, dark);
     }
 
     @Override public View onCreateInputView() {
@@ -263,8 +263,7 @@ public class KeyboardService extends InputMethodService {
     // Autofill.
 
     @Override public InlineSuggestionsRequest onCreateInlineSuggestionsRequest(Bundle extras) {
-        int[] ink = Core.ink(keys.core);
-        return info == null ? null : Fills.request(this, extras, ink[0], ink[1], ink[2]);
+        return info == null ? null : Fills.request(this, extras, Core.ink(keys.core, 0), Core.ink(keys.core, 1), Core.ink(keys.core, 2));
     }
 
     @Override public boolean onInlineSuggestionsResponse(InlineSuggestionsResponse all) { return fills != null && fills.show(all.getInlineSuggestions()); }
