@@ -6,15 +6,13 @@ const RATE: u64 = 16_000
 /// Quieter than this all along is a muted microphone, whose noise was measured at -77 dB.
 const SILENCE: f32 = -72.0
 
-priv fn sample(sound: [u8], i: u64) -> i64 { (sound[2 * i].to_u16() | sound[2 * i + 1].to_u16() << 8).to_i16().to_i64() }
-
 /// How far the sound swings around its own middle, 0 to 1.
 priv fn swing(sound: [u8]) -> f32 {
     let n = sound.len() / 2
     if n == 0 { return 0.0 }
     let (sum, squares): (i64, i64) = (0, 0)
     for i in 0..n {
-        let v = sample(sound, i)
+        let v = std.bytes.load_i16_le(sound, 2 * i).to_i64()
         sum += v
         squares += v * v
     }
@@ -23,16 +21,15 @@ priv fn swing(sound: [u8]) -> f32 {
 }
 
 /// In dBFS, at least -120.
-pub fn loudness(sound: [u8]) -> f32 {
-    let level = swing(sound)
+priv fn decibels(level: f32) -> f32 {
     if level < 0.000001 { -120.0 } else { 20.0 * std.f32.log10(level) }
 }
 
 /// The loudness of each quarter of it: a syllable is shorter than two pieces of what Android hands over.
 pub fn quarters(sound: [u8]) -> [f32; 4] {
     let n = sound.len() / 8 * 2
-    let out = [-120.0f32, -120.0, -120.0, -120.0]
-    for i in 0u64..4 { if n > 0 { out[i] = loudness(sound[i * n..(i + 1) * n]) } }
+    let out = [-120.0f32; 4]
+    for i in 0u64..4 { out[i] = decibels(swing(sound[i * n..(i + 1) * n])) }
     out
 }
 
@@ -58,37 +55,13 @@ priv fn pause(levels: [f32]) -> Option<u64> {
     .None
 }
 
-@derive(Copy)
-priv struct Reader { file: [u8], at: u64 = 0 }
-@derive(Copy)
-priv struct Short {}
-
-priv fn Reader.word(mut r: Reader) -> u64 fails { Short } {
-    if r.file.len() - r.at < 4 { fail Short {} }
-    let f = r.file
-    let v = f[r.at].to_u64() | f[r.at + 1].to_u64() << 8 | f[r.at + 2].to_u64() << 16 | f[r.at + 3].to_u64() << 24
-    r.at += 4
-    v
-}
-
-priv fn Reader.take(mut r: Reader, n: u64) -> [u8] fails { Short } {
-    if r.file.len() - r.at < n { fail Short {} }
-    r.at += n
-    r.file[r.at - n..r.at]
-}
-
 /// What to call a file a person chose: one of ours, or a whole Whisper GGML file and nothing else. whisper.cpp trusts what
 /// it reads, so every length is checked here first.
 pub fn imported(file: [u8], digest: str) -> Option<str> {
     for m in config.MODELS { if m.digest == digest { return .Some(m.file()) } }
-    let kind = ggml(file) catch { Short {} => return .None }
-    if kind is .Some(k) { .Some("local-$k-${file.len()}-$digest") } else { .None }
-}
-
-priv fn ggml(file: [u8]) -> Option<str> fails { Short } {
-    let r = Reader { file }
-    let h: Vec<u64> = []
-    for _ in 0u64..14 { h.push(r.word()?) }
+    let r = std.bytes.Reader.new(file)
+    let h = [0u64; 14]
+    for v in mut h { v = r.u32_le()?.to_u64() }
     let (words, state, layers) = (h[1], h[3], h[5])
     let fixed = h[0] == 0x67676d6c && h[2] == 1500 && h[6] == 448 && h[10] == 80 && h[12] == 80 && h[13] == 201
     if !fixed || h[7] != state || h[8] != h[4] || h[9] != layers || h[11] / 1000 > 2 || h[11] % 1000 > 9 || h[11] % 1000 >= 4 && h[11] % 1000 < 7 {
@@ -97,33 +70,34 @@ priv fn ggml(file: [u8]) -> Option<str> fails { Short } {
     let size = match (state, h[4], layers) { (384, 6, 4) => "tiny", (512, 8, 6) => "base", (768, 12, 12) => "small", _ => return .None }
     if words != 51864 && words != 51865 { return .None }
     let last = words - 1608
-    let _ = r.take(80 * 201 * 4)?
-    let tokens = r.word()?
+    let _ = r.skip(80 * 201 * 4)?
+    let tokens = r.u32_le()?
     if tokens != last && tokens != last + 1 { return .None }
     for i in 0..last {
-        let n = r.word()?
+        let n = r.u32_le()?
         if n > 256 || n == 0 && i != 50256 { return .None }
-        let _ = r.take(n)?
+        let _ = r.skip(n.to_u64())?
     }
-    if tokens > last && (r.word()? != 13 || !r.take(13)?.eq("<|endoftext|>")) { return .None }
+    if tokens > last && (r.u32_le()? != 13 || !r.take(13)?.eq("<|endoftext|>")) { return .None }
     let names: Set<Vec<u8>> = Set.new()
     for _ in 0..39 * layers + 11 {
-        let (axes, length) = (r.word()?, r.word()?)
-        let (block, bytes): (u64, u64) = match r.word()? { 0 =>
+        let (axes, length) = (r.u32_le()?, r.u32_le()?)
+        let (block, bytes): (u64, u64) = match r.u32_le()? { 0 =>
             (1, 4), 1 => (1, 2), 2 => (32, 18), 3 => (32, 20), 6 => (32, 22), 7 => (32, 24), 8 => (32, 34), _ => return .None
         }
         if axes < 1 || axes > 3 || length < 1 || length > 64 { return .None }
         let cells: u64 = 1
         for axis in 0..axes {
-            let n = r.word()?
+            let n = r.u32_le()?.to_u64()
             if n == 0 || axis == 0 && n % block != 0 { return .None }
             cells *= n
             if cells > words * state { return .None }
         }
-        let name = r.take(length)?
+        let name = r.take(length.to_u64())?
         if !name.all({ b => std.text.is_ascii_alnum(b) || b == '.' || b == '_' }) || !names.insert(name.to_vec()) { return .None }
-        let _ = r.take(cells / block * bytes)?
+        let _ = r.skip(cells / block * bytes)?
     }
-    if r.at != file.len() { return .None }
-    .Some(if words == 51864 { "$size.en" } else { size })
+    if !r.is_empty() { return .None }
+    let kind = if words == 51864 { "$size.en" } else { size }
+    .Some("local-$kind-${file.len()}-$digest")
 }

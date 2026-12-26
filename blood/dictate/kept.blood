@@ -55,7 +55,7 @@ pub struct Transcript {
 pub fn Transcript.text(t: Transcript) -> view str { if t.tidy && t.cleaned is .Some(c) { c } else { t.original } }
 
 /// `version` is `original` or `cleaned`; builds up to 126 also wrote `edited`.
-@derive(std.Json)
+@derive(Eq, Show, std.Json)
 priv struct Written {
     original: str
     cleaned: Option<str> = .None
@@ -63,8 +63,8 @@ priv struct Written {
     @std.Json(omit_empty: true) edited: Option<str> = .None
 }
 
-@derive(std.Json)
-priv struct Draft { options: Options, place: Place, words: Option<Written> = .None }
+@derive(Eq, Show, std.Json)
+struct Draft { options: Options, place: Place, words: Option<Written> = .None }
 
 const LONGEST: u64 = 16_000
 
@@ -92,9 +92,7 @@ priv fn restored(w: Written, id: u64) -> Transcript {
 
 /// The recent dictations as Android keeps them.
 pub fn Dictation.list(d: Dictation) -> str {
-    let all: Vec<Written> = []
-    for t in d.recent { all.push(written(t)) }
-    std.json.encode(all)
+    std.json.encode([written(t) for t in d.recent])
 }
 
 pub fn Dictation.draft(d: Dictation) -> str {
@@ -127,12 +125,11 @@ pub fn Dictation.load(mut d: Dictation, list: str, draft: str, age: u64, engine:
     d.state = .Idle
     d.engine = engine.clone()
     if draft != "" {
-        let found = (try std.json.decode<Draft>(draft)).ok()
-        let left = found is .Some(f) && f.words.is_none() && engine == "cloud" && !f.options.cloud()
-        if age > DAY || left {
-            d.orders.push(.Drop)
-        } else {
-            d.state = if found.is_some() { .Found(draft.clone()) } else { .Unreadable(0) }
+        match try std.json.decode<Draft>(draft) {
+            _ if age > DAY => d.orders.push(.Drop)
+            .Ok(f) if f.words.is_none() && engine == "cloud" && !f.options.cloud() => d.orders.push(.Drop)
+            .Ok(f) => d.state = .Found(f)
+            .Err(_) => d.state = .Unreadable(0)
         }
     }
     d.moved(here)
@@ -140,14 +137,14 @@ pub fn Dictation.load(mut d: Dictation, list: str, draft: str, age: u64, engine:
 }
 
 /// A kept draft, once there is a field to show it over. It never restarts the microphone or a request.
-pub fn Dictation.reopen(mut d: Dictation, text: str) {
-    let draft = std.json.decode<Draft>(text) catch { std.json.Bad { .. } => return }
+fn Dictation.reopen(mut d: Dictation) {
+    if !(d.state is .Found(_)) { return }
+    let .Found(draft) = move std.mem.replace(mut d.state, .Paused) else { return }
     d.began = d.fresh()
-    d.options = draft.options.clone()
+    d.options = draft.options
     if d.engine != "cloud" { d.options.engine = d.engine.clone() }
-    d.place = draft.place.clone()
+    d.place = draft.place
     d.spoken = .None
-    d.state = .Paused
     let .Some(words) = draft.words else { return }
     let t = restored(words, d.fresh())
     let same = d.recent.find_index { o => o.original == t.original && o.cleaned == t.cleaned }

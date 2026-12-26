@@ -102,8 +102,7 @@ priv fn fixed(p: paint.Pen) -> Vec<paint.Mark> {
 }
 
 test "no state moves the button, and every state draws inside the bar" {
-    let d = Dictation {}
-    d.load("", "", 0, "cloud", HERE)
+    let d = ready()
     d.start(Options {}, Place {}, HERE)
     let bar = Bar {}
     let first: Vec<paint.Mark> = []
@@ -140,8 +139,7 @@ test "words break where they can" {
 }
 
 test "a paused bar comes to rest, and asks for no more frames until it goes on" {
-    let d = Dictation {}
-    d.load("", "", 0, "cloud", HERE)
+    let d = ready()
     d.start(Options {}, Place {}, HERE)
     let bar = Bar {}
     let pen = paint.Pen.new()

@@ -316,7 +316,7 @@ priv fn Scope.trace(mut s: Scope, still: bool) {
         let (sign, gain): (f32, f32) = if t == 0 { (1.0, 1.0) } else { (-1.0, 0.85) }
         for n in 0..s.slices.len() {
             let a = s.ago(s.slices[n].delay) * gain * (1.0 - hush)
-            let c = s.slices[n]
+            let c: view Slice = s.slices[n]
             let open = 1.0 - std.f32.smoothstep(most(0.0, open_to - 14.0), most(0.001, open_to), c.out)
             let voice: f32 = 0.0
             for k in 0u64..4 { voice += c.waves[k].0 * lane[k].1 - c.waves[k].1 * lane[k].0 }
@@ -342,7 +342,7 @@ priv struct Pass { top: f32, bottom: f32, light: f32 }
 
 priv fn pass(slices: [Slice], t: u64, i: u64) -> Pass {
     let a = slices[if i == 0 { 0 } else { 2 * i - 1 }].y[t]
-    let here = slices[2 * i]
+    let here: view Slice = slices[2 * i]
     let b = here.y[t]
     let c = slices[std.num.min<u64>(slices.len() - 1, 2 * i + 1)].y[t]
     Pass {
