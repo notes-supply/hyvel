@@ -247,7 +247,7 @@ priv fn Item.draw(i: Item, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
             }
         }
         .Tile => {
-            pen.play_in(r.picture.marks(), s.x, s.y, s.w / r.across.to_f32())
+            pen.play(r.picture.placed(s.x, s.y, s.w / r.across.to_f32()))
             if on > 0.0 { pen.frame(s.inset(-2.5), paint.faint(t.control, on), 15.0, 2.5) }
             if press > 0.0 { pen.fill(s, paint.faint(t.page_text, 0.12 * press), 12.0) }
         }
@@ -269,7 +269,7 @@ priv fn Item.draw(i: Item, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
         .Sample => { pen.fill(s, t.filled, 20.0); pen.fill(paint.Rect { x: s.right() - 14.0, y: s.bottom() - 14.0, w: 14.0, h: 14.0 }, t.filled, 5.0) }
         .Picture => {
             pen.clip(s, OUTER)
-            pen.play_in(r.picture.marks(), s.x, s.y, s.w / r.across.to_f32())
+            pen.play(r.picture.placed(s.x, s.y, s.w / r.across.to_f32()))
             pen.end()
             pen.frame(s.inset(0.75), t.card_rim, OUTER - 0.75, 1.5)
             if press > 0.0 { pen.fill(s, paint.faint(t.page_text, 0.06 * press), OUTER) }
