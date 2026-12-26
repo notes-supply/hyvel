@@ -304,8 +304,11 @@ pub fn Screen.act(mut s: Screen, id: u32, how: Act) {
             for i in 0..n {
                 let row = s.pane(w).part(of).items[i].row.id.clone()
                 let part = s.pane(w).part(of).items[i].part
-                for way in ["up", "down"] { if number("$row $way") == id { s.use_it(row, way); return } }
-                if number("$row reset") == id && part == .Reset { s.use_it(row); return }
+                let way = if number("$row up") == id { "up" } else if number("$row down") == id { "down" } else { "" }
+                if way != "" || part == .Reset && number("$row reset") == id {
+                    if how == .Press { s.use_it(row, way) } else { s.reveal(row) }
+                    return
+                }
                 if number(row) != id || part != .All { continue }
                 match how { .Press => s.press((w, of, i)), .Look => s.reveal(row), .On | .Back => { let _ = s.nudge((w, of, i), how == .On) } }
                 return

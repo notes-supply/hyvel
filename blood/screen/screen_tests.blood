@@ -292,6 +292,22 @@ test "a screen reader and a real keyboard reach everything that a finger does" {
     assert h.a.orders.any({ o => o is .Seal { text, .. } && text == "Sigrid\nQuivora" })
 }
 
+test "a screen reader that only looks at something doesn't use it" {
+    let h = hands(FULL)
+    for page in PAGES {
+        h.a.go(page)
+        h.settle()
+        for n in h.s.nodes() { h.s.act(n.id, .Look) }
+        assert h.s.used.is_empty()
+    }
+    h.a.go(.Languages)
+    h.settle()
+    let down = h.s.nodes().find_index({ n => n.name == "Move Swedish down" }) ?? 0
+    h.s.act(h.s.nodes()[down].id, .Press)
+    h.settle()
+    assert h.a.config.list(.Languages) == ["en", "ja", "sv"]
+}
+
 test "a finger that looks for the head never finds what has scrolled behind it" {
     let h = hands(FULL, Room { w: 411.0, h: 560.0, top: 24.0 })
     h.a.go(.Clips)
