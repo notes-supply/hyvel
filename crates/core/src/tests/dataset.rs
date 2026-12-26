@@ -374,7 +374,7 @@ fn samples_actions_staged_words_and_the_outbox_are_bounded_and_count_losses() {
     let rs = take(&mut h);
     let n = rs.len();
     let mut out = Outbox::with_capacity(rs[..n - 2].iter().map(weight).sum());
-    out.reset(4);
+    assert!(out.reset(4));
     out.push(rs.clone());
     let drained = out.drain(4);
     let Body::Loss(loss) = &drained[0].body else {
@@ -383,7 +383,7 @@ fn samples_actions_staged_words_and_the_outbox_are_bounded_and_count_losses() {
     assert_eq!((loss.stage.as_str(), loss.records), ("outbox", 2));
     assert_eq!(drained.len(), n - 1);
     out.push(rs);
-    out.reset(5);
+    assert!(out.reset(5) && !out.reset(5));
     assert!(out.drain(4).is_empty() && out.drain(5).is_empty());
 }
 

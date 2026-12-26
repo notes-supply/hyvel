@@ -606,7 +606,9 @@ impl Command {
                 action,
             } => word_action(s, index, strip, &word, &action),
             DatasetConfigure { run, epoch } => {
-                lock(&DATASET).reset(epoch);
+                if lock(&DATASET).reset(epoch) {
+                    s.dataset_clear();
+                }
                 s.dataset_configure(run.filter(|r| !r.is_empty() && r.len() <= 64))
             }
             DatasetHold { hold, time } => s.dataset_hold(hold, time),
@@ -2587,7 +2589,16 @@ mod tests {
         );
         assert!(text.contains("\"composing\":\"h\""));
         assert!(after.iter().any(|r| r["run"] == "r3"));
-        configure(h2, None, 4);
+
+        // Clearing deletes the word in progress too, recording on or off.
+        attach(h2);
+        type_keys(h2, "ij");
+        configure(h2, Some("r4"), 4);
+        let cleared = drained(4);
+        assert!(cleared.iter().all(|r| r["run"] == "r4"), "{cleared:?}");
+        type_keys(h2, "kl");
+        configure(h2, None, 5);
+        assert!(dataset_drain(5).is_empty());
         SESSIONS.remove(h2);
     }
 

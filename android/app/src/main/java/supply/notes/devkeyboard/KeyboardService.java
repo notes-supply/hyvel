@@ -1092,9 +1092,9 @@ public final class KeyboardService extends InputMethodService
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (strips != null) strips.closeTools(true);
         if (panelOpen()) {
-            boolean back = keyCode == KeyEvent.KEYCODE_BACK;
-            if (back && !panels.back()) toolbar("close-panel");
-            if (back || panels.key(event)) {
+            // Apps that get back as a call hear it as the key lifts. Closing the panel before that would hand
+            // the call to Android, which then hides the keyboard: the panel waits for it too (onKeyUp).
+            if (keyCode == KeyEvent.KEYCODE_BACK || panels.key(event)) {
                 emojiKeys.add(keyCode);
                 return true;
             }
@@ -1104,7 +1104,9 @@ public final class KeyboardService extends InputMethodService
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
-        return emojiKeys.remove(keyCode) || super.onKeyUp(keyCode, event);
+        if (!emojiKeys.remove(keyCode)) return super.onKeyUp(keyCode, event);
+        if (keyCode == KeyEvent.KEYCODE_BACK && panelOpen() && !event.isCanceled()) closePanel();
+        return true;
     }
 
     @Override public void onKeyInput() { strips.closeTools(true); }
@@ -1225,13 +1227,20 @@ public final class KeyboardService extends InputMethodService
     }
 
     /** While a panel is open, back is the panel's (its own back first, then close). */
+    private void closePanel() {
+        if (!panels.back()) toolbar("close-panel");
+    }
+
     private void syncPanelBack(boolean on) {
         if (android.os.Build.VERSION.SDK_INT < 33 || getWindow() == null) return;
         android.window.OnBackInvokedDispatcher dispatcher = getWindow().getOnBackInvokedDispatcher();
         if (panelBack != null) dispatcher.unregisterOnBackInvokedCallback(panelBack);
         panelBack = null;
         if (on) {
-            panelBack = () -> { if (!panels.back()) toolbar("close-panel"); };
+            panelBack = () -> {
+                emojiKeys.remove(KeyEvent.KEYCODE_BACK);
+                closePanel();
+            };
             dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, panelBack);
         }
     }
