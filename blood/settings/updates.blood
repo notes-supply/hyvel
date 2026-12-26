@@ -10,7 +10,7 @@ pub struct Offer { version: str, build: u64, size: u64, digest: str }
 @derive(Copy, Eq, Show)
 pub enum Step { Rest, Checking, Proving, Downloading, Verifying }
 
-pub struct Updates { step: Step = .Rest, offer: Option<Offer> = .None, notes: str = "", problem: str = "", ready: bool = false
+pub struct Updates { step: Step = .Rest, offer: Option<Offer> = .None, notes: str = "", problem: str = ""
     /// Looking in the background: whether it does, whether Android lets it alert, and when anyone last looked.
     watch: bool = false, blocked: bool = false, last: str = ""
 }
@@ -49,10 +49,8 @@ pub fn Updates.recall(mut u: Updates, saved: str, notes: str, installed: u64) {
     if o.whole() && o.build > installed { u.offer = .Some(o) }
 }
 
-/// Whether the offer's file is here already.
-pub fn Updates.keep(mut u: Updates, p: Phone) {
-    if u.step == .Rest { u.ready = u.offer is .Some(o) && p.files.contains("${o.name()}=${o.size}") }
-}
+/// Whether the offer's file is here.
+fn App.has_update(a: App) -> bool { a.updates.offer is .Some(o) && a.phone.files.contains("${o.name()}=${o.size}") }
 
 /// Its file is here, or its installer is open; or not.
 fn Updates.fetched(mut u: Updates, ok: bool) {
@@ -170,7 +168,7 @@ pub fn App.update_step(mut a: App) {
     }
     if a.updates.step != .Rest { return }
     let .Some(o) = a.updates.offer else { return a.recheck() }
-    if a.updates.ready {
+    if a.has_update() {
         if a.phone.installs {
             a.updates.step = .Verifying
             a.orders.push(.Install(o.saved()))
@@ -204,7 +202,7 @@ pub fn App.update_words(a: App) -> (str, str, str) {
         .Rest => if u.offer is .None {
             if u.last != "" && u.problem == "" { ("You’re up to date", "Last checked ${u.last}", "Check for updates") }
             else { ("App updates", "Check GitHub for new public releases, including alphas.", "Check for updates") }
-        } else if !u.ready { ("Update to $version", "Build $build is available on GitHub.", "Download · $size") }
+        } else if !a.has_update() { ("Update to $version", "Build $build is available on GitHub.", "Download · $size") }
         else if !a.phone.installs {
             ("Update to $version", "Build $build downloaded. Allow this source in Android settings, then return to install.", "Allow updates from Hyvel")
         }
@@ -231,7 +229,7 @@ fn App.update(a: App, mut out: Vec<Row>) {
         out.push(Row { id: "progress", kind: .Progress, under: true, now: if u.step == .Downloading { a.fetched.to_i64() } else { -1 } })
     }
     // Another button for another step: a finger held on Cancel must never let go on Install.
-    out.push(Row { live: press != "", ..button("press ${u.step} ${u.ready}", if press == "" { title } else { press }, true, .Update) })
+    out.push(Row { live: press != "", ..button("press ${u.step} ${a.has_update()}", if press == "" { title } else { press }, true, .Update) })
     if u.offer is .Some(o) && !busy {
         out.push(Row {
             under: true

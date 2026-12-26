@@ -275,7 +275,6 @@ pub fn App.hear(mut a: App, move news: News) {
     match move news {
         .Phone(p) => {
             a.phone = move p
-            a.updates.keep(a.phone)
             a.dress()
             a.go_on()
         }
@@ -328,7 +327,6 @@ pub fn App.hear(mut a: App, move news: News) {
             a.updates.blocked = blocked
             a.updates.last = move last
             a.updates.recall(saved, notes, a.phone.build)
-            a.updates.keep(a.phone)
         }
         // What went wrong stays until it is read.
         .Exported { ok, words } => if ok {
