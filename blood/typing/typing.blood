@@ -142,7 +142,7 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
     let previous = if typed == "" { "" } else { word_before(m.before) }
     let tapped = is_tapped(keys, typed, m.taps)
     let taps: [Option<Tap>] = if tapped { m.taps.view_of() } else { [] }
-    let tongues = l.tongues(m.in_use, previous)
+    let (tongues, missing) = l.tongues(m.in_use, previous)
     let readers = l.readers(keys, tongues, typed, taps)
     let hits = l.hits(m.typed, m.before)
     let named = hits.named != .No
@@ -152,79 +152,51 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
         decision = decide(typed, l.readers(keys, tongues, typed, taps, true), l.words, keys.gap, named)
         if decision.replace is .Some(own) { decision.replace = decide(typed, readers, l.words, keys.gap, named, own).replace }
     } else if tapped { decision = decide(typed, readers, l.words, keys.gap, named) }
-    let w = Word {
-        typed: m.typed.clone()
-        plain: typed
-        before: m.before
-        previous
-        readers
-        words: l.words
-        named: hits.named
-        tapped
-        decision
-    }
+    let w = Word { at: m, plain: typed, previous, readers, words: l.words, named: hits.named, tapped, decision }
+    let a = Answer { strip: [], known: m.typed != "" && w.knows(w.plain) }
+    let path = m.typed != "" && !starts_word(m.before)
     if m.typed == "" {
-        let next = w.next(m.capital)
-        next.retain { c => !l.words.hides(c.text) }
-        let a = Answer { strip: next }
-        if m.english is .Some(e) { w.respell(e, mut a) }
-        return a
-    }
-    let in_list = w.knows(w.plain)
-    // A path or a handle stays as it is.
-    if !starts_word(m.before) {
-        let a = Answer { strip: [Choice { text: m.typed.clone(), kind: .Typed }], known: in_list }
-        if hits.all.len() > 0 {
-            w.name(move hits, m.caps, mut a)
-            w.rank(mut a)
-        }
-        return a
-    }
-    let corrects = m.corrects && !w.readers.is_empty() && !l.lacks_surest(m.in_use)
-    let barred = w.is_barred(w.typed)
-    let meant = w.meant(barred)
-    if meant is .Some(s) && s == w.typed { meant = .None }
-    let known = in_list || barred
-    let strip = w.strip(meant, corrects, if meant.is_some() || known { 3 } else { 4 })
-    let fix: Option<Fix> = .None
-    if corrects && w.fix(meant, keys, previous_of(m)) is .Some(f) && l.words.allows(f, m) { fix = .Some(f) }
-    strip.retain { c => c.kind == .Typed || !l.words.hides(c.text) }
-    // Only a fix of this word alone is marked, not one that takes the word before along.
-    for c in mut strip {
-        if c.kind == .Fix && !(fix is .Some(f) && f.gone == m.typed && f.put == c.text) { c.kind = .Word }
-    }
-    let read: Option<Read> = if m.tells {
-        .Some(Read { readings: w.decision.readings.clone(), typed: w.decision.typed, known: in_list, known_in: w.known_in() })
+        a.strip = w.next()
+    } else if path {
+        // A path or a handle stays as it is, though it may complete a term.
+        a.strip.push(Choice { text: m.typed.clone(), kind: .Typed })
+        if hits.all.is_empty() { return a }
     } else {
-        .None
+        if m.tells {
+            a.read = .Some(Read { readings: w.decision.readings.clone(), typed: w.decision.typed, known: a.known, known_in: w.known_in() })
+        }
+        let corrects = m.corrects && !w.readers.is_empty() && !missing
+        let barred = w.is_barred(m.typed)
+        a.known = a.known || barred
+        let meant = w.meant(barred)
+        if meant is .Some(s) && s == m.typed { meant = .None }
+        a.strip = w.strip(meant, corrects, if meant.is_some() || a.known { 3 } else { 4 })
+        if corrects && w.fix(meant, keys) is .Some(f) && l.words.allows(f, m) { a.fix = .Some(f) }
+        // Only a fix of this word alone is marked, not one that takes the word before along.
+        for c in mut a.strip {
+            if c.kind == .Fix && !(a.fix is .Some(f) && f.gone == m.typed && f.put == c.text) { c.kind = .Word }
+        }
     }
-    let a = Answer { strip, fix, known, read }
-    if m.english is .Some(e) { w.respell(e, mut a) }
-    if hits.all.len() > 0 { w.name(move hits, m.caps, mut a) }
-    w.rank(mut a)
+    a.strip.retain { c => c.kind == .Typed || !l.words.hides(c.text) }
+    if !path && m.english is .Some(e) { w.respell(e, mut a) }
+    if !hits.all.is_empty() { w.name(move hits, mut a) }
+    if m.typed != "" { w.rank(mut a) }
     a
 }
 
-/// Whether a language that isn't loaded is surer than all that are: then the word is probably its.
-fn Languages.lacks_surest(l: Languages, in_use: Vec<InUse>) -> bool {
-    let loaded: f32 = -1.0
-    let missing: f32 = -1.0
-    for u in in_use {
-        if l.models.any({ m => m.tongue.code == u.language }) { loaded = std.num.max(loaded, u.sure) }
-        else { missing = std.num.max(missing, u.sure) }
-    }
-    missing > loaded
-}
-
-/// The languages in use, likeliest first, for both taps and swipes.
-fn Languages.tongues(l: Languages, in_use: Vec<InUse>, previous: str) -> Vec<Spoken> {
+/// The languages in use, likeliest first, for both taps and swipes. A language still loading may be surer
+/// than any that is ready: leave the word alone until it can be read in that one too.
+fn Languages.tongues(l: Languages, in_use: Vec<InUse>, previous: str) -> (Vec<Spoken>, bool) {
     let use: Vec<Spoken> = []
+    let (loaded, missing): (f32, f32) = (-1.0, -1.0)
     for u in in_use {
-        let i = l.models.find_index({ m => m.tongue.code == u.language }) ?? continue
-        if !use.any({ o => o.model == i }) { use.push(Spoken { model: i, sure: u.sure, before: l.models[i].before(previous) }) }
+        if l.models.find_index({ m => m.tongue.code == u.language }) is .Some(i) {
+            loaded = std.num.max(loaded, u.sure)
+            if !use.any({ o => o.model == i }) { use.push(Spoken { model: i, sure: u.sure, before: l.models[i].before(previous) }) }
+        } else { missing = std.num.max(missing, u.sure) }
     }
     use.sort_by { a, b => b.sure.cmp(a.sure) }
-    use
+    (use, missing > loaded)
 }
 
 fn Languages.readers(l: Languages, keys: Keys, tongues: Vec<Spoken>, word: str, taps: [Option<Tap>], own: bool = false) -> Vec<Reader> {

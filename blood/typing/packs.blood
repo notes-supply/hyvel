@@ -110,10 +110,10 @@ priv fn Hits.match_term(mut h: Hits, typed: str, t: Term, text: view str, how: H
 }
 
 /// A term as it goes in: your spelling of each word, or else the pack's.
-priv fn Word.termed(w: Word, h: Hit, caps: bool) -> str {
+priv fn Word.termed(w: Word, h: Hit) -> str {
     if !h.text.contains(" ") {
         if w.words.spelled(h.text) is .Some(own) { return own.clone() }
-        if h.casual { return if caps { upper(h.text) } else { cased_as(w.typed, h.text) } }
+        if h.casual { return if w.at.caps { upper(h.text) } else { cased_as(w.at.typed, h.text) } }
         return h.text.clone()
     }
     std.text.join([w.words.spelled(part) ?? part.clone() for part in h.text.split(" ")], " ")
@@ -132,17 +132,17 @@ priv fn Word.is_common(w: Word, text: str) -> bool {
 const PLACES: u64 = 5
 
 /// Puts terms in the strip: after the word as typed and what a space puts in, or at the end where everyday words compete.
-fn Word.name(w: Word, move h: Hits, caps: bool, mut a: Answer) {
+fn Word.name(w: Word, move h: Hits, mut a: Answer) {
     if h.named != .No { a.known = true }
-    let everyday = w.is_common(w.typed)
+    let everyday = w.is_common(w.at.typed)
     let compete = everyday || a.strip.view_of()[std.num.min<u64>(1, a.strip.len())..].any { c =>
-        begins(c.text, w.typed) && w.is_common(c.text)
+        begins(c.text, w.at.typed) && w.is_common(c.text)
     }
     let hits = move h.all
     hits.retain { x => !w.words.hides(x.text) }
     let ending = hits.any({ x => x.how == .Ending })
     let last_only = compete && !ending
-    hits.retain { x => !everyday || x.how != .Start || w.typed.len() * 2 > x.text.len() }
+    hits.retain { x => !everyday || x.how != .Start || w.at.typed.len() * 2 > x.text.len() }
     let kept = (a.strip.find_index { c => c.kind == .Fix } ?? w.apostrophe(a) ?? 0) + 1
     let at = if last_only { a.strip.len() } else { kept }
     let most = if last_only { at + 1 } else { 4 }
@@ -151,15 +151,15 @@ fn Word.name(w: Word, move h: Hits, caps: bool, mut a: Answer) {
     let before: Option<(u64, How)> = .None
     while at < most && at <= a.strip.len() {
         let from = if last_only { kept } else { at }
-        let .Some(i) = w.fresh(hits, next, a.strip.view_of()[..from], caps, false) else { break }
+        let .Some(i) = w.fresh(hits, next, a.strip.view_of()[..from], false) else { break }
         next = i + 1
         // The third place is for the end of a phrase, if none has come before.
-        if at == 3 && wants_ending && hits[i].how == .Start && w.fresh(hits, next, a.strip.view_of()[..from], caps, true) is .Some(e) {
+        if at == 3 && wants_ending && hits[i].how == .Start && w.fresh(hits, next, a.strip.view_of()[..from], true) is .Some(e) {
             i = e
             next = e + 1
         }
         let how = hits[i].how
-        let text = w.termed(hits[i], caps)
+        let text = w.termed(hits[i])
         if how == .Ending { wants_ending = false }
         let there = a.strip.view_of()[from..].find_index { c => std.text.eq_ignore_ascii_case(c.text, text) }
         if there is .Some(t) {
@@ -179,10 +179,10 @@ fn Word.name(w: Word, move h: Hits, caps: bool, mut a: Answer) {
 }
 
 /// The first of `hits` from `next` on that isn't in `shown`.
-priv fn Word.fresh(w: Word, hits: Vec<Hit>, next: u64, shown: [Choice], caps: bool, ending: bool) -> Option<u64> {
+priv fn Word.fresh(w: Word, hits: Vec<Hit>, next: u64, shown: [Choice], ending: bool) -> Option<u64> {
     for i in next..hits.len() {
         if ending && hits[i].how != .Ending { continue }
-        let text = w.termed(hits[i], caps)
+        let text = w.termed(hits[i])
         if !shown.any({ c => c.text == text || c.kind != .Typed && std.text.eq_ignore_ascii_case(c.text, text) }) { return .Some(i) }
     }
     .None
@@ -193,7 +193,7 @@ priv fn Word.apostrophe(w: Word, a: Answer) -> Option<u64> {
     if a.strip.len() < 2 { return .None }
     let text = a.strip[1].text
     let bare = text.replace("'", "").replace("’", "")
-    if bare != text && std.text.eq_ignore_ascii_case(bare, w.typed) { .Some(1) } else { .None }
+    if bare != text && std.text.eq_ignore_ascii_case(bare, w.at.typed) { .Some(1) } else { .None }
 }
 
 /// Which choices may trade places while the word is typed: those before the terms, equal terms, and those after them.

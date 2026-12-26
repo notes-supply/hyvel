@@ -79,7 +79,6 @@ fn Words.hides(w: Words, text: str) -> bool { w.hidden.len() > 0 && text.split_v
 
 /// Whether `f` keeps to what you asked: nothing hidden put in, no kept word changed, nothing you put back changed again.
 fn Words.allows(w: Words, f: Fix, m: Moment) -> bool {
-    if m.refused.is_empty() && w.hidden.is_empty() && w.kept.is_empty() { return true }
     let gone = plain(f.gone)
     if m.refused.any({ r => plain(r) == gone || plain(r) == plain(m.typed) }) { return false }
     let old = gone.split(" ")

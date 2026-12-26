@@ -24,7 +24,7 @@ fn Reader.literal(r: Reader, typed: str, yours: bool) -> Literal {
     let m = r.model
     let word = m.list.find(r.typed)
     let listed: Option<f64> = if word.is_some() || yours { .None } else { m.listed_cost(typed) }
-    let known = word.is_some() || yours || listed.is_some() || m.listed(typed)
+    let known = word.is_some() || yours || m.listed(typed)
     let cost: f64 = if word is .Some(w) { m.cost(r.before, w) } else { listed ?? (if known { LISTED } else { UNKNOWN }) }
     let words: f64 = 1.0
     if yours && YOURS < cost + r.penalty {
@@ -41,13 +41,13 @@ fn Reader.readings(
 ) {
     let m = r.model
     let n = r.typed.len()
-    for f in r.search(Stretch { from: 0, end: n, before: r.before, most: 5 }) {
+    for f in r.search(0, n, r.before, .Correction) {
         if literal == .Some(f.word) { continue }
         let cost = f.cost + r.word_cost(r.before, f.word)
         if cost < most { out.push(Reading { text: m.text(f.word), cost }) }
     }
     if yours is .Some(w) {
-        for f in r.search(Stretch { from: 0, end: n, before: r.before, own: true }) {
+        for f in r.search(0, n, r.before, .Own) {
             if m.yours.list.spelled(f.word) == r.typed.view_of() { continue }
             out.push(Reading { text: w.saved[m.yours.ids[f.word]].text.clone(), cost: f.cost + m.tongue.weight * YOURS })
         }
@@ -75,7 +75,7 @@ fn Reader.with_endings(r: Reader, most: f64, mut out: Vec<Reading>) {
     for len in 1..=4u64 {
         if len + STEM > n { return }
         if !m.endings.any({ e => e.letters.len() == len && r.exact(n - len, e.letters) + r.weigh(LISTED, 1.0) < most }) { continue }
-        let stems = r.search(Stretch { from: 0, end: n - len, before: r.before, least: STEM })
+        let stems = r.search(0, n - len, r.before, .Stem)
         for e in m.endings {
             if e.letters.len() != len { continue }
             let tail = r.exact(n - len, e.letters)
@@ -92,8 +92,8 @@ fn Reader.with_endings(r: Reader, most: f64, mut out: Vec<Reading>) {
     }
 }
 
-fn Reader.half(r: Reader, from: u64, end: u64, before: u64) -> Vec<Found> {
-    let found = r.search(Stretch { from, end, before, slips: 0 })
+fn Reader.half(r: Reader, from: u64, end: u64, before: u64, how: Search = .Half) -> Vec<Found> {
+    let found = r.search(from, end, before, how)
     found.retain { f => r.stands_alone(f.word) }
     found
 }
@@ -175,12 +175,10 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
         if !d.readings.any({ s => std.text.eq_fold(s.text, r.text) }) { d.readings.push(r.clone()) }
     }
     if d.replace.is_none() && !known && n >= 4 {
-        for split in [true, false] {
+        for spaces in [Spaces.Missing, .Low] {
             let found: Option<Reading> = .None
             for (i, literal) in live {
-                let r: view Reader = readers[i]
-                if split && (n < 5 || !r.model.tongue.long_runs) { continue }
-                let guess = if split { r.unspaced(gap, literal.cost) } else { r.over_bar(gap, literal.cost) }
+                let guess = readers[i].run(spaces, gap, literal.cost)
                 if guess is .Some(g) && !(found is .Some(b) && b.cost <= g.cost) { found = move guess }
             }
             d.take(move found)

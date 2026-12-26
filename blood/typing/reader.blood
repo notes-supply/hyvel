@@ -78,27 +78,18 @@ fn Reader.extra(r: Reader, from: u64, end: u64) -> [f64; 32] {
 
 fn Reader.first_key(r: Reader, tap: u64) -> u8 { r.model.bases[r.aims[tap].near[0].code] }
 
-/// Taps to read as one word.
-@derive(Copy)
-struct Stretch {
-    from: u64
-    end: u64
-    before: u64
-    /// Letters that may be missing, extra or swapped.
-    slips: u16 = 1
-    /// How many words are wanted, and of how many letters at least.
-    most: u64 = 3
-    least: u64 = 0
-    /// Among your own words, not the model's.
-    own: bool = false
-}
+/// A whole word, a correction (keep five instead of three), half a pair (no slip), a stem, or a personal word.
+@derive(Copy, Eq)
+enum Search { Word, Correction, Half, Stem, Own }
 
-/// The likeliest words for a stretch of the taps, by the taps alone.
-fn Reader.search(r: Reader, taps: Stretch) -> Vec<Found> {
-    let Stretch { from, end, before, slips, most, least, own } = taps
+/// The likeliest words for the taps from `from` up to `end`, by the taps alone.
+fn Reader.search(r: Reader, from: u64, end: u64, before: u64, how: Search = .Word) -> Vec<Found> {
+    let slips: u16 = if how == .Half { 0 } else { 1 }
+    let most: u64 = if how == .Correction { 5 } else { 3 }
+    let least = if how == .Stem { STEM } else { 0 }
     let m = r.model
     let mark = m.code('\'').to_u64()
-    let list: view Lexicon = if own { m.yours.list } else { m.list }
+    let list: view Lexicon = if how == .Own { m.yours.list } else { m.list }
     let deepest = end - from + slips.to_u64() + 2
     let extra = if slips == 0 { [0.0f64; 32] } else { r.extra(from, end) }
     // A slip may stay at this depth or swap two taps. Nothing reaches further ahead than that.
@@ -117,7 +108,7 @@ fn Reader.search(r: Reader, taps: Stretch) -> Vec<Found> {
             let tap = s.tap.to_u64()
             if tap == end && d >= least && here.ends() {
                 let word = here.word.to_u64()
-                if own || !m.bars(before, word) { best(mut found, Found { word, cost: s.cost }, most) }
+                if how == .Own || !m.bars(before, word) { best(mut found, Found { word, cost: s.cost }, most) }
             }
             if d == deepest { continue }
             if tap < end { layers[next].tapped(s, here, r.aims[tap]) }

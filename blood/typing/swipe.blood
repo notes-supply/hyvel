@@ -50,7 +50,7 @@ enum Stage {
 pub fn Languages.start(l: Languages, mut s: Swipe, keys: Keys, path: [Spot], m: Moment) {
     s.trail = Trail.of(keys, path)
     s.english = m.english
-    s.tongues = l.tongues(m.in_use, word_before(m.before))
+    s.tongues = l.tongues(m.in_use, word_before(m.before)).0
     s.found.clear()
     s.at = 0
     if s.trail is .Some(t) { let route = l.routed(s, t); s.enter(move route) }

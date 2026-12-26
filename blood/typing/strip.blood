@@ -110,13 +110,13 @@ fn Word.top(w: Word, likely: bool) -> Vec<str> {
 /// The word as typed, then two words more, or three when no dictionary has it. `meant` is what a space puts in instead, if
 /// it `corrects` here; when it may not, that is offered as a word like the others.
 fn Word.strip(w: Word, meant: Option<str>, corrects: bool, most: u64) -> Vec<Choice> {
-    let out: Vec<Choice> = [Choice { text: w.typed.clone(), kind: .Typed }]
-    let n = std.text.char_count(w.typed)
+    let out: Vec<Choice> = [Choice { text: w.at.typed.clone(), kind: .Typed }]
+    let n = std.text.char_count(w.at.typed)
     if n > LONGEST { return out }
     let fixes = corrects && meant.is_some()
     if meant is .Some(s) { if fixes { out.push(Choice { text: s.clone(), kind: .Fix }) } else { w.offer(mut out, s, most) } }
     if !fixes && beside(APART, w.plain) is .Some(s) && w.english(w.plain, w.previous, "").is_some() {
-        w.offer(mut out, cased_as(w.typed, s), most)
+        w.offer(mut out, cased_as(w.at.typed, s), most)
     }
     // Without a model there is nothing beside them, and one letter says too little.
     let yours = if n < 2 && w.readers.is_empty() { [] } else { w.words.completions(w.plain) }
@@ -138,7 +138,7 @@ fn Word.strip(w: Word, meant: Option<str>, corrects: bool, most: u64) -> Vec<Cho
 }
 
 priv fn Word.offer_readings(w: Word, mut out: Vec<Choice>, most: u64) {
-    if inner_capital(w.typed) || w.is_shorthand(w.plain) { return }
+    if inner_capital(w.at.typed) || w.is_shorthand(w.plain) { return }
     for r in w.decision.readings {
         if out.len() == most { break }
         w.offer(mut out, if w.words.has(r.text) { w.yours(r.text) } else { w.dressed(r.text) }, most)
@@ -148,16 +148,16 @@ priv fn Word.offer_readings(w: Word, mut out: Vec<Choice>, most: u64) {
 /// Adds a word, unless there is no room, it is there already or it is never offered.
 fn Word.offer(w: Word, mut out: Vec<Choice>, word: str, most: u64) {
     if out.len() >= most { return }
-    let text = if w.typed.contains("’") && !w.words.has(word) { word.replace("'", "’") } else { word.clone() }
+    let text = if w.at.typed.contains("’") && !w.words.has(word) { word.replace("'", "’") } else { word.clone() }
     if !out.any({ o => std.text.eq_fold(o.text, text) }) && !w.is_barred(text) { out.push(Choice { text, kind: .Word }) }
 }
 
 /// Up to three words for the strip between words. At a sentence's start its common first words, after a comma a
 /// clause's; after a word the likeliest to follow, and common ones; nothing after a handle, a path or a number.
-fn Word.next(mut w: Word, capitals: bool) -> Vec<Choice> {
+fn Word.next(mut w: Word) -> Vec<Choice> {
     let out: Vec<Choice> = []
     if w.readers.is_empty() { return out }
-    let text: view str = w.before
+    let text: view str = w.at.before
     let c = last_char(text)
     if !text.is_empty() && !is_blank(c) && !is_word(c) { return out }
     let body: view str = if is_word(c) { text } else { without(text, 1) }
@@ -177,7 +177,7 @@ fn Word.next(mut w: Word, capitals: bool) -> Vec<Choice> {
     }
     for s in words {
         if out.len() == 3 { break }
-        let shown = if capitals { capital(s) } else { w.displayed(s) }
+        let shown = if w.at.capital { capital(s) } else { w.displayed(s) }
         if !out.any({ o => std.text.eq_fold(o.text, shown) }) { out.push(Choice { text: shown, kind: .Next }) }
     }
     out

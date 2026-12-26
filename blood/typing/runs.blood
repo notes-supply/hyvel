@@ -29,32 +29,35 @@ priv fn keep_cheapest(mut paths: Vec<Path>, p: Path) {
     paths.push(p)
 }
 
-/// In a fixed order, so equal costs always read the same.
-priv fn in_order(mut paths: Vec<Path>) {
-    paths.sort_by { a, b => match a.last().cmp(b.last()) { .Equal => a.count.cmp(b.count), o => o } }
-}
+/// How the spaces were missed. Look first for runs with no space taps at all.
+@derive(Copy, Eq)
+enum Spaces { Missing, Low }
 
-fn Reader.reading(r: Reader, p: Path) -> Reading {
-    let text = r.model.text(p.words[0])
-    for i in 1..p.count {
-        text.push(" ")
-        text.push(r.model.text(p.words[i]))
-    }
-    Reading { text, cost: p.cost }
-}
-
-/// Two words, or three to six, where nothing else read the taps: the words alone may cost no more than the run does
-/// as a word nobody knows.
-fn Reader.unspaced(r: Reader, gap: f64, literal: f64) -> Option<Reading> {
+fn Reader.run(r: Reader, spaces: Spaces, gap: f64, literal: f64) -> Option<Reading> {
+    let n = r.typed.len()
     let best: Option<Path> = .None
-    for found in [r.slipped_second(gap), r.all_exact(gap)] {
-        if found is .Some(p) {
+    if spaces == .Missing {
+        if n < 5 || !r.model.tongue.long_runs { return .None }
+        // Two words with a slip, or three to six as typed. The words alone must beat a word nobody knows.
+        for candidate in [r.slipped_second(gap), r.divided(gap, [])] {
+            let .Some(p) = candidate else { continue }
             if p.cost - gap * (p.count - 1).to_f64() > literal { continue }
             if best is .Some(b) && b.cost <= p.cost { continue }
             best = .Some(p)
         }
+    } else {
+        // Only the eight likeliest taps just over the bar can be spaces.
+        let low = [i for i in 1..n if r.aims[i].lower < std.f64.INFINITY]
+        if low.is_empty() { return .None }
+        low.sort_by { a, b => r.aims[a].lower.cmp(r.aims[b].lower) }
+        low.truncate(8)
+        let p = r.divided(gap, low)?
+        if p.cost > literal - 2.0 + r.model.tongue.weight * 10.0 * (p.count - 1).to_f64() { return .None }
+        if p.count == 1 && r.model.list.spelled(p.words[0]) == r.typed.view_of() { return .None }
+        best = .Some(p)
     }
-    .Some(r.reading(best?))
+    let p = best?
+    .Some(Reading { text: std.text.join([r.model.text(id) for id in p.words[..p.count]], " "), cost: p.cost })
 }
 
 /// A word as typed and a second one with a slip: "specialchsracter". When the rest is a word, the plain split has it.
@@ -67,7 +70,7 @@ fn Reader.slipped_second(r: Reader, gap: f64) -> Option<Path> {
         if !r.stands_alone(left) || m.bars(r.before, left) || m.list.find(r.typed.view_range(at, n)).is_some() { continue }
         let unknown = r.exact(at, r.typed.view_range(at, n)) + r.weigh(UNKNOWN, 1.0)
         let head = r.exact(0, r.typed.view_range(0, at)) + r.word_cost(r.before, left)
-        for f in r.search(Stretch { from: at, end: n, before: left, most: 5 }) {
+        for f in r.search(at, n, left, .Correction) {
             let cost = f.cost + r.word_cost(left, f.word)
             if unknown - cost < 2.0 { continue }
             let all = head + cost + gap
@@ -78,99 +81,61 @@ fn Reader.slipped_second(r: Reader, gap: f64) -> Option<Path> {
     best
 }
 
-/// Three to six words, each spelled as typed: "seeyoutomorrow".
-fn Reader.all_exact(r: Reader, gap: f64) -> Option<Path> {
+/// Every way to break the run into at most six words. Without low taps, split anywhere between letters
+/// ("seeyoutomorrow"). Otherwise consume a low tap as each space ("thebcatbsat"), even a last one ("hellob").
+fn Reader.divided(r: Reader, gap: f64, low: Vec<u64>) -> Option<Path> {
     let m = r.model
     let n = r.typed.len()
     let sums: Vec<f64> = [0.0]
-    for i in 0..n { sums.push(sums[i] + r.aims[i].cost[r.typed[i].to_u64()]) }
+    if low.is_empty() { for i in 0..n { sums.push(sums[i] + r.aims[i].cost[r.typed[i].to_u64()]) } }
     let paths = Vec.filled<Vec<Path>>(n, [])
     paths[0].push(Path {})
     let best: Option<Path> = .None
     for start in 0..n {
         let here = std.mem.take(mut paths[start])
         if here.is_empty() { continue }
-        in_order(mut here)
-        let ends: Vec<(u64, u64)> = []
+        // In a fixed order, so equal costs always read the same.
+        here.sort_by { a, b => match a.last().cmp(b.last()) { .Equal => a.count.cmp(b.count), o => o } }
         let node: u32 = 0
         for end in start + 1..=n {
-            node = m.list.child(node, end - 1 - start, r.typed[end - 1].to_u64())
-            if node == NOWHERE { break }
-            if m.list.ending(node, end - start) is .Some(word) && r.stands_alone(word) && !m.bars(NONE, word) { ends.push((end, word)) }
-        }
-        for p in here {
-            let before = if p.count == 0 { r.before } else { p.last() }
-            for (end, word) in ends {
-                if m.bars_after(before, word) { continue }
-                let cost = p.cost + (sums[end] - sums[start]) + r.word_cost(before, word)
-                if p.count > 0 { cost += gap }
-                if end == n {
-                    if p.count < 2 { continue }
-                    if best is .Some(b) && b.cost <= cost { continue }
-                    best = .Some(p.then(word, cost))
-                } else if p.count < 5 { keep_cheapest(mut paths[end], p.then(word, cost)) }
+            let after = end
+            let space: f64 = if start == 0 { 0.0 } else { gap }
+            let found: Vec<Found> = []
+            if low.is_empty() {
+                node = m.list.child(node, end - 1 - start, r.typed[end - 1].to_u64())
+                if node == NOWHERE { break }
+                let word = m.list.ending(node, end - start) ?? continue
+                if !r.stands_alone(word) || m.bars(NONE, word) { continue }
+                found.push(Found { word, cost: sums[end] - sums[start] })
+            } else {
+                if end - start > 20 { break }
+                if end == n && start == 0 { continue }
+                if end < n && !low.contains(end) { continue }
+                after = end + 1
+                space = if end == n { 0.0 } else { r.aims[end].lower }
+                if after == n { space = space - gap + 2.0 }
+                found = r.between(start, end)
+            }
+            for p in here {
+                if low.is_empty() && end == n && p.count < 2 { continue }
+                let before = if p.count == 0 { r.before } else { p.last() }
+                for f in found {
+                    if m.bars_after(before, f.word) { continue }
+                    let next = p.then(f.word, p.cost + f.cost + r.word_cost(before, f.word) + space)
+                    if after < n {
+                        if next.count < 6 { keep_cheapest(mut paths[after], next) }
+                    } else if !(best is .Some(b) && b.cost <= next.cost) { best = .Some(next) }
+                }
             }
         }
     }
     best
 }
 
-/// Taps low on the bottom row over the bar as the spaces they missed: several in a run ("thebcatbsat"), and one ending
-/// it before the real space ("hellob").
-fn Reader.over_bar(r: Reader, gap: f64, literal: f64) -> Option<Reading> {
-    let m = r.model
-    let n = r.typed.len()
-    let ends = [i for i in 1..n if r.aims[i].lower < std.f64.INFINITY]
-    if ends.is_empty() { return .None }
-    ends.sort_by { a, b => r.aims[a].lower.cmp(r.aims[b].lower) }
-    ends.truncate(8)
-    ends.sort()
-    ends.push(n)
-    let paths = Vec.filled<Vec<Path>>(n, [])
-    paths[0].push(Path {})
-    let best: Option<Path> = .None
-    for start in 0..n {
-        let here = std.mem.take(mut paths[start])
-        if here.is_empty() { continue }
-        in_order(mut here)
-        for end in ends {
-            if end <= start || end - start > 20 || end == n && start == 0 { continue }
-            // The tap past the word: a space, one more tap before the real space, or none.
-            let space = if end == n { 0.0 } else { r.aims[end].lower }
-            if end + 1 == n { space = space - gap + 2.0 }
-            let found = r.between(start, end)
-            for p in here {
-                if p.count >= 6 { continue }
-                let before = if p.count == 0 { r.before } else { p.last() }
-                for f in found {
-                    if m.bars_after(before, f.word) { continue }
-                    let next = p.then(f.word, p.cost + f.cost + r.word_cost(before, f.word) + space)
-                    if end + 1 < n {
-                        keep_cheapest(mut paths[end + 1], next)
-                        continue
-                    }
-                    if best is .Some(b) && b.cost <= next.cost { continue }
-                    best = .Some(next)
-                }
-            }
-        }
-    }
-    let .Some(p) = best else { return .None }
-    if p.cost > literal - 2.0 + r.model.tongue.weight * 10.0 * (p.count - 1).to_f64() { return .None }
-    if p.count == 1 && m.list.spelled(p.words[0]) == r.typed.view_of() { return .None }
-    .Some(r.reading(p))
-}
-
-/// What a stretch between two such taps reads as: with a slip from four letters up, as typed when shorter, and of two
-/// letters only a common word.
+/// Between low taps, allow a slip from four letters up. Shorter words must be exact, and up to two letters also common.
 fn Reader.between(r: Reader, from: u64, end: u64) -> Vec<Found> {
-    let m = r.model
-    let found: Vec<Found> = []
-    let letters = r.typed.view_range(from, end)
-    if end - from >= 4 { found = r.search(Stretch { from, end, before: if from == 0 { r.before } else { NONE } }) }
-    else if m.list.find(letters) is .Some(word) {
-        if letters.len() > 2 || m.rarity(word) <= 60 { found.push(Found { word, cost: r.exact(from, letters) }) }
-    }
-    found.retain { f => r.stands_alone(f.word) && !m.bars(NONE, f.word) }
+    if end - from >= 4 { return r.half(from, end, if from == 0 { r.before } else { NONE }, .Word) }
+    let found = r.as_typed(from, end)
+    if end - from <= 2 { found.retain { f => r.model.rarity(f.word) <= 60 } }
     found
 }
