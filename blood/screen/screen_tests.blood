@@ -3,7 +3,7 @@ namespace screen
 
 struct Hands { a: settings.App, s: Screen = Screen {}, pen: paint.Pen = paint.Pen.new(), glass: paint.Glass = paint.Glass {}, ms: u64 = 1000 }
 
-const FULL: str = r#"{"theme": "blood", "languages": ["en", "sv", "ja"], "gif_search": true, "clipboard_history": true, "voice": {"enabled": true, "consent_version": 1, "mode": "clean"}}"#
+const FULL: str = r#"{"theme": "blood", "theme_custom": {"radius": 9, "hints": 90, "size": 110}, "keyboard_size": 110, "languages": ["en", "sv", "ja"], "gif_search": true, "clipboard_history": true, "voice": {"enabled": true, "consent_version": 1, "mode": "clean"}}"#
 
 fn hands(json: str = "{}", room: Room = Room { w: 411.0, h: 891.0, top: 24.0, bottom: 20.0 }) -> Hands {
     let a = settings.App {}
@@ -82,6 +82,7 @@ priv fn Laid.faults(d: Laid, view: paint.Rect, where_: str) -> Vec<str> {
             }
             for j in i + 1..b.items.to {
                 let r = d.items[j].at
+                for t in k.texts { if d.items[j].part == .Reset && t.x < r.x && t.lines.any({ l => t.x + l.width > r.x + 8.0 }) { out.push("$id runs into its Reset") } }
                 if k.part == .All && d.items[j].part == .All && r.x < k.at.right() - 0.6 && k.at.x < r.right() - 0.6 && r.y < k.at.bottom() - 0.6 && k.at.y < r.bottom() - 0.6 { out.push("$id is under ${d.items[j].row.id}") }
             }
         }
@@ -306,6 +307,30 @@ test "a screen reader that only looks at something doesn't use it" {
     h.s.act(h.s.nodes()[down].id, .Press)
     h.settle()
     assert h.a.config.list(.Languages) == ["en", "ja", "sv"]
+}
+
+test "a real keyboard puts lines in order, and a screen reader scrolls the pane it is in" {
+    let h = hands(FULL, Room { w: 900.0, h: 420.0, top: 24.0 })
+    h.a.go(.Languages)
+    h.settle()
+    for _ in 0u64..40 { if h.s.focus != "grip sv" { assert h.s.key(.Next) } }
+    for (k, order) in [(Key.Right, ["en", "ja", "sv"]), (.Right, ["en", "ja", "sv"]), (.Left, ["en", "sv", "ja"])] {
+        assert h.s.key(k) && h.s.focus == "grip sv"
+        h.settle()
+        assert h.a.config.list(.Languages) == order
+    }
+    let menu = h.s.nodes()[h.s.nodes().find_index({ n => n.name.starts_with("Typing") }) ?? 0].id
+    assert h.s.leaf(true, menu) && h.s.menu.scroll.at > 0.0 && h.s.main.scroll.at == 0.0
+    assert h.s.leaf(true) && h.s.main.scroll.at > 0.0
+}
+
+test "a sheet keeps room for what is in it, however little there is" {
+    let h = hands(FULL, Room { w: 360.0, h: 250.0, top: 24.0, text: 2.0 })
+    h.a.hear(.Found { name: "hints", is: .Secret, text: "Sigrid" })
+    h.settle()
+    assert h.s.front.view().h > 100.0
+    h.press("Cancel")
+    assert !h.s.front.on
 }
 
 test "a finger that looks for the head never finds what has scrolled behind it" {

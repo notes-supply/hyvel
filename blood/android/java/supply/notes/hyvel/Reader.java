@@ -174,10 +174,13 @@ final class Reader extends AccessibilityNodeProvider {
         return info;
     }
 
+    /** The node that the reader is on, or less than 0. */
+    int focused() { return focused; }
+
     @Override public boolean performAction(int id, int action, Bundle with) {
         if (action == AccessibilityAction.ACTION_SCROLL_FORWARD.getId() || action == AccessibilityAction.ACTION_SCROLL_BACKWARD.getId()) {
             Node on = id == HOST_VIEW_ID ? null : find(all(), id);
-            keys.leaf(on != null && on.role == Role.Slider ? id : -1, action == AccessibilityAction.ACTION_SCROLL_FORWARD.getId());
+            keys.leaf(on != null && on.role == Role.Slider ? id : NONE, action == AccessibilityAction.ACTION_SCROLL_FORWARD.getId());
             return true;
         }
         if (id == HOST_VIEW_ID) return view.performAccessibilityAction(action, with);

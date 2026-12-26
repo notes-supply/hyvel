@@ -184,7 +184,8 @@ final class Pages extends Drawn {
     @Override String name() { return stage == null ? "Hyvel" : stage.title(); }
     @Override void press(int id, boolean hold) { tell(PRESS, (long) id << 2, NOTHING); }
     @Override void look(int id) { if (id >= 0) tell(PRESS, (long) id << 2 | 3, NOTHING); }
-    @Override void leaf(int id, boolean on) { if (id < 0) tell(LEAF, on ? 1 : 0, NOTHING); else tell(PRESS, (long) id << 2 | (on ? 1 : 2), NOTHING); }
+    /** A slider's step, or a screenful of the pane that the reader is in. */
+    @Override void leaf(int id, boolean on) { if (id < 0) tell(LEAF, (long) Math.max(surface.reader.focused(), 0) << 1 | (on ? 1 : 0), NOTHING); else tell(PRESS, (long) id << 2 | (on ? 1 : 2), NOTHING); }
 
     @Override List<Reader.Node> nodes(Surface on) {
         int n = Core.names(core, room);

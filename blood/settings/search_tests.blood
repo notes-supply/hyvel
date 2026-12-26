@@ -42,7 +42,7 @@ test "every setting, page and deed is found by its title, and by every word peop
             if r.key != .None && r.title != "" && !a.results().contains(r.title) && a.needs(i).is_none() { missed.push("$title isn't there itself") }
         }
         // A setting without a title is among the rows of its page's own.
-        for (words, id) in [("language", "languages"), ("nord", "nord"), ("writing style", "style casual"), ("giphy", "gif_search"), ("microphone", "to voice.engine"), ("kubernetes", "pack infra"), ("undo", "tool undo")] {
+        for (words, id) in [("language", "languages"), ("nord", "nord"), ("writing style", "style casual"), ("giphy", "gif_search"), ("microphone", "to voice.engine"), ("kubernetes", "pack infra"), ("undo", "tool undo"), ("key edges", "to edge"), ("which keys", "to layer")] {
             a.looks_for(words)
             if !a.show().rows.any({ x => x.id == id }) { missed.push("$id by $words") }
         }

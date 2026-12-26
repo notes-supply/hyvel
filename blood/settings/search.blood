@@ -114,7 +114,14 @@ priv fn App.reachable(a: App, r: config.Row, id: str, lacks: Option<(config.Key,
     }
     if r.kind is .Own("languages") { a.every_language(mut rows) }
     let out: Vec<Row> = []
-    for x in rows {
+    for n in 0..rows.len() {
+        let x = rows[n].clone()
+        // A few choices side by side are found by what they are for.
+        if x.kind == .Words && n + 1 < rows.len() && rows[n + 1].kind == .Pill {
+            let now = rows.find_index { c => c.kind == .Pill && c.on && c.id.starts_with("${x.id} = ") }
+            out.push(link("to ${x.id}", x.title, if now is .Some(c) { rows[c].title.clone() } else { "" }, .Lead(r.page, x.id.clone())))
+            continue
+        }
         match x.does {
             .Go(to) => out.push(Row { id: "to ${x.id}", on: false, does: .Lead(to, ""), ..x.clone() })
             .Lead(_, _) | .Nothing | .Write => {}

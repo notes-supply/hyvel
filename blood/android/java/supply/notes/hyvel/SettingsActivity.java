@@ -134,7 +134,12 @@ public final class SettingsActivity extends Activity {
         super.onPause();
     }
 
-    @Override public boolean dispatchKeyEvent(KeyEvent e) { return sample == null && pages.key(e) || super.dispatchKeyEvent(e); }
+    /** Keys are for the line that someone tries them in, but Tab goes from there to the page. */
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        boolean tries = sample != null && sample.hasFocus();
+        if (tries && e.getKeyCode() == KeyEvent.KEYCODE_TAB) tries = !pages.surface.requestFocus();
+        return !tries && pages.key(e) || super.dispatchKeyEvent(e);
+    }
 
     @Override protected void onDestroy() {
         if (shown == this) shown = null;
@@ -249,6 +254,11 @@ public final class SettingsActivity extends Activity {
     private void place() {
         boolean under = keys != null || sample != null || typing.bottom > 0;
         root.setPadding(0, 0, 0, Math.max(typing.bottom, under ? bars.bottom : 0));
+        for (int i = 1; i < root.getChildCount(); i++) {
+            var at = (LinearLayout.LayoutParams) root.getChildAt(i).getLayoutParams();
+            at.setMargins(bars.left, 0, bars.right, 0);
+            root.getChildAt(i).setLayoutParams(at);
+        }
         View stage = root.getChildAt(0);
         if (stage.getWidth() > 0) fit(stage.getWidth(), stage.getHeight());
     }

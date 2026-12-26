@@ -201,8 +201,17 @@ priv fn Screen.stand(mut s: Screen, whole: f32) {
     s.front.foot = lay(mut s.letters, buttons, way)
     s.front.foot.high += 8.0
     s.front.top = 8.0
+    let most = r.h - r.top - r.bottom - 32.0
     let around = s.front.top + s.front.head.high + s.front.foot.high
-    let high = std.f32.min(around + s.front.body.high, r.h - r.top - r.bottom - 32.0)
+    // Large words and a keyboard can leave no room between the title and the buttons. Then those scroll too.
+    if most - around < std.f32.min(s.front.body.high, 120.0) {
+        around -= s.front.foot.high
+        s.front.foot = Laid {}
+        let all = f.rows.clone()
+        all.append_move(buttons)
+        s.front.body = lay(mut s.letters, all, way)
+    }
+    let high = std.f32.min(around + s.front.body.high, most)
     let y = if whole > 600.0 { r.top + (r.h - r.top - r.bottom - high) / 2.0 } else { r.h - r.bottom - 10.0 - high }
     s.front.room = paint.Rect { x, y, w, h: high }
     s.front.scroll.reach = std.f32.max(0.0, s.front.body.high - s.front.view().h)

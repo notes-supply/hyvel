@@ -262,20 +262,19 @@ priv fn Laid.slider(mut d: Laid, mut l: Letters, move i: Item, k: f32, inset: f3
     let above = if joins { 2.0 } else { PAD }
     let value = l.lines(r.value, 600, 14.5 * k, w / 2.0)
     let wide = value[0].width
-    let title = l.lines(r.title, 500, 16.0 * k, w - 2.0 * inset - wide - 12.0)
+    let back: f32 = if r.on { l.lines("Reset", 600, 14.5 * k, 500.0)[0].width + 24.0 } else { 0.0 }
+    let title = l.lines(r.title, 500, 16.0 * k, w - 2.0 * inset - wide - 12.0 - back)
     let end = i.write(move title, x + inset, y + above, 16.0 * k, 21.0 * k, .Words)
     let _ = i.write(move value, x + w - inset - wide, y + above, 14.5 * k, 21.0 * k, .Accent)
     i.spot = paint.Rect { x: x + inset, y: end + 4.0, w: w - 2.0 * inset, h: 44.0 }
     let high = end + 4.0 + 44.0 + 6.0 - y
     i.at.h = high
-    let back: Option<Item> = if !r.on { .None } else {
-        let room = l.lines("Reset", 600, 14.5 * k, 500.0)[0].width + 24.0
-        let b = Item { row: i.row.clone(), part: .Reset, at: paint.Rect { x: x + w - inset - wide - room - 4.0, y, w: room, h: LEAST } }
-        b.word("Reset", 600, b.at.mid_x(), y + above, 21.0 * k, 14.5 * k, .Quiet, .Middle, 0.0)
-        .Some(b)
-    }
+    let reset = Item { row: i.row.clone(), part: .Reset, at: paint.Rect { x: x + w - inset - wide - back - 4.0, y, w: back, h: LEAST } }
     d.items.push(move i)
-    if move back is .Some(b) { d.items.push(move b) }
+    if back > 0.0 {
+        reset.word("Reset", 600, reset.at.mid_x(), y + above, 21.0 * k, 14.5 * k, .Quiet, .Middle, 0.0)
+        d.items.push(move reset)
+    }
     high
 }
 

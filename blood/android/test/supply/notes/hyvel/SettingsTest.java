@@ -166,6 +166,9 @@ public final class SettingsTest {
         for (int phase : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) keys.dispatchTouchEvent(MotionEvent.obtain(0, 20, phase, 40 * d, 96 * d + (keys.getHeight() - 96 * d) * .5f, 0));
         assertEquals("a", line.getText().toString());
         assertTrue(line.hasFocus());
+        // Out of the line with Tab, and on to the page.
+        h.screen.get().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
+        assertFalse(line.hasFocus());
         h.press("Hide keys");
         assertFalse(keys.isAttachedToWindow());
     }

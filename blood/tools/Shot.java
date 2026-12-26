@@ -28,12 +28,12 @@ public class Shot {
             case 11 -> {
                 g.setColor(colour());
                 float x = f(), y = f(), w1 = f(), h1 = f(), top = f(), bottom = f();
-                Area a = new Area(new RoundRectangle2D.Float(x, y, w1, h1, 2 * top, 2 * top));
-                Area b = new Area(new RoundRectangle2D.Float(x, y, w1, h1, 2 * bottom, 2 * bottom));
-                a.intersect(new Area(new Rectangle2D.Float(x, y, w1, h1 / 2)));
-                b.intersect(new Area(new Rectangle2D.Float(x, y + h1 / 2, w1, h1 / 2)));
-                a.add(b);
-                g.fill(a);
+                Area over = new Area(new RoundRectangle2D.Float(x, y, w1, h1, 2 * top, 2 * top));
+                Area under = new Area(new RoundRectangle2D.Float(x, y, w1, h1, 2 * bottom, 2 * bottom));
+                over.intersect(new Area(new Rectangle2D.Float(x, y, w1, h1 / 2)));
+                under.intersect(new Area(new Rectangle2D.Float(x, y + h1 / 2, w1, h1 / 2)));
+                over.add(under);
+                g.fill(over);
             }
             case 2 -> words(g);
             case 3 -> { g.setColor(colour()); float r = f(); for (int n = list.getInt(); n > 0; n -= 2) g.fill(new Ellipse2D.Float(f() - r, f() - r, 2 * r, 2 * r)); }

@@ -185,7 +185,7 @@ priv fn Screen.usables(s: Screen) -> Vec<(Which, Section, u64)> {
     for w in s.live() {
         for of in SECTIONS {
             let all: view Laid = s.pane(w).part(of)
-            for i in 0..all.items.len() { if usable(all.items[i].row) && all.items[i].part == .All && all.items[i].row.kind != .Grip { out.push((w, of, i)) } }
+            for i in 0..all.items.len() { if usable(all.items[i].row) && all.items[i].part == .All { out.push((w, of, i)) } }
         }
     }
     out
@@ -205,6 +205,10 @@ pub fn Screen.key(mut s: Screen, k: Key) -> bool {
     if now is .Some(n) && s.item(all[n]) is .Some(i) {
         if k == .Press { s.press(all[n]); return true }
         if k is .Left | .Right && i.row.kind == .Slider { return s.nudge(all[n], k == .Right) }
+        if k is .Left | .Right && i.row.kind == .Grip {
+            if i.movable(k == .Right) { s.use_it(s.focus, if k == .Right { "down" } else { "up" }) }
+            return true
+        }
     } else if k == .Press { return false }
     let next = match now {
         .Some(n) => if k is .Next | .Right { std.num.min<u64>(n + 1, all.len() - 1) } else { n.saturating_sub(1) }
@@ -243,6 +247,9 @@ priv fn role(r: settings.Row) -> Role {
     }
 }
 
+/// Whether the line this grip holds can go one place down, or up.
+priv fn Item.movable(i: Item, down: bool) -> bool { if down { i.row.now + 1 < i.row.most } else { i.row.now > 0 } }
+
 /// All there is on the page, and whether it is in sight.
 pub fn Screen.nodes(s: Screen) -> Vec<Node> {
     let out: Vec<Node> = []
@@ -267,7 +274,7 @@ pub fn Screen.nodes(s: Screen) -> Vec<Node> {
                     // It can't be dragged by name, so its halves move it one place each.
                     for down in [false, true] {
                         let way = if down { "down" } else { "up" }
-                        out.push(Node { id: number("${i.row.id} $way"), at: paint.Rect { y: at.y + if down { at.h / 2.0 } else { 0.0 }, h: at.h / 2.0, ..at }, name: "$name $way", live: if down { i.row.now + 1 < i.row.most } else { i.row.now > 0 }, seen })
+                        out.push(Node { id: number("${i.row.id} $way"), at: paint.Rect { y: at.y + if down { at.h / 2.0 } else { 0.0 }, h: at.h / 2.0, ..at }, name: "$name $way", live: i.movable(down), seen })
                     }
                     continue
                 }
@@ -324,9 +331,10 @@ pub fn Screen.wheel(mut s: Screen, x: f32, y: f32, down: f32) {
     match w { .Menu => s.menu.scroll.move_to(s.menu.scroll.at + down), .Main => s.main.scroll.move_to(s.main.scroll.at + down), .Front => s.front.scroll.move_to(s.front.scroll.at + down) }
 }
 
-/// Goes on by a screenful, or back. False if that was all.
-pub fn Screen.leaf(mut s: Screen, on: bool) -> bool {
+/// Goes on by a screenful, or back: the pane with the node `near`, or the page. False if that was all.
+pub fn Screen.leaf(mut s: Screen, on: bool, near: u32 = 0) -> bool {
     let w = if s.front.on { Which.Front } else if s.main.on { Which.Main } else { Which.Menu }
+    if s.main.on && s.menu.on && !s.front.on && SECTIONS.any({ of => s.menu.part(of).items.any({ i => number(i.row.id) == near }) }) { w = .Menu }
     let p: view Pane = s.pane(w)
     let by = p.view().h * if on { 0.8 } else { -0.8 }
     let was = p.scroll.at
