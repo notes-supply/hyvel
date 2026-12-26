@@ -219,6 +219,11 @@ test "a field is there to be written in where it was tapped, and what is in it i
     assert h.a.config.word(.VoiceModel) == "gpt-transcribe"
     h.press("Keep final periods")
     assert h.a.config.word(.VoiceModel) == "another-model" && h.s.writing == "" && !h.a.config.on(.FinalPeriod)
+    // Why something was refused is news to a screen reader, also while the field is Android's.
+    h.press("Provider")
+    h.s.wrote("nowhere")
+    h.press("Keep final periods")
+    for _ in 0u64..2 { assert h.s.nodes().any({ n => n.news && n.role == .Words && n.name.contains("https://") }); h.press("Provider") }
     // The search is there to be written in at once, and its field stays while what is found changes.
     h.a.go(.Search)
     h.settle()

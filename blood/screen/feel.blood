@@ -259,8 +259,6 @@ pub fn Screen.nodes(s: Screen) -> Vec<Node> {
         let view = p.view()
         for of in SECTIONS {
             for i in p.part(of).items {
-                // While it is being written in, Android has a field of its own there.
-                if i.row.id == s.writing { continue }
                 let at = paint.Rect { y: i.at.y + p.origin(of), ..i.at }
                 let seen = of != .Body || at.bottom() > view.y + 1.0 && at.y < view.bottom() - 1.0
                 // What has gone behind the head isn't there to be found by a finger.
@@ -268,6 +266,13 @@ pub fn Screen.nodes(s: Screen) -> Vec<Node> {
                     let top = std.f32.max(at.y, view.y)
                     at = paint.Rect { y: top, h: std.f32.min(at.bottom(), view.bottom()) - top, ..at }
                 }
+                if i.row.wrong != "" {
+                    let under = std.f32.min(at.h / 2.0, 30.0)
+                    out.push(Node { id: number("${i.row.id} wrong"), at: paint.Rect { y: at.bottom() - under, h: under, ..at }, role: .Words, name: i.row.wrong.clone(), seen, news: true })
+                    at.h -= under
+                }
+                // While it is being written in, Android has a field of its own there.
+                if i.row.id == s.writing { continue }
                 let name = i.row.name()
                 if i.part == .Reset { out.push(Node { id: number("${i.row.id} reset"), at, name: "Reset $name", seen }); continue }
                 if i.row.kind == .Grip {
