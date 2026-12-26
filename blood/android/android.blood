@@ -9,13 +9,12 @@ priv struct Host { k: keyboard.Keyboard, pen: paint.Pen = paint.Pen.new() }
 /// Java's clock, as the keyboard takes it.
 priv fn time(ms: u64) -> u64 { std.num.min(ms, keyboard.LATEST) }
 
-/// What `does` answers of the `T` that has this number; 0 when that is something else, or has ended. So what a door answers of
-/// a keyboard and what it answers of the settings app can be added up.
-priv fn with<T: std.Storable>(host: u64, does: (mut T) -> u64) -> u64 {
-    let .Some(it) = std.hot.try_box_take<T>(host) else { return 0 }
+/// What `does` answers of the `T` that has this number; nothing when that is something else, or has ended.
+priv fn with<T: std.Storable>(host: u64, does: (mut T) -> u64) -> Option<u64> {
+    let .Some(it) = std.hot.try_box_take<T>(host) else { return .None }
     let n = does(mut it)
     std.hot.box_put<T>(host, move it)
-    n
+    .Some(n)
 }
 
 @export("hyvel_open")
@@ -33,23 +32,22 @@ pub fn touch(host: u64, finger: u32, phase: u32, x: f32, y: f32, ms: u64) -> boo
         let key: u64 = if h.k.board.has(finger) { 1 } else { 0 }
         h.k.touch(finger, now, x, y, time(ms))
         key
-    }
-    key + with<Desk>(host) { mut d =>
+    } ?? with<Desk>(host) { mut d =>
         d.screen.touch(finger, now, x, y, time(ms))
         if !d.screen.used.is_empty() { settle(mut d, time(ms)) }
         0
-    } == 1
+    } ?? 0
+    key == 1
 }
 
 /// Something Android says.
 @export("hyvel_tell")
 pub fn tell(host: u64, what: u32, a: i64, b: i64, ms: u64, text: [u8]) {
-    let _ = with<Host>(host) { mut h => h.k.told(what, a, b, time(ms), text); 0 }
-    let _ = with<Desk>(host) { mut d =>
+    let _ = with<Host>(host) { mut h => h.k.told(what, a, b, time(ms), text); 0 } ?? with<Desk>(host) { mut d =>
         if !d.screen.told(what, a.to_u64(), text) { d.app.told(what, a.to_u64(), text) }
         settle(mut d, time(ms))
         0
-    }
+    } ?? 0
 }
 
 /// Reads a little of a swipe, after order 60. True while there is more to read.
@@ -141,7 +139,7 @@ pub fn draw(host: u64, ms: u64, mut out: [u8]) -> u64 {
         h.k.draw(mut h.pen, time(ms))
         let doing: u32 = match h.k.doing() { .Typing => 0, .Swiping => 1, .Scrolling => 2, .Dictating => 3 }
         layers(h.pen, doing, mut out)
-    } + with<Desk>(host) { mut d => d.screen.draw(mut d.pen, time(ms)); layers(d.pen, 0, mut out) }
+    } ?? with<Desk>(host) { mut d => d.screen.draw(mut d.pen, time(ms)); layers(d.pen, 0, mut out) } ?? 0
 }
 
 priv fn layers(pen: paint.Pen, doing: u32, mut out: [u8]) -> u64 {
@@ -163,7 +161,7 @@ priv fn layers(pen: paint.Pen, doing: u32, mut out: [u8]) -> u64 {
 /// The marks of one layer, for the view to play.
 @export("hyvel_marks")
 pub fn marks(host: u64, layer: u32, mut out: [u8]) -> u64 {
-    with<Host>(host) { mut h => played(h.pen, layer, mut out) } + with<Desk>(host) { mut d => played(d.pen, layer, mut out) }
+    with<Host>(host) { mut h => played(h.pen, layer, mut out) } ?? with<Desk>(host) { mut d => played(d.pen, layer, mut out) } ?? 0
 }
 priv fn played(pen: paint.Pen, layer: u32, mut out: [u8]) -> u64 {
     if layer.to_u64() < pen.layers.len() { give(pen.layers[layer.to_u64()].bytes(), mut out) } else { 0 }
@@ -182,10 +180,10 @@ pub fn nodes(host: u64, ms: u64, mut out: [u8]) -> u64 {
             words(mut bytes, if n.drags { "Move the cursor" } else { n.menu })
         }
         give(bytes, mut out)
-    } + with<Desk>(host) { mut d =>
+    } ?? with<Desk>(host) { mut d =>
         let all = d.screen.reader()
         give(all.bytes, mut out)
-    }
+    } ?? 0
 }
 
 /// One of the strip's colours, for what isn't drawn here: a chip, its words, its quieter words, and what is behind it.
@@ -205,13 +203,12 @@ pub fn orders(host: u64, now: u64, mut out: [u8]) -> u64 {
         for o in h.k.orders { let (what, n, text) = o.sent(now); say(mut bytes, what, n, text) }
         if bytes.len() <= out.len() { h.k.orders.clear() }
         0
-    }
-    let _ = with<Desk>(host) { mut d =>
+    } ?? with<Desk>(host) { mut d =>
         for o in d.app.orders { let (what, n, text) = o.sent(); say(mut bytes, what, n, text) }
         for a in d.screen.asks { match a { .Tick => say(mut bytes, screen.TICK, 0, ""), .Say(words) => say(mut bytes, screen.SAY, 0, words) } }
         if bytes.len() <= out.len() { d.app.orders.clear(); d.screen.asks.clear() }
         0
-    }
+    } ?? 0
     give(bytes, mut out)
 }
 

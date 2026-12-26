@@ -35,16 +35,16 @@ pub fn stage(desk: u64, keys: u64, ms: u64, mut out: [u8]) -> u64 {
         }
         let all = d.screen.stage(time(ms))
         give(all.bytes, mut out)
-    }
+    } ?? 0
 }
 
 /// The words that are to be measured, one to a line, each after its weight.
 @export("hyvel_words")
-pub fn to_measure(desk: u64, mut out: [u8]) -> u64 { with<Desk>(desk) { mut d => give(std.text.join(d.screen.letters.wants, "\n"), mut out) } }
+pub fn to_measure(desk: u64, mut out: [u8]) -> u64 { with<Desk>(desk) { mut d => give(std.text.join(d.screen.letters.wants, "\n"), mut out) } ?? 0 }
 
 /// The page to come back to, by name.
 @export("hyvel_place")
-pub fn place(desk: u64, mut out: [u8]) -> u64 { with<Desk>(desk) { mut d => give(d.app.place(), mut out) } }
+pub fn place(desk: u64, mut out: [u8]) -> u64 { with<Desk>(desk) { mut d => give(d.app.place(), mut out) } ?? 0 }
 
 /// What a file a person picked can be called as a dictation model; nothing if it is none.
 @export("hyvel_imported")
