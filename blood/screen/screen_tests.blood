@@ -300,10 +300,9 @@ test "a finger that looks for the head never finds what has scrolled behind it" 
         h.s.main.scroll.move_to(at.to_f32() * 7.0)
         let view = h.s.main.view()
         let (x, y) = (h.s.main.head.items[0].at.mid_x(), view.y - 20.0)
-        for n in h.s.nodes() {
-            if n.seen && n.at.holds(x, y) { assert n.name == "Back" }
-            if n.seen { assert n.at.h > 0.0 && n.at.bottom() <= 560.0 + 0.5 }
-        }
+        let nodes = h.s.nodes()
+        assert [n.name.clone() for n in nodes if n.seen && n.at.holds(x, y)] == ["Back"]
+        assert nodes.all({ n => !n.seen || n.at.h > 0.0 && n.at.bottom() <= 560.5 })
     }
 }
 
