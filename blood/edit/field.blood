@@ -134,7 +134,7 @@ pub struct Field {
     /// all once the text is another one.
     answer: typing.Answer = typing.Answer { strip: [], known: true }
     asked: Option<bool> = .None
-    /// The strip before this one.
+    /// The last strip headed by the typed word, empty otherwise.
     shown: Vec<typing.Choice> = []
     done: Vec<Step> = []
     undone: Vec<Step> = []
@@ -206,14 +206,14 @@ priv fn forget(mut f: Field) {
 }
 
 /// The person changed a setting or the language.
-pub fn Field.follow(mut f: Field, rules: Rules) {
+pub fn Field.follow(mut f: Field, move rules: Rules) {
     if rules == f.rules { return }
     // The new language can neither finish the old one's word nor give it another meaning.
     if rules.languages != f.rules.languages || rules.script != f.rules.script {
         f.settle()
         for s in mut f.done { s.typed = "" }
     }
-    f.rules = rules.clone()
+    f.rules = move rules
     f.spaced = .None
     ask(mut f)
 }
@@ -304,7 +304,7 @@ priv fn changed(mut f: Field) {
 priv fn ask(mut f: Field) {
     f.asked = .None
     let phrase = if expands(f) { f.phrases.answer(f.word, f.rules.languages) } else { Option<typing.Answer>.None }
-    f.answer = if phrase is .Some(a) && f.words.allows(a.fix) { a.clone() } else { typing.Answer { strip: [], known: true } }
+    f.answer = phrase.filter({ a => f.words.allows(a.fix) }) ?? typing.Answer { strip: [], known: true }
     if f.word == "" { f.shown = [] }
 }
 
@@ -313,7 +313,7 @@ priv fn is_open(f: Field) -> bool { f.place.kind.is_prose() && !f.is_private() }
 
 priv fn teach(mut f: Field, move lesson: Lesson) {
     // Where someone lands on the keys is learned also by those who want no words learned.
-    if f.rules.learns { f.words.learn(lesson) } else if !(lesson is .Word { .. } | .Erased { .. } | .Undone { .. }) { return }
+    if f.rules.learns { f.words.learn(lesson) } else if !(lesson is .Touch(_)) { return }
     f.lessons.push(lesson)
 }
 
@@ -336,13 +336,13 @@ priv fn cut(mut f: Field, n: u64) {
 priv fn is_whole(f: Field) -> bool { utf16(f.before) == f.at }
 
 /// `before` tells what comes right before the cursor.
-priv fn sees(f: Field) -> bool { is_whole(f) || f.known && f.before != "" }
+priv fn sees(f: Field) -> bool { f.known && f.before != "" || is_whole(f) }
 
 /// Words are typed as readings here, and converted.
 pub fn Field.converts(f: Field) -> bool { f.rules.script.converts() && f.place.kind is .Text | .Search | .Address }
 
 /// The word is rendered from its keys.
-priv fn renders(f: Field) -> bool { f.rules.script != .None && (f.converts() || !f.rules.script.converts()) }
+priv fn renders(f: Field) -> bool { f.rules.script != .None && (!f.rules.script.converts() || f.converts()) }
 
 /// Nothing typed here may be kept: the app or the person says so, or it is a password.
 pub fn Field.is_private(f: Field) -> bool { f.hidden || f.place.private || f.place.kind == .Password }

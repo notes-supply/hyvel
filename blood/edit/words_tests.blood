@@ -50,7 +50,7 @@ test "a correction taken back twice is refused everywhere, once only here" {
         f.letter("t")
         refused.push((f.question(false) ?? typing.Moment {}).refused.contains("tge"))
         f.backspace()
-        f.words.learn(.Undone { from: "Tge", to: "The ", taps: [] })
+        f.words.learn(.Touch(.Undone { from: "Tge", to: "The ", taps: [] }))
     }
     assert refused == [false, false, true]
 }

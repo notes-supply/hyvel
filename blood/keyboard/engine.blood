@@ -141,7 +141,7 @@ pub fn Keyboard.equip(mut k: Keyboard, move languages: typing.Languages, ms: u64
 fn Keyboard.tell_word(mut k: Keyboard, word: str) {
     let .Some(entry) = k.field.words.about(word) else { return }
     if !k.ponders() { k.order(.Ponder) }
-    k.languages.add(entry.spelling())
+    k.languages.add(entry.spelling().to_owned())
     k.field.review()
 }
 

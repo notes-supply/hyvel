@@ -206,13 +206,11 @@ fn Keyboard.learn(mut k: Keyboard, ms: u64) {
     for lesson in std.mem.take(mut k.field.lessons) {
         if lesson is .Chosen(word) | .Kept(word) && k.config.on(.ShareDictionary) { k.order(.Share { word: word.replace("’", "'"), language: k.config.typing()[0].clone() }) }
         if lesson is .Kept(word) { k.tell_word(word) }
-        match lesson {
-            .Word { typed, before, taps, end } => k.aimed(.Word { typed: typed.clone(), before: before.clone(), taps: taps.clone(), end: end.clone() })
-            .Undone { from, to, taps } => k.aimed(.Undone { from: from.clone(), to: to.clone(), taps: taps.clone() })
-            .Erased { at, tap } => k.aimed(.Erased { at, tap })
-            _ => {}
+        if lesson is .Touch(what) {
+            k.aimed(what)
+            if !(what is .Undone { .. }) { continue }
         }
-        if !(lesson is .Word { .. } | .Erased { .. }) && k.kept == .Read && k.keep_at.is_none() { k.keep_at = .Some(ms + 3000) }
+        if k.kept == .Read && k.keep_at.is_none() { k.keep_at = .Some(ms + 3000) }
     }
     k.store_touch(false)
 }

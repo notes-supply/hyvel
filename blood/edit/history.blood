@@ -134,14 +134,13 @@ priv fn release(mut f: Field) -> bool {
 /// `by_backspace`: right after a correction, rather than as undo.
 priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
     if step.seen { teach(mut f, .Unseen(step.typed.clone())); step.seen = false }
-    let fixed = step.put.clone()
     turn(mut f, mut step, by_backspace, false)
     // After a change of language what was typed means nothing any more.
     if step.why == .Fixed && step.typed != "" {
         f.kept.push(typing.plain(step.typed))
-        if is_open(f) { teach(mut f, .Undone { from: step.typed.clone(), to: fixed, taps: step.taps.clone() }) }
+        if is_open(f) { teach(mut f, .Touch(.Undone { from: step.typed.clone(), to: step.gone.clone(), taps: step.taps.clone() })) }
         if step.teaches {
-            let near = f.before.floor_char_boundary(f.before.len() - std.num.min<u64>(f.before.len(), 64))
+            let near = f.before.floor_char_boundary(f.before.len().saturating_sub(64))
             f.back = .Some((as_meant(step.typed, step.put, f.before), f.before[near..].clone()))
         }
     }
@@ -161,8 +160,9 @@ priv fn turn(mut f: Field, mut s: Step, back: bool, again: bool) {
     s.at = f.at
     changed(mut f)
     // In another script the same keys mean something else, and the text stays as it is.
+    if s.rest == "" || !f.converts() { return }
     let open = f.rules.script.render(s.rest)
-    if s.rest != "" && f.converts() && f.before.ends_with(open) { adopt(mut f, open, s.rest) }
+    if f.before.ends_with(open) { adopt(mut f, open, s.rest) }
 }
 
 /// Goes on writing a word that is already in the app.

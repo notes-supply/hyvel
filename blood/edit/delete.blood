@@ -5,7 +5,10 @@ pub fn Field.backspace(mut f: Field, meta: u32 = 0) {
     if meta != 0 || f.place.kind == .Terminal { f.press(.Backspace, meta); return }
     if f.word != "" { shorten(mut f); return }
     // Right after a correction it brings back what was typed.
-    if last_step(f) is .Some(s) && s.why is .Fixed | .Phrase && stands(f, s) { if f.done.try_pop() is .Some(step) { take_back(mut f, step.clone(), true) }; return }
+    if last_step(f) is .Some(s) && s.why is .Fixed | .Phrase && stands(f, s) {
+        let step = f.done.try_pop() ?? return
+        return take_back(mut f, move step, true)
+    }
     if f.selected > 0 {
         f.changes.push(.Commit(""))
         if f.watched { f.changes.push(.Did(.TookSelection)) }
@@ -26,21 +29,21 @@ pub fn Field.backspace(mut f: Field, meta: u32 = 0) {
 /// Takes the last letter off the word being written, or all of a word that was swiped.
 priv fn shorten(mut f: Field) {
     let swiped = f.draft.swiped
-    let old = if renders(f) && f.draft.keys != "" { f.draft.keys.clone() } else { f.word.clone() }
+    let keyed = renders(f) && f.draft.keys != ""
+    let old = if keyed { std.mem.take(mut f.draft.keys) } else { std.mem.take(mut f.word) }
     if swiped != .No {
         f.word = ""
-    } else if renders(f) && f.draft.keys != "" {
-        f.draft.keys = f.draft.keys[..std.text.char_start_before(f.draft.keys, f.draft.keys.len())].clone()
+    } else if keyed {
+        f.draft.keys = old[..std.text.char_start_before(old, old.len())].clone()
         f.word = f.rules.script.render(f.draft.keys)
     } else {
-        f.word = f.word[..std.text.prev_grapheme(f.word, f.word.len())].clone()
-        let n: u64 = 0
-        for _ in f.word.chars() { n += 1 }
-        if f.draft.taps.get_view(n) is .Some(tap) && is_open(f) { teach(mut f, .Erased { at: n, tap: tap.to_owned() }) }
+        f.word = old[..std.text.prev_grapheme(old, old.len())].clone()
+        let n = std.text.char_count(f.word)
+        if f.draft.taps.get_view(n) is .Some(tap) && is_open(f) { teach(mut f, .Touch(.Erased { at: n, tap: tap.to_owned() })) }
         f.draft.taps.truncate(n)
     }
     if f.watched {
-        let left = if f.word == "" { 0 } else if renders(f) && f.draft.keys != "" { f.draft.keys.len() } else { f.word.len() }
+        let left = if keyed { f.draft.keys.len() } else { f.word.len() }
         f.changes.push(.Did(.Cut { gone: old[left..].clone(), word: f.word.clone() }))
     }
     if f.word != "" { f.changes.push(.Compose(f.word.clone())); changed(mut f); return }
@@ -74,8 +77,9 @@ priv fn remove(mut f: Field, n: u64) {
 pub fn Field.delete_word(mut f: Field) {
     f.settle()
     if f.known && f.at + f.selected == 0 { return }
-    let starts = if f.known && f.selected == 0 { word_starts(f.before, 1) } else { [] }
-    if starts.is_empty() { f.backspace() } else { remove(mut f, f.before.len() - starts[0]) }
+    if !f.known || f.selected > 0 || f.before == "" { return f.backspace() }
+    let (from, _) = word_start(f.before, 1, true)
+    remove(mut f, f.before.len() - from)
 }
 
 /// What one repeat of a held Backspace took.
@@ -103,11 +107,8 @@ pub fn Field.slide(mut f: Field, words: u64) -> u64 {
     f.settle()
     if !f.known || f.slid == "" && f.selected > 0 { return 0 }
     let text = "${f.before}${f.slid}"
-    let starts = word_starts(text, words)
-    // The first word may go on before the text we know.
-    if !is_whole(f) && !starts.is_empty() && starts[starts.len() - 1] == 0 { starts.truncate(starts.len() - 1) }
-    let from = if starts.is_empty() { text.len() } else { starts[starts.len() - 1] }
-    if from == f.before.len() { return starts.len() }
+    let (from, found) = word_start(text, words, is_whole(f))
+    if from == f.before.len() { return found }
     let end = f.at + f.selected
     f.slid = text[from..].clone()
     f.before = text[..from].clone()
@@ -116,18 +117,18 @@ pub fn Field.slide(mut f: Field, words: u64) -> u64 {
     f.moved = .ByText
     f.changes.push(.Select { start: f.at, end, text: f.slid.clone() })
     changed(mut f)
-    starts.len()
+    found
 }
 
-/// The finger lifted: what the slide selected goes if it should.
-pub fn Field.end_slide(mut f: Field, delete: bool) {
+/// The finger lifted. Delete what the slide selected.
+pub fn Field.end_slide(mut f: Field) {
     let slid = std.mem.take(mut f.slid)
     if slid == "" { return }
     f.selected = 0
     append(mut f, slid)
     f.changes.push(.Select { start: f.at, end: f.at, text: "" })
     changed(mut f)
-    if delete { remove(mut f, slid.len()) }
+    remove(mut f, slid.len())
 }
 
 /// The word that the cursor is in or beside: how much of it is on each side. Quotes around it aren't part of it.
@@ -168,24 +169,27 @@ pub fn Field.select_word(mut f: Field) {
 
 /// Letters, digits, apostrophes and emoji.
 priv fn is_word_cluster(s: str, from: u64) -> bool {
-    let end = std.text.next_grapheme(s, from)
-    let at = from
-    while at < end {
-        let d = std.text.decode_char(s, at)
-        if in_word(d.c) || is_quote(d.c) || d.c >= 0x2190 && !(d.c >= 0x3000 && d.c <= 0x303F) { return true }
-        at += d.len
+    for c in s[from..std.text.next_grapheme(s, from)].chars() {
+        if in_word(c) || is_quote(c) || c >= 0x2190 && !(c >= 0x3000 && c <= 0x303F) { return true }
     }
     false
 }
 
-/// Where the last `most` words of `s` start, nearest first. The spaces and marks after a word go with it.
-priv fn word_starts(s: str, most: u64) -> Vec<u64> {
-    let starts: Vec<u64> = []
-    let at = s.len()
-    while at > 0 && starts.len() < most {
-        while at > 0 && !is_word_cluster(s, std.text.prev_grapheme(s, at)) { at = std.text.prev_grapheme(s, at) }
-        while at > 0 && is_word_cluster(s, std.text.prev_grapheme(s, at)) { at = std.text.prev_grapheme(s, at) }
-        starts.push(at)
+/// Where the last `most` words start and how many we found. Spaces and marks after a word go with it.
+priv fn word_start(s: str, most: u64, whole: bool) -> (u64, u64) {
+    let (start, found) = (s.len(), 0u64)
+    while start > 0 && found < most {
+        let at = start
+        let letters = false
+        while at > 0 {
+            let prev = std.text.prev_grapheme(s, at)
+            if is_word_cluster(s, prev) { letters = true } else if letters { break }
+            at = prev
+        }
+        // A slide can't select a word that may go on before the text we know.
+        if at == 0 && !whole { break }
+        start = at
+        found += 1
     }
-    starts
+    (start, found)
 }

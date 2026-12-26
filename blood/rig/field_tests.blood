@@ -82,7 +82,7 @@ test "text that the app changed unseen is never selected, so the next key can't 
         if slides { assert h.field.slide(1) == 1 } else { h.field.select_word() }
         h.settle()
         assert h.app.a == h.app.b && h.refused == 1
-        if slides { h.field.end_slide(true); h.settle() }
+        if slides { h.field.end_slide(); h.settle() }
         types(mut h, "x")
         assert h.app.string() == "new line one linex"
     }
@@ -117,7 +117,7 @@ test "a held or sliding delete takes whole words, and refills what it knows of a
     for _ in 0..30 { h.field.delete_word(); h.settle() }
     assert h.app.string() == "word ".repeat(10)
     assert h.field.slide(3) == 3
-    h.field.end_slide(true)
+    h.field.end_slide()
     h.settle()
     assert h.app.string() == "word ".repeat(7)
     // Deletes in a row are one step.
