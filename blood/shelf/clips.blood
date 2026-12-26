@@ -34,8 +34,9 @@ pub struct Place { locked: bool = false, password: bool = false, private: bool =
 pub enum Barred { Locked, Password, Private, NoField }
 
 /// Time since the phone started, which nobody can set, with the clock on the wall for a copy from an earlier start.
+/// Everything here goes by `ms`, as touches do. That one stands still while the phone sleeps: `slept` is for how long it has.
 @derive(Copy, Eq, Show)
-pub struct Clock { ms: u64 = 0, wall: u64 = 0, boot: i64 = -1 }
+pub struct Clock { ms: u64 = 0, slept: u64 = 0, wall: u64 = 0, boot: i64 = -1 }
 
 pub struct Clip {
     id: u64
@@ -197,11 +198,25 @@ pub fn Clips.wake(c: Clips) -> Option<u64> {
     if first == std.u64.MAX { .None } else { .Some(first) }
 }
 
+/// Copies grow older in the phone's sleep too.
+priv fn Clips.age(mut c: Clips, ms: i64) {
+    for r in mut c.recent { r.at -= ms }
+    let .Some(o) = c.offer.take() else { return }
+    o.clip.at -= ms
+    c.offer = .Some(move o)
+}
+
 /// The phone's clocks and lock, read whenever Hyvel appears or something is copied.
 pub fn Clips.look(mut c: Clips, clock: Clock, locked: bool) {
     let locks = locked && !c.here.locked
     c.here.locked = locked
-    c.clock = clock
+    // Two clocks read one after the other may differ by a little, so this never goes back.
+    let slept = clock.slept.saturating_sub(c.clock.slept)
+    c.age(slept.to_i64())
+    // Less than a second between the wall and where it should be by now says nothing, and would store every copy again.
+    let due = c.clock.wall + slept + clock.ms.saturating_sub(c.clock.ms)
+    let off = std.num.max<u64>(due, clock.wall) - std.num.min<u64>(due, clock.wall)
+    c.clock = Clock { slept: c.clock.slept + slept, wall: if off < 1000 { due } else { clock.wall }, ..clock }
     if locks && c.rules().clear_on_lock { c.clear(clock.ms) } else { c.tidy(clock.ms) }
 }
 

@@ -165,6 +165,41 @@ test "a restart counts the time the phone was off, and a clock set back never gi
     }
 }
 
+test "a copy grows older while the phone sleeps, and one from the app before Blood keeps its age" {
+    let c = keeping(.Day)
+    c.copied("copy", .App, HOUR)
+    assert c.offer.is_some()
+    // The keyboard was used for two hours since the phone started, and lay in a pocket for twenty-three.
+    c.look(Clock { ms: 2 * HOUR, slept: 22 * HOUR, wall: WALL + 24 * HOUR, boot: 1 }, false)
+    assert texts(c.recent) == ["copy"] && c.recent[0].age(2 * HOUR) == 23 * HOUR && c.offer.is_none()
+    let list = stored(c, .Recents)
+    assert list.contains("\"time\":$HOUR,") && c.wake() == .Some(3 * HOUR)
+    // The same start, and more sleep than waking: what counts sleep must not be taken for a time still to come.
+    for (slept, left) in [(22 * HOUR + 30 * 60_000, 1u64), (23 * HOUR, 0)] {
+        let again = Clips { policy: c.policy, field: true }
+        again.look(Clock { ms: 2 * HOUR, slept, wall: WALL + 2 * HOUR + slept, boot: 1 }, false)
+        again.opened(.Some("[]"), "[{\"text\":\"copy\",\"source\":{\"locked\":false,\"password\":false,\"private\":false},\"at\":{\"wall\":${WALL + HOUR},\"time\":$HOUR,\"boot\":1}}]")
+        assert again.recent.len() == left
+    }
+    let late = Clips { policy: c.policy, field: true }
+    late.look(Clock { ms: 2 * HOUR, slept: 40 * HOUR, wall: WALL + 42 * HOUR, boot: 1 }, false)
+    late.opened(.Some("[]"), "[{\"text\":\"old app\",\"source\":{\"locked\":false,\"password\":false,\"private\":false},\"at\":{\"wall\":${WALL + 41 * HOUR},\"time\":${41 * HOUR},\"boot\":1}}]")
+    assert texts(late.recent) == ["old app"] && late.recent[0].age(2 * HOUR) == HOUR
+    c.look(Clock { ms: 2 * HOUR + 1, slept: 23 * HOUR, wall: WALL + 25 * HOUR + 1, boot: 1 }, false)
+    assert c.recent.is_empty() && stored(c, .Recents) == "[]"
+}
+
+test "looking at the clocks again stores nothing, unless the wall's was set" {
+    let c = keeping(.Day)
+    c.copied("copy", .App, 0)
+    c.orders.clear()
+    // The clocks are read one after the other, and the phone's network sets the one on the wall right a little at a time.
+    for (ms, wall, writes) in [(1000u64, WALL + 1001, 0u64), (2000, WALL + 1998, 0), (HOUR, WALL + HOUR + 3, 0), (HOUR + 5, WALL + 2 * HOUR, 1)] {
+        c.look(Clock { ms, wall, boot: 1 }, false)
+        assert c.orders.len() == writes
+    }
+}
+
 test "a lock closes everything, and clearing on lock beats a read still on its way" {
     let c = keeping(.Week)
     c.copied("pin", .App, 0)
@@ -271,6 +306,7 @@ test "whatever happens, nothing expired or barred is shown or kept, and pins sta
     let disk_recents = "[]"
     let real: u64 = 0
     let ms: u64 = 0
+    let slept: u64 = 0
     let boot: i64 = 1
     let pasted: u64 = 0
     // The chip is always the latest copy, also of a text whose older pin was deleted since.
@@ -278,6 +314,8 @@ test "whatever happens, nothing expired or barred is shown or kept, and pins sta
     for turn in 0u64..3000 {
         let step = [1u64, 1000, 119_000, HOUR / 7, HOUR, 9 * HOUR, 30 * HOUR][d.roll(7)]
         if d.roll(3) == 0 { real += step; ms += step }
+        // Whoever wakes it lights the screen, and then the clocks are read.
+        if d.roll(9) == 0 { real += step; slept += step; c.look(Clock { ms, slept, wall: WALL + real, boot }, c.here.locked) }
         match d.roll(16) {
             0 | 1 | 2 | 3 => {
                 let old = truths.len() > 0 && d.roll(6) == 0
@@ -297,7 +335,7 @@ test "whatever happens, nothing expired or barred is shown or kept, and pins sta
             }
             4 => {
                 if !c.here.locked && c.policy.history && c.policy.clear_on_lock { lose_all_but(mut truths, pins) }
-                c.look(Clock { ms, wall: WALL + real, boot }, !c.here.locked)
+                c.look(Clock { ms, slept, wall: WALL + real, boot }, !c.here.locked)
             }
             5 => c.enter(if d.roll(9) == 0 { .None } else { .Some(Place { password: d.roll(4) == 0, private: d.roll(4) == 0 }) })
             6 => {
@@ -337,15 +375,15 @@ test "whatever happens, nothing expired or barred is shown or kept, and pins sta
                 // The phone restarts, or only the keyboard does. Sometimes the clock comes back wrong.
                 real += [0u64, 5000, 3 * HOUR, 40 * HOUR][d.roll(4)]
                 let restarts = d.roll(2) == 0
-                if restarts { boot += 1; ms = d.roll(100_000) } else { ms = ms + (real - (c.clock.wall - WALL)) }
+                if restarts { boot += 1; ms = d.roll(100_000); slept = 0 } else { ms = ms + (real - (c.clock.wall - WALL)) }
                 let wrong = restarts && d.roll(6) == 0
                 let next = Clips { policy: c.policy, here: Place { locked: false, ..c.here }, field: true, ids: c.ids }
-                next.look(Clock { ms, wall: if wrong { 1000 } else { WALL + real }, boot }, false)
+                next.look(Clock { ms, slept, wall: if wrong { 1000 } else { WALL + real }, boot }, false)
                 if d.roll(3) == 0 { latest = ""; next.copied("early $turn.", .App, ms); if next.recent.len() > 0 || next.offer.is_some() { truths.push(Truth { text: "early $turn.", made: real, from: next.here, secret: false }) } }
                 // Someone may clear, or lock, while the read is still on its way.
                 if d.roll(4) == 0 { next.clear(ms); lose_all_but(mut truths, pins) }
                 next.opened(.Some(disk_pins.clone()), disk_recents)
-                next.look(Clock { ms, wall: WALL + real, boot }, false)
+                next.look(Clock { ms, slept, wall: WALL + real, boot }, false)
                 c = next
             }
             _ => c.tidy(ms)

@@ -41,8 +41,9 @@ pub fn Keyboard.told(mut k: Keyboard, what: u32, a: i64, b: i64, ms: u64, bytes:
         9 => k.hide(ms)
         10 => {
             // The clock that never sleeps, which the typing log goes by.
-            k.log.ahead = std.num.min(std.text.parse_u64(text) ?? 0, LATEST).saturating_sub(ms)
-            k.look(shelf.Clock { ms, wall: std.num.min(n, LATEST), boot: (b >> 2) - 1 }, b & 1 == 1, if b & 2 == 2 { .Empty } else { .Full })
+            let slept = std.num.min(std.text.parse_u64(text) ?? 0, LATEST).saturating_sub(ms)
+            k.log.ahead = slept
+            k.look(shelf.Clock { ms, slept, wall: std.num.min(n, LATEST), boot: (b >> 2) - 1 }, b & 1 == 1, if b & 2 == 2 { .Empty } else { .Full })
         }
         11 => k.copying(match a { 0 => .App, 1 => .Secret, _ => .Own }, ms)
         12 => k.clipboard(WANTS[std.num.min<u64>(n, WANTS.len() - 1)], text, ms)

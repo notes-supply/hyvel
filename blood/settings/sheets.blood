@@ -34,7 +34,7 @@ fn App.open(mut a: App, sheet: Sheet) {
         _ => ""
     }
     a.drafts.insert("sheet", text)
-    for of_lines in ["from", "to"] { let _ = a.drafts.remove(of_lines) }
+    if sheet is .Lines(from, to) { a.drafts.insert("from", from.clone()); a.drafts.insert("to", to.clone()) }
     a.sheet = .Some(sheet.clone())
 }
 

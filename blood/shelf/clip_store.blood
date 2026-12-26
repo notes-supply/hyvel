@@ -25,7 +25,9 @@ fn Clips.written(c: Clips, slot: Slot) -> str {
         out.push_str(",\"at\":")
         if slot == .Pins { out.push_str("null}") } else {
             let wall = c.clock.wall.saturating_sub(clip.age(c.clock.ms))
-            out.push_str("{\"wall\":$wall,\"time\":${clip.at},\"boot\":${c.clock.boot}}}")
+            // The app before Blood counted the phone's sleep in this one, and wrote it so.
+            let time = clip.at + c.clock.slept.to_i64()
+            out.push_str("{\"wall\":$wall,\"time\":$time,\"boot\":${c.clock.boot}}}")
         }
     }
     out.push_str("]")
@@ -79,12 +81,12 @@ priv fn kept(list: str) -> Vec<Kept> fails { std.json.Bad } {
     all
 }
 
-/// When a stored copy was made, on this start's clock. Nothing if the wall clock now says it hasn't been made yet.
+/// When a stored copy was made, on this start's clock. What is stored counts sleep in `ms`. Nothing if the wall clock now says it hasn't been made yet.
 priv fn Clock.since(now: Clock, then: Clock) -> Option<i64> {
     if now.wall < then.wall { return .None }
     let age = (now.wall - then.wall).to_i64()
     if now.boot >= 0 && now.boot == then.boot {
-        let run = now.ms.to_i64() - then.ms.to_i64()
+        let run = (now.ms + now.slept).to_i64() - then.ms.to_i64()
         if run < 0 { return .None }
         age = std.num.max<i64>(age, run)
     }
