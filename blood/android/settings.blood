@@ -10,7 +10,13 @@ pub fn open_settings() -> u64 { std.hot.box_new(Desk { app: settings.App {} }) }
 /// Does to the app what was done to its rows, and shows what came of it.
 priv fn Desk.settle(mut d: Desk, ms: u64) {
     loop {
-        for u in std.mem.take(mut d.screen.used) { if u.id == "" { d.app.back() } else { d.app.did(u.id, u.value, u.moving) } }
+        let used = std.mem.take(mut d.screen.used)
+        for u in used {
+            if u.id == "" { d.app.back() }
+            else if used.len() == 1 { d.app.did_on(d.screen.page, u.id, u.value, u.moving) }
+            // Leaving a field can change what the next press means.
+            else { d.app.did(u.id, u.value, u.moving) }
+        }
         for o in d.app.orders { if o is .Say(words) { d.screen.say(words, ms) } }
         d.app.orders.retain { o => !(o is .Say(_)) }
         d.screen.show(d.app.show(), d.app.theme, ms)
