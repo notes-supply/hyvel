@@ -3,24 +3,20 @@ namespace screen
 
 /// What is under this point, and the pane that scrolls there.
 priv fn Screen.at(s: Screen, x: f32, y: f32) -> (Option<Place>, Option<Which>) {
-    for w in s.live() {
-        let p: view Pane = s.pane(w)
-        if !p.room.holds(x, y) { continue }
-        let scrolls = p.view().holds(x, y)
-        // The last one that is there lies on top.
-        let found: Option<Place> = .None
-        for at in s.all() { if at.pane == w && (at.of == .Body) == scrolls && s.place(at).holds(x, y) { found = .Some(at) } }
-        return (found, if scrolls { .Some(w) } else { .None })
-    }
-    (.None, .None)
+    let .Some(w) = s.live().find({ w => s.pane(w).room.holds(x, y) }) else { return (.None, .None) }
+    let scrolls = s.pane(w).view().holds(x, y)
+    // The last one that is there lies on top.
+    let found: Option<Place> = .None
+    for at in s.all() { if at.pane == w && (at.of == .Body) == scrolls && s.place(at).holds(x, y) { found = .Some(at) } }
+    (found, if scrolls { .Some(w) } else { .None })
 }
 
 pub fn Screen.touch(mut s: Screen, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) {
+    let counts = if phase == .Down { s.finger.is_none() } else { s.finger == Option<u32>.Some(finger) }
+    if !counts { return }
+    s.y = y
     if phase == .Down {
-        if s.finger is .Some(_) { return }
         s.finger = .Some(finger)
-        s.x = x
-        s.y = y
         s.focus = ""
         s.step(ms)
         s.outside = s.pane(.Front).on && !s.pane(.Front).room.holds(x, y)
@@ -29,9 +25,6 @@ pub fn Screen.touch(mut s: Screen, finger: u32, phase: board.Phase, x: f32, y: f
         s.over = over
         if s.take(y) { return }
     }
-    if s.finger != Option<u32>.Some(finger) { return }
-    s.x = x
-    s.y = y
     let ends = phase is .Up | .Cancel
     if ends { s.finger = .None }
     if s.carry is .Some(_) { return if phase == .Up { s.put_down() } else if phase == .Cancel { s.carry = .None } else { s.carried() } }
@@ -75,22 +68,19 @@ priv fn Screen.take(mut s: Screen, y: f32) -> bool {
 
 /// The line in a hand is where the finger is now, and the others make room.
 priv fn Screen.carried(mut s: Screen) {
-    let .Some(c) = s.carry else { return }
-    let .Some(u) = s.under else { s.carry = .None; return }
+    let (.Some(c), .Some(u)) = (s.carry, s.under) else { s.carry = .None; return }
     let p: view Pane = s.pane(u.pane)
     if c.last >= p.body.bands.len() { s.carry = .None; return }
-    c.by = s.y + p.scroll.at - c.from
+    let by = s.y + p.scroll.at - c.from
     let me = p.body.bands[c.band].at
     let slot = c.band
     for n in c.first..=c.last {
         let r = p.body.bands[n].at
-        if n > c.band && me.bottom() + c.by > r.mid_y() { slot += 1 }
-        if n < c.band && me.y + c.by < r.mid_y() { slot -= 1 }
+        if n > c.band && me.bottom() + by > r.mid_y() { slot += 1 }
+        if n < c.band && me.y + by < r.mid_y() { slot -= 1 }
     }
-    let moved = slot != c.slot
-    c.slot = slot
-    s.carry = .Some(c)
-    if moved { s.asks.push(.Tick) }
+    if slot != c.slot { s.asks.push(.Tick) }
+    s.carry = .Some(Carry { by, slot, ..c })
 }
 
 priv fn Screen.put_down(mut s: Screen) {
@@ -174,7 +164,7 @@ pub fn Screen.key(mut s: Screen, k: Key) -> bool {
     let now = all.find_index { at => s.item(at) is .Some(i) && i.row.id == s.focus }
     if now is .Some(n) && s.item(all[n]) is .Some(i) {
         if k == .Press { s.press(all[n]); return true }
-        if k is .Left | .Right && i.row.kind == .Slider { return s.nudge(all[n], k == .Right) }
+        if k is .Left | .Right && i.row.kind == .Slider { s.nudge(all[n], k == .Right); return true }
         if k is .Left | .Right && i.row.kind == .Grip {
             if i.movable(k == .Right) { s.use_it(s.focus, if k == .Right { "down" } else { "up" }) }
             return true
@@ -191,13 +181,12 @@ pub fn Screen.key(mut s: Screen, k: Key) -> bool {
 }
 
 /// A slider goes one step on or back.
-priv fn Screen.nudge(mut s: Screen, at: Place, on: bool) -> bool {
-    let .Some(i) = s.item(at) else { return false }
+priv fn Screen.nudge(mut s: Screen, at: Place, on: bool) {
+    let .Some(i) = s.item(at) else { return }
     let step = std.num.max<i64>(i.row.step, 1)
     let to = std.num.clamp<i64>(i.row.now + if on { step } else { -step }, i.row.least, i.row.most)
     let id = i.row.id.clone()
     s.use_it(id, "$to")
-    true
 }
 
 // ---- a screen reader ----
@@ -282,7 +271,7 @@ pub fn Screen.act(mut s: Screen, id: u32, how: Act) {
         let way = if number("$row up") == id { "up" } else if number("$row down") == id { "down" } else { "" }
         let part = way != "" || i.part == .Reset && number("$row reset") == id
         if !part && (i.id != id || i.part != .All) { continue }
-        match how { .Press => if part { s.use_it(row, way) } else { s.press(at) }, .On | .Back if !part => { let _ = s.nudge(at, how == .On) }, _ => s.reveal(row) }
+        match how { .Press => if part { s.use_it(row, way) } else { s.press(at) }, .On | .Back if !part => s.nudge(at, how == .On), _ => s.reveal(row) }
         return
     }
 }

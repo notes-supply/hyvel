@@ -61,13 +61,13 @@ pub struct Screen {
     /// The pages behind this one, and how far each was scrolled.
     trail: Vec<str> = []
     places: Map<str, f32> = Map.new()
-    /// The one finger that counts, what it is on, where it went down, and what it holds of that.
+    /// The one finger that counts, and what it is on: the item, and the name of its row.
     finger: Option<u32> = .None
     under: Option<Place> = .None
     held: str = ""
     /// The pane that scrolls with it, if it went down where one does.
     over: Option<Which> = .None
-    x: f32 = 0.0
+    /// How far down it is, and whether it began beside what stands in front.
     y: f32 = 0.0
     outside: bool = false
     /// Where a slider was when it was taken, and is now.
