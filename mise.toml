@@ -59,6 +59,16 @@ description = "Every package's tests, then the real Java and library in Robolect
 wait_for = ["lint"]
 run = ["cd blood && blood test", "blood/android/test.sh"]
 
+[tasks."typing:gate"]
+description = "How well Hyvel types: held-out sentences and single words on the whole keyboard, beside the numbers that were kept"
+dir = "blood"
+run = """
+status=0
+blood run --release trial.gate.main -- tools/out/gate || status=$?
+diff -u trial/gate/baseline.tsv tools/out/gate/summary.tsv && echo 'As it was: trial/gate/baseline.tsv'
+exit $status
+"""
+
 [tasks.beside]
 description = "Build an app of its own beside an installed Hyvel, to try things in: blood/android/out/hyvel.apk"
 run = "blood/android/build.sh"
@@ -145,15 +155,6 @@ run = [
   "cargo deny --locked --offline check licenses",
   "python tools/licenses/gen.py --check",
 ]
-
-[tasks."typing:gate"]
-description = "The old app: typing quality gate, held-out English and Swedish sentences through the real session (release); diff against the baseline"
-run = """
-status=0
-cargo test -p hyvel-core --release --locked --offline typing_gate::full_gate -- --ignored --nocapture || status=$?
-diff -u crates/core/src/tests/data/typing_gate_baseline.tsv target/typing-gate/summary.tsv || true
-exit $status
-"""
 
 [tasks.jvm]
 description = "The old app: JVM owner-boundary tests; no native compilation"

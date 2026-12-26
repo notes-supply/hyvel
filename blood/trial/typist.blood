@@ -1,0 +1,182 @@
+/// Someone who types on the whole keyboard with the shipped models, into the text field of an app.
+namespace trial.gate
+
+pub struct Typist { k: keyboard.Keyboard, app: rig.App = rig.App {}, ms: u64 = 1_000_000 }
+
+/// How far from the middle of its key a finger lands, in keys.
+@derive(Copy)
+struct Aim { x: f32 = 0.0, y: f32 = 0.0 }
+
+/// Nobody misses a key by more than this.
+fn Aim.of(x: f32, y: f32) -> Aim { Aim { x: x.max(-1.5).min(1.5), y: y.max(-1.2).min(1.2) } }
+
+pub fn Typist.new(move languages: typing.Languages, settings: str) -> Typist {
+    let t = Typist { k: keyboard.Keyboard.new() }
+    let _ = t.k.fit(411.2, 800.0)
+    t.k.appear(true, t.ms)
+    t.k.reload(config.read(settings), t.ms)
+    t.k.know("", t.ms)
+    t.k.equip(move languages, t.ms)
+    t
+}
+
+/// The models again, for the next one.
+pub fn Typist.close(mut t: Typist) -> typing.Languages { std.mem.replace(mut t.k.languages, typing.Languages {}) }
+
+/// Goes to an empty field.
+fn Typist.field(mut t: Typist) {
+    t.k.leave(t.ms)
+    t.obey()
+    t.app = rig.App.open("", "", false)
+    t.k.enter(edit.Place {}, t.app.around(), false, "", "org.example.notes", t.ms)
+    t.obey()
+}
+
+/// Android's side: the app's text changes, and the keyboard hears of it.
+priv fn Typist.obey(mut t: Typist) {
+    while !t.k.orders.is_empty() {
+        let refused: Option<bool> = .None
+        let read = false
+        let ponders = false
+        for o in std.mem.take(mut t.k.orders) {
+            match o {
+                .Edit(.Read) => read = true
+                .Edit(c) => if refused is .None && !t.app.apply(c) { refused = .Some(c is .Adopt { .. }) }
+                .Ponder => ponders = true
+                _ => {}
+            }
+        }
+        t.app.report()
+        if refused is .Some(adopting) { t.k.refused(adopting, t.ms) } else if read { t.k.read(t.app.around(), t.ms) }
+        while t.app.reports.try_remove(0) is .Some(r) { t.k.saw(r.a, r.b, r.word, t.ms) }
+        if ponders { while t.k.ponder(t.ms) {} }
+    }
+}
+
+fn Typist.text(t: Typist) -> str { t.app.string() }
+
+/// The word being typed, as the app shows it.
+fn Typist.current(t: Typist) -> str {
+    if t.app.word is .Some(w) { return t.app.part(w.0, w.1) }
+    let words = t.app.part(0, t.app.a).replace("\n", " ").split(" ")
+    words[words.len() - 1].clone()
+}
+
+priv fn Typist.finger(mut t: Typist, phase: board.Phase, x: f32, y: f32) {
+    t.k.touch(1, phase, x, y + t.k.shelf.height(), t.ms)
+    t.obey()
+}
+
+priv fn Typist.touch(mut t: Typist, x: f32, y: f32) {
+    t.ms += 50
+    t.finger(.Down, x, y)
+    t.ms += 30
+    t.finger(.Up, x, y)
+}
+
+/// Where the key with this word is. On another page than the letters there may be none.
+priv fn Typist.key(t: Typist, word: str) -> Option<paint.Rect> {
+    let keys = t.k.board.keys()
+    .Some(keys[keys.find_index({ key => key.word == word })?].at)
+}
+
+fn Typist.tap(mut t: Typist, word: str, aim: Aim = Aim {}) {
+    let .Some(at) = t.key(word) else { return }
+    t.touch(at.x + at.w * (0.5 + aim.x), at.y + at.h * (0.5 + aim.y))
+}
+
+/// Holds a key and slides to `item` in its menu.
+fn Typist.hold(mut t: Typist, word: str, item: str) {
+    let .Some(at) = t.key(word) else { return }
+    t.ms += 50
+    t.finger(.Down, at.mid_x(), at.mid_y())
+    t.ms = t.k.board.wake() ?? t.ms
+    t.k.tick(t.ms)
+    t.obey()
+    let cell = at
+    for n in t.k.board.nodes() { if n.role == .Cell && std.text.lower(n.say) == item { cell = n.at } }
+    t.finger(.Up, cell.mid_x(), cell.mid_y())
+}
+
+/// One letter: with Shift for a capital, held for one that has no key, and with a finger that lands `aim` off its key, but
+/// always on a letter. Like a person, they leave a sentence its own capital.
+priv fn Typist.letter(mut t: Typist, own: str, aim: Aim) {
+    let small = std.text.lower(own)
+    if small != own && !t.k.board.capitals() {
+        // Two quick taps on Shift are Caps Lock, also with a letter between them.
+        t.ms += 300
+        t.tap("shift")
+    }
+    match small {
+        "å" | "ä" => t.hold("a", small)
+        "ö" => t.hold("o", small)
+        "é" => t.hold("e", small)
+        "'" => t.hold("c", "apostrophe")
+        _ => t.tap(small, t.on_a_letter(small, aim))
+    }
+}
+
+fn letters(word: str) -> Vec<str> { [std.text.from_scalar(c) for c in word.chars()] }
+
+fn is_letter(word: str) -> bool { std.text.char_count(word) == 1 && std.text.is_alphabetic(std.text.decode_char(word, 0).c) }
+
+/// The aim, half as far off again and again until it hits a letter. It strays as far up as sideways.
+priv fn Typist.on_a_letter(t: Typist, letter: str, aim: Aim) -> Aim {
+    let .Some(at) = t.key(letter) else { return Aim {} }
+    let (dx, dy) = (aim.x, aim.y * at.w / at.h)
+    for _ in 0..6 {
+        let hit = t.k.board.key_at(at.x + at.w * (0.5 + dx), at.y + at.h * (0.5 + dy))
+        if hit.map_or(false, { move i => is_letter(t.k.board.keys()[i].word) }) { return Aim { x: dx, y: dy } }
+        dx /= 2.0
+        dy /= 2.0
+    }
+    Aim {}
+}
+
+/// What someone means to type: a word, where each letter is aimed, and what follows.
+struct Planned { word: str, aims: Vec<Aim> = [], gap: Gap = .Space }
+
+@derive(Copy, Eq)
+enum Gap {
+    Space
+    /// The next word runs on.
+    Nothing
+    /// The thumb was to hit the space bar, and hit a letter over it: `along` them, and `down` from its middle.
+    Letter { along: f32, down: f32 }
+}
+
+/// What a word's taps typed, before anything was corrected, and whether each of them typed its letter.
+struct Typed { taps: str, right: bool }
+
+/// Types these words in an empty field.
+fn Typist.types(mut t: Typist, words: Vec<Planned>) -> Vec<Typed> {
+    t.field()
+    let typed: Vec<Typed> = []
+    for w in words {
+        let right = true
+        let own = letters(w.word)
+        for i in 0..own.len() {
+            let before = t.current()
+            t.letter(own[i], w.aims.get_cloned(i) ?? Aim {})
+            right = right && std.text.lower(t.current()) == std.text.lower("$before${own[i]}")
+        }
+        typed.push(Typed { taps: t.current(), right })
+        match w.gap {
+            .Space => t.tap("space")
+            .Nothing => {}
+            .Letter { along, down } => t.miss_space(along, down)
+        }
+    }
+    typed
+}
+
+priv fn Typist.miss_space(mut t: Typist, along: f32, down: f32) {
+    let .Some(bar) = t.key("space") else { return }
+    let over = [k.at for k in t.k.board.keys() if is_letter(k.word) && k.at.mid_x() >= bar.x && k.at.mid_x() < bar.right()]
+    let bottom: f32 = 0.0
+    for at in over { bottom = bottom.max(at.y) }
+    over.retain { at => at.y == bottom }
+    let far = along * over.len().to_f32()
+    let i = std.num.min(far.to_u64(), over.len() - 1)
+    t.touch(over[i].x + over[i].w * (0.2 + 0.6 * (far - i.to_f32())), over[i].y + over[i].h * (0.5 + down))
+}

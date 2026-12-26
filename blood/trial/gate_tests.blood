@@ -1,0 +1,44 @@
+/// A small part of the typing gate, so that a change that hurts typing fails here at once. `mise run typing:gate` has the rest.
+namespace trial.gate
+
+test "the first sentences come out as well as they did" {
+    provide { std.sys.Host } {
+        let wrong: Vec<str> = []
+        let t = Typist.new(rig.models(["en", "sv"])?, STILL)
+        // Measured: 79.7% and 93.0% of the slips put right, and two words changed that were right.
+        for (language, seed, least, most) in [("en", 1u64, 79.0f64, 3u64), ("sv", 2, 92.0, 0)] {
+            let s = t.score(language, sentences(language)?.view_of()[..25], seed, .Steady, false, mut wrong)
+            assert s.fixed.of > 50 && s.fixed.percent() >= least && s.changed.n <= most
+        }
+        // 14 of 19 and 16 of 18.
+        for (language, seed, least) in [("en", 21u64, 14u64), ("sv", 22, 16)] {
+            let s = t.miss(language, sentences(language)?.view_of()[..60], seed, mut wrong)
+            assert s.both().n >= least && s.beside.of > 150 && s.beside.n == 0
+        }
+        for c in t.cases()? { assert c.passes() && c.got.len() == c.want.len() }
+    }
+}
+
+test "common words come through their slips, and real words that we lack stay" {
+    provide { std.sys.Host } {
+        let wrong: Vec<str> = []
+        let t = Typist.new(rig.models(["en", "sv"])?, "{}")
+        let s = t.slips(5, mut wrong)?
+        assert s.lost == []
+        // Sloppy taps, swapped letters and letters left out that ended as the word that was meant: in English, then in Swedish.
+        for (l, least) in [(0u64, (27u64, 40u64, 23u64)), (1, (10, 30, 12))] {
+            assert s.hit[l].all() > 20 && s.hit[l].meant == s.hit[l].all()
+            assert s.missed[l].meant >= least.0 && s.swapped[l].meant >= least.1 && s.dropped[l].meant >= least.2
+        }
+        // Of 15 and 93.
+        assert s.chosen.other <= 1 && s.made.other <= 15
+    }
+}
+
+test "a word that was split or joined is counted once, and its neighbours still find theirs" {
+    let (edits, pairs) = align(words("see you later"), words("see you lat er"))
+    assert edits == 2 && pairs[0] == .Some(0) && pairs[1] == .Some(1) && pairs[2].is_some()
+    let (edits, pairs) = align(words("of the day"), words("ofthe day"))
+    assert edits == 2 && pairs[2] == .Some(1)
+    assert words("It’s fine. ") == ["it's", "fine"]
+}

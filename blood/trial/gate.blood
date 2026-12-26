@@ -1,0 +1,409 @@
+/// How well Hyvel types. Whole sentences that no model was built from are typed on the whole keyboard, and what counts is the
+/// text that the app ends with, so a word that is only put right by the next one is right.
+///
+/// - Noisy: every tap lands off its key, and some words are written with a slip. Of the words whose taps typed something else,
+///   how many end right? And how many of all words?
+/// - Clean: on the middle of every key. How many words end wrong?
+/// - Accents: Swedish without them. How many come back?
+/// - Missed spaces: one in five isn't hit. How many of those words end apart, and how many beside them change?
+/// - Learning: a hand that always lands off its keys, before and after Hyvel learned where.
+/// - Cases that must come out right, whatever else changes.
+///
+/// `slips.blood` types single words. The method, the thresholds and some of the cases are from hex's gate for its Android
+/// keyboard (`quality-gate.py`), MIT: licenses/hex-MIT.txt.
+///
+///     blood run --release trial.gate.main -- FOLDER     # writes summary.tsv, and words.tsv with every word that went wrong
+namespace trial.gate
+
+const FOLDER: str = "trial/gate"
+
+/// One standard deviation of a tap from the middle of its key, in keys.
+const STRAY: f32 = 0.3
+const SWAPPED: f32 = 0.03
+const DROPPED: f32 = 0.03
+const NO_APOSTROPHE: f32 = 0.5
+const MISSED: f32 = 0.2
+/// Of the missed spaces, how many aren't tapped at all. The others hit a letter.
+const UNTAPPED: f32 = 0.25
+
+/// How many sentences teach where the hand lands, and how many it is then measured with.
+const TAUGHT: u64 = 150
+const ASKED: u64 = 100
+
+struct Sentence { id: str, words: Vec<str> }
+
+/// The rows of a file: tabs between, and "#" before a remark.
+fn rows(file: str) -> Vec<Vec<str>> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    [l.split("\t") for l in std.sys.Fs.read_text("$FOLDER/$file")?.lines() if l != "" && !l.starts_with("#")]
+}
+
+fn sentences(language: str) -> Vec<Sentence> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    [Sentence { id: r[0].clone(), words: r[2].split(" ") } for r in rows("$language.tsv")?]
+}
+
+// How two texts compare.
+
+/// A word as it is compared: neither capitals nor the marks after it count.
+fn plain(word: str) -> str {
+    let w = std.text.lower(word).replace("’", "'")
+    while w != "" && ".,!?;:".contains(w[std.text.char_start_before(w, w.len())..]) { w = w[..w.len() - 1].clone() }
+    w
+}
+
+fn words(text: str) -> Vec<str> { [plain(w) for w in std.text.split_whitespace(text) if plain(w) != ""] }
+
+@derive(Copy)
+struct Step { edits: u64 = 0, same: u64 = 0, way: Way = .Pair }
+
+@derive(Copy, Eq)
+enum Way { Pair, Gone, New }
+
+/// Fewer edits are better, then more words that stay as they are.
+priv fn Step.beats(a: Step, b: Step) -> bool { a.edits < b.edits || a.edits == b.edits && a.same > b.same }
+
+/// How many words must change to make `meant` of `got`, and which word of `got` stands for each of `meant`.
+fn align(meant: Vec<str>, got: Vec<str>) -> (u64, Vec<Option<u64>>) {
+    let (n, m) = (meant.len(), got.len())
+    let grid: Vec<Vec<Step>> = [[Step { edits: j, way: .New } for j in 0..=m]]
+    for i in 0..n {
+        let row: Vec<Step> = [Step { edits: i + 1, way: .Gone }]
+        for j in 0..m {
+            let (pair, gone, new) = (grid[i][j], grid[i][j + 1], row[j])
+            let same = meant[i] == got[j]
+            let best = Step { edits: pair.edits + (if same { 0 } else { 1 }), same: pair.same + (if same { 1 } else { 0 }) }
+            for other in [Step { edits: gone.edits + 1, same: gone.same, way: .Gone }, Step { edits: new.edits + 1, same: new.same, way: .New }] {
+                if other.beats(best) { best = other }
+            }
+            row.push(best)
+        }
+        grid.push(row)
+    }
+    let pairs = [Option<u64>.None for _ in 0..n]
+    let (i, j) = (n, m)
+    while i > 0 || j > 0 {
+        let way = grid[i][j].way
+        if way == .Pair { pairs[i - 1] = .Some(j - 1) }
+        if way != .New { i -= 1 }
+        if way != .Gone { j -= 1 }
+    }
+    (grid[n][m].edits, pairs)
+}
+
+/// What stands in the text for each word that was meant; "" if nothing does.
+priv fn ended(meant: Vec<str>, text: str) -> Vec<str> {
+    let got = words(text)
+    [if p is .Some(j) { got[j].clone() } else { "" } for p in align(meant, got).1]
+}
+
+// How the sentences are typed.
+
+/// A word as someone writes it who slips: two letters swapped, one left out, or no apostrophe.
+priv fn slip(word: str, mut n: trial.Noise) -> str {
+    let all = letters(word)
+    let what = n.next()
+    if all.len() >= 2 && what < SWAPPED {
+        let at = [i for i in 1..all.len() if all[i - 1] != all[i] && is_letter(all[i - 1]) && is_letter(all[i])]
+        if !at.is_empty() {
+            let i = at[n.below(at.len())]
+            all.swap(i - 1, i)
+        }
+    } else if all.len() >= 3 && what < SWAPPED + DROPPED {
+        // Everyone gets the first letter right.
+        let _ = all.try_remove(1 + n.below(all.len() - 1))
+    }
+    if all.contains("'") && n.next() < NO_APOSTROPHE { all.retain { c => c != "'" } }
+    std.text.join(all, "")
+}
+
+@derive(Copy, Eq)
+enum Hand {
+    Steady
+    /// Reaches in with both thumbs, and low.
+    Reaching
+}
+
+priv fn Hand.off(h: Hand, letter: str) -> Aim {
+    if h == .Steady { return Aim {} }
+    Aim { x: if "qwertasdfgzxcvb".contains(std.text.lower(letter)) { 0.22 } else { -0.22 }, y: 0.15 }
+}
+
+/// Without the accents that Swedish has.
+priv fn bare(word: str) -> str {
+    let w = word.clone()
+    for (from, to) in [("å", "a"), ("ä", "a"), ("ö", "o"), ("é", "e"), ("Å", "A"), ("Ä", "A"), ("Ö", "O"), ("É", "E")] { w = w.replace(from, to) }
+    w
+}
+
+// What is counted.
+
+/// So many of so many.
+@derive(Copy, Eq, Show)
+pub struct Part { n: u64 = 0, of: u64 = 0 }
+
+fn Part.count(mut p: Part, yes: bool) {
+    p.of += 1
+    if yes { p.n += 1 }
+}
+
+pub fn Part.percent(p: Part) -> f64 { if p.of == 0 { 0.0 } else { 100.0 * p.n.to_f64() / p.of.to_f64() } }
+
+pub struct Score {
+    sentences: u64 = 0
+    /// Typed wrong and ended right; typed right and ended wrong; all that ended right.
+    fixed: Part = Part {}
+    broken: Part = Part {}
+    right: Part = Part {}
+    /// How many words would have to change, before and after correction.
+    raw: u64 = 0
+    left: u64 = 0
+    /// Typed without a slip and ended wrong.
+    changed: Part = Part {}
+    accents: Part = Part {}
+}
+
+/// Types these sentences with noise and without, and, if it is asked, without their accents.
+fn Typist.score(mut t: Typist, language: str, all: [Sentence], seed: u64, hand: Hand, accents: bool, mut wrong: Vec<str>) -> Score {
+    let s = Score {}
+    let n = trial.Noise.of(seed)
+    for sentence in all {
+        s.sentences += 1
+        let meant = [plain(w) for w in sentence.words]
+        let plan: Vec<Planned> = []
+        for w in sentence.words {
+            let word = slip(w, mut n)
+            let aims: Vec<Aim> = []
+            for c in letters(word) {
+                let off = hand.off(c)
+                aims.push(Aim.of(off.x + n.stray() * STRAY, off.y + n.stray() * STRAY))
+            }
+            plan.push(Planned { word, aims })
+        }
+        let typed = [plain(w.taps) for w in t.types(plan)]
+        let got = ended(meant, t.text())
+        s.raw += align(meant, typed).0
+        s.left += align(meant, words(t.text())).0
+        for i in 0..meant.len() {
+            let (hit, right) = (typed[i] == meant[i], got[i] == meant[i])
+            s.right.count(right)
+            if hit { s.broken.count(!right) } else { s.fixed.count(right) }
+            if !hit || !right { wrong.push("$language\tnoisy\t${sentence.id}\t${meant[i]}\t${typed[i]}\t${got[i]}") }
+        }
+        let _ = t.types([Planned { word: w.clone(), aims: [hand.off(c) for c in letters(w)] } for w in sentence.words])
+        let got = ended(meant, t.text())
+        for i in 0..meant.len() {
+            s.changed.count(got[i] != meant[i])
+            if got[i] != meant[i] { wrong.push("$language\tclean\t${sentence.id}\t${meant[i]}\t${meant[i]}\t${got[i]}") }
+        }
+        if !accents || !sentence.words.any({ w => bare(w) != w }) { continue }
+        let _ = t.types([Planned { word: bare(w) } for w in sentence.words])
+        let got = ended(meant, t.text())
+        for i in 0..meant.len() {
+            if bare(meant[i]) == meant[i] { continue }
+            s.accents.count(got[i] == meant[i])
+            if got[i] != meant[i] { wrong.push("$language\taccents\t${sentence.id}\t${meant[i]}\t${bare(meant[i])}\t${got[i]}") }
+        }
+    }
+    s
+}
+
+@derive(Copy)
+pub struct Spaces {
+    /// Words with a missed space between them that all ended right, when their letters were typed right: where it wasn't
+    /// tapped, and where a letter was.
+    untapped: Part = Part {}
+    letter: Part = Part {}
+    /// Of the words typed right with a space on both sides, those that ended wrong.
+    beside: Part = Part {}
+}
+
+pub fn Spaces.both(s: Spaces) -> Part { Part { n: s.untapped.n + s.letter.n, of: s.untapped.of + s.letter.of } }
+
+/// Types these sentences with noise but no slips, and misses spaces.
+fn Typist.miss(mut t: Typist, language: str, all: [Sentence], seed: u64, mut wrong: Vec<str>) -> Spaces {
+    let s = Spaces {}
+    let n = trial.Noise.of(seed)
+    for sentence in all {
+        let meant = [plain(w) for w in sentence.words]
+        let plan: Vec<Planned> = []
+        for w in sentence.words {
+            let p = Planned { word: w.clone() }
+            for _ in letters(w) { p.aims.push(Aim.of(n.stray() * STRAY, n.stray() * STRAY)) }
+            if plan.len() + 1 < meant.len() && n.next() < MISSED {
+                p.gap = if n.next() < UNTAPPED { .Nothing } else { .Letter { along: n.next(), down: 0.3 + 0.18 * n.next() } }
+            }
+            plan.push(p)
+        }
+        let typed = t.types(plan)
+        let got = ended(meant, t.text())
+        let from: u64 = 0
+        for i in 0..meant.len() {
+            if plan[i].gap != .Space { continue }
+            let first = from
+            from = i + 1
+            let hit = true
+            let right = true
+            let tapped = false
+            for j in first..i + 1 { hit = hit && typed[j].right; right = right && got[j] == meant[j]; tapped = tapped || plan[j].gap is .Letter { .. } }
+            if !hit { continue }
+            let alone = first == i
+            if alone { s.beside.count(!right) } else if tapped { s.letter.count(right) } else { s.untapped.count(right) }
+            if right { continue }
+            let what = if alone { "beside" } else if tapped { "letter" } else { "untapped" }
+            wrong.push("$language\t$what\t${sentence.id}\t${std.text.join(meant.slice(first, i + 1), " ")}\t\t${std.text.join(got.slice(first, i + 1), " ")}")
+        }
+    }
+    s
+}
+
+/// A case that must come out right, and what came out.
+pub struct Case { name: str, want: str, got: str }
+
+/// The first letter may be a capital or not.
+pub fn Case.passes(c: Case) -> bool {
+    let first = std.text.decode_char(c.want, 0).len
+    std.text.lower(c.got).starts_with(std.text.lower(c.want[..first])) && c.got[std.text.decode_char(c.got, 0).len..] == c.want[first..]
+}
+
+fn Typist.cases(mut t: Typist) -> Vec<Case> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let all: Vec<Case> = []
+    for r in rows("critical.tsv")? {
+        let _ = t.types([Planned { word: w.clone() } for w in r[1].split(" ")])
+        all.push(Case { name: r[0].clone(), want: r[2].clone(), got: t.text().trim() })
+    }
+    all
+}
+
+// The report.
+
+struct Report {
+    rows: Vec<str> = []
+    /// Every word that went wrong: whose, the pass, the sentence, the word, what the taps typed, and what it became.
+    wrong: Vec<str> = []
+    /// What got worse than it may be.
+    failed: Vec<str> = []
+}
+
+priv fn Report.put(mut r: Report, who: str, what: str, value: str) { r.rows.push("$who\t$what\t$value") }
+
+/// One of the numbers that may not get worse than this.
+priv fn Report.holds(mut r: Report, what: str, holds: bool) { if !holds { r.failed.push(what.clone()) } }
+
+fn shown(percent: f64) -> str {
+    let s = ""
+    s.push_f64(percent, 2)
+    s
+}
+
+priv fn Report.sentences(mut r: Report, who: str, s: Score) {
+    r.put(who, "sentences", "${s.sentences}")
+    r.put(who, "reference_words", "${s.right.of}")
+    r.put(who, "noisy_words_typed_wrong", "${s.fixed.of}")
+    r.put(who, "noisy_typed_wrong_fixed", "${s.fixed.n}")
+    r.put(who, "error_reduction_percent", shown(s.fixed.percent()))
+    r.put(who, "noisy_typed_right_changed", "${s.broken.n}")
+    r.put(who, "noisy_typed_right_changed_percent", shown(s.broken.percent()))
+    r.put(who, "final_word_accuracy_percent", shown(s.right.percent()))
+    r.put(who, "raw_wer_percent", shown(Part { n: s.raw, of: s.right.of }.percent()))
+    r.put(who, "noisy_wer_percent", shown(Part { n: s.left, of: s.right.of }.percent()))
+    r.put(who, "clean_correct_changed", "${s.changed.n}")
+    r.put(who, "correct_changed_percent", shown(s.changed.percent()))
+    if s.accents.of > 0 {
+        r.put(who, "accent_words", "${s.accents.of}")
+        r.put(who, "accents_restored_percent", shown(s.accents.percent()))
+    }
+    r.holds("$who: fewer words that were typed wrong end right", s.fixed.percent() >= 70.0)
+    r.holds("$who: more words that were typed right end wrong", s.changed.percent() <= 0.5)
+}
+
+priv fn Report.spaces(mut r: Report, who: str, s: Spaces) {
+    r.put(who, "missed_space_runs", "${s.both().of}")
+    r.put(who, "missed_space_runs_split", "${s.both().n}")
+    r.put(who, "missed_space_split_percent", shown(s.both().percent()))
+    r.put(who, "missed_space_no_tap_split_percent", shown(s.untapped.percent()))
+    r.put(who, "missed_space_letter_tap_split_percent", shown(s.letter.percent()))
+    r.put(who, "missed_space_alone_words", "${s.beside.of}")
+    r.put(who, "missed_space_alone_changed_percent", shown(s.beside.percent()))
+    r.holds("$who: fewer missed spaces are found", s.both().percent() >= 70.0)
+    r.holds("$who: words beside missed spaces change", s.beside.percent() <= 1.0)
+}
+
+/// The reaching hand before and after it was learned.
+priv fn Report.learning(mut r: Report, move languages: typing.Languages, all: [(str, Vec<Sentence>, u64)]) -> typing.Languages {
+    let fresh = Typist.new(move languages, STILL)
+    let before = [fresh.score("${l.0}_before", l.1.view_of()[l.1.len() - ASKED..], l.2, .Reaching, false, mut r.wrong) for l in all]
+    let t = Typist.new(fresh.close(), "{}")
+    let since: Option<u64> = .None
+    let ignored: Vec<str> = []
+    for i in 0..TAUGHT {
+        for l in all { let _ = t.score(l.0, l.1.view_of()[i..i + 1], l.2 + 2 * i, .Reaching, false, mut ignored) }
+        if since.is_none() && t.k.touch.keys(t.k.keys, typing.Learns { places: true, haste: false }).learned { since = .Some(2 * (i + 1)) }
+    }
+    for i in 0..all.len() {
+        let after = t.score("${all[i].0}_after", all[i].1.view_of()[all[i].1.len() - ASKED..], all[i].2, .Reaching, false, mut r.wrong)
+        let was: view Score = before[i]
+        r.put(all[i].0, "learning_error_reduction_percent", "${shown(was.fixed.percent())} -> ${shown(after.fixed.percent())}")
+        r.put(all[i].0, "learning_final_word_accuracy_percent", "${shown(was.right.percent())} -> ${shown(after.right.percent())}")
+        r.put(all[i].0, "learning_correct_changed_percent", "${shown(was.changed.percent())} -> ${shown(after.changed.percent())}")
+        r.holds("${all[i].0}: learning where the hand lands doesn't help", after.fixed.percent() > was.fixed.percent() && after.changed.n <= was.changed.n)
+    }
+    r.put("all", "learning_active_after_sentences", if since is .Some(n) { "$n" } else { "never" })
+    t.close()
+}
+
+priv fn Report.cases(mut r: Report, all: Vec<Case>) {
+    r.put("all", "critical_passed", "${all.count({ c => c.passes() })}/${all.len()}")
+    for c in all {
+        r.put("all", "critical", "${if c.passes() { "pass" } else { "FAIL" }}\t${c.name}")
+        r.holds("${c.name}: ${c.got}", c.passes())
+    }
+}
+
+priv fn Report.slips(mut r: Report, s: Slips) {
+    // No common word that is typed right may change. The other numbers are just what they were when this was written.
+    for (who, i, least) in [("en", 0u64, (82.0f64, 85.0f64, 56.0f64)), ("sv", 1, (90.0, 88.0, 60.0))] {
+        for (what, f, at_least) in [("noisy", s.missed[i], least.0), ("typed_right", s.hit[i], 100.0), ("swapped", s.swapped[i], least.1), ("left_out", s.dropped[i], least.2)] {
+            r.fate(who, "common_$what", f)
+            r.holds("$who: fewer common words are meant: $what", f.percent(f.meant) >= at_least)
+        }
+    }
+    for (what, f, most) in [("chosen", s.chosen, 5.0f64), ("made", s.made, 16.0)] {
+        r.fate("all", "unlisted_$what", f)
+        r.holds("more real words change: $what", f.percent(f.other) <= most)
+    }
+    r.put("all", "unlisted_chosen_typed_right_changed", "${s.lost.len()}")
+    r.holds("real words that were typed right change: ${s.lost}", s.lost.is_empty())
+}
+
+/// How many there were, and in percent: the word that was meant, what the taps typed, another word.
+priv fn Report.fate(mut r: Report, who: str, what: str, f: Fate) {
+    r.put(who, what, "${f.all()}: ${shown(f.percent(f.meant))} meant, ${shown(f.percent(f.typed))} as typed, ${shown(f.percent(f.other))} another")
+}
+
+/// Every sentence meets the same keyboard, which learns nothing.
+const STILL: str = "{\"learn_touch\":false,\"learn_words\":false}"
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    let args = std.os.args()
+    if args.len() != 1 { std.sys.Stdio.eprintln("gate FOLDER"); return 2 }
+    let r = Report {}
+    let (en, sv) = (sentences("en")?, sentences("sv")?)
+    let t = Typist.new(rig.models(["en", "sv"])?, STILL)
+    r.sentences("en", t.score("en", en, 1, .Steady, false, mut r.wrong))
+    r.sentences("sv", t.score("sv", sv, 2, .Steady, true, mut r.wrong))
+    r.spaces("en", t.miss("en", en, 21, mut r.wrong))
+    r.spaces("sv", t.miss("sv", sv, 22, mut r.wrong))
+    let cases = t.cases()?
+    // One of the two languages is chosen.
+    let alone = Typist.new(t.close(), "{\"learn_touch\":false,\"learn_words\":false,\"language\":\"en\"}")
+    r.spaces("en_mode", alone.miss("en_mode", en, 21, mut r.wrong))
+    let languages = r.learning(alone.close(), [("en", move en, 11), ("sv", move sv, 12)])
+    r.cases(cases)
+    let single = Typist.new(move languages, "{}")
+    r.slips(single.slips(1, mut r.wrong)?)
+    let folder = args[0].clone()
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.write_text("$folder/summary.tsv", "# What `mise run typing:gate` measures: whose, what, how much\n${std.text.join(r.rows, "\n")}\n")?
+    std.sys.write_text("$folder/words.tsv", "# whose, pass, sentence, meant, typed, became\n${std.text.join(r.wrong, "\n")}\n")?
+    for f in r.failed { std.sys.Stdio.eprintln("FAIL $f") }
+    if r.failed.is_empty() { 0 } else { 1 }
+}

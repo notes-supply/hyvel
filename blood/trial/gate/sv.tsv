@@ -1,0 +1,409 @@
+# Typing gate, Swedish: 400 held-out Tatoeba sentences (https://tatoeba.org), each at
+# https://tatoeba.org/en/sentences/show/<id>. CC BY 2.0 FR
+# (https://creativecommons.org/licenses/by/2.0/fr/); contributors as listed.
+# From swe_sentences_detailed.tsv.bz2 (fetched 2026-12-10, SHA-256 db86b677c1cf6d38e9de19d7574eca9e232c61571cff3e41d05ad2357e247808).
+# No Tatoeba sentence trains a Swedish model.
+# Rules: listed contributor; trailing . ! ? dropped, commas read as spaces, otherwise
+# letters only (a-zÅÄÖåäöÉé), 3-14 words; first of each lowercase
+# duplicate; sorted by id, shuffled with Python random.Random(20261210), first 400.
+# id<TAB>contributor<TAB>sentence
+4350492	richke	Jag tycker om kapplöpningar
+5883177	User73201	Vad älskar du
+3011650	ajje	Julia kysser sin dotter
+10945714	Sprakify	Hans avdelningschef gav honom ett råd som var guld värt
+2999605	freddy1	Vi var tvungna att gå till fots
+3830886	herrsilen	Han tittade ned i marken och ökade takten
+9571631	mrkalling	De gräver ett hål
+5118619	herrsilen	Toms tal var ganska underhållande
+5941355	herrsilen	Därför ville jag prata med dig
+4171645	richke	Kolla in den där tjejen där borta
+10032790	morbrorper	Jag har ett provisoriskt körkort
+10951515	Sprakify	Var finns det något apotek häromkring
+10110398	moonhouse	Jag kastade in ytterligare ett vedträ för att hålla värmen
+912744	Tximist	Och varför frågar du
+3710526	herrsilen	Det var svart
+1962330	herrsilen	Han blir lätt trött
+3809932	Amabayashi	Hon bekände sin kärlek för honom
+4443790	richke	Tom är en mycket bra chaufför
+4367440	richke	Jag citerade Tom
+5895086	herrsilen	Det är inte ett jättebra jobb men det betalar räkningarna
+4371905	richke	Tom är ett mänskligt skelett
+9589473	morbrorper	Det där är ett misstag
+3830968	herrsilen	Det blir nog inget körkort för hans del
+1969080	herrsilen	I dag har jag fruktansvärt mycket läxor
+4363028	richke	Jag tycker fortfarande om dig
+5337065	herrsilen	Vad kostar den här kameran
+4354247	richke	Jag behöver mina glasögon
+10065418	morbrorper	Han blev levande begravd
+4360000	richke	Jag kan inte komma underfund med de här siffrorna
+2001540	herrsilen	Vad bryr jag mig om det
+6389433	SilasNordgren	Tom är rädd för matte
+849667	Mauritz	De byggde en bro
+9152273	herrsilen	Du är mycket yngre än Tom
+4442856	morbrorper	Hennes sätt att tala går mig på nerverna
+4371027	richke	Jag borde ha studerat flitigare
+2022935	herrsilen	Blev Tom mördad
+10100263	morbrorper	Han är misstänkt för rån
+5893647	User73201	Tack gode Gud
+10954608	Pineapple	Detta är inte papper
+9927086	morbrorper	Jag önskar dygnet hade fler timmar
+5883551	herrsilen	Ställ en fråga
+3790845	herrsilen	Jag har studerat franska
+5204057	richke	Jag visste att vi skulle vinna
+11944445	herrsilen	Tekniken har blivit bättre sedan dess
+4328393	richke	Fungerar den ännu
+1991635	Ribon	Det är måndag
+13938646	morbrorper	Apan klättrar upp i det höga trädet
+4370917	richke	Det där är mina skor
+3838309	herrsilen	Man konstaterade att min lillebror hade leukemi när han var fyra
+6364048	SilasNordgren	Ingen smärta varar för evigt
+12528008	morbrorper	Vi leker kurragömma
+10954578	Pineapple	Dadlar är naturens godis
+10702323	Pineapple	Hur är livet i Tyskland
+12100384	johanrhg	Jag är en väldigt gammal man
+4445618	richke	Jag är på väg dit
+5007345	herrsilen	Du är så vacker
+7045878	herrsilen	Vi vill ha samma rättigheter som heterosexuella par
+12218972	Adelpa	Jag pratar inte portugisiska
+2785232	Balamax	Jag leker i trädgården
+3122178	herrsilen	Han ritade av hela staden ur minnet
+2127987	herrsilen	Var god vänta
+2612567	Balamax	Vad undersöker en sovjetolog
+2266577	Tximist	Frihetsgudinnan är symbolen för USA
+2009023	Ribon	Ställ dig inte upp
+13129920	morbrorper	Amerikaner är trögtänkta
+3720749	herrsilen	De bytte plats med varandra
+3830885	herrsilen	Han tog i så att han gjorde illa sig
+10713261	Pineapple	Vi behövde honom
+2116351	freddy1	Strävan efter sanning är beundransvärd
+5883491	herrsilen	Det är emellertid inte så viktigt
+2113520	herrsilen	Är det vitt
+1999444	herrsilen	Kladdkaka och glass kan vara det godaste som finns
+1005333	ellasevia	Hon läste inte boken
+10019533	morbrorper	Har du målat den här
+10047596	morbrorper	Tom och Mary hamnade i handgemäng
+10864658	morbrorper	Hur verkningsfullt är det
+12068849	hietjmo	Jag svär att berätta sanningen
+7864077	mr_vile	Jag åt det äpplet
+12067097	hietjmo	Har din skola ett språklaboratorium
+12105362	johanrhg	Tom sa att han trodde att Mary fortfarande ville åka till Australien
+5384925	JanErikJ	Hur många spel har du i din samling
+4317428	richke	Jag hade sönder en vas idag
+8735549	MateBoy	Hon sa att hon var väldigt glad
+13844844	morbrorper	Vems bil är det här
+2244823	daniel_heurlin	Fladdermusen är inte en fågel utan ett däggdjur
+5701814	Tokeingah	Tekniskt sett är hiragana en stavelseskrift inte ett alfabet
+13896094	morbrorper	Tom trilla av pinn
+3739424	herrsilen	Jag hämtar din rock
+8399868	morbrorper	Är det moraliskt förkastligt att äta kött
+11199623	Pineapple	Han är en idiot
+1990485	Ribon	Jag gillar jazz
+9684816	morbrorper	Han står på händerna
+1327771	PeterR	Hon sjunger otroligt bra
+2299666	Tximist	Var snäll och spika igen fönstren
+10747254	Pineapple	Vi är på gott humör
+1435246	arahlen	Ursäkta hur sent är det
+2086182	herrsilen	Jag är glad att du är här
+4839568	Nour	Tom borde ha blivit varnad
+2212672	herrsilen	Jag är askblond
+2051954	herrsilen	Tack för din gästfrihet
+2675555	herrsilen	Frukosten serveras klockan sju
+10701058	Pineapple	Tycker du om mina tallrikar
+8955751	mr_vile	Är du säker på att jag inte stör
+10857224	Sprakify	Han går mot dörren
+402087	Don	Kärleken kommer så småningom
+3344400	Ricardo14	Jag är Tom
+4442679	morbrorper	Jag talar inte tre språk
+5265559	YlvaEmelia	Jag har något i ögat
+9163075	morbrorper	Man kan se vad du är ute efter
+2119109	herrsilen	Hon hängde sig
+8805600	morbrorper	Jag är ingen trollkarl
+8969741	mr_vile	Jag ger alltid något till tiggarna
+10951640	Sprakify	Imorgon är min första arbetsdag
+12100467	johanrhg	Förklarade du läget för Tom
+10890086	Sprakify	Vingarna på segelflygplan har en speciell form
+11779040	Pineapple	Vi har ingenting att göra just nu
+9737217	Cabo	Min frus mor är min svärmor
+2079146	herrsilen	Du är en sådan flörtis
+2082232	herrsilen	Desto mer man äter desto mer vill man ha
+4362393	richke	Jag har inte minsta hum om hur den här maskinen fungerar
+3830008	herrsilen	Vilken duktig kille du var
+2250778	daniel_heurlin	När du är i Rom bete dig som romarna
+3843524	herrsilen	Vill du att jag ska berätta för dig vad Tom gjorde
+2079132	herrsilen	Vem brukade göra det här
+3744451	herrsilen	Sätt dig ner bara Tom
+6389315	SilasNordgren	Tom föll ned från överslafen
+2740975	Balamax	När jag jobbar dricker jag en massa kaffe
+8675037	ajje	Det är en stor spik
+12107217	johanrhg	Tom sade det inte rätt ut men han antydde att jag inte berättade sanningen
+9087032	morbrorper	Jag har två bröder och två systrar
+11852160	Pineapple	Han har ingen ambition och ingen energi
+10705931	Pineapple	Detta är rått kött
+4441776	richke	Är det här riktigt
+2158346	herrsilen	Hur gammal är din morbror
+9520617	Balamax	Jag ändrade meningen
+1409988	Fargy	Han försökte att göra sin fru lycklig men han kunde inte
+2654048	herrsilen	Jag ser huset
+12347497	SilasNordgren	Borde vi hjälpa dig
+2688628	Alex1975	Mark tog sina saker och gick
+12347549	SilasNordgren	Hur vet du att Tom bluffar
+11474630	Pineapple	Jag kysste honom på kinden
+2078916	herrsilen	Tom måste stoppas
+8121287	ajje	Jag ska träffa honom klockan tio
+1962455	herrsilen	Jag tror fortfarande på kärleken
+9020995	morbrorper	Det är fullkomligt
+3710488	herrsilen	Behåll den här
+3744400	herrsilen	Får jag prata med Tom
+10068651	morbrorper	Bålet syntes på långt håll
+5941075	herrsilen	Jag ger mig av i dag
+3742790	herrsilen	Det är inte mitt val
+13098997	rdgscratch	Vid den tiden kommo två skökor till konungen och trädde fram inför honom
+3809853	Amabayashi	När köpte du den där mobilen
+10713288	Pineapple	Jag talar inte hebreiska
+8820220	herrsilen	Blommorna är gula
+3302540	Balamax	Jag vill ha glass
+2049016	herrsilen	Vi har pratat färdigt
+9622525	Balamax	Du är vår nya granne
+4158387	richke	Vad kallas det här
+2235391	Tximist	Jag bestämde mig för att jag inte ville ha mer med Tom att göra
+3840667	herrsilen	Jag skjutsar dit er
+10161697	SilasNordgren	Jag vet att du har sett en del hemska saker
+10102915	morbrorper	Jag bad henne göra te
+3721015	herrsilen	Ingen av de inblandade hade några synliga skador
+1759242	loghaD	Var ligger den ungerska ambassaden
+12526540	morbrorper	Jag skulle ha gjort det på ett annat vis
+4363014	richke	Jag log för mig själv
+4839513	Nour	Tom tog ett foto på Mary
+5886811	herrsilen	Jag har inte pratat färdigt än
+2299678	Tximist	Har ni någonsin tvättat er bil
+2665146	Alex1975	Konferensen kommer att hållas i Tokyo
+13893039	morbrorper	Hur mår resten
+1999308	herrsilen	Jag gjorde det inte
+4357635	richke	God natt sa jag
+8850439	morbrorper	Jag älskar henne ändå
+7046283	herrsilen	I morgon ska jag spela tennis
+5926706	herrsilen	Vem står näst på tur
+2122658	herrsilen	Kan någon verifiera det
+2263634	Tximist	Det är en skugga
+10686897	Pineapple	Tom tycker om att lyssna på radio
+4839621	Nour	Han var full som en alika
+10866858	Sprakify	Rita en linje på ert papper
+10110590	moonhouse	Däcken är gjorda av gummi
+11905629	herrsilen	Tom behöver inte känna till detaljerna
+7045932	herrsilen	Glöm inte att det finita verbet kommer på andra plats i huvudsatser
+2653947	User73201	Jag återvände från skolan
+4443787	richke	Jag håller på att lära mig att köra bil
+3784251	herrsilen	Har du ramat in fotografierna som vi framkallade
+5408038	User73201	Är den blå
+3868378	herrsilen	Hon är en fartdåre
+3720945	herrsilen	Hon blickade ut i natten
+11911686	herrsilen	Jag vill få färdigt det här
+2171264	herrsilen	Alpfloran är mycket speciell
+12243809	Adelpa	Ottawa är Kanadas huvudstad
+2022966	herrsilen	Var är allihopa
+10701471	Pineapple	Tom och Mary är polyamorösa
+9136403	nickrobson	Varför berättade du inte för mig att du är gift
+1992236	Siljan	Många grekiska skeppare förmodas lämna landet om en sådan reform förs igenom
+6389298	SilasNordgren	Du ser ut som en docka
+4442707	richke	När kan jag träffa Tom igen
+6364037	SilasNordgren	Vem har huvudrollen
+9667913	morbrorper	Han kopplar av hemma hos sig
+4348082	richke	Jag har din nyckel
+7043407	herrsilen	Har du frågor kan du alltid prata med mig
+4449471	richke	Jag är glad att vi väntade
+4343732	richke	Har du varit fattig
+4364326	richke	Marika ville att jag skulle lära mig finska
+9024214	morbrorper	Jag hatar möss
+11068741	SilasNordgren	Tom kommer sannolikt inte lova att göra det
+8648015	morbrorper	Ni är vackra
+4328551	richke	Har de kommit än
+8757121	morbrorper	Talar Tom franska flytande
+2090983	herrsilen	Köpte du en ny bil
+1992196	Siljan	Nej nej och åter nej
+13896305	morbrorper	Det bolaget har hittills varit synnerligen framgångsrikt
+841624	Tximist	Kan du vara snäll och vänta en minut
+893151	Tximist	Inte så mycket senap
+4439864	richke	Ge oss en minut bara
+5204080	richke	Vanligtvis kan Tom få vad han vill
+8916665	morbrorper	Väntade du dig verkligen att han skulle säga dig sanningen
+3790868	herrsilen	Han talar dålig franska
+8769424	morbrorper	Han skadades allvarligt i en trafikolycka
+12215423	morbrorper	Jag grejade problemet
+10164585	SilasNordgren	Det borde inte finnas någon minimilön
+3865222	herrsilen	Vad för slags amerikansk accent har Tom
+3852441	herrsilen	Din handstil är otydlig
+1960000	herrsilen	Denna fågel lever varken i Japan eller i Kina
+10713298	Pineapple	Japanska hus är små
+8805549	morbrorper	Vad skulle du vilja
+2022980	herrsilen	Kan Tom få en hund
+2502120	herrsilen	Vilka språk talar du
+1972114	herrsilen	Han har inte på sig hatt
+9732258	Cabo	Vilket språk talar du
+7863974	mr_vile	Hon pratar mycket
+8427229	morbrorper	Är ni på biblioteket
+1992136	Siljan	Det finns nog inte många som överhuvudtaget har något positivt att säga om SJ
+10753404	Pineapple	Varför är vi här
+5265557	YlvaEmelia	Måste du gå
+10164580	SilasNordgren	Om man blandar alla tre färgerna så får man svart
+4350484	richke	Jag tycker om hundar också
+8945736	morbrorper	Det var på håret att jag blev överkörd av en bil
+10928780	Pineapple	Jag handlar ofta på nätet
+10192526	morbrorper	Det blir varmare för varje dag
+11177331	Pineapple	Letar de fortfarande efter oss
+4451334	richke	Så dyrt var det inte
+9024137	morbrorper	Vem är författaren till den här berättelsen
+2029959	Lazzlo	Jag var oförmögen att titta henne i ansiktet
+9761289	morbrorper	Det här är en befallning
+8936207	morbrorper	Han visste inte vad han skulle göra med den ytterligare maten
+10498728	morbrorper	Lita inte på någon annan utom dig själv
+4374962	atropos	Tom är barfota
+489489	adjusting	Vi behöver en ambulans
+4457323	richke	Tom är ganska gammal
+2147524	herrsilen	Varorna som beställdes från England förra månaden har inte anlänt än
+3894276	herrsilen	Tom ser inte upptagen ut
+10056011	morbrorper	Det är som att få en hink med kallt vatten över huvudet
+12347488	SilasNordgren	Jag visste att du skulle misstänka dem
+2161537	freddy1	Tack för lånet
+10701115	Pineapple	Tom är hyfsat välklädd
+9715613	morbrorper	Han uppfann hjulet
+3747467	herrsilen	Gick du i skolan i dag
+1988846	Ribon	Vem var det som faktiskt genomförde operationen
+880461	herrsilen	Jag har lånat en bil
+11061928	SilasNordgren	Tom var i himlen
+10726164	Pineapple	Ingen såg mig
+1135813	arahlen	Vet du anledningen till att han skolkade idag
+8897447	morbrorper	Du borde beakta mitt råd
+3809873	Amabayashi	Det här är en mobiltelefon
+11510330	megamanenm	Hur länge har du lärt dig nederländska
+4346764	herrsilen	Skulle du kunna ge mig ett papper
+12023481	Pineapple	Kan jag ringa dig senare
+4398393	richke	Lukta på den här blomman
+2049562	herrsilen	Har du gått ned i vikt
+1332022	Mauritz	Vår skola ligger på andra sidan floden
+5859485	ZacAttackk	Paris är huvudstad i Frankrike
+8429581	morbrorper	Jag visste att du skulle bli upprörd
+4448783	richke	Tom har det bra ställt
+3711469	herrsilen	Ge mig ett arbete
+6389537	SilasNordgren	Den här saken är i nyskick
+4367507	richke	Det skulle jag tycka om
+11163188	Pineapple	Jag tycker inte om skräckfilmer
+1433462	arahlen	Det står bra till med min familj tack
+7045892	herrsilen	Jag brukar gå ut med grannens hundar på eftermiddagarna
+12694034	morbrorper	Det verkar som om hon är berusad
+5883547	herrsilen	Det är bara att ställa frågor
+10110545	moonhouse	Trädgården sköts av vår trädgårdsmästare
+8738599	morbrorper	Varför vill du inte att jag ska veta
+2511560	herrsilen	Han fick avsked på grått papper
+10739826	Pineapple	Är du också rädd för Tom
+12668714	Orange	Man över bord
+11526162	ull	Råttor är större än möss
+3864036	herrsilen	I dag är det höstens första dag
+6389192	SilasNordgren	Samis läkare föreslog ingen speciell behandling
+4440156	richke	Min favoritgrönsak är tomat
+11061895	SilasNordgren	Jag tycker att franska är ett komplicerat språk
+4329883	richke	Min mamma jobbar som frissa
+9770832	morbrorper	Tom sov i ladugården
+4344191	richke	Hur var föreställningen
+8945347	Matteusmauritz	Kan ni se det där
+10978717	Pineapple	Jag älskar Maria
+12109081	johanrhg	Ziri satt vid sidan av vägen
+5877988	herrsilen	Det är en del av mitt arbete
+10894786	Sprakify	Ge mig stekspaden
+4367432	richke	Det var mitt fel
+11913385	herrsilen	Levnadsstandarden förbättras också
+5394569	JanErikJ	Min hund åt upp den
+12348158	morbrorper	Skador i ljumsken kan vara riktigt smärtsamma
+11512575	megamanenm	Köttet är billigt
+5301881	Nour	Har du valt ett ämne
+10635755	herrsilen	Det är för smalt
+9991023	Matteusmauritz	Tom stängde munnen
+4347099	richke	Jag kan fortfarande kämpa
+3126544	herrsilen	De har kommit ihop sig igen
+12233156	Adelpa	Talar ni kinesiska
+1607865	viorayli	Det är kallt idag
+2099925	Balamax	Lärare måste förstå barn
+11061640	SilasNordgren	Vi passar inte in här
+8792941	morbrorper	Ni har kött
+10745850	Pineapple	Kommer de att dö
+13854826	morbrorper	Vilket tycker du bäst om Cola eller Pepsi
+11914552	herrsilen	Jag har inga motståndare
+1435213	arahlen	Det är gratis
+12489905	morbrorper	Tom har diplomatisk immunitet
+1228492	PeterR	Dessutom saknade han sin katt
+10724811	Pineapple	Men han lever fortfarande
+10337361	morbrorper	Jag är allvarligt skadad
+2171174	martinmartin	Delfinen är ett mycket intelligent djur
+11914538	herrsilen	Revolutionen är över
+4344827	richke	Det där måste ha gjort ont
+1068430	AmideLanval	Han beskrev i detalj vad som hade hänt
+1968685	herrsilen	Hon är den sista som skulle prata illa om andra
+1996413	Ribon	Det kommer inte att funka
+2704857	freddy1	Jag är idel öra
+11161225	Balamax	Vi är de första
+10597309	Pineapple	Hon har inga fiender
+3809615	Amabayashi	Vad jobbar du med
+10665552	Sprakify	Min handled gör ont
+6139381	Matteusmauritz	Tom låtsades som om han förstod även fast han inte kunde ett ord ryska
+10946206	Sprakify	Där kommer du verkligen att glömma din vardag
+2127925	al_ex_an_der	Han är en man som vi alla respekterar
+8761194	morbrorper	Jag har det bra
+3853734	Gosha	Min storasyster är bra på att sjunga
+2315118	Tximist	Det stör mig att hon alltid är sen
+13385351	glossboss	Klockan är halv fyra
+2228271	Tximist	Jag glömde ditt paraply på bussen
+12346299	morbrorper	Du kommer sent
+12110783	johanrhg	Jag avser inte besöka Australien
+8961956	morbrorper	Jag retas bara med dig Tom
+3830928	herrsilen	Han är välsituerad
+4171740	richke	Jag kommer från Rom
+8438348	morbrorper	Han tycker om henne
+4843079	Nour	Tom fick mig att lova att inte säga någonting till dig
+9508575	morbrorper	Opinionen har börjat förändras
+10767839	Pineapple	Jag har inte hittat din bok
+10531661	morbrorper	Hälsa är ännu mer värt än guld
+7864059	mr_vile	Livet är för grymt
+12097058	johanrhg	Ziri höll i soppåsen
+3793336	herrsilen	Lyckligtvis var vädret bra
+11164027	Pineapple	De är finnar
+8955840	mr_vile	Titta en orm
+891707	Tximist	Man trodde att valar var fiskar
+4370921	richke	Det är reglerna
+3784234	herrsilen	Jag kan inte bättre än så
+5130835	herrsilen	Ska vi ta en öl
+2122645	herrsilen	Är du road av det här
+1992030	Siljan	En del av äpplena som låg i lådan var ruttna
+2628838	herrsilen	De bär dyra ringar
+8897455	morbrorper	Vi kommer att ta hänsyn till dina önskemål
+10951864	Sprakify	Hon höjer sin arm
+1972840	herrsilen	De kämpade för religionsfrihet
+12285810	morbrorper	Tom är steward
+6593037	loghaD	Ni är farliga
+3713801	herrsilen	Den står på ert bord
+11301839	Pineapple	Både Tom och jag tycker om koreansk mat
+2048560	herrsilen	Det är någonting med honom som jag inte tycker om
+891075	Tximist	Har du någonsin varit på Koreahalvön
+12067502	hietjmo	Blomsteraffären har blå rosor
+4384048	richke	Var är du i dag
+10670591	Pineapple	Han sydde en klänning åt mig
+1433478	arahlen	Rie och jag har gått i samma skola
+5887719	herrsilen	Hon kände att vi var för olika
+891899	Tximist	Pojkar härmar ofta sina idrottshjältar
+3790709	herrsilen	Jag cyklade enhjuling i dag
+11177323	Pineapple	Tom var för svag
+2328190	Tximist	Jag håller på att bli uppraggad
+2699311	Tximist	Jag kan faktiskt inte svaret
+2048970	herrsilen	Tom ser bekant ut
+4337845	richke	Jag kan inte fatta att Tom kan teckenspråk
+6390923	SilasNordgren	Hon har ingen aning vem hon är med
+2226377	loghaD	Flyger du ofta
+3882545	herrsilen	Jag letar efter en gåva till min vän
+8880598	morbrorper	Jag var lycklig för hans skull
+5382414	JanErikJ	Håller du med
+1996396	Ribon	Jag joggar varje dag
+7085061	herrsilen	Tom är en sjuklig snålis
+12269822	morbrorper	Det är beklagligt
+409724	herrsilen	Jag är väldigt glad att se dig igen
+893135	Tximist	Kan du säga det en gång till
+11189207	Pineapple	Hur mycket mat har vi kvar
+9994875	morbrorper	Polisen höll honom i rättsligt förvar
+893318	Tximist	Byggnaden uppe på kullen är vår skola

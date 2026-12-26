@@ -1,0 +1,409 @@
+# Typing gate, English: 400 held-out Tatoeba sentences (https://tatoeba.org), each at
+# https://tatoeba.org/en/sentences/show/<id>. CC BY 2.0 FR
+# (https://creativecommons.org/licenses/by/2.0/fr/); contributors as listed.
+# From eng_sentences_detailed.tsv.bz2 (fetched 2026-12-10, SHA-256 ee9eda9177f28eae95eaa3c4a88f4ac57db02095c9061374c89c23054bbcfcb6).
+# Only sentences added after the export that trains main_en (id > 14061020).
+# Rules: listed contributor; trailing . ! ? dropped, commas read as spaces, otherwise
+# letters only (a-z'), 3-14 words; first of each lowercase
+# duplicate; sorted by id, shuffled with Python random.Random(20261210), first 400.
+# id<TAB>contributor<TAB>sentence
+14101272	frpzzd	To be honest I'm tired of you
+14098061	Ioan_Cristian	Can you talk with me briefly
+14076244	Myrano_	We hustled all night to finish the project
+14073301	rul	Did you sew that yourself
+14132744	Myrano_	She's losing her mind
+14078888	carlosalberto	The human brain is biologically programmed to learn languages
+14146328	Ioan_Cristian	The bird lives in a nest
+14070139	menaud	Already I see you jokers grinning from ear to ear
+14126792	rul	Samaritans are not Jewish but they are Hebrew
+14109255	opalandwoof	I need to go into the city
+14094697	Ergulis	What exactly did Tom tell them
+14129115	Myrano_	What a son of a bitch
+14146254	Ioan_Cristian	I still remember our walks by the lake
+14141590	maaster	I don't want her to see me suffering
+14118100	adamtrousers	He seems to be deep in thought
+14073984	Myrano_	He's an alky
+14062563	mak	Tom should read it
+14076700	Ooneykcall	Want some spinach
+14085613	frpzzd	My father is busy right now
+14102358	Ioan_Cristian	I ask you to take off your coat
+14071952	carlosalberto	May God protect you from the evil eye
+14139711	waltheof_Northumbria	Unfortunately for everybody I will keep doing whatever I want
+14087507	yessoos	I don't want you to fly to Boston
+14123104	Ergulis	It feels like he drains my energy
+14131002	Myrano_	She's a lezzer
+14079170	rul	They're the ones who are tired
+14063088	Babelball	We have no leader
+14107811	Tamajeq1286	Stop here please
+14080724	rul	Crack is wack
+14096989	Tartar	Hello my playful friends
+14071079	humed_adam	I had lunch with her last Tuesday
+14143598	Ioan_Cristian	She got on the train and went to Berlin
+14128833	Myrano_	That dude is crazy
+14085625	frpzzd	Do you have a least favorite word
+14121542	maaster	Tom told me what Mary told him what I had told Mary
+14138438	Ioan_Cristian	Why do I have to be a housewife
+14129563	menaud	I am not in the habit of being lied to
+14143352	menaud	May God damn thee
+14061741	Aghanim	He is brave when facing difficulties
+14127705	rul	Helping people helps you too
+14071567	carlosalberto	I write with black red orange and blue pens
+14071386	humed_adam	He's digging the ground
+14081914	rul	They are loved
+14078189	Tom9358	Our team lost all its matches
+14062370	araneo	She didn't take the kids to school
+14062995	Babelball	During Christmastime when I visited my grandparents they baked cookies
+14070858	humed_adam	She always stops at the yellow traffic light
+14090996	rul	Tom was dishonored
+14078603	carlosalberto	A priest doesn't eat rice every day
+14076163	Ergulis	Tom was asked to wash his hands first
+14064921	carlosalberto	The food was very spicy and the dessert was very sweet
+14067331	Myrano_	That roll in the hay really wore me out
+14112245	tieguy	You know full well that it's the truth
+14130342	Myrano_	My ass hurts
+14114065	Ioan_Cristian	Who wants to cart the shopping trolley
+14091046	maaster	There are replicas of the Eiffel Tower in Japan and China
+14134017	rul	I wish I could buy a guitar
+14126467	maaster	I don't like at all what I can see
+14142302	rul	I was surprised a magnet didn't destroy my phone
+14115808	Ioan_Cristian	The doctor only allows me to do light work
+14061424	araneo	Tom went to get a haircut but I'm sure he'll be back soon
+14067527	Adelpa	No current predator can outrun a healthy adult pronghorn
+14066489	zogwarg	You'll ruin your health if you keep living like this
+14098055	Ioan_Cristian	Her friends are trying to console her
+14065581	rul	I'm not sure you're going to like it
+14099846	Tartar	They burned many villages
+14097858	A2	Its better to stay at the shelter for this period of time
+14064993	maaster	The world is becoming grey
+14071055	humed_adam	I keep my laptop in my work bag
+14062698	jan_OkulaJu	The best dish I can cook is boiling water
+14123033	rul	I'd go crazy without work
+14065647	rul	Don't play games with me kid
+14141761	Ooneykcall	This island is situated to the south of Japan
+14097380	Ioan_Cristian	He tries to spend less money
+14063851	carlosalberto	I will open all the doors but close the windows
+14106297	frpzzd	We forgot the money again
+14105237	Fitiko	Cats love sausages
+14112925	sundown	Is Mary your daughter or your niece
+14091028	maaster	It sounds unbelievable
+14082087	Ioan_Cristian	Our math teacher is nice and helpful
+14143922	Ioan_Cristian	The situation becomes more and more uncertain
+14095155	Babelball	Unfortunately I don't have an admission ticket
+14064185	ninefi	I'm very picky about food
+14123531	menaud	In the winter we need to feed the birds
+14125308	waltheof_Northumbria	I'm the king
+14139946	Ioan_Cristian	All people are looking at the funny costumes
+14087437	yessoos	Don't count the chickens before they hatch
+14109628	soridsolid	He gives food to the hungry
+14138353	Ioan_Cristian	You've probably made a career of but you've lost her heart
+14078081	rul	Did you just reload this
+14132424	Myrano_	He spins a yarn
+14070454	Ioan_Cristian	The new deodorant smells so good
+14109323	rul	Freedom of speech is an Enlightenment value not a religious one
+14126046	Adelpa	Tom has neither a brother nor a sister
+14077477	Adelpa	The Arctic wolf is a subspecies of the grey wolf
+14108444	rul	Let me get my harmonica
+14086930	rul	The Crusaders were losers
+14062180	Myrano_	I can roll a joint
+14117539	ecorralest101	I am not forcing you to do anything
+14146191	Ioan_Cristian	The hiking trail to the peak is very steep
+14083264	Ioan_Cristian	Why does the newscaster always contradict everyone
+14091001	rul	Don't let a stranger go into the house
+14065237	Babelball	These darn flies
+14141275	Ioan_Cristian	Take this bow and defend the main entry
+14141228	Ioan_Cristian	Kids would you like to go to the youth centre this weekend
+14112000	tieguy	Tom bought a yellow vest
+14143793	Ioan_Cristian	If we had more time we could stay longer
+14117639	rul	I live in Canada
+14122637	Ooneykcall	Why do I feel so hungry at night
+14069181	carlosalberto	Looking at the sea she said she would like to live there
+14146099	Tom9358	My groin hurts
+14121168	ecorralest101	Tom went to the market yesterday
+14104403	opalandwoof	What day is your birthday
+14062417	araneo	It's always been a point of contention between us
+14082159	Ioan_Cristian	Her previous boyfriend was more likeable
+14077027	araneo	That is unprofessional
+14073025	soweli	You can't touch that
+14118006	rul	Why are ducks like that
+14146154	araneo	I have a chemistry exam today
+14114472	rul	They're homonyms in Spanish
+14097659	Tartar	Try giving it
+14070845	humed_adam	Humed was late in preparing the food
+14102440	Ergulis	I'm worried about Tom's unpredictable behavior
+14065134	Myrano_	I couldn't find anywhere to buy buckshot
+14121106	ecorralest101	I sleep for six hours
+14087436	yessoos	Like bullets shattering the glass in a silent movie
+14091007	rul	The bees buzzed around the ancient execution site
+14068035	Ioan_Cristian	The principal's office is at the ground floor
+14069314	rul	Tom has a Neanderthal forehead
+14095573	Babelball	Red isn't in anymore
+14099435	Tartar	The time has come
+14072502	carlosalberto	I'm free tomorrow Wednesday
+14133473	Myrano_	He's a Maghrebi
+14114044	Ioan_Cristian	The farm has about one hundred cattles
+14122426	Ioan_Cristian	I prefer to bathe in the evenings
+14105998	Fitiko	Many homeless people live in the parks of Washington
+14109673	Rovo	Tell your children that the bad guys lost
+14135273	Tartar	It wasn't very easy with him
+14083319	Ioan_Cristian	I like shy boys like him
+14080753	maaster	You know the truth
+14067037	Myrano_	I nailed her
+14097647	zogwarg	Do you really think I'd lend you a hand
+14097053	Tartar	He is a careful person
+14096988	Tartar	Tom needs to go to the hospital immediately
+14140037	Ioan_Cristian	We laughed so much that we started to cry
+14131805	Ergulis	I went there instead of Tom
+14094478	rul	The indigenous peoples of Taiwan speak Austronesian languages
+14109633	soridsolid	I have been hungry
+14065087	frpzzd	Things aren't so bad
+14080831	rul	Few people know it
+14105243	Fitiko	Cats love sausage
+14093417	rul	If you can't join them beat them
+14142217	DeStupfl	Look a hedgehog
+14093675	Tom9358	Tom is the grandson of a miner
+14112105	Ioan_Cristian	All tourists have to register first
+14101682	frpzzd	The prince came on a white horse
+14123621	waltheof_Northumbria	Where is the town
+14095891	Ergulis	Tom came to fix it
+14071002	humed_adam	A flock of sheep was grazing in the green field
+14112048	tieguy	He was in the middle of eating dinner when I called him
+14117017	carlosalberto	This new study method was my invention
+14068434	carlosalberto	An ideal battery has no internal resistance
+14077564	rul	Don't taze me bro
+14112045	tieguy	She was approaching the pit
+14079122	rul	I learned something
+14087433	yessoos	This beanie is too small for you
+14079173	rul	What about these can you see them
+14106281	carlosalberto	She spoke Turkish so well that I thought it was her native language
+14137458	Ooneykcall	They are lighting up candles in their room
+14112099	tieguy	Tom is going to need some courage
+14103295	lingomaxim	His brother is allergic to cats
+14124645	carlosalberto	I told him to close the door but he misunderstood and closed the window
+14078390	carlosalberto	How can you tell if fish is fresh
+14098538	Tartar	All three of our children go to school
+14114462	rul	I have symptoms of long COVID
+14117903	Ergulis	These houses are old
+14091004	rul	She's observing you
+14137608	Ioan_Cristian	She told us a lot about it but we don't believe anything
+14085894	carlosalberto	Reading interconnected sentences is much more satisfying than reading independent disjointed sentences
+14111589	carlosalberto	My stomach started to ache from laughing
+14110872	frpzzd	Those are the kids whose parents don't know they're here
+14077847	Aghanim	What you do to others will be done to you
+14121036	rul	How many times did we overshoot our target
+14106446	rul	She's a very good cat
+14098956	Tartar	Your parents loved them very much
+14080196	rul	I do speaking engagements
+14069409	araneo	I want to be a vet like my dad
+14098008	rul	Getting annoyed happens entirely inside your head
+14096183	rul	It's not a big place
+14073488	Myrano_	I have a chonk
+14100797	Tartar	I am a bit busy at the moment
+14120988	rul	It can take time to recover from COVID
+14071904	frpzzd	I have Saturday off
+14088793	Myrano_	It's a shack
+14065525	mervert1	What's the volume of a single water droplet
+14081242	Ioan_Cristian	What a stressful profession
+14080206	rul	Tom sprayed me with silly string
+14097375	Ioan_Cristian	Sir I've recorded the names of all candidates
+14145315	araneo	I have a message for him
+14097248	Ioan_Cristian	Can you help me wrap the gifts up
+14065945	Myrano_	I wasn't trying to steal his girlfriend
+14063589	Babelball	The paper is torn
+14085616	frpzzd	I didn't know what you would think of this
+14127317	Ioan_Cristian	Have you still not received your salary on your account
+14124358	Adelpa	There are more than seven thousand languages spoken in the world today
+14121757	rul	I was fucking around for a bit
+14117637	rul	He has eliminated his accent
+14111590	carlosalberto	I laughed my ass off at this
+14128346	waltheof_Northumbria	The king rules over the kingdom
+14071165	maaster	He's a smart boy but terribly lazy
+14077155	rul	And you are lynching Negroes
+14084791	Ioan_Cristian	I'm contradicting you because you're not right
+14061977	carlosalberto	Many people I knew are no longer with us
+14130690	Ioan_Cristian	You put on cream every day
+14111961	tieguy	They took a few steps forward
+14081929	rul	Tom works as a garbage man
+14073177	maaster	The state justice doesn't really work
+14073291	araneo	If I'd done it yesterday I wouldn't have had anything to do today
+14112921	sundown	What do you miss about your home country the most
+14106781	Myrano_	I drive a heavy goods vehicle
+14092889	Myrano_	She's a laugh
+14117668	maaster	In Hungarian there's a transitive and a non transitive conjugation
+14084794	Ioan_Cristian	How can I thank you for your generosity
+14098539	Tartar	Gayaz held a large gathering
+14078182	Tom9358	We have the same edition at home
+14106794	Aghanim	He is frowning
+14132323	carlosalberto	Are we all doomed to die in a nuclear war
+14088726	Arkylie	There are far too many fish for an aquarium that size
+14063627	Babelball	The river has a low drop and thus flows slowly
+14080324	Babelball	The building is for sale
+14134870	rul	The devil speaks through you
+14063776	carlosalberto	The supermarket is close to our house but the church is very far away
+14082885	rul	I blushed when you said that
+14069371	araneo	Are we going to his place or mine
+14145635	rul	Neither peace nor violence should be worshipped
+14139997	rul	Not everything is just for you
+14067553	maaster	Fuck your money
+14107134	opalandwoof	I'm good thank you
+14089654	maaster	I like your skin colour
+14127259	Ioan_Cristian	Where did you hang the towel
+14118003	rul	That's the sort of thing cults will tell you
+14063099	Myrano_	I no longer believe in people
+14102367	Ioan_Cristian	How did the examination go
+14106264	frpzzd	Please prioritize fixing critical logic bugs and save cosmetic issues for later
+14097062	Tartar	What time would you like to be picked up tomorrow morning
+14121964	rul	Tom's ideas are a bit silly
+14070438	Tom9358	We really must take action
+14112116	tieguy	Give her money to buy bread
+14070866	humed_adam	He often drives at dangerous speeds
+14112082	tieguy	Why not buy a car
+14133038	araneo	That's too much work for me
+14071571	Adelpa	Nara is known for its Great Buddha
+14146013	rul	That's not an argument
+14146248	Ioan_Cristian	The smartwatch says that I did ten thousand steps today
+14066132	Babelball	These two words aren't the same
+14132923	TxzK	I had the same question
+14142822	Ioan_Cristian	The music style of the Italian singer was really unique
+14077165	rul	Their leaders are unwise
+14121758	rul	I lost track of everything
+14094914	Babelball	They won't be harmed
+14098968	Tartar	How many windows are there in this classroom
+14070876	humed_adam	Soira is considered the highest mountain in Eritrea
+14129973	waltheof_Northumbria	Where is my sword
+14063100	CM	I've lost faith in humanity
+14142998	carlosalberto	It's hard to believe that it's all over
+14146174	Ioan_Cristian	The girl has squirrels in her pants
+14101555	Ioan_Cristian	Guess who visited me
+14127915	menaud	Elaborate a little
+14061433	rul	I'm not a whore
+14080197	rul	I do public readings
+14085954	menaud	One is going to have to pay attention
+14075563	araneo	What's a pumice stone
+14100189	carlosalberto	Many people misled by this candidate's demagogic promises voted for him in this election
+14079464	Ioan_Cristian	The elephant is the biggest land animal on Earth
+14123890	Ioan_Cristian	People are born free and they must die that way
+14068569	Ergulis	How much time do you usually spend with Tom
+14085372	maaster	He can't be the killer
+14085263	maaster	The archaeological finds don't support the theory
+14070114	menaud	Spoilers are forbidden
+14065645	araneo	Did you understand anything he said
+14134416	Ioan_Cristian	How did the others pass the exam and you didn't
+14063668	carlosalberto	The street is very narrow but the square is spacious
+14076848	Ooneykcall	We're being evicted
+14097014	Tartar	Do I really have to do this for you
+14085303	maaster	What is needed to do
+14122170	rul	I've been seeing some double vision
+14101222	frpzzd	We're already closed
+14145599	rul	Let's fuck in the apple orchard
+14107004	Myrano_	He's a big shot in this field
+14075580	araneo	They went on by foot
+14128111	carlosalberto	You turned your back on the sun and entered the darkness you call love
+14087509	yessoos	The night came
+14108974	rul	It's cash only here
+14116049	carlosalberto	This is the best coach our team has ever hired
+14084314	Ioan_Cristian	The police officers were quickly on the scene
+14131094	Aghanim	We sowed but others reaped
+14076844	DeepDarkSea12	I know I'm doing the wrong thing
+14075221	CuteGirlLeia	I didn't read your comment properly sorry
+14066554	zogwarg	Do you have any intention of changing your mind
+14131034	Myrano_	It's a pedal
+14122161	rul	That was rude of you
+14078169	Tom9358	I looked around searching for a mailbox
+14118813	Aghanim	You worry too much about your son
+14140640	carlosalberto	The ferry slowly approached the dock
+14078075	rul	Mary gave me head pats
+14069218	carlosalberto	All the goods in the shipment are defective
+14097017	Babelball	Plants need light and water
+14123068	rul	I tried to make them feel welcome
+14108319	rul	We don't actually have any money
+14131015	Myrano_	She's a lezzie
+14061107	rul	I'm from Indiana
+14067283	Myrano_	I could hit that
+14098867	Lily_at_School	I made art
+14101229	frpzzd	It's wonderful to see the sun the sky and the sea every day
+14123827	Ioan_Cristian	Fatty meat tastes better but it is unhealthier
+14085626	frpzzd	Did she have glasses or not
+14103297	lingomaxim	Does your friend have horses
+14097973	Ergulis	Tom missed his last bus and he had to walk
+14130961	Myrano_	He's a kafir
+14098332	opalandwoof	The names of the kings who reigned there in order were these
+14067474	zogwarg	Four horses quartered the condemned man
+14117893	rul	That was the old me
+14134698	Babelball	Soldiers defend the city against enemies
+14113251	rul	A little more sauce please
+14069899	Ioan_Cristian	My brother is always relaxed because he does nothing
+14100786	Tartar	I consider this a dead end
+14069856	Ioan_Cristian	I'm very proud of you my daughter
+14125861	Ergulis	We're going to finish the exercise next lesson
+14078133	Adelpa	My husband a Tatar loves steak tartare
+14102262	Lily_at_School	What's the best restaurant around here
+14136310	Ioan_Cristian	How did you cut your hands
+14079189	rul	Well what's new
+14108254	opalandwoof	Do you have anything quieter
+14081941	rul	Some dogs were running
+14093687	Tom9358	The miner asked the genie in the lamp for a happy life
+14102414	Ioan_Cristian	Children are afraid of syringes
+14086403	Ergulis	I told Tom that I wasn't his servant
+14080500	Ioan_Cristian	You're jealous of me
+14094066	rul	Should I give it another stir
+14105029	rul	If you see something no you didn't
+14112057	tieguy	Tom parked in one of the empty spots in front of the bookstore
+14130929	Ooneykcall	How are you going to tell the kids we don't have money for it
+14107636	Lily_at_School	She poured the drinks
+14081079	SentemceHeIp	Was the Fifth Amendment made to protect the innocent
+14084938	maaster	Do you want to hear the reason
+14108439	Ergulis	Tom knows what is going to follow now
+14129618	waltheof_Northumbria	He wanted a sword
+14111954	tieguy	He can forget about it
+14143350	menaud	May God damn you
+14101306	Ergulis	Tom promised to return the book after he had finished it
+14138370	Ioan_Cristian	If people used their cars less the air would be less polluted
+14085641	Aghanim	I no longer expect anything from anyone
+14088858	maaster	I don't like it I just liked it
+14091009	rul	Dogs and cats are the best people
+14064353	maaster	Which is my right hand
+14114058	Ioan_Cristian	Tart fruits like oranges are very healthy
+14078683	DeepDarkSea12	He loves her but she loves someone else
+14100290	Ioan_Cristian	We are clinking glasses to the success of our team at the World Cup
+14111929	tieguy	Where in Germany do you live
+14109568	Adelpa	We want to hear your side of the story
+14065111	rul	Put sugar in the coffee and lemon or cream in the tea
+14070140	menaud	Already I see you jokers beaming with glee
+14089745	maaster	I like numbers
+14094939	maaster	They started a new life in America
+14087429	yessoos	The patient is agonising
+14110870	frpzzd	Those are the people I didn't know were here
+14067773	Tom9358	We took a short break on the way
+14131892	Ioan_Cristian	Can you help me pick between the blue and the red dress
+14111594	carlosalberto	You can't mess around with your health
+14080407	DeepDarkSea12	He has many dogs
+14064737	Babelball	My mother is very generous but my father is a little stingy
+14131478	rul	Let the king win
+14094600	maaster	And where is your God now
+14085623	frpzzd	She told him about her childhood
+14093027	Tom9358	We don't sell any dishwashers
+14105350	Ioan_Cristian	Across from the bridge there is a statue
+14137593	Ioan_Cristian	She is looking forward to playing in this film
+14104178	Lily_at_School	I do not know the answer
+14138227	Ergulis	I haven't been paid for my work yet
+14130850	Ergulis	We were told to make more room for Tom
+14085650	Aghanim	He learned to rely on himself
+14071703	Ergulis	Tom should bring it with him
+14110172	carlosalberto	The car was covered in snow
+14111935	tieguy	No one is faster than her
+14132566	waltheof_Northumbria	With law shall the land be built
+14066076	Ioan_Cristian	In the scene the actors wore historical costumes
+14063271	maaster	People haven't learned anything from the past thirty or forty years
+14101263	frpzzd	There's no crying here
+14105837	maaster	Here people don't really understand English
+14064194	Babelball	This heat is truly unbearable
+14068928	Myrano_	Tom is a bald guy
+14070878	humed_adam	We crossed the River by boat
+14070902	humed_adam	My brother is very tall and plays basketball on the school team
+14100726	maaster	Are you all here
+14123188	carlosalberto	Here kitty kitty
+14138522	Ooneykcall	When are you finally croaking scumbag
+14080908	Ergulis	Who chose the present for Tom
+14137447	Ooneykcall	Ten days have elapsed since his arrival
+14099652	maaster	Fuck I don't want to speak hours to a machine
+14129485	maaster	I won't say it even to you

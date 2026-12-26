@@ -1,0 +1,24 @@
+# Case, typed, expected. First two from Hex critical-cases.json (en), then English, Swedish and mixed.
+correct article typo	teh cat	the cat
+keep noun well	a deep well	a deep well
+its before an adjective	its fine	it's fine
+contract we are before a predicate	were ready	we're ready
+keep an inverted question	were you ready	were you ready
+keep past tense after a subject	we were ready	we were ready
+dont	i dont know	I don't know
+im	im here	I'm here
+lone i	yes i can	yes I can
+keep its as a possessive	the dog wagged its tail	the dog wagged its tail
+swapped letters	waht time is it	what time is it
+keep jag har	jag har	jag har
+i stays Swedish	jag bor i en liten stad	jag bor i en liten stad
+swapped jag	jga har inte tid	jag har inte tid
+restore så	tack sa mycket	tack så mycket
+restore är	det ar bra	det är bra
+restore också	jag vill ocksa komma	jag vill också komma
+keep du and hit	kan du komma hit	kan du komma hit
+keep men and dig	men jag ser dig sen	men jag ser dig sen
+English word in Swedish	jag har ett meeting idag	jag har ett meeting idag
+Swedish after sorry	sorry jag är sen	sorry jag är sen
+its fine then Swedish	its fine jag fixar det	it's fine jag fixar det
+the in Swedish	kan du skicka the link	kan du skicka the link

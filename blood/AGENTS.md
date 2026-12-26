@@ -22,7 +22,7 @@ there is one copy.
 | `settings` | The settings app: pages as values, made of rows, and a search that shows those same rows. |
 | `keyboard` | Joins them. The only package that knows them all. |
 | `android` | C, Java and exports. Reports what happens, does what it is told, paints. Decides nothing. |
-| `shot`, `trial` | Pictures of screens, and what a key and a frame cost for the profiler. Never shipped. |
+| `shot`, `trial` | Pictures of screens; how well Hyvel types, and what a key and a frame cost. Never shipped. |
 | `rig`, `replay`, `tools/{compare,parity,logs,speed}` | The old keyboard's answers beside ours. They go when `../crates` goes, all but `rig/models.blood`, which loads the shipped models for every test and tool. Where several people build on one small computer, `CARGO_LOCK=FILE` makes them take turns. |
 
 `pub` is for other packages, a bare name for this one, `priv` for a file, or for a free function that only its package
@@ -91,6 +91,7 @@ tools/speech/compare.sh MODELS SOUND...   # whether libspeech.so hears what the 
 tools/files.sh                # the languages that are fetched, to push, and their rows of `config.FILES`: android/README.md
 HYVEL_SEED=500000 HYVEL_ROUNDS=500 android/test.sh FetchTest   # files that break off, are damaged, wrong or no longer wanted
 
+mise run typing:gate           # how well it types: 800 held-out sentences and 1,100 words, beside trial/gate/baseline.tsv (seconds)
 blood test keyboard -k anything --release --seeds 800   # 20,000 random sessions in two and a half minutes
 rig/compare.sh 50000 7        # the text field beside the old one's
 rig/touch.sh                  # what a key costs, beside the old one's Rust
@@ -101,7 +102,7 @@ tools/logs/run.sh             # the typing log's reading view and hex's files be
 tools/logs/typing.sh 5000 7   # what is recorded beside the old keyboard's records of the same typing
 blood test keyboard -k marks --release --seeds 500   # secrets everywhere the log may not look: 10,000 sessions
 blood test --tag edge --release --seeds 1000   # nonsense from Java, apps and files
-blood build trial.tail.main -o tools/out/tail; tools/out/tail full 400 3 ../crates/core/src/tests/data/typing_gate_{en,sv}.tsv | sort -rn | head   # the slowest keys of 800 sentences
+blood build trial.tail.main -o tools/out/tail; tools/out/tail full 400 3 trial/gate/{en,sv}.tsv | sort -rn | head   # the slowest keys of 800 sentences
 blood run --release trial.worst.main -- en,sv 20000 1   # looks for the word that takes longest to read: about a millisecond for two languages
 blood test keyboard -k "no more than they did" --show-output   # what a key and a frame allocate and copy; it fails when that grows
 blood --json profile trial.keys.main --release --alloc --runs 1 --warmup 0 --limit 400 -- keys 41   # where: `alloc.runtime_sites`; `clone<..>` copies. Or `frames 3000`
@@ -114,6 +115,9 @@ on it. When the random test fails it names a seed: `blood test keyboard -k anyth
 Read the compiler's own skill before the first edit:
 `share/skill/SKILL.md` and `references/traps.md`, in the folder that `mise where github:anomalyco/blood` prints. Signatures are in
 `std.sig` and `pkg.sig` beside it. Blood is newer than anyone's training data; code that looks like Rust is often wrong.
+
+A change to what is corrected, offered or read from a tap shows in `mise run typing:gate`. Look at the words behind each number in
+`tools/out/gate/words.tsv`. When they are better, or as good, copy `summary.tsv` over `trial/gate/baseline.tsv` in the same commit.
 
 `tools/commit.sh` refuses whatever `blood lint` finds. Fix the cause, or allow it in `blood-lint.json` and say why there. What waits
 for someone else goes in `tools/lint-waits.txt`.
