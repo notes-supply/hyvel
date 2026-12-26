@@ -8,7 +8,7 @@ enum Tone { Text, Special, On, Locked, Enter }
 struct Face { label: str, icon: str, tone: Tone, state: paint.State = .Rest, space: bool = false }
 
 fn Board.face(b: Board, k: Key) -> Face {
-    let w = meaning(k.word)
+    let w: view Word = k.means
     let ja = b.setup.language == "ja"
     let f = Face { label: w.label.clone(), icon: w.icon.clone(), tone: .Special }
     match w.does {
@@ -43,7 +43,7 @@ fn Board.face(b: Board, k: Key) -> Face {
 /// What a screen reader calls it.
 fn Board.says(b: Board, k: Key) -> str {
     let f = b.face(k)
-    let own = meaning(k.word)
+    let own: view Word = k.means
     let say = own.say.clone()
     match own.does {
         .Type(_) => if own.word == "" { return f.label.clone() }
@@ -149,16 +149,15 @@ priv fn Board.hint(b: Board, k: Key, theme: paint.Theme) -> str { if k.menu.is_e
 /// How much smaller than usual this keycap's writing is.
 priv fn scale(at: paint.Rect) -> f32 { (at.w / CAP_W).min(1.0).min(STRETCH * at.h / CAP_H) }
 
-/// How big and wide a key's label may be. `argb` is left to the caller.
-priv fn Board.label_ink(b: Board, f: Face, k: Key, at: paint.Rect, theme: paint.Theme) -> paint.Ink {
+/// How big and wide the label of a key with this `hint` may be. `argb` is left to the caller.
+priv fn Face.ink(f: Face, hint: str, at: paint.Rect, theme: paint.Theme) -> paint.Ink {
     let s = scale(at)
     let size = s * theme.size * (if f.letter() { LETTER } else if f.space { SPACE } else { LABEL })
     let ink = paint.Ink { argb: 0, size, weight: if f.letter() { 400 } else { 500 }, room: at.w - 6.0 * s, least: 1.0, label: true }
-    let hint = HINT * s * theme.hints
-    let under = (at.h / 2.0 - (HINT_TOP + 1.0) * s - ASCENT * hint) / RISE
-    let label = b.hint(k, theme)
-    if label == "" || size <= under { return ink }
-    let beside = at.w - 2.0 * ((HINT_END + 1.0) * s + paint.width(label) * hint)
+    let small = HINT * s * theme.hints
+    let under = (at.h / 2.0 - (HINT_TOP + 1.0) * s - ASCENT * small) / RISE
+    if hint == "" || size <= under { return ink }
+    let beside = at.w - 2.0 * ((HINT_END + 1.0) * s + paint.width(hint) * small)
     paint.Ink { room: ink.room.min(beside.max(1.0)), least: under.max(1.0), ..ink }
 }
 
@@ -166,6 +165,7 @@ priv fn Board.draw_key(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut fac
     let f = b.face(k)
     let pose = if b.field.tools.any({ t => t.word == k.word }) { faces.pose(k.word, f.state, ms) } else { paint.Pose {} }
     let pressed = down && f.tone != .Enter || pose.no
+    let hint = b.hint(k, theme)
     let (fill, argb) = match f.tone {
         .Text => (theme.key, if f.space { theme.hint } else { theme.text })
         .Special => (theme.special, theme.text)
@@ -181,9 +181,8 @@ priv fn Board.draw_key(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut fac
     if f.icon != "" {
         pose.draw(mut pen, theme, f.icon, at.mid_x(), at.mid_y(), (at.h * 0.46).min(if f.tone == .Enter { 21.0 } else { 24.0 }), argb, fill)
     } else {
-        pen.words(paint.Ink { argb: pose.ink(theme, argb, fill), ..b.label_ink(f, k, at, theme) }, at.mid_x() + pose.aside, at.mid_y(), f.label)
+        pen.words(paint.Ink { argb: pose.ink(theme, argb, fill), ..f.ink(hint, at, theme) }, at.mid_x() + pose.aside, at.mid_y(), f.label)
     }
-    let hint = b.hint(k, theme)
     if hint == "" { return }
     let s = scale(at)
     let size = HINT * s * theme.hints
@@ -198,7 +197,7 @@ priv fn Board.draw_preview(b: Board, mut pen: paint.Pen, theme: paint.Theme, k: 
     let h = at.h * 1.15
     let box = paint.Rect { x: (at.mid_x() - w / 2.0).min(b.screen.width - w).max(0.0), y: (at.y - 6.0 - h).max(0.0), w, h }
     bubble(mut pen, theme, box, theme.key, 10.0)
-    let ink = b.label_ink(f, k, at, theme)
+    let ink = f.ink(b.hint(k, theme), at, theme)
     pen.words(paint.Ink { argb: theme.text, size: ink.size * 1.45, room: w, ..ink }, box.mid_x(), box.mid_y(), f.label)
 }
 

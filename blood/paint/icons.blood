@@ -85,8 +85,9 @@ pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, beh
     let args: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
     let n: u64 = 0
     let at: u64 = 0
-    while at < ICONS[which].1.len() {
-        let b = ICONS[which].1.byte(at)
+    let path: view str = ICONS[which].1
+    while at < path.len() {
+        let b = path.byte(at)
         if b >= 'A' {
             at += 2
             draws = std.text.ascii_upper(b)
@@ -99,7 +100,7 @@ pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, beh
             if drawing { p.begin(ink, if filled { .None } else { .Some(LINE * s) }) }
             continue
         }
-        let (number, next) = number(ICONS[which].1, at)
+        let (number, next) = number(path, at)
         at = next
         args[n] = number * s
         n += 1
@@ -131,14 +132,14 @@ priv fn turned(x: f32, y: f32, sin: f32, cos: f32) -> (f32, f32) { (x * cos - y 
 /// The number at `at`, and where the next word starts.
 priv fn number(path: str, at: u64) -> (f32, u64) {
     let i = at
-    let value: f32 = 0.0
-    let part: f32 = 0.0
+    let digits: u32 = 0
+    let part: u32 = 0
     while i < path.len() && path.byte(i) != ' ' {
         let b = path.byte(i)
-        if b == '.' { part = 1.0 } else { value = value * 10.0 + (b - '0').to_f32(); part *= 10.0 }
+        if b == '.' { part = 1 } else { digits = digits * 10 + (b - '0').to_u32(); part *= 10 }
         i += 1
     }
-    (if part > 0.0 { value / part } else { value }, i + 1)
+    (if part > 1 { digits.to_f32() / part.to_f32() } else { digits.to_f32() }, i + 1)
 }
 
 priv fn Pen.outline(mut p: Pen, at: Rect, argb: u32, radius: f32, width: f32, filled: bool) {

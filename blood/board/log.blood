@@ -85,12 +85,12 @@ pub fn Board.geometry(b: Board, density: f32) -> dataset.Geometry {
     for i in 0..keys.len() {
         let k = keys[i]
         let (id, col) = number(keys, i)
-        let does = meaning(k.word).does
+        let does: view Does = k.means.does
         let digit = b.setup.numbers && k.row == 0 && page != .Numbers
         // Where the layout as it was written has it: the row of digits is put in, or left out of the number pad.
         let less: u64 = if b.setup.numbers { 1 } else { 0 }
         let from: Option<u64> = if digit || page == .Symbols && k.row == 0 { .None } else { .Some(k.row + (if page == .Numbers { 1 } else { 0 }) - less) }
-        let alone = does is .Type(_) || meaning(k.word).icon != "" || does == .Space
+        let alone = does is .Type(_) || k.means.icon != "" || does == .Space
         all.push(dataset.Key {
             id
             row: k.row
@@ -100,7 +100,7 @@ pub fn Board.geometry(b: Board, density: f32) -> dataset.Geometry {
             action: does.name()
             shifted: if digit && !k.menu.is_empty() { .Some(k.menu[0].clone()) } else { .None }
             hold: if does == .Space && page != .Editing { .Some("cursor") } else { .None }
-            label: if alone { .None } else { .Some(meaning(k.word).label.clone()) }
+            label: if alone { .None } else { .Some(k.means.label.clone()) }
             alts: [meaning(w).does.name() for w in k.menu]
             width_units: k.units
             rect: pixels(k.at, density)

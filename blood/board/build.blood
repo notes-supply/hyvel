@@ -26,6 +26,8 @@ pub struct Key {
     /// What a tap does, as in the layout data, and the hold menu.
     word: str
     menu: Vec<str>
+    /// What its word stands for, once the keys are made: every frame asks.
+    means: Word = Word { word: "", does: .Space, label: "", say: "" }
     /// How wide, in keys.
     units: f32 = 1.0
     row: u64 = 0

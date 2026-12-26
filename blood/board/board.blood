@@ -153,7 +153,7 @@ priv fn Board.arrange(mut b: Board) {
     b.layers.clear()
     for p in build(b.setup, b.halves) {
         let keys: Vec<Key> = []
-        for r in 0..p.1.len() { for k in p.1[r] { keys.push(Key { row: r, ..k.clone() }) } }
+        for r in 0..p.1.len() { for k in p.1[r] { keys.push(Key { row: r, means: meaning(k.word), ..k.clone() }) } }
         b.layers.push(Layer { page: p.0, keys })
     }
     b.address()
@@ -275,7 +275,7 @@ fn Board.does(b: Board, k: Key) -> Does {
         }
         if wide != "" { return .Type(wide) }
     }
-    meaning(k.word).does
+    k.means.does.clone()
 }
 
 /// Do it, with whatever Shift, Ctrl and Alt add.

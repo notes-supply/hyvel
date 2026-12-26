@@ -38,7 +38,7 @@ pub fn Board.nodes(b: Board) -> Vec<Node> {
             menu.push(if n == 0 { "Alternatives: " } else { ", " })
             menu.push(if n < 6 { meaning(k.menu[n]).say.clone() } else { "…" })
         }
-        let drags = meaning(k.word).does == .Space && page != .Editing
+        let drags = k.means.does == .Space && page != .Editing
         out.push(Node { role: .Key, id: first + i.to_u32(), at: k.at, say: b.says(k), menu: move menu, drags })
     }
     if b.menu is .Some(m) {
