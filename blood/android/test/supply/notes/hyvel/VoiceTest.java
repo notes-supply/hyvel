@@ -144,8 +144,7 @@ public final class VoiceTest {
         var gate = new java.util.concurrent.CountDownLatch(1);
         Errands.MODELS.submit(() -> { gate.await(); return null; });
         Phoney.server(a -> "");
-        h.page().reader.performAction(h.find("Parakeet").id(), android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null);
-        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        h.act(h.find("Parakeet"));
         SettingsActivity screen = h.screen.get();
         h.screen.pause().stop().destroy();
         var tell = SettingsActivity.class.getDeclaredMethod("tell", int.class, long.class, String.class);

@@ -46,12 +46,6 @@ public final class FakeKeys {
 
     public static void remove() { Security.removeProvider("AndroidKeyStore"); }
 
-    public static void write(File to) throws Exception {
-        Properties all = new Properties();
-        KEYS.forEach((name, key) -> all.put(name, HexFormat.of().formatHex(key)));
-        try (OutputStream out = Files.newOutputStream(to.toPath())) { all.store(out, "synthetic"); }
-    }
-
     public static void read(File from) throws Exception {
         Properties all = new Properties();
         try (InputStream in = Files.newInputStream(from.toPath())) { all.load(in); }

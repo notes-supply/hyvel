@@ -337,19 +337,19 @@ public final class FetchTest {
     @Test public void theReactionsFillTheirPageInTheirOrderAndADamagedOneComesAgain() throws Exception {
         KeyboardTest k = keyboard("{\"languages\":[\"en\"],\"gif_search\":true}");
         k.press("Find a GIF");
-        assertTrue(names(k).contains("24 GIFs are on their way"));
+        assertTrue(k.names().contains("24 GIFs are on their way"));
         // The fourth doesn't come yet.
         network(a -> a.url().endsWith("/eyes.gif") ? "" : Phoney.github(a, asked));
         assertTrue(run());
         k.settle();
-        assertTrue(names(k).toString(), names(k).containsAll(List.of("Preview Laugh", "Preview Love", "21 more are on their way")));
+        assertTrue(k.names().toString(), k.names().containsAll(List.of("Preview Laugh", "Preview Love", "21 more are on their way")));
         assertTrue(through());
         k.settle();
-        assertTrue(names(k).toString(), names(k).contains("One more is on its way") && names(k).indexOf("Preview Love") + 1 == names(k).indexOf("Preview Dead"));
+        assertTrue(k.names().toString(), k.names().contains("One more is on its way") && k.names().indexOf("Preview Love") + 1 == k.names().indexOf("Preview Dead"));
         network(github);
         assertFalse(through());
         k.settle();
-        assertTrue(names(k).toString(), names(k).indexOf("Preview Love") + 1 == names(k).indexOf("Preview Eyes") && names(k).stream().noneMatch(n -> n.contains("way")));
+        assertTrue(k.names().toString(), k.names().indexOf("Preview Love") + 1 == k.names().indexOf("Preview Eyes") && k.names().stream().noneMatch(n -> n.contains("way")));
         assertEquals("in their order", "laugh", name(asked.get(0)));
         // One that is damaged is seen once it is to be shown.
         k.press("Back");
@@ -361,12 +361,11 @@ public final class FetchTest {
         k.until(() -> !party.exists());
         Hand.settle();
         k.settle();
-        assertTrue(names(k).toString(), names(k).contains("One more is on its way"));
+        assertTrue(k.names().toString(), k.names().contains("One more is on its way"));
         assertFalse(run());
         k.settle();
-        assertTrue(names(k).toString(), names(k).contains("Preview Party") && names(k).stream().noneMatch(n -> n.contains("way")));
+        assertTrue(k.names().toString(), k.names().contains("Preview Party") && k.names().stream().noneMatch(n -> n.contains("way")));
     }
 
     private static String name(Phoney.Asked a) { return a.url().substring(a.url().lastIndexOf('/') + 1).replace(".gif", ""); }
-    private static List<String> names(KeyboardTest k) { return k.surface.reader.all().stream().map(Reader.Node::name).toList(); }
 }

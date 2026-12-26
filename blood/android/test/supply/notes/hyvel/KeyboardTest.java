@@ -22,6 +22,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.widget.EditText;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -148,15 +149,15 @@ public final class KeyboardTest {
 
     private int[] now() { return new int[] {field.getSelectionStart(), field.getSelectionEnd(), BaseInputConnection.getComposingSpanStart(field.getText()), BaseInputConnection.getComposingSpanEnd(field.getText())}; }
 
-    /** Android's reports, and all that waits for this moment. */
     /** Until another thread is done with something. A busy computer can take seconds for what else takes a moment. */
     void until(java.util.function.BooleanSupplier done) throws InterruptedException {
         for (long end = System.nanoTime() + 30_000_000_000L; !done.getAsBoolean(); settle()) {
-            if (System.nanoTime() > end) throw new AssertionError("it never happened: " + surface.reader.all().stream().map(Reader.Node::name).toList());
+            if (System.nanoTime() > end) throw new AssertionError("it never happened: " + names());
             Thread.sleep(5);
         }
     }
 
+    /** Android's reports, and all that waits for this moment. */
     void settle() {
         // A fold or a turn gives the keyboard a new view.
         surface = keys.surface;
@@ -182,15 +183,18 @@ public final class KeyboardTest {
     }
 
     private Reader.Node node(String name) {
-        List<String> names = new ArrayList<>();
-        for (Reader.Node n : surface.reader.all()) if (n.name().equals(name) || name.endsWith(",") && n.name().startsWith(name)) return n; else names.add(n.name());
-        throw new AssertionError("no " + name + " among " + names);
+        for (Reader.Node n : surface.reader.all()) if (n.name().equals(name) || name.endsWith(",") && n.name().startsWith(name)) return n;
+        throw new AssertionError("no " + name + " among " + names());
     }
 
-    private void finger(int phase, Reader.Node n) {
+    List<String> names() { return surface.reader.all().stream().map(Reader.Node::name).toList(); }
+
+    private static MotionEvent in(Reader.Node n, int phase) {
         long now = SystemClock.uptimeMillis();
-        surface.dispatchTouchEvent(MotionEvent.obtain(now, now, phase, n.at().exactCenterX(), n.at().exactCenterY(), 0));
+        return MotionEvent.obtain(now, now, phase, n.at().exactCenterX(), n.at().exactCenterY(), 0);
     }
+    private void finger(int phase, Reader.Node n) { surface.dispatchTouchEvent(in(n, phase)); }
+    private void explores(int phase, Reader.Node n) { surface.dispatchHoverEvent(in(n, phase)); }
 
     void press(String name) {
         Reader.Node n = node(name);
@@ -208,8 +212,19 @@ public final class KeyboardTest {
 
     String text() { return field.getText().toString(); }
 
+    /** Frames wait for the clock, or something that keeps moving would run it on. */
+    static void framesWait() {
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(8));
+    }
+
     /** Every test is another phone. */
     @Before public void forget() { TypingLog.one = null; }
+    @After public void nothingOfItStays() {
+        Phoney.keystore(false);
+        Phoney.server(null);
+    }
+
     @Test public void aKeyboardThatAndroidEndsIsGoneAndTheNextOneTypes() throws Exception {
         open("{}", TEXT, "");
         press("a");
@@ -412,11 +427,9 @@ public final class KeyboardTest {
         Shadows.shadowOf(manager).setTouchExplorationEnabled(true);
         for (String name : new String[] {"h", "i"}) {
             Reader.Node other = node("a"), n = node(name);
-            for (var step : new Object[][] {{MotionEvent.ACTION_HOVER_ENTER, other}, {MotionEvent.ACTION_HOVER_MOVE, n}, {MotionEvent.ACTION_HOVER_EXIT, n}}) {
-                Reader.Node at = (Reader.Node) step[1];
-                long now = SystemClock.uptimeMillis();
-                surface.dispatchHoverEvent(MotionEvent.obtain(now, now, (int) step[0], at.at().exactCenterX(), at.at().exactCenterY(), 0));
-            }
+            explores(MotionEvent.ACTION_HOVER_ENTER, other);
+            explores(MotionEvent.ACTION_HOVER_MOVE, n);
+            explores(MotionEvent.ACTION_HOVER_EXIT, n);
             // The habit of tapping twice after lifting doesn't press it again.
             assertTrue(surface.reader.performAction(n.id(), AccessibilityNodeInfo.ACTION_CLICK, null));
             settle();
@@ -439,10 +452,8 @@ public final class KeyboardTest {
         assertTrue(surface.reader.all().stream().noneMatch(Reader.Node::inMenu));
         // Exploring over a button doesn't press it. Two taps do.
         Reader.Node button = node("Private mode, off");
-        for (int step : new int[] {MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_EXIT}) {
-            long now = SystemClock.uptimeMillis();
-            surface.dispatchHoverEvent(MotionEvent.obtain(now, now, step, button.at().exactCenterX(), button.at().exactCenterY(), 0));
-        }
+        explores(MotionEvent.ACTION_HOVER_ENTER, button);
+        explores(MotionEvent.ACTION_HOVER_EXIT, button);
         settle();
         assertFalse(node("Private mode, off").on());
         assertTrue(surface.reader.performAction(button.id(), AccessibilityNodeInfo.ACTION_CLICK, null));
@@ -668,8 +679,7 @@ public final class KeyboardTest {
     }
 
     @Test public void framesWhileSwipingAndScrollingMakeNoObjects() throws Exception {
-        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
-        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(8));
+        framesWait();
         open("{}", TEXT, "");
         long[] swiping = makes(node("g").at().centerY(), 30, 1);
         press("Emoji");
@@ -763,51 +773,44 @@ public final class KeyboardTest {
         // A build with a key of its own never lacks one.
         org.junit.Assume.assumeTrue(Giphy.KEY.isEmpty());
         Phoney.keystore(true);
-        try {
-            open("{\"gif_search\":true}", TEXT, "");
-            press("Find a GIF");
-            press("GIPHY");
-            assertTrue(says("Add a GIPHY key in Settings"));
-            Errands settings = new Errands(RuntimeEnvironment.getApplication(), (what, n, text) -> {});
-            for (int what : new int[] {13, 15}) {
-                settings.run(what, 0, new String[] {"gif key", "https://api.giphy.com/v1/gifs/search", "synthetic"});
-                for (int i = 0; i < 100 && says("Add a GIPHY key in Settings") == (what == 13); i++) { Thread.sleep(10); settle(); if (!says("Offline")) press("Back"); press("Offline"); press("GIPHY"); }
-                assertEquals(what == 15, says("Add a GIPHY key in Settings"));
-            }
-        } finally { Phoney.keystore(false); }
+        open("{\"gif_search\":true}", TEXT, "");
+        press("Find a GIF");
+        press("GIPHY");
+        assertTrue(says("Add a GIPHY key in Settings"));
+        Errands settings = new Errands(RuntimeEnvironment.getApplication(), (what, n, text) -> {});
+        for (int what : new int[] {13, 15}) {
+            settings.run(what, 0, new String[] {"gif key", "https://api.giphy.com/v1/gifs/search", "synthetic"});
+            for (int i = 0; i < 100 && says("Add a GIPHY key in Settings") == (what == 13); i++) { Thread.sleep(10); settle(); if (!says("Offline")) press("Back"); press("Offline"); press("GIPHY"); }
+            assertEquals(what == 15, says("Add a GIPHY key in Settings"));
+        }
     }
 
-    private boolean says(String name) { return surface.reader.all().stream().anyMatch(n -> n.name().equals(name)); }
+    private boolean says(String name) { return names().contains(name); }
 
     private static String kept(android.content.Context app) { return String.join(" ", new File(app.getNoBackupFilesDir(), "vault").list()); }
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})
     @Test public void whatIsSpokenGoesFromTheMicrophoneThroughTheServerIntoTheField() throws Exception {
-        // Frames wait for the clock, or something that keeps moving would run it on.
-        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
-        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(8));
+        framesWait();
         Phoney.keystore(true);
         List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
         Phoney.server(a -> { asked.add(a); return "{\"text\":\"Hello there.\"}"; });
         var app = RuntimeEnvironment.getApplication();
         Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
-        byte[] secret = "synthetic-key".getBytes();
-        new Vault(app).write("key", "https://api.openai.com/v1", secret, secret.length);
-        try {
-            open("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1}}", TEXT, "I said ");
-            press("Dictate");
-            for (int i = 0; i < 60; i++) { Thread.sleep(5); pass(40); settle(); }
-            assertTrue(surface.reader.all().stream().map(Reader.Node::name).toList().toString(), kept(app).contains("sound-00000"));
-            press("Finish and transcribe");
-            until(() -> !text().equals("I said "));
-            assertEquals("I said Hello there", text().replaceAll("[. ]+$", ""));
-            assertEquals("Bearer synthetic-key", asked.get(0).with().get("Authorization"));
-            assertTrue(new String(asked.get(0).body(), "ISO-8859-1").contains("WAVEfmt") && asked.get(0).body().length > 30_000);
-            until(() -> !kept(app).contains("sound"));
-            assertFalse(Voice.held);
-            type(" and");
-            assertTrue(text(), text().endsWith(" and"));
-        } finally { Phoney.keystore(false); Phoney.server(null); }
+        new Vault(app).write("key", "https://api.openai.com/v1", "synthetic-key");
+        open("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1}}", TEXT, "I said ");
+        press("Dictate");
+        for (int i = 0; i < 60; i++) { Thread.sleep(5); pass(40); settle(); }
+        assertTrue(names().toString(), kept(app).contains("sound-00000"));
+        press("Finish and transcribe");
+        until(() -> !text().equals("I said "));
+        assertEquals("I said Hello there", text().replaceAll("[. ]+$", ""));
+        assertEquals("Bearer synthetic-key", asked.get(0).with().get("Authorization"));
+        assertTrue(new String(asked.get(0).body(), "ISO-8859-1").contains("WAVEfmt") && asked.get(0).body().length > 30_000);
+        until(() -> !kept(app).contains("sound"));
+        assertFalse(Voice.held);
+        type(" and");
+        assertTrue(text(), text().endsWith(" and"));
     }
 
     private void copies(String text) {
@@ -878,33 +881,30 @@ public final class KeyboardTest {
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})
     @Test public void theMicrophoneKeyLeadsToItsSetupAndDictationStartsOnceTheFieldIsBack() throws Exception {
-        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
-        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(8));
+        framesWait();
         Phoney.keystore(true);
         var app = RuntimeEnvironment.getApplication();
         try (var f = new java.io.RandomAccessFile(new File(app.getNoBackupFilesDir(), "parakeet-7dd44c74a331"), "rw")) { f.setLength(135373280); }
-        try {
-            open("{\"voice\":{\"enabled\":true,\"engine\":\"parakeet\"}}", TEXT, "I said ");
-            press("Dictate");
-            settle();
-            var led = Shadows.shadowOf(app).getNextStartedActivity();
-            assertEquals("dictate", led.getStringExtra("page"));
-            // The keys stay.
-            type("so ");
-            assertEquals("I said so ", text());
-            leave();
-            Hand h = new Hand(null, "dictate");
-            var screen = Shadows.shadowOf(h.screen.get());
-            int code = screen.getLastRequestedPermission().requestCode;
-            Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
-            h.screen.get().onRequestPermissionsResult(code, new String[] {android.Manifest.permission.RECORD_AUDIO}, new int[] {android.content.pm.PackageManager.PERMISSION_GRANTED});
-            assertTrue(h.names().toString(), h.screen.get().isFinishing());
-            start();
-            service.onStartInputView(service.getCurrentInputEditorInfo(), false);
-            for (int i = 0; i < 40; i++) { Thread.sleep(5); pass(40); settle(); }
-            press("Finish and transcribe");
-            until(() -> text().contains("Parakeet"));
-            assertEquals("I said so Hello from Parakeet", text().replaceAll("[. ]+$", ""));
-        } finally { Phoney.keystore(false); }
+        open("{\"voice\":{\"enabled\":true,\"engine\":\"parakeet\"}}", TEXT, "I said ");
+        press("Dictate");
+        settle();
+        var led = Shadows.shadowOf(app).getNextStartedActivity();
+        assertEquals("dictate", led.getStringExtra("page"));
+        // The keys stay.
+        type("so ");
+        assertEquals("I said so ", text());
+        leave();
+        Hand h = new Hand(null, "dictate");
+        var screen = Shadows.shadowOf(h.screen.get());
+        int code = screen.getLastRequestedPermission().requestCode;
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        h.screen.get().onRequestPermissionsResult(code, new String[] {android.Manifest.permission.RECORD_AUDIO}, new int[] {android.content.pm.PackageManager.PERMISSION_GRANTED});
+        assertTrue(h.names().toString(), h.screen.get().isFinishing());
+        start();
+        service.onStartInputView(service.getCurrentInputEditorInfo(), false);
+        for (int i = 0; i < 40; i++) { Thread.sleep(5); pass(40); settle(); }
+        press("Finish and transcribe");
+        until(() -> text().contains("Parakeet"));
+        assertEquals("I said so Hello from Parakeet", text().replaceAll("[. ]+$", ""));
     }
 }

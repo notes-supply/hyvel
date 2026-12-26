@@ -63,8 +63,7 @@ public final class Look {
             if (!rest.isBlank()) for (String name : rest.split("/")) {
                 if (name.contains("~")) { h.write(name.split("~")[0].trim(), name.split("~")[1]); continue; }
                 if (!name.endsWith("...")) { h.press(name.trim()); continue; }
-                h.page().reader.performAction(h.find(name.substring(0, name.length() - 3).trim()).id(), android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null);
-                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                h.act(h.find(name.substring(0, name.length() - 3).trim()));
             }
             View v = h.root();
             Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
