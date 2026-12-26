@@ -283,6 +283,16 @@ test "it comes to rest, and what only scrolls isn't drawn again" {
     // Only moved: nothing under the finger is another mark.
     let stale = [l.stale for l in h.pen.layers]
     assert !stale.contains(true)
+    // Nor what rises in front.
+    h.finger(.Up, 200.0, 540.0)
+    h.a.go(.Languages)
+    h.settle()
+    let r = h.where_is("Letter layout")
+    h.finger(.Down, r.mid_x(), r.mid_y())
+    h.finger(.Up, r.mid_x(), r.mid_y())
+    h.wait(48)
+    let rising = [l.stale for l in h.pen.layers if l.by.y > 0.0]
+    assert rising.len() >= 3 && !rising.contains(true)
 }
 
 test "a screen reader and a real keyboard reach everything that a finger does" {

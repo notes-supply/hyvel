@@ -7,7 +7,7 @@ priv struct How {
     ms: u64
     pane: Option<Which>
     of: Section = .Body
-    by: f32 = 0.0
+    by: paint.Shift = paint.Shift {}
     much: f32 = 1.0
     fast: bool = false
     /// What everything stands on.
@@ -35,7 +35,7 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     // A new page comes from the side one went to, once the old one has mostly gone: two texts over each other are none.
     let come = settled(std.f32.max(0.0, (turned - 0.2) / 0.8))
     let fast = s.turn is .Some(_) || s.moves.moving(ms)
-    if s.turn is .Some(k) { k.old.draw(mut pen, mut s.moves, t, How { ms, pane: .None, by: -24.0 * settled(turned) * side, much: std.f32.max(0.0, 1.0 - 3.6 * turned), fast: true, ground: t.page }) }
+    if s.turn is .Some(k) { k.old.draw(mut pen, mut s.moves, t, How { ms, pane: .None, by: paint.Shift { x: -24.0 * settled(turned) * side }, much: std.f32.max(0.0, 1.0 - 3.6 * turned), fast: true, ground: t.page }) }
     let how = How {
         ms
         pane: .Some(.Menu)
@@ -46,7 +46,7 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
         focus: number(s.focus)
         lit: if s.lit is .Some(l) && ms < l.1 + GLOWS { .Some((number(l.0), l.1)) } else { .None }
     }
-    let away = How { pane: .Some(.Main), carry: if s.under is .Some(u) && u.pane == .Main { s.carry } else { .None }, by: 40.0 * (1.0 - come) * side, much: come, ..how }
+    let away = How { pane: .Some(.Main), carry: if s.under is .Some(u) && u.pane == .Main { s.carry } else { .None }, by: paint.Shift { x: 40.0 * (1.0 - come) * side }, much: come, ..how }
     // Beside another pane only the page turns; the first page stays.
     let two = s.pane(.Menu).on && s.pane(.Main).on
     s.panes[Which.Menu.n()].draw(mut pen, mut s.moves, t, if two { how } else { How { pane: .Some(.Menu), ..away } })
@@ -58,24 +58,19 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     // What stands in front, over all that is dimmed.
     let rise = s.moves.turn(Moving { what: .Rise }, s.pane(.Front).on, ms, EASY, .Some(0.0))
     let popup = paint.mix(t.card, t.page_text, 0.03)
-    let down = (1.0 - rise) * 48.0
+    let by = paint.Shift { y: (1.0 - rise) * 48.0 }
     pen.layer(.None, paint.Shift {}, 0.0, rise)
     if rise > 0.0 { pen.fill(paint.Rect { x: 0.0, y: 0.0, w: s.room.w, h: s.room.h }, 0x99000000, 0.0) }
-    pen.layer(.None, paint.Shift { y: down }, paint.FAST, rise)
+    pen.layer(.None, by, paint.FAST, rise)
     if rise > 0.0 {
         let r = s.pane(.Front).room
         pen.fill(r, popup, 28.0)
         pen.frame(r.inset(0.5), paint.mix(popup, t.page_text, 0.08), 27.5, 1.0)
-        s.panes[Which.Front.n()].sink(down)
-        s.panes[Which.Front.n()].draw(mut pen, mut s.moves, t, How { pane: .Some(.Front), much: rise, ground: popup, lit: .None, ..how })
-        s.panes[Which.Front.n()].sink(-down)
+        s.panes[Which.Front.n()].draw(mut pen, mut s.moves, t, How { pane: .Some(.Front), by, much: rise, ground: popup, lit: .None, ..how })
     } else { for _ in 0u64..3 { pen.layer() } }
     s.words(mut pen, ms)
     pen.finish()
 }
-
-/// Lower by so much, while it comes and goes.
-priv fn Pane.sink(mut p: Pane, by: f32) { p.room.y += by }
 
 /// Quick at first, then ever slower.
 priv fn settled(t: f32) -> f32 { 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t) }
@@ -90,7 +85,7 @@ priv fn Pane.draw(p: Pane, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
     let view = p.view()
     let rate = if p.scroll.moves() || h.fast { paint.FAST } else { 0.0 }
     pen.top = 0.0
-    pen.layer(.Some(paint.Rect { x: view.x + h.by, ..view }), paint.Shift { x: h.by, y: -p.scroll.at }, rate, h.much)
+    pen.layer(.Some(paint.Rect { x: view.x + h.by.x, y: view.y + h.by.y, ..view }), paint.Shift { x: h.by.x, y: h.by.y - p.scroll.at }, rate, h.much)
     if p.on {
         // More than can be seen, so that scrolling a little only moves it.
         let half = std.f32.max(view.h / 2.0, 100.0)
@@ -98,7 +93,7 @@ priv fn Pane.draw(p: Pane, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
         p.body.draw(mut pen, mut m, t, h, view.y, from, from + 4.0 * half)
     }
     pen.top = 0.0
-    pen.layer(.None, paint.Shift { x: h.by }, rate, h.much)
+    pen.layer(.None, h.by, rate, h.much)
     if p.on {
         if h.pane != .Some(.Front) {
             pen.fill(paint.Rect { x: view.x, y: p.room.y, w: view.w, h: view.y - p.room.y }, h.ground, 0.0)
@@ -113,7 +108,7 @@ priv fn Pane.draw(p: Pane, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
     let shown = if p.scroll.reach > 1.0 { m.turn(Moving { pane: h.pane, what: .Bar }, p.scroll.moves(), h.ms, 400, .Some(0.0)) } else { 0.0 }
     let room = view.h - 16.0
     let high = std.f32.max(32.0, room * view.h / (view.h + p.scroll.reach))
-    pen.layer(.None, paint.Shift { y: if shown > 0.0 { (room - high) * p.scroll.at / p.scroll.reach } else { 0.0 } }, rate, shown * h.much)
+    pen.layer(.None, paint.Shift { y: h.by.y + if shown > 0.0 { (room - high) * p.scroll.at / p.scroll.reach } else { 0.0 } }, rate, shown * h.much)
     if p.on && shown > 0.0 { pen.fill(paint.Rect { x: view.right() - 6.0, y: view.y + 8.0, w: 3.0, h: high }, paint.faint(t.page_hint, 0.7), 1.5) }
 }
 
