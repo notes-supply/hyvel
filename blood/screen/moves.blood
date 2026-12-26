@@ -39,7 +39,8 @@ fn Moves.to(mut m: Moves, id: Moving, goal: f32, ms: u64, takes: u64 = EASY, fro
         if k.to == goal { return k.now(ms) }
         start = k.now(ms)
     } else if from is .Some(_) && start == goal { return goal }
-    m.all.insert(id, Move { from: start, to: goal, since: ms, takes })
+    // What is where it belongs has nowhere to go, and nobody has to draw it again.
+    m.all.insert(id, Move { from: start, to: goal, since: ms, takes: if start == goal { 0 } else { takes } })
     start
 }
 

@@ -252,6 +252,9 @@ test "lines are as long as Android's own letters make them" {
 
 test "it comes to rest, and what only scrolls isn't drawn again" {
     let h = hands(FULL)
+    // The first page is there at once.
+    h.frame()
+    assert h.s.wake(h.ms) is .None
     h.press("Typing")
     h.wait(5000)
     assert h.s.wake(h.ms) is .None
