@@ -236,53 +236,56 @@ final class Errands {
         return all.toByteArray();
     }
 
-    /** A file a person picked: words to compare with theirs, or a model, which gets its name once Blood has looked at it. */
-    void picked(Uri file, boolean words) {
-        AtomicBoolean mine = words ? new AtomicBoolean() : another();
+    /** Words to compare with theirs, in a file that a person picked. */
+    void pickedWords(Uri file) {
+        IO.execute(() -> {
+            try (InputStream in = c.getContentResolver().openInputStream(file)) { told.by(15, 0, text(in, 4 << 20)); }
+            catch (IOException | SecurityException e) {
+                told.by(0, 0, "Import could not be read: unreadable file, invalid UTF-8, or schema file limit exceeded. Vocabulary unchanged.");
+            }
+        });
+    }
+
+    /** A model that a person picked. It gets its name once Blood has looked at it. */
+    void pickedModel(Uri file) {
+        AtomicBoolean mine = another();
         long[] last = {0};
-        if (!words) told.by(25, 0, "");
-        (words ? IO : MODELS).execute(() -> {
-            if (!words) parts("");
+        told.by(25, 0, "");
+        MODELS.execute(() -> {
+            parts("");
             File part = new File(models(), "import.part");
             try (InputStream in = c.getContentResolver().openInputStream(file)) {
-                if (words) told.by(15, 0, text(in, 4 << 20));
-                else {
-                    String digest = copy(in, part, 512L << 20, n -> {
-                        if (n - last[0] >= 1 << 20 && !mine.get()) told.by(25, last[0] = n, "");
-                        return !mine.get();
-                    });
-                    ByteBuffer model = map(part);
-                    String name = Core.text(out -> Core.imported(model, bytes(digest), out));
-                    // One that isn't Hyvel's own must also open, apart from everything else.
-                    if (name.startsWith("local-") && !Speech.works(c, part, "own whisper")) name = "";
-                    if (mine.get()) part.delete(); else told.by(14, 0, name);
-                }
+                copy(in, part, 512L << 20, n -> {
+                    if (n - last[0] >= 1 << 20 && !mine.get()) told.by(25, last[0] = n, "");
+                    return !mine.get();
+                });
+                ByteBuffer model = map(part);
+                byte[] digest = bytes(sum(model));
+                String name = Core.text(out -> Core.imported(model, digest, out));
+                // One that isn't Hyvel's own must also open, apart from everything else.
+                if (name.startsWith("local-") && !Speech.works(c, part, "own whisper")) name = "";
+                if (mine.get()) part.delete(); else told.by(14, 0, name);
             } catch (IOException | SecurityException e) {
                 part.delete();
-                if (mine.get()) return;
-                told.by(words ? 0 : 26, 0, words ? "Import could not be read: unreadable file, invalid UTF-8, or schema file limit exceeded. Vocabulary unchanged."
-                        : "Couldn’t copy the file. Check free space and the 512 MiB limit.");
+                if (!mine.get()) told.by(26, 0, "Couldn’t copy the file. Check free space and the 512 MiB limit.");
             }
         });
     }
 
     private interface Progress { boolean at(long bytes); }
 
-    /** Copies at most `most` bytes, unless `progress` says stop; the SHA-256 of what was copied. */
-    private static String copy(InputStream in, File to, long most, Progress progress) throws IOException {
+    /** Copies at most `most` bytes, unless `progress` says stop. */
+    private static void copy(InputStream in, File to, long most, Progress progress) throws IOException {
         try (FileOutputStream out = new FileOutputStream(to)) {
-            MessageDigest sum = MessageDigest.getInstance("SHA-256");
             byte[] some = new byte[1 << 16];
             long total = 0;
             for (int n; (n = in.read(some)) != -1; ) {
                 total += n;
                 if (total > most || !progress.at(total)) throw new IOException("stopped");
-                sum.update(some, 0, n);
                 out.write(some, 0, n);
             }
             out.getFD().sync();
-            return hex(sum.digest());
-        } catch (GeneralSecurityException e) { throw new IOException(e); }
+        }
     }
 
     // ---- the network ----
@@ -316,11 +319,11 @@ final class Errands {
         boolean ok = false;
         long[] percent = {-1};
         try (InputStream in = connect(url)) {
-            String got = copy(in, part, size, n -> {
+            copy(in, part, size, n -> {
                 if (n * 100 / size != percent[0] && !stopped.get()) told.by(12, percent[0] = n * 100 / size, "");
                 return !stopped.get();
             });
-            ok = got.equals(digest) && part.length() == size && part.renameTo(new File(dir, name));
+            ok = part.length() == size && sum(map(part)).equals(digest) && part.renameTo(new File(dir, name));
         } catch (IOException e) { /* Told below. */ } finally { part.delete(); }
         if (!stopped.get()) told.by(13, ok ? 1 : 0, "");
     }
@@ -370,8 +373,6 @@ final class Errands {
         return stopped.get() ? LOST : WORKS;
     }
 
-    private static String hex(byte[] sum) { return String.format(Locale.ROOT, "%064x", new BigInteger(1, sum)); }
-
     static ByteBuffer map(File f) throws IOException { try (var in = new java.io.FileInputStream(f)) { return in.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, f.length()); } }
 
     /** The SHA-256 of all of it. */
@@ -379,7 +380,7 @@ final class Errands {
         try {
             MessageDigest sum = MessageDigest.getInstance("SHA-256");
             sum.update(all.duplicate());
-            return hex(sum.digest());
+            return String.format(Locale.ROOT, "%064x", new BigInteger(1, sum.digest()));
         } catch (GeneralSecurityException e) { throw new IOException(e); }
     }
 
@@ -408,7 +409,8 @@ final class Errands {
         PackageInstaller installer = c.getPackageManager().getPackageInstaller();
         boolean ok = false;
         try (InputStream in = Files.newInputStream(apk.toPath())) {
-            if (!("sha256:" + copy(in, checked, Long.parseLong(offer[1]), n -> true)).equals(offer[2])
+            copy(in, checked, Long.parseLong(offer[1]), n -> true);
+            if (!("sha256:" + sum(map(checked))).equals(offer[2])
                     || !Arrays.equals(signer(checked.getPath()), signer(null))) throw new SecurityException("not ours");
             int id = installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
             try (PackageInstaller.Session session = installer.openSession(id)) {

@@ -399,7 +399,8 @@ public final class SettingsActivity extends Activity {
                 say("Exporting…");
                 log.export(data.getData(), code == LOG_FOR_HEX, (ok, said) -> tell(EXPORTED, ok ? 1 : 0, said));
             }
-            default -> errands.picked(data.getData(), code == WORDS);
+            case WORDS -> errands.pickedWords(data.getData());
+            case MODEL -> errands.pickedModel(data.getData());
         }
     }
 
