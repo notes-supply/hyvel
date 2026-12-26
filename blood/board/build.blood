@@ -223,9 +223,8 @@ pub fn may_bind(text: str) -> bool {
 priv fn is_sign(c: u8) -> bool { c > ' ' && c < 127 && !std.text.is_ascii_alnum(c) }
 
 priv fn bind(page: Page, mut rows: Vec<Vec<Key>>, own: Map<str, str>) {
-    if own.is_empty() { return }
-    for r in 0..rows.len() - 1 {
-        for k in mut rows[r] {
+    for r in mut rows {
+        for k in mut r {
             let .Some(name) = shortcut(page, k.word) else { continue }
             let .Some(text) = own.get_cloned_str(name) else { continue }
             let first = text.clone()
