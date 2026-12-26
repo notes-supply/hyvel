@@ -23,9 +23,7 @@ priv fn Stage.time_keys(mut s: Stage, who: str) -> u64 needs { std.sys.Stdio } {
         s.open(edit.Place {}, "")
         for c in SAID.chars() {
             let word = if c == ' ' { "space" } else { std.text.from_scalar(c) }
-            let keys = s.k.board.keys()
-            let at = keys[keys.find_index({ k => k.word == word }) ?? 0].at
-            let (x, y) = (at.mid_x(), at.mid_y() + s.k.shelf.height())
+            let (x, y) = s.key(word)
             let spent: [u64; 5] = [0, 0, 0, 0, 0]
             for part in 0u64..2 {
                 s.ms += 60
@@ -118,8 +116,8 @@ test "a swipe costs little" {
             times[i].sort()
             let (half, most) = (times[i][times[i].len() / 2], times[i][times[i].len() * 99 / 100])
             std.sys.Stdio.eprintln("${names[i]}: median ${half.to_f64() / 1000.0} us, 99% ${most.to_f64() / 1000.0} us, most ${times[i][times[i].len() - 1].to_f64() / 1000.0} us")
+            assert most < 60_000_000
         }
-        assert times[1][times[1].len() * 99 / 100] < 60_000_000
     }
 }
 

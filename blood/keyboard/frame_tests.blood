@@ -181,8 +181,8 @@ test "every kind of frame and touch is cheap" {
         m.costs.say()
         // One in five may be the first of something, such as more dots of one brightness than ever before.
         for name in ["swiping", "trail fading", "scrolling emoji", "coasting emoji", "scrolling copies", "coasting copies", "listening", "paused"] {
-            let i = m.costs.names.find_index({ n => n == "frame, $name" }) ?? 0
-            assert m.costs.made[i] * 5 <= m.costs.times[i].len()
+            let row = m.costs.names.find_index { n => n == "frame, $name" }
+            assert row is .Some(i) && m.costs.made[i] * 5 <= m.costs.times[i].len()
         }
     }
 }

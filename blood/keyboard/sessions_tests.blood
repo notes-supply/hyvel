@@ -62,7 +62,7 @@ test "a copy is offered beside the words, and pasted from the panel" {
 fn Stage.answered(s: Stage, face: str) -> Option<paint.Answer> { s.k.shelf.faces.answered(face).map { move a => a.0 } }
 
 /// How often a screen reader said this.
-fn Stage.heard(s: Stage, words: str) -> u64 { let n: u64 = 0; for t in s.said { if t == words { n += 1 } }; n }
+fn Stage.heard(s: Stage, words: str) -> u64 { s.said.count { t => t == words } }
 
 test "private mode shows on its button and on what it stops, and the words stay where they are" {
     provide { std.sys.Host } {
