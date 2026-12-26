@@ -115,6 +115,20 @@ public final class WatchTest {
         assertEquals("without asking GitHub again", before, asked);
     }
 
+    @Test public void aDownloadLeadsStraightToInstallAndAFileFromSomeoneElseBackToTheDownload() throws Exception {
+        String apk = "not from Hyvel's signer ".repeat(5000);
+        kept.edit().putLong("installed", build()).putString("offer", OFFER.split(" ")[0] + " " + apk.length() + " sha256:" + Errands.sum(java.nio.ByteBuffer.wrap(apk.getBytes()))).commit();
+        Phoney.server(a -> a.url().endsWith(OFFER.split(" ")[0]) ? apk : "");
+        shadowOf(c.getPackageManager()).setCanRequestPackageInstalls(true);
+        Hand h = new Hand("{}");
+        h.press("About");
+        h.press("Download · 0.1 MB");
+        assertNotNull(h.names().toString(), h.find("Install update"));
+        h.press("Install update");
+        assertNotNull(h.names().toString(), h.find("Download · 0.1 MB"));
+        assertTrue(h.names().toString(), h.says("The saved update couldn’t be verified. Download it again."));
+    }
+
     @Test public void withoutPermissionNothingIsAskedOfTheNetworkAndThePageSaysWhy() throws Exception {
         shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
         kept.edit().putBoolean("alerts", true).putLong("installed", build()).commit();

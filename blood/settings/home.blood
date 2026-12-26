@@ -111,7 +111,7 @@ fn App.state(a: App, of: config.Page) -> str {
         .Privacy => "Typing log ${if a.log.on { "on" } else { "off" }} · ${if learns_taps(c) || c.on(.LearnWords) { "learns on this phone" } else { "learns nothing" }}"
         .Log => if a.log.on { "Recording what you type" } else { "Off" }
         .About => if a.updates.offer is .Some(o) && a.updates.step == .Rest {
-            "${o.version} ${if a.updates.ready { "is ready to install" } else { "is available" }}"
+            "${o.version} ${if a.has_update() { "is ready to install" } else { "is available" }}"
         } else {
             "${a.phone.version}${if a.updates.last != "" && a.updates.problem == "" { " · Up to date" } else { "" }}"
         }
