@@ -132,18 +132,16 @@ test "a copy is pasted by a tap, kept by a slide right, deleted by a slide left,
     assert texts(s.clips.recent) == [POST]
     let id = s.clips.recent[0].id
     assert hold_at(mut s, card(s, 0), 1000) == .Felt(.Hold) && s.clip_panel.opened == .Some(id)
-    assert tap(mut s, .Paste { from: .List, id, what: .Shortcut }, 2000) == typed_did(SHORT) && !s.covers_keys()
+    assert tap(mut s, .Paste { from: .List, id, what: .Shortcut }, 2000) == typed(SHORT) && !s.covers_keys()
     tap(mut s, .Tool(.Clipboard), 3000)
     tap(mut s, .Here(.Clips(.Pinned)), 3100)
-    assert tap_at(mut s, card(s, 0), 3200) == typed_did("first") && s.open == .Keys
+    assert tap_at(mut s, card(s, 0), 3200) == typed("first") && s.open == .Keys
     tap(mut s, .Tool(.Clipboard), 4000)
     s.enter(.Some(Place { private: true }))
     assert s.open == .Keys
     tap(mut s, .Tool(.Clipboard), 4100)
     assert s.clip_panel.cards.len() == 0 && s.clip_panel.message != ""
 }
-
-priv fn typed_did(text: str) -> Did { .Type { text: text.clone(), secret: false } }
 
 test "a copy leaves the open panel and the chip at its minute, without a touch" {
     let s = shelf_with("a b c")

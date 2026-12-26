@@ -443,12 +443,12 @@ pub fn Shelf.moves(s: Shelf) -> bool {
 
 /// Does what is the shelf's own, and hands on the rest.
 priv fn Shelf.act(mut s: Shelf, move did: Did, ms: u64) -> Did {
+    if did is .Paste { from, id, what } {
+        s.stale = true
+        did = s.clips.paste(from, id, what, ms)
+    }
     match did {
         .Here(inner) => return s.mind(inner, ms)
-        .Paste { from, id, what } => {
-            let pasted = s.clips.paste(from, id, what, ms)
-            return s.pasted(pasted, "paste", ms)
-        }
         .Tool(tool) => {
             let idle = s.state(tool).refuses()
             if !idle { s.faces.tap(tool.face(), ms) }
@@ -468,21 +468,17 @@ priv fn Shelf.act(mut s: Shelf, move did: Did, ms: u64) -> Did {
     did
 }
 
-/// `face` is the button that asked for it.
-priv fn Shelf.pasted(mut s: Shelf, move pasted: Pasted, face: str, ms: u64) -> Did {
-    s.stale = true
-    match pasted {
-        .Type { text, secret } => { s.show(.Keys); .Type { text: text.clone(), secret } }
-        .Preview(url) => .Preview(url.clone())
-        .No(why) => { s.answer(face, .No, why, ms); .Nothing }
-        .Nothing => .Nothing
-    }
-}
-
-/// What Android just read from the clipboard goes in as a sharing.sh link, or opens its `choices`.
+/// What Android just read from the clipboard goes in as a sharing.sh link, or opens its choices.
 pub fn Shelf.share(mut s: Shelf, text: str, choices: bool, ms: u64) -> Did {
-    let pasted = s.clips.share(text, choices)
-    s.pasted(pasted, if s.open != .Clips || !s.clip_panel.options { "paste" } else if choices { "preview" } else { "share" }, ms)
+    s.stale = true
+    match move s.clips.share(text, choices) {
+        .Ok(did) => s.act(move did, ms)
+        .Err(why) => {
+            let face = if s.open != .Clips || !s.clip_panel.options { "paste" } else if choices { "preview" } else { "share" }
+            s.answer(face, .No, why, ms)
+            .Nothing
+        }
+    }
 }
 
 priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
@@ -541,9 +537,7 @@ pub fn Shelf.stock(mut s: Shelf, move all: Catalogue, move recents: Recents) {
 
 /// What Android must do since the last time.
 pub fn Shelf.take_orders(mut s: Shelf) -> Vec<Order> {
-    for o in s.clips.orders { s.orders.push(.Store(o.clone())) }
-    s.clips.orders.clear()
-    for f in s.gifs.fetches { s.orders.push(.Fetch(f.clone())) }
-    s.gifs.fetches.clear()
-    std.mem.replace(mut s.orders, [])
+    for o in move std.mem.take(mut s.clips.orders) { s.orders.push(.Store(move o)) }
+    for f in move std.mem.take(mut s.gifs.fetches) { s.orders.push(.Fetch(move f)) }
+    std.mem.take(mut s.orders)
 }
