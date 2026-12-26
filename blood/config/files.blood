@@ -4,7 +4,7 @@ namespace config
 
 pub struct File { name: str, size: u64, digest: str }
 
-/// Where they lie in Hyvel's public repository, each at a commit, so what an address leads to never changes.
+/// Where they lie in Hyvel's public repository, each at a commit and by the path it has there, so an address never changes.
 const REPOSITORY: str = "https://raw.githubusercontent.com/notes-supply/hyvel"
 const GIFS: str = "bab21ab35ef5568c1df80ffbbf93110910f934e2/android/app/src/main/assets/gifs"
 /// What `tools/files.sh` makes. While the commit is only zeros, `android/build.sh` makes nothing for people.

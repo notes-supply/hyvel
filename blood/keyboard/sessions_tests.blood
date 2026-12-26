@@ -377,7 +377,7 @@ test "a panel that closes under a finger, or while it still moves, keeps nobody 
             let s = Stage.new(shipped()?, "{\"clipboard_history\":true}")
             s.open(edit.Place {}, "")
             let (x, y) = (s.k.room.0 / 2.0, s.k.shelf.height() + 160.0)
-            s.k.stock(shelf.Catalogue.on("", std.sys.Fs.read_text("../android/app/src/main/assets/emoji.tsv")?), "", s.ms)
+            s.k.stock(shelf.Catalogue.on("", std.sys.Fs.read_text("../data/emoji.tsv")?), "", s.ms)
             if flings { s.k.show(.Emoji); s.k.finish(s.ms); s.obey() } else { s.press("Clipboard") }
             s.frame()
             s.finger(1, .Down, x, y)

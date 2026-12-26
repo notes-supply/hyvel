@@ -1,4 +1,4 @@
-# What a phone remembers of Hyvel, as the old app had it. None of it may ever change or go.
+# What a phone remembers of Hyvel, from its first version on. None of it may ever change or go.
 # The keyboard someone chose, the icon on their home screen, where they share links to, and the job that looks for updates:
 supply.notes.devkeyboard.KeyboardService
 supply.notes.devkeyboard.SettingsActivity

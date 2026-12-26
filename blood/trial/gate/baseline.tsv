@@ -1,0 +1,90 @@
+# What `mise run typing:gate` measures: whose, what, how much
+en	sentences	400
+en	reference_words	2710
+en	noisy_words_typed_wrong	1014
+en	noisy_typed_wrong_fixed	807
+en	error_reduction_percent	79.59
+en	noisy_typed_right_changed	2
+en	noisy_typed_right_changed_percent	0.12
+en	final_word_accuracy_percent	92.29
+en	raw_wer_percent	37.42
+en	noisy_wer_percent	7.71
+en	clean_correct_changed	7
+en	correct_changed_percent	0.26
+sv	sentences	400
+sv	reference_words	2225
+sv	noisy_words_typed_wrong	807
+sv	noisy_typed_wrong_fixed	670
+sv	error_reduction_percent	83.02
+sv	noisy_typed_right_changed	7
+sv	noisy_typed_right_changed_percent	0.49
+sv	final_word_accuracy_percent	93.53
+sv	raw_wer_percent	36.27
+sv	noisy_wer_percent	6.65
+sv	clean_correct_changed	10
+sv	correct_changed_percent	0.45
+sv	accent_words	546
+sv	accents_restored_percent	87.18
+en	missed_space_runs	166
+en	missed_space_runs_split	122
+en	missed_space_split_percent	73.49
+en	missed_space_no_tap_split_percent	62.16
+en	missed_space_letter_tap_split_percent	76.74
+en	missed_space_alone_words	1221
+en	missed_space_alone_changed_percent	0.25
+sv	missed_space_runs	114
+sv	missed_space_runs_split	95
+sv	missed_space_split_percent	83.33
+sv	missed_space_no_tap_split_percent	67.86
+sv	missed_space_letter_tap_split_percent	88.37
+sv	missed_space_alone_words	1102
+sv	missed_space_alone_changed_percent	0.82
+en_mode	missed_space_runs	166
+en_mode	missed_space_runs_split	125
+en_mode	missed_space_split_percent	75.30
+en_mode	missed_space_no_tap_split_percent	62.16
+en_mode	missed_space_letter_tap_split_percent	79.07
+en_mode	missed_space_alone_words	1221
+en_mode	missed_space_alone_changed_percent	0.16
+en	learning_error_reduction_percent	75.36 -> 78.26
+en	learning_final_word_accuracy_percent	85.24 -> 86.98
+en	learning_correct_changed_percent	0.29 -> 0.29
+sv	learning_error_reduction_percent	83.61 -> 84.28
+sv	learning_final_word_accuracy_percent	90.36 -> 90.74
+sv	learning_correct_changed_percent	0.76 -> 0.76
+all	learning_active_after_sentences	16
+all	critical_passed	23/23
+all	critical	pass	correct article typo
+all	critical	pass	keep noun well
+all	critical	pass	its before an adjective
+all	critical	pass	contract we are before a predicate
+all	critical	pass	keep an inverted question
+all	critical	pass	keep past tense after a subject
+all	critical	pass	dont
+all	critical	pass	im
+all	critical	pass	lone i
+all	critical	pass	keep its as a possessive
+all	critical	pass	swapped letters
+all	critical	pass	keep jag har
+all	critical	pass	i stays Swedish
+all	critical	pass	swapped jag
+all	critical	pass	restore så
+all	critical	pass	restore är
+all	critical	pass	restore också
+all	critical	pass	keep du and hit
+all	critical	pass	keep men and dig
+all	critical	pass	English word in Swedish
+all	critical	pass	Swedish after sorry
+all	critical	pass	its fine then Swedish
+all	critical	pass	the in Swedish
+en	common_noisy	131: 94.66 meant, 3.82 as typed, 1.53 another
+en	common_typed_right	112: 100.00 meant, 0.00 as typed, 0.00 another
+en	common_swapped	233: 88.41 meant, 6.87 as typed, 4.72 another
+en	common_left_out	209: 58.37 meant, 23.44 as typed, 18.18 another
+sv	common_noisy	82: 92.68 meant, 4.88 as typed, 2.44 another
+sv	common_typed_right	90: 100.00 meant, 0.00 as typed, 0.00 another
+sv	common_swapped	165: 93.94 meant, 4.85 as typed, 1.21 another
+sv	common_left_out	132: 68.94 meant, 19.70 as typed, 11.36 another
+all	unlisted_chosen	72: 61.11 meant, 36.11 as typed, 2.78 another
+all	unlisted_made	447: 62.64 meant, 22.60 as typed, 14.77 another
+all	unlisted_chosen_typed_right_changed	0

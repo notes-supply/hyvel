@@ -1,5 +1,5 @@
 Theme palettes: the colour values Hyvel's presets take from each project
-(Theme.java), with each project's licence.
+(the theme table), with each project's licence.
 
 ------------------------------------------------------------------------
 
@@ -34,8 +34,7 @@ Tokyo Night
   https://github.com/folke/tokyonight.nvim/tree/d8e9ca64c0b8e574051f14bf1486ecd12b81de89 (extras/lua/tokyonight_*.lua)
 
 Copyright folke and the Tokyo Night contributors. Apache License, Version 2.0
-(the full text is with the AndroidX libraries: licenses/androidx/LICENSE.txt in the
-source, the AndroidX section of the app's notices); no NOTICE file is published.
+(the full text is above, with Cactus and Whistle); no NOTICE file is published.
 Changes: the colour values only, re-entered as Hyvel's data.
 
 ------------------------------------------------------------------------

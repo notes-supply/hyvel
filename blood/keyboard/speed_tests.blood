@@ -1,4 +1,4 @@
-/// What a key costs: `rig/touch.sh`, which measures the old keyboard's Rust with the same touches.
+/// What a key costs: `blood test keyboard -k "costs little" --release --show-output`.
 namespace keyboard
 
 const SAID: str = "the quick brown fox jumps over the lazy dog and tehn we went home becuase it was geting late "
@@ -73,9 +73,9 @@ test "a key costs little, also with the typing log on" {
         let s = Stage.new(shipped()?, "{}")
         s.late = true
         // A frame of a 120 Hz screen has 8.3 ms. This computer is faster than a phone, a build for tests slower.
-        assert s.time_keys("new") < 60_000_000
+        assert s.time_keys("plain") < 60_000_000
         s.keep_log(1, "r")
-        assert s.time_keys("new, logging,") < 60_000_000
+        assert s.time_keys("logging") < 60_000_000
     }
 }
 
@@ -117,7 +117,7 @@ test "a swipe costs little" {
         for i in 0u64..2 {
             times[i].sort()
             let (half, most) = (times[i][times[i].len() / 2], times[i][times[i].len() * 99 / 100])
-            std.sys.Stdio.eprintln("new ${names[i]}: median ${half.to_f64() / 1000.0} us, 99% ${most.to_f64() / 1000.0} us, most ${times[i][times[i].len() - 1].to_f64() / 1000.0} us")
+            std.sys.Stdio.eprintln("${names[i]}: median ${half.to_f64() / 1000.0} us, 99% ${most.to_f64() / 1000.0} us, most ${times[i][times[i].len() - 1].to_f64() / 1000.0} us")
         }
         assert times[1][times[1].len() * 99 / 100] < 60_000_000
     }

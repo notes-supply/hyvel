@@ -1,9 +1,9 @@
-/// Someone writing in the real field with the shipped dictionaries. Every other reading is `tools/parity/parity.sh`'s job.
+/// Someone writing in the real field with the shipped dictionaries.
 namespace convert
 
 struct Writer { f: edit.Field, d: Vec<u8>, script: edit.Script }
 
-const ASSETS: str = "../android/app/src/main/assets/typing"
+const ASSETS: str = "../data/typing"
 
 priv fn writer(script: edit.Script) -> Writer needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, BadList } {
     let f = edit.Field.open(.Text, "")

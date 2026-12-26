@@ -9,6 +9,6 @@ offline="-Drobolectric.offline=true -Drobolectric.dependency.dir=$cache/jars"
 # The Java of mise.toml: jlink from 27 on refuses Android's java.base.
 JAVA_HOME=$(mise where java); export JAVA_HOME PATH=$JAVA_HOME/bin:$PATH
 # The release script reads the version from the same place.
-gradle=$(dirname "${BASH_SOURCE[0]}")/../../android/app/build.gradle
-build=$(sed -n 's/^ *versionCode \([0-9]*\)$/\1/p' "$gradle") version=$(sed -n "s/^ *versionName '\(.*\)'$/\1/p" "$gradle")
-[[ $build && $version ]] || { echo "no version in $gradle" >&2; exit 1; }
+manifest=$(dirname "${BASH_SOURCE[0]}")/AndroidManifest.xml
+build=$(sed -n 's/^<manifest .*android:versionCode="\([0-9]*\)".*/\1/p' "$manifest") version=$(sed -n 's/^<manifest .*android:versionName="\([^"]*\)".*/\1/p' "$manifest")
+[[ $build && $version ]] || { echo "no version in $manifest" >&2; exit 1; }

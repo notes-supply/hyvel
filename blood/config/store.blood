@@ -92,7 +92,7 @@ priv fn Row.within(r: Row, section: str) -> bool {
     r.path != "" && (if section == "" { !r.path.contains(".") } else { r.path.starts_with("$section.") })
 }
 
-/// Only what was chosen, so the old app reads it the same way.
+/// Only what was chosen, so that whatever is the default can still change.
 pub fn Config.write(c: Config) -> str { written(c, false) }
 
 /// Everything as it is now, for the typing log, but not what a person wrote themselves.

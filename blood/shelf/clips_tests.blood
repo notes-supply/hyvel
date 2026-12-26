@@ -1,4 +1,4 @@
-/// The rules of `crates/core/src/tests/clipboard.rs`, then the same rules under random events.
+/// The rules one by one, then the same rules under random events.
 namespace shelf
 
 const WALL: u64 = 1_800_000_000_000

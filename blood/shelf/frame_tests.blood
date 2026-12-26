@@ -1,7 +1,7 @@
 /// What a scrolling frame costs: `blood test shelf -k frame --release --show-output`.
 namespace shelf
 
-const CATALOGUE_FILE: str = "../android/app/src/main/assets/emoji.tsv"
+const CATALOGUE_FILE: str = "../data/emoji.tsv"
 
 priv fn full(open: Open) -> Shelf needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let s = Shelf { compact: open == .Keys }

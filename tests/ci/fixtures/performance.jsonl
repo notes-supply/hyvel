@@ -1,5 +1,0 @@
-{"function_name": "tap_json", "id": "default", "profiles": [{"tool": "Callgrind", "data": {"total": {"metrics": {"Ir": {"values": {"new": 22046, "old": 22046}}}}}}]}
-{"function_name": "snapshot_json", "id": "default", "profiles": [{"tool": "Callgrind", "data": {"total": {"metrics": {"Ir": {"values": {"new": 280545, "old": 280545}}}}}}]}
-{"function_name": "config_parse", "id": "default", "profiles": [{"tool": "Callgrind", "data": {"total": {"metrics": {"Ir": {"values": {"new": 13075528, "old": 13076289}}}}}}]}
-{"function_name": "emoji_search", "id": "english", "profiles": [{"tool": "Callgrind", "data": {"total": {"metrics": {"Ir": {"values": {"new": 408480, "old": 408478}}}}}}]}
-{"function_name": "emoji_search", "id": "swedish", "profiles": [{"tool": "Callgrind", "data": {"total": {"metrics": {"Ir": {"values": {"new": 488741, "old": 488762}}}}}}]}

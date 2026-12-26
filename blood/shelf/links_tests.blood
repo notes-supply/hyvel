@@ -1,7 +1,7 @@
-/// The cases of `crates/core/src/links.rs`.
+/// What comes of a link that someone shares or copies, by hand and in `recorded/shared.tsv`.
 namespace shelf
 
-const SHARED: str = "../crates/core/src/tests/data/links.tsv"
+const SHARED: str = "shelf/recorded/shared.tsv"
 
 priv fn embed_of(text: str) -> str { if sheet(text, .None, .None) is .Some(s) { s.embed ?? "" } else { "" } }
 

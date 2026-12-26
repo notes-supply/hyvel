@@ -1,5 +1,0 @@
-# Panic-based assertions/fixture setup are appropriate inside test code;
-# production is checked separately under the inherited deny policy.
-allow-unwrap-in-tests = true
-allow-expect-in-tests = true
-allow-panic-in-tests = true

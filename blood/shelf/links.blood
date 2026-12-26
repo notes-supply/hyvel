@@ -1,5 +1,5 @@
-/// Cleaning a shared link offline. Whatever isn't removed keeps its own spelling: repeated parameters, percent
-/// escapes, `+` and the fragment.
+/// Cleaning a shared link offline. What stays keeps its own spelling. This follows the parser that `tools/ci/sharing_check.py` watches:
+/// https://github.com/notes-supply/sharing-is-caring/tree/ec5845ec343b212f533d8d4c62b4517cab35c170
 namespace shelf
 
 const SERVICE: str = "https://sharing.sh"
