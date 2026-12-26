@@ -154,18 +154,16 @@ priv fn Board.land(mut b: Board, id: u32, x: f32, y: f32, ms: u64) {
     let k = b.key(f).clone()
     let does = b.does(k)
     let hold = ms + b.setup.hold_ms
-    f.doing = if b.flicks(k) { .Flick(.Some(0)) }
-        else if does == .Space && page != .Editing { .Drag(.None) }
-        else if !k.menu.is_empty() { .Tap(.Some(hold)) }
-        else {
-            match does {
-                .Hold(m) => .Held { m, used: false }
-                .Turn(_) => .Turned { from: b.page }
-                .Backspace => .Erase { next: .Some(hold + REPEAT_AFTER), far: 0.0, again: false, words: .None }
-                d if d.repeats() => .Repeat(hold + REPEAT_AFTER)
-                _ => .Tap(.None)
-            }
-        }
+    f.doing = match does {
+        _ if b.flicks(k) => .Flick(.Some(0))
+        .Space if page != .Editing => .Drag(.None)
+        _ if !k.menu.is_empty() => .Tap(.Some(hold))
+        .Hold(m) => .Held { m, used: false }
+        .Turn(_) => .Turned { from: b.page }
+        .Backspace => .Erase { next: .Some(hold + REPEAT_AFTER), far: 0.0, again: false, words: .None }
+        d if d.repeats() => .Repeat(hold + REPEAT_AFTER)
+        _ => .Tap(.None)
+    }
     b.whose(id)
     if f.doing is .Turned { .. } | .Repeat(_) { b.act(does, .None, 0) }
     b.fingers.push(f)
