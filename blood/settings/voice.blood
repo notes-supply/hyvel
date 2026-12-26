@@ -51,14 +51,14 @@ fn App.offers(a: App) -> Vec<config.Model> {
     all
 }
 
-/// Every model on this phone: those still offered, best first, then the others.
-fn App.here(a: App) -> Vec<config.Model> {
-    let out = [m.clone() for m in a.offers() if a.has(m)]
+/// Every choice: the models we offer, then the others already on the phone.
+fn App.models(a: App) -> Vec<config.Model> {
+    let out = a.offers()
     for m in config.MODELS { if a.has(m) && !out.any({ o => o.id == m.id }) { out.push(m.clone()) } }
     let own: Vec<config.Model> = []
     for f in a.phone.files { if config.imported(f.split("=")[0]) is .Some(m) && a.has(m) { own.push(m.clone()) } }
     own.sort_by { x, y => x.name.cmp(y.name) }
-    out.append_cloned(own)
+    for m in move own { if !out.any({ o => o.id == m.id }) { out.push(move m) } }
     out
 }
 
@@ -80,8 +80,8 @@ priv fn App.keyless(a: App) -> bool { a.hearing.wanted == "cloud" || a.hearing.w
 fn App.mine(a: App) -> str {
     let chosen = a.config.word(.VoiceEngine)
     if a.usable(chosen) { return chosen }
-    let here = a.here()
-    if here.is_empty() { "" } else { here[0].id.clone() }
+    for m in a.models() { if a.has(m) { return m.id.clone() } }
+    ""
 }
 
 fn App.hears(a: App) -> bool { a.config.on(.Voice) && a.usable(a.config.word(.VoiceEngine)) }
@@ -202,7 +202,7 @@ fn App.getting(mut a: App, name: str, bytes: u64) {
 /// The model on its way and which of its files this is. News of one that was given up comes late.
 priv fn App.awaits(a: App, name: str) -> Option<(config.Model, config.Model)> {
     if a.hearing.coming.is_none() { return .None }
-    let .Some(m) = config.model(a.hearing.wanted) else { return .None }
+    let m = config.model(a.hearing.wanted)?
     for o in m.all() { if o.file() == name { return .Some((m, o.clone())) } }
     .None
 }
@@ -320,20 +320,13 @@ priv fn whole(bytes: u64) -> str { "${(bytes + 999_999) / 1_000_000} MB" }
 /// Everything that can hear a person: the models, best first, and a provider.
 fn App.choices(a: App, mut f: Front) {
     f.title = "What hears you"
-    let (mine, on, here) = (a.mine(), a.hears(), a.here())
-    let all = a.offers()
-    for m in here { if !all.any({ o => o.id == m.id }) { all.push(m.clone()) } }
+    let (mine, on, all) = (a.mine(), a.hears(), a.models())
     for m in all {
         let twin = all.any { x => x.id != m.id && x.name == m.name && x.path == "" && m.path == "" }
-        f.rows.push(Row {
-            id: "= ${m.id}"
-            kind: .Radio
-            title: if twin { "${m.name} · ${m.digest[..8]}" } else { m.name.clone() }
-            about: if a.has(m) { a.like(m) } else { "${a.like(m)} · ${whole(a.left(m))}" }
-            on: m.id == mine
-            does: .Then([.Hear(m.id.clone())])
-        })
-        let needed = on && m.id == mine || here.any { o => o.other == m.id }
+        let name = if twin { "${m.name} · ${m.digest[..8]}" } else { m.name.clone() }
+        let about = if a.has(m) { a.like(m) } else { "${a.like(m)} · ${whole(a.left(m))}" }
+        f.rows.push(Row { about, ..radio("= ${m.id}", name, m.id == mine, .Then([.Hear(m.id.clone())])) })
+        let needed = on && m.id == mine || all.any { o => o.other == m.id && a.has(o) }
         if a.has(m) && !needed {
             f.rows.push(Row {
                 beside: true
@@ -344,12 +337,8 @@ fn App.choices(a: App, mut f: Front) {
         }
     }
     f.rows.push(Row {
-        id: "= cloud"
-        kind: .Radio
-        title: "Online provider"
         about: "With your own key. Your recordings are sent to it."
-        on: mine == "cloud"
-        does: .Then([.Hear("cloud")])
+        ..radio("= cloud", "Online provider", mine == "cloud", .Then([.Hear("cloud")]))
     })
     f.rows.push(action("import", "plus", "Use a Whisper file", .Then([.Send(.PickModel)])))
 }

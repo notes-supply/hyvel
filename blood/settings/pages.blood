@@ -62,14 +62,16 @@ fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
         .Switch(_) | .Either { .. } => out.push(switch(id, r.title, r.about, a.config.on(r.key), .Flip(r.key)))
         .Choice { .. } | .Stops { .. } => {
             let all = a.config.choices(r.key)
-            let long: u64 = 0
-            for c in all { long += std.text.char_count(c.1) }
+            let long = all.fold(0u64, { n, c => n + std.text.char_count(c.1) })
             // What is found by the search is one row.
-            if all.len() > 5 || long > 60 || a.page == .Search { return out.push(link(id, r.title, a.chosen(r.key), .Ask(.Choose(r.key)))) }
-            pills(mut out, id, r.title, [(c.0.clone(), c.1.clone(), .Pick(r.key, c.0.clone())) for c in all], a.config.word(r.key))
+            let now = a.config.word(r.key)
+            if all.len() > 5 || long > 60 || a.page == .Search {
+                return out.push(link(id, r.title, config.find(all, now) ?? now, .Ask(.Choose(r.key))))
+            }
+            pills(mut out, id, r.title, [(c.0.clone(), c.1.clone(), .Pick(r.key, c.0.clone())) for c in all], now)
         }
         .Number { is, least, most, step, unit, zero } => {
-            let now = a.held_at(id, a.config.number(r.key))
+            let now = if a.held is .Some(h) && h.0 == id { h.1 } else { a.config.number(r.key) }
             let value = if now == 0 && zero != "" {
                 zero.clone()
             } else if now == 1 && unit == " words/s" {
@@ -92,17 +94,8 @@ fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
             })
         }
         .Text { lines, .. } => {
-            let wrong = if a.refused is .Some(no) && no.0 == id { no.1.clone() } else { "" }
             let writes: Writes = if lines > 1 { .Lines } else if r.key == .Endpoint { .Address } else { .Plain }
-            out.push(Row {
-                id: id.clone()
-                kind: .Field
-                title: r.title.clone()
-                value: a.drafts.get_cloned_str(id) ?? a.config.word(r.key)
-                wrong
-                now: writes.number()
-                does: .Enter(r.key)
-            })
+            out.push(a.field(id, r.title, writes, a.config.word(r.key), .Enter(r.key)))
         }
         .Note => out.push(note(id, r.about))
         .Aside => aside(mut out, id, r.about)
@@ -118,8 +111,8 @@ fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
 priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
     match name {
         "languages" => a.languages(mut out)
-        // Not above the real one.
-        "portrait" => if !a.trying { out.push(a.portrait()) }
+        // Neither above the real one nor in search results.
+        "portrait" => if !a.trying && a.page != .Search { out.push(a.portrait()) }
         "themes" => a.themes(mut out)
         "all themes" => a.all_themes(mut out)
         "edit theme" => a.edit_theme(mut out)
@@ -147,7 +140,8 @@ priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
             out.push(link("installed", "Hyvel ${a.phone.version}", "Build ${a.phone.build} · Release notes", .Go(.Installed)))
         }
         "update" => a.update(mut out)
-        _ => a.watch(mut out)
+        "watch" => a.watch(mut out)
+        _ => {}
     }
 }
 
@@ -165,32 +159,29 @@ fn App.deed(a: App, name: str) -> Msg {
             data: ""
             sorry: "This phone doesn't provide a personal dictionary screen"
         })
-        "forget" => .Ask(asks("Forget what you taught Hyvel?", "This deletes your saved words, their rules, and what Hyvel learned from your typing. Android’s dictionary stays as it is.", "Forget", .Words(.Act { act: "clear", word: "" })))
+        "forget" => .Ask(asks("Forget what you taught Hyvel?",
+            "This deletes your saved words, their rules, and what Hyvel learned from your typing. Android’s dictionary stays as it is.",
+            "Forget", rule("clear", "")))
         "export" => .Send(.ExportWords)
         "import" => .Send(.PickWords)
-        "restore" => .Words(.Act { act: "restore", word: "" })
+        "restore" => .Send(.Words { copy: true })
         "format" => .Send(.Read("vocabulary-format.txt"))
         "hints" => .Send(.Unseal { name: HINTS, with: "", tell: true })
         "log" | "hex" | "clear log" => log_deed(name)
         "diagnostics" => .Ask(.Text {
             title: "Diagnostics"
             words: a.report()
-            mono: false
-            more: [("Copy details", .Then([.Send(.Copy { text: a.report(), secret: true, say: "Diagnostic details copied" })]))]
+            buttons: [("Copy details", .Then([.Send(.Copy { text: a.report(), secret: true, say: "Diagnostic details copied" })])), ("OK", .Shut)]
         })
         "report" => .Send(.Share { title: "Hyvel diagnostic report", text: a.report() })
         "licences" => .Ask(.Text {
             title: "Licences and sources"
             words: "Hyvel ${a.phone.version} · Build ${a.phone.build}, $CREDITS"
-            mono: false
-            more: [("Third-party notices", .Then([.Send(.Read("licenses/NOTICES.txt"))]))]
+            buttons: [("Third-party notices", .Then([.Send(.Read("licenses/NOTICES.txt"))])), ("OK", .Shut)]
         })
         _ => .Nothing
     }
 }
-
-/// A slider's value while it is held, or as it is stored.
-fn App.held_at(a: App, name: str, now: i64) -> i64 { if a.held is .Some(h) && h.0 == name { h.1 } else { now } }
 
 /// What was chosen, in words.
 fn App.chosen(a: App, key: config.Key) -> str { config.find(a.config.choices(key), a.config.word(key)) ?? a.config.word(key) }

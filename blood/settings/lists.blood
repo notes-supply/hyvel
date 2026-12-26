@@ -43,7 +43,7 @@ fn App.every_language(a: App, mut out: Vec<Row>) {
     for l in config.LANGUAGES {
         let on = codes.contains(l.code)
         if on && codes.len() == 1 { continue }
-        out.push(Row { words: l.own.clone(), ..switch("use ${l.code}", l.label(), "", on, .Speak(l.code.clone())) })
+        out.push(Row { words: l.own.clone(), ..switch("use ${l.code}", l.label(), "", on, .Toggle(.Languages, l.code.clone())) })
     }
 }
 
@@ -62,15 +62,11 @@ priv fn help(c: config.Config, code: str) -> str {
 const STYLES: [(str, str); 3] = [("standard", "see you at five. bring cake"), ("casual", "see you at five  bring cake"), ("sentences", "See you at five. Bring cake")]
 
 fn App.styles(a: App, mut out: Vec<Row>) {
+    let choices = a.config.choices(.WritingStyle)
+    let now = a.config.word(.WritingStyle)
     for (style, example) in STYLES {
-        out.push(Row {
-            id: "style $style"
-            kind: .Radio
-            title: config.find(a.config.choices(.WritingStyle), style) ?? ""
-            about: "“$example”"
-            on: a.config.word(.WritingStyle) == style
-            does: .Pick(.WritingStyle, style.clone())
-        })
+        let row = radio("style $style", config.find(choices, style) ?? "", now == style, .Pick(.WritingStyle, style.clone()))
+        out.push(Row { about: "“$example”", ..row })
     }
     aside(mut out, "styles", "What the same keys write: no Shift, and two spaces between the sentences.")
 }
@@ -83,7 +79,7 @@ fn App.packs(a: App, mut out: Vec<Row>) {
     for i in 0..order.len() {
         let p = config.PACKS[order[i]]
         let words = p.words.split("|")
-        out.push(switch("pack ${p.id}", p.plain, "“${p.name}”\n${words[0]} · ${words[1]} · ${words[2]}", on.contains(p.id), .Pack(p.id.clone())))
+        out.push(switch("pack ${p.id}", p.plain, "“${p.name}”\n${words[0]} · ${words[1]} · ${words[2]}", on.contains(p.id), .Toggle(.WordPacks, p.id.clone())))
         out[out.len() - 1].words = "${p.about} vocabulary pack words"
         out.push(Row { beside: true, wide: false, say: "View all ${words.len()} words in ${p.plain}", ..action("all ${p.id}", "list", "", .Ask(.Pack(order[i]))) })
         out.push(grip(.PackOrder, p.id, p.plain, i, order.len()))
@@ -102,7 +98,7 @@ fn App.tools(a: App, mut out: Vec<Row>) {
         let name = shelf.TOOLS[shelf.TOOLS.find_index({ t => t.1 == id }) ?? 0].2
         let at = on.find_index { t => t == id }
         let (coming, fails) = if id == "gif" && at.is_some() { a.coming(config.gifs(), "the GIFs") } else { ("", false) }
-        let row = switch(if id == "gif" { "gif_search" } else { "tool $id" }, name, coming, at.is_some(), .Tool(id.clone()))
+        let row = switch(if id == "gif" { "gif_search" } else { "tool $id" }, name, coming, at.is_some(), .Toggle(.Tools, id.clone()))
         // Without it there would be no way back here.
         out.push(if id == "settings" { Row { kind: .Words, about: "Always there", does: .Nothing, icon: id.clone(), ..row } } else { Row { icon: id.clone(), words: if id == "gif" { "toolbar emoji sticker reaction giphy search" } else { "" }, ..row } })
         if at is .Some(n) { out.push(grip(.Tools, id, name, n, on.len())) }

@@ -4,7 +4,7 @@ namespace settings
 /// A phone and the world around it: what it has room for, whether the network holds, and what a person says to Android.
 struct World {
     a: App
-    seed: u64
+    rng: std.rand.Rng
     /// What Android answers when it is asked for the microphone.
     allows: bool = true
     /// How getting a model ends.
@@ -13,13 +13,7 @@ struct World {
     left: Vec<str> = []
 }
 
-priv fn World.below(mut w: World, n: u64) -> u64 {
-    w.seed ^= w.seed << 13
-    w.seed ^= w.seed >> 7
-    w.seed ^= w.seed << 17
-    (w.seed >> 11) % n
-}
-priv fn World.maybe(mut w: World) -> bool { w.below(2) == 0 }
+priv fn World.maybe(mut w: World) -> bool { w.rng.below(2) == 0 }
 
 priv fn file_of(m: config.Model) -> str { "${m.file()}=${m.size}" }
 
@@ -69,31 +63,30 @@ const OWN: str = "local-tiny.en-77704715-0123456789abcdef0123456789abcdef0123456
 
 /// Some phone, with some settings, in some state.
 priv fn World.new(seed: u64) -> World {
-    let w = World { a: App {}, seed: 88172645463325252 + seed * 2654435761 }
-    let _ = w.below(2)
+    let w = World { a: App {}, rng: std.rand.seeded(seed) }
     let p = Phone { version: "1", keyboard: true, width: 411, microphone: w.maybe(), metered: w.maybe(), fast: w.maybe() }
-    p.memory = [2800u64, 5600, 11_000][w.below(3)]
-    p.room = [0u64, 300_000_000, 50_000_000_000][w.below(3)]
+    p.memory = [2800u64, 5600, 11_000][w.rng.below(3)]
+    p.room = [0u64, 300_000_000, 50_000_000_000][w.rng.below(3)]
     if w.maybe() {
         for m in config.MODELS {
-            if w.below(3) == 0 { p.files.push(file_of(m)) } else if w.below(8) == 0 { p.files.push("${m.file()}.part=${m.size / 3}") }
+            if w.rng.below(3) == 0 { p.files.push(file_of(m)) } else if w.rng.below(8) == 0 { p.files.push("${m.file()}.part=${m.size / 3}") }
         }
     }
-    if w.below(5) == 0 { p.files.push("$OWN=77704715") }
+    if w.rng.below(5) == 0 { p.files.push("$OWN=77704715") }
     let engines = [m.id.clone() for m in config.MODELS]
     engines.push("cloud")
     engines.push(OWN.clone())
-    let engine = engines[w.below(engines.len())].clone()
+    let engine = engines[w.rng.below(engines.len())].clone()
     let on = w.maybe()
-    let list = LISTS[w.below(LISTS.len())].clone()
-    let voice = if w.below(4) == 0 {
+    let list = LISTS[w.rng.below(LISTS.len())].clone()
+    let voice = if w.rng.below(4) == 0 {
         ""
     } else {
         "\"engine\":\"$engine\",\"enabled\":$on,\"consent_version\":${if engine == "cloud" { "1" } else { "0" }}"
     }
     w.a.hear(.Phone(move p))
     w.a.hear(.Stored { json: "{\"languages\":[$list],\"voice\":{$voice}}", toml: "", language: "en-US" })
-    if w.below(3) == 0 { w.a.keys.insert(VOICE_KEY.clone(), if w.maybe() { .Secret } else { .Other }) }
+    if w.rng.below(3) == 0 { w.a.keys.insert(VOICE_KEY.clone(), if w.maybe() { .Secret } else { .Other }) }
     w.a.go(.Voice)
     w.obey()
     w
@@ -149,17 +142,17 @@ test "from any state, one tap on a model ends with dictation on or with one clea
         let w = World.new(seed * 200 + i)
         w.check(.None)
         w.allows = w.maybe()
-        w.ends = [Got.Works, .Works, .Works, .Lost, .Full, .Unfit, .Broken][w.below(7)]
+        w.ends = [Got.Works, .Works, .Works, .Lost, .Full, .Unfit, .Broken][w.rng.below(7)]
         let was: Option<str> = if w.a.hears() { .Some(w.a.config.word(.VoiceEngine)) } else { .None }
         // One of the choices, or the button that stands there already.
         let tapped = ""
         if w.maybe() { w.go() } else {
             w.a.did("voice.engine")
             w.check(was)
-            let rows = [r.clone() for r in w.a.show().all() if r.kind == .Radio && r.id != "= cloud"]
-            let r = rows[w.below(rows.len())].clone()
-            tapped = r.id[2..].clone()
-            w.a.did(r.id)
+            let ids = [r.id.clone() for r in w.a.show().all() if r.kind == .Radio && r.id != "= cloud"]
+            let id = ids[w.rng.below(ids.len())]
+            tapped = id[2..].clone()
+            w.a.did(id)
             w.obey()
         }
         w.check(was)
@@ -304,11 +297,7 @@ test "a provider is agreed to, and takes over once it has a key" {
     assert a.find("Names and words") is .None
 }
 
-priv fn asks_microphone(a: App) -> u64 {
-    let n: u64 = 0
-    for o in a.orders { if o is .Allow { .. } { n += 1 } }
-    n
-}
+priv fn asks_microphone(a: App) -> u64 { a.orders.count { o => o is .Allow { .. } } }
 
 test "one tap is the whole setup: the microphone is asked for at once, and only once" {
     let a = fresh([], "{}")

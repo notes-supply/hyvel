@@ -86,8 +86,9 @@ const COMMON: [str; 8] = ["auto", "dynamic", "light", "dark", "black", "catppucc
 /// A theme by its whole name, also away from its family: "Gruvbox Dark".
 fn theme_name(id: str) -> str {
     for group in paint.CHOICES {
+        if !group.contains("|$id=") { continue }
         let bar = group.find("|") ?? 0
-        let all = config.pairs(group[bar + 1..].clone())
+        let all = config.pairs(group)
         let family = if all[0].1 == "Auto" { group[..bar].clone() } else { all[0].1.clone() }
         for i in 0..all.len() {
             if all[i].0 == id { return if i == 0 { family } else if id.starts_with("${all[0].0}-") { "$family ${all[i].1}" } else { all[i].1.clone() } }
@@ -96,15 +97,16 @@ fn theme_name(id: str) -> str {
     id.clone()
 }
 
-priv fn App.tile(a: App, id: str, name: str, first: bool) -> Row {
+priv fn App.tile(a: App, id: str, first: bool, short: str = "") -> Row {
+    let name = theme_name(id)
     let look = paint.Look { theme: id.clone() }
     let on = id == a.config.word(.Theme)
     let (day, night) = (config.theme(look, false, a.phone.tones), config.theme(look, true, a.phone.tones))
     Row {
         id: id.clone()
         kind: .Tile
-        title: name.clone()
-        say: "Theme: ${theme_name(id)}${if on { ", selected" } else { "" }}"
+        title: if short == "" { name.clone() } else { short.clone() }
+        say: "Theme: $name${if on { ", selected" } else { "" }}"
         picture: swatch(day, night)
         on
         beside: !first
@@ -117,8 +119,8 @@ fn App.themes(a: App, mut out: Vec<Row>) {
     let now = a.config.word(.Theme)
     card(mut out)
     let own = !COMMON.any({ c => c == now })
-    for i in 0..COMMON.len() - if own { 1 } else { 0 } { out.push(a.tile(COMMON[i], theme_name(COMMON[i]), i == 0)) }
-    if own { out.push(a.tile(now, theme_name(now), false)) }
+    for i in 0..COMMON.len() - if own { 1 } else { 0 } { out.push(a.tile(COMMON[i], i == 0)) }
+    if own { out.push(a.tile(now, false)) }
 }
 
 fn App.all_themes(a: App, mut out: Vec<Row>) {
@@ -127,8 +129,8 @@ fn App.all_themes(a: App, mut out: Vec<Row>) {
         let bar = group.find("|") ?? 0
         let over = group[..bar].clone()
         if over != "" { out.push(Row { under: true, ..heading("over $over", over, 14) }) }
-        let all = config.pairs(group[bar + 1..].clone())
-        for i in 0..all.len() { out.push(a.tile(all[i].0, all[i].1, i == 0)) }
+        let all = config.pairs(group)
+        for i in 0..all.len() { out.push(a.tile(all[i].0, i == 0, all[i].1)) }
     }
 }
 

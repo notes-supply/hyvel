@@ -92,13 +92,11 @@ pub enum Msg {
     Mark(str)
     /// Another place in a list: the row's value is that place, or "up" or "down".
     Carry(config.Key, str)
-    Pack(str)
-    Tool(str)
-    /// A language to type in, or not any more.
-    Speak(str)
+    /// A pack, a tool or a language to add or remove.
+    Toggle(config.Key, str)
     Layer(board.Page)
-    Shortcut { id: str, original: str, save: bool }
-    Example(str)
+    Shortcut { save: bool }
+    Example
     Try
     Look(str)
     /// A change to the theme: this value, or the row's own; an empty one takes the theme's back.
@@ -144,7 +142,6 @@ pub struct App {
     layer: board.Page = .Letters
     trying: bool = false
     keys: Map<str, Kept> = Map.new()
-    hints: str = ""
     updates: Updates = Updates {}
     /// How much of an update is here, in percent.
     fetched: u64 = 0
@@ -254,16 +251,13 @@ fn App.lead(mut a: App, to: config.Page, id: str) {
 
 /// A notification or the keyboard can open a page by name, and at a row.
 priv fn route(name: str) -> (config.Page, str) {
-    if name.starts_with("voice") || name == "cleanup-prompt" { return (.Voice, "") }
     match name {
         "about" => (.About, "")
-        "typing" => (.Typing, "")
+        "voice" => (.Voice, "")
         "languages" => (.Languages, "")
-        "toolbar" => (.Toolbar, "")
         "gifs" => (.Toolbar, "gif_search")
         "dataset" => (.Log, "")
         "clipboard" => (.Clips, "")
-        "theme" => (.Look, "")
         _ => (.Home, "")
     }
 }
@@ -340,7 +334,7 @@ pub fn App.hear(mut a: App, move news: News) {
         .Exported { ok, words } => if ok {
             a.say(words)
         } else {
-            a.sheet = .Some(.Text { title: "Export failed", words: move words, mono: false, more: [] })
+            a.sheet = .Some(.Text { title: "Export failed", words: move words })
         }
     }
 }
@@ -352,14 +346,11 @@ fn App.opened(mut a: App, name: str, move text: str) {
         "vocabulary-format.txt" => a.sheet = .Some(.Text {
             title: "Vocabulary file format"
             words: if text == "" { NO_GUIDE } else { move text }
-            mono: false
-            more: []
         })
         _ => a.sheet = .Some(.Text {
             title: "Third-party notices"
             words: if text == "" { "Notices file missing from this build." } else { move text }
             mono: true
-            more: []
         })
     }
 }
@@ -367,11 +358,16 @@ fn App.opened(mut a: App, name: str, move text: str) {
 /// A row was used. `value` is what a field or slider has now, `moving` while that isn't its last word yet. A row that
 /// has gone since, or can't be used, does nothing.
 pub fn App.did(mut a: App, id: str, value: str = "", moving: bool = false) {
-    for r in a.show().all() {
-        if r.id == id && r.live {
+    a.did_on(a.show(), id, value, moving)
+}
+
+/// The first action on the displayed page. A second one must see what the first changed.
+pub fn App.did_on(mut a: App, page: Page, id: str, value: str, moving: bool) {
+    for part in page.parts() {
+        for r in part {
+            if r.id != id || !r.live { continue }
             a.lit = ""
-            a.does(r.does, id, value, moving)
-            return
+            return a.does(r.does, id, value, moving)
         }
     }
 }
@@ -423,33 +419,21 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
         }
         .Set(key, to) => { let _ = a.change(key, to.clone()) }
         .Mark(code) => if a.sheet is .Some(.Languages(picked)) {
-            let next = picked.clone()
-            if next.contains(code) { next.retain { p => p != code } } else { next.push(code.clone()) }
-            a.sheet = .Some(.Languages(move next))
+            a.sheet = .Some(.Languages(toggled(picked.clone(), code)))
         }
         .Carry(key, what) => a.carry(key, what, value)
-        .Pack(pack) => {
-            let on = a.config.list(.WordPacks)
-            if on.contains(pack) { on.retain { p => p != pack } } else { on.push(pack.clone()) }
-            let _ = a.change(.WordPacks, .List(move on))
-        }
-        .Tool(tool) => if tool == "gif" { a.flip(.GifSearch) } else {
-            let tools = a.config.list(.Tools)
-            if tools.contains(tool) { tools.retain { t => t != tool } } else { config.add_tool(mut tools, tool) }
-            let _ = a.change(.Tools, .List(move tools))
-        }
-        .Speak(code) => {
-            let codes = a.config.list(.Languages)
-            if codes.contains(code) { codes.retain { c => c != code } } else { codes.push(code.clone()) }
-            let _ = a.change(.Languages, .List(move codes))
+        .Toggle(.Tools, "gif") => a.flip(.GifSearch)
+        .Toggle(key, item) => {
+            let next = toggled(a.config.list(key), item, key == .Tools)
+            let _ = a.change(key, .List(move next))
         }
         .Layer(page) => {
             a.shut()
             a.layer = page
             if a.page != .Shortcuts { a.lead(.Shortcuts, "layer") }
         }
-        .Shortcut { id: name, original, save } => a.shortcut(name, original, save)
-        .Example(text) => a.drafts.insert("sheet", text.clone())
+        .Shortcut { save } => a.shortcut(save)
+        .Example => a.drafts.insert("sheet", id.clone())
         .Try => {
             a.trying = !a.trying
             a.fresh = true
@@ -480,6 +464,11 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
     }
 }
 
+priv fn toggled(move all: Vec<str>, id: str, tool: bool = false) -> Vec<str> {
+    if all.contains(id) { all.retain { x => x != id } } else if tool { config.add_tool(mut all, id) } else { all.push(id.clone()) }
+    all
+}
+
 fn App.shut(mut a: App) {
     a.sheet = .None
     let _ = a.drafts.remove("sheet")
@@ -500,7 +489,9 @@ fn App.store(mut a: App, key: config.Key, id: str) {
 }
 
 /// Leaving a page stores what was still being written.
-fn App.store_fields(mut a: App) { for r in a.show().rows { if r.does is .Enter(key) { a.store(key, r.id) } } }
+fn App.store_fields(mut a: App) {
+    if !a.drafts.is_empty() { for r in a.show().rows { if r.does is .Enter(key) { a.store(key, r.id) } } }
+}
 
 /// Some switches ask first.
 fn App.flip(mut a: App, key: config.Key) {
@@ -523,18 +514,13 @@ fn App.carry(mut a: App, key: config.Key, id: str, to: str) {
     let all = if key == .PackOrder { [config.PACKS[p].id.clone() for p in a.config.packs()] } else { a.config.list(key) }
     // Among those that show.
     let seen = if key == .Tools { a.config.tools() } else { all.clone() }
-    let at = seen.find_index({ x => x == id }) ?? return
+    let at = seen.index_of(id) ?? return
     let place = match to { "up" => at.saturating_sub(1), "down" => at + 1, _ => std.num.parse_u64(to) ?? at }
     if place == at || place >= seen.len() { return }
     let other = seen[place].clone()
     all.retain { x => x != id }
-    let there = all.find_index({ x => x == other }) ?? return
-    let out: Vec<str> = []
-    for i in 0..all.len() {
-        // Down it goes behind the one that had its place, up before it.
-        if i == there && place < at { out.push(id.clone()) }
-        out.push(all[i].clone())
-        if i == there && place > at { out.push(id.clone()) }
-    }
-    let _ = a.change(key, .List(move out))
+    let there = all.index_of(other) ?? return
+    // Down it goes behind the one that had its place, up before it.
+    all.insert(there + (if place > at { 1 } else { 0 }), id.clone()) ?? return
+    let _ = a.change(key, .List(move all))
 }

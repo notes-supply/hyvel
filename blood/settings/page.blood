@@ -107,14 +107,15 @@ pub struct Page {
 /// Something in front of the page, with at most three buttons, the main one last.
 pub struct Front { title: str, rows: Vec<Row> = [], buttons: Vec<Row> = [] }
 
+/// Only the sheet can be used while it is open.
+fn Page.parts(p: Page) -> Vec<[Row]> {
+    if p.sheet is .Some(s) { [s.rows.view_of(), s.buttons.view_of()] }
+    else { [p.top.view_of(), p.index.view_of(), p.bar.view_of(), p.rows.view_of()] }
+}
+
 pub fn Page.all(p: Page) -> Vec<Row> {
     let out: Vec<Row> = []
-    if p.sheet is .Some(s) {
-        out.append_cloned(s.rows)
-        out.append_cloned(s.buttons)
-        return out
-    }
-    for part in [p.top.view_of(), p.index.view_of(), p.bar.view_of(), p.rows.view_of()] { for r in part { out.push(r.clone()) } }
+    for part in p.parts() { for r in part { out.push(r.clone()) } }
     out
 }
 

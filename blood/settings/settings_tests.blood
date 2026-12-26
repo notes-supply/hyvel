@@ -17,12 +17,14 @@ fn App.find(a: App, name: str) -> Option<Row> {
 }
 
 fn App.press(mut a: App, name: str) {
-    let found = a.find(name)
-    assert found is .Some(_)
-    if found is .Some(r) { assert r.live; a.did(r.id) }
+    a.enter(name, "", false)
 }
 
-fn App.enter(mut a: App, name: str, text: str, moving: bool = true) { if a.find(name) is .Some(r) { a.did(r.id, text, moving) } else { assert false } }
+fn App.enter(mut a: App, name: str, text: str, moving: bool = true) {
+    let found = a.find(name)
+    assert found is .Some(r) && r.live
+    if found is .Some(r) { a.did(r.id, text, moving) }
+}
 
 fn App.saved(a: App) -> config.Config {
     let last = "{}"
@@ -207,16 +209,14 @@ test "tools go on and off the bar and change places, but the way to the settings
     assert a.saved().tools().contains("settings")
 }
 
-const PAGES_ALL: [config.Page; 22] = [
-    .Home, .Search, .Languages, .Look, .Themes, .EditTheme, .Typing, .Shortcuts, .Words, .Packs, .Files, .Feel, .Hold, .Backspace, .Toolbar, .Voice, .Clips, .Privacy, .Log, .About, .Installed, .Update
-]
-
 test "everything that can be used has a name and an id of its own, on a phone and unfolded" {
-    let a = phone(r#"{"languages": ["en", "sv", "ja"], "gif_search": true, "clipboard_history": true, "voice": {"enabled": true, "consent_version": 1, "mode": "clean"}}"#)
+    let a = phone(FULL)
+    let pages: Vec<config.Page> = [.Home, .Search, .Installed, .Update]
+    for r in config.ROWS { if r.kind is .Go { to, .. } { pages.push(to) } }
     let wrong: Vec<str> = []
     for width in [411u64, 900] {
         a.phone.width = width
-        for page in PAGES_ALL {
+        for page in pages {
             a.go(page)
             let p = a.show()
             let ids: Set<str> = Set.new()

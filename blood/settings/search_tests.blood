@@ -4,18 +4,18 @@ namespace settings
 /// Types this into the search.
 priv fn App.looks_for(mut a: App, words: str) {
     if a.page != .Search { a.go(.Search) }
-    a.enter("Search settings", words)
+    a.does(.Find, "query", words, true)
 }
 
 /// Everything found, by name, without the names of the pages.
 priv fn App.results(a: App) -> Vec<str> { [r.title.clone() for r in a.show().rows if !(r.does is .Nothing) && !r.id.starts_with("on ")] }
 
 /// This row is there, or what leads to it: the name of its page over others like it, or the switch that brings it.
-priv fn App.leads_to(a: App, i: u64) -> bool {
+priv fn App.leads_to(a: App, i: u64, rows: Vec<Row>) -> bool {
     let r: view config.Row = config.ROWS[i]
     let id = id_of(i)
     let gate = if a.needs(i) is .Some((key, _)) { config.ROWS[config.row(key)].path.clone() } else { "?" }
-    for x in a.show().rows {
+    for x in rows {
         if x.id == id || x.id == "to $id" || x.id == gate { return true }
         if x.id == (if r.kind is .Go { to, .. } { "on $to" } else { "on ${r.page}" }) && r.title == "" { return true }
     }
@@ -23,6 +23,25 @@ priv fn App.leads_to(a: App, i: u64) -> bool {
 }
 
 const FULL: str = r#"{"languages": ["en", "sv", "ja"], "gif_search": true, "clipboard_history": true, "voice": {"enabled": true, "consent_version": 1, "mode": "clean"}}"#
+
+test "every named action and custom row in the table has an implementation" {
+    let a = phone(FULL)
+    a.phone.aside = true
+    let names: Set<str> = Set.new()
+    let missing: Vec<str> = []
+    for r in config.ROWS {
+        let rows: Vec<Row> = []
+        if r.kind is .Own(name) {
+            a.table_row(mut rows, r, name)
+            if !names.insert(name.clone()) || rows.is_empty() { missing.push(name.clone()) }
+        }
+        if r.kind is .Do(name) {
+            a.table_row(mut rows, r, "do $name")
+            if !names.insert("$name on ${r.page}") || !rows.any({ x => x.live && !(x.does is .Nothing) }) { missing.push(name.clone()) }
+        }
+    }
+    assert missing == []
+}
 
 test "every setting, page and deed is found by its title, and by every word people have for it" {
     let missed: Vec<str> = []
@@ -36,10 +55,13 @@ test "every setting, page and deed is found by its title, and by every word peop
             if title != "" { words.push(title.clone()) }
             for w in words {
                 a.looks_for(w)
-                if !a.leads_to(i) { missed.push("${id_of(i)} by $w") }
+                let rows = a.show().rows
+                if !a.leads_to(i, rows) { missed.push("${id_of(i)} by $w") }
+                // A visible setting is itself usable when found by title.
+                if r.key != .None && w == title && a.needs(i).is_none() {
+                    if !rows.any({ x => x.id == r.path && x.title == title && !(x.does is .Nothing) }) { missed.push("$title isn't there itself") }
+                }
             }
-            // Whoever reads this table can be sure that a setting is somewhere.
-            if r.key != .None && r.title != "" && !a.results().contains(r.title) && a.needs(i).is_none() { missed.push("$title isn't there itself") }
         }
         // A setting without a title is among the rows of its page's own.
         for (words, id) in [("language", "languages"), ("nord", "nord"), ("writing style", "style casual"), ("giphy", "gif_search"), ("microphone", "to voice.engine"), ("kubernetes", "pack infra"), ("undo", "tool undo"), ("key edges", "to edge"), ("which keys", "to layer")] {
