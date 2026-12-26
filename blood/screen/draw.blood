@@ -18,6 +18,9 @@ priv struct How {
     carry: Option<Carry> = .None
 }
 
+/// The phone's bar at the bottom has buttons if it is this high.
+const BUTTONS: f32 = 36.0
+
 /// All of the screen, as it is at `ms`.
 pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     s.ms = ms
@@ -55,6 +58,10 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
         }
         if w == .Menu { s.menu.draw(mut pen, mut s.moves, t, how) } else { s.main.draw(mut pen, mut s.moves, t, how) }
     }
+    // The phone's own buttons are easier to see on nothing else. A line to swipe on takes no room of its own.
+    pen.top = 0.0
+    pen.layer()
+    if s.room.bottom >= BUTTONS { pen.fill(paint.Rect { x: 0.0, y: s.room.h - s.room.bottom, w: s.room.w, h: s.room.bottom }, paint.faint(t.page, 0.95), 0.0) }
     // What stands in front, over all that is dimmed.
     let rise = s.moves.to("rise", if s.front.on { 1.0 } else { 0.0 }, ms, EASY, .Some(0.0))
     pen.top = 0.0
