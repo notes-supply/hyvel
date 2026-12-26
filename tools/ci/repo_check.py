@@ -1,4 +1,5 @@
 """Repository contracts that generic workflow/secret/link linters do not cover."""
+import hashlib
 import re
 import subprocess
 import tomllib
@@ -14,9 +15,10 @@ config = tomllib.loads((root / "mise.toml").read_text())
 require(config["tool_config"]["locked"], "Locked project tools required")
 require(f'toolchain: "{config["tools"]["github:anomalyco/blood"]}"' in (root / "blood/workspace.blood").read_text(),
         "mise.toml and blood/workspace.blood name different versions of Blood")
-bench = tomllib.loads((root / "tools/perf/Cargo.toml").read_text())
-runner = config["tasks"]["perf"]["tools"]["github:gungraun/gungraun"]["version"]
-require(bench["dependencies"]["gungraun"] == "=" + runner, "Harness/runner version mismatch")
+typing = root / "data/typing"
+sums = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in typing.iterdir() if path.name != "SHA256SUMS"}
+require(sums == {name: digest for digest, name in map(str.split, (typing / "SHA256SUMS").read_text().splitlines())},
+        "data/typing/SHA256SUMS has other files")
 for workflow in (root / ".github/workflows").glob("*.yml"):
     for action in re.findall(r"uses:\s*([^\s#]+)", workflow.read_text()):
         require(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", action), f"Unpinned action: {action}")

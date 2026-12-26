@@ -3,17 +3,15 @@ import json
 from pathlib import Path
 import re
 import subprocess
-import tomllib
 
 UPSTREAM = "notes-supply/sharing-is-caring"
-MANIFEST = "crates/core/Cargo.toml"
+# Our copy of the parser names the revision it follows.
+PARSER = "blood/shelf/links.blood"
 
 
 def pin(source):
-    dep = tomllib.loads(source)["dependencies"]["sharing-links"]
-    if dep.get("git") != f"https://github.com/{UPSTREAM}.git" or not re.fullmatch(r"[a-f0-9]{40}", dep["rev"]):
-        raise ValueError("Expected the pinned sharing-links source")
-    return dep["rev"]
+    revision, = re.findall(rf"^/// https://github\.com/{UPSTREAM}/tree/([a-f0-9]{{40}})$", source, re.M)
+    return revision
 
 
 def changed(result):
@@ -32,8 +30,8 @@ def changed(result):
 def report(commit=None):
     compare = UPSTREAM
     try:
-        source = (Path(MANIFEST).read_text() if commit is None else subprocess.check_output(
-            ["git", "show", f"{commit}:{MANIFEST}"], text=True, timeout=15, stderr=subprocess.DEVNULL
+        source = (Path(PARSER).read_text() if commit is None else subprocess.check_output(
+            ["git", "show", f"{commit}:{PARSER}"], text=True, timeout=15, stderr=subprocess.DEVNULL
         ))
         revision = pin(source)
         compare = f"{UPSTREAM}/compare/{revision}...main"

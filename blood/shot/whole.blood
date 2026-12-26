@@ -1,7 +1,7 @@
 /// The whole keyboard with the shipped models: `all-SCENE`, and `-light` or `-open` (unfolded) after that.
 namespace shot
 
-const ASSETS: str = "../android/app/src/main/assets"
+const ASSETS: str = "../data"
 
 /// Someone's hands on it. The app always does what it is told, so its answers aren't needed.
 priv struct Hands { k: keyboard.Keyboard, ms: u64 = 1_000_000 }

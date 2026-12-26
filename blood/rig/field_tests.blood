@@ -1,4 +1,4 @@
-/// What a person sees in the app's text. The replay checks far more sequences, but needs the old session.
+/// What a person sees in the app's text, with an engine that always gives the same answers.
 namespace rig
 
 priv fn host(before: str) -> Host {

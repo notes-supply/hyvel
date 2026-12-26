@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["fonttools==4.69.1", "uharfbuzz==0.57.0"]
 # ///
-"""tools/font.py: makes android/inter.ttf, the Inter of the settings app's headings, from the old app's.
+"""tools/font.py: makes android/inter.ttf, the Inter of the settings app's headings, from the whole one.
 
 They are always at weight 600, and can show whatever word a person keeps. So every character stays, with all that Android's
 text shaping applies by itself, and the other weights and sizes go. Then it compares the two as a phone would show them:
@@ -16,7 +16,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
 blood = pathlib.Path(__file__).resolve().parent.parent
-source, made = blood / "../android/app/src/main/res/font/inter.ttf", blood / "android/inter.ttf"
+source, made = blood / "../data/inter.ttf", blood / "android/inter.ttf"
 LOOK = {"wght": 600}
 
 font = TTFont(source, recalcTimestamp=False)

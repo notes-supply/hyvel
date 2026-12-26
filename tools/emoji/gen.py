@@ -12,7 +12,7 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-ASSET = ROOT / "android/app/src/main/assets/emoji.tsv"
+ASSET = ROOT / "data/emoji.tsv"
 CLDR = "https://raw.githubusercontent.com/unicode-org/cldr/release-48-2/common/"
 SOURCES = {
     "emoji-test.txt": ("https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt",

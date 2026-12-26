@@ -1,9 +1,7 @@
 # Hyvel
 
-The whole keyboard, in [Blood](https://blood-lang.org) 0.0.23, with Java only where Android offers no other way in. The old
-app, Hyvel up to 0.7, is still beside it in Rust and Java (`../crates`, `../android`) and goes soon. Read it for what Hyvel
-*did*, never for how it is built: every feature lived there twice, with tickets and versions to keep the copies in step. Here
-there is one copy.
+The whole keyboard, in [Blood](https://blood-lang.org) 0.0.23, with Java only where Android offers no other way in. What it
+has besides code, such as typing models and dictionaries, is in `../data`. The source of Hyvel up to 0.7 is at the tag `v0.7.71-alpha`.
 
 ## Shape
 
@@ -23,7 +21,8 @@ there is one copy.
 | `keyboard` | Joins them. The only package that knows them all. |
 | `android` | C, Java and exports. Reports what happens, does what it is told, paints. Decides nothing. |
 | `shot`, `trial` | Pictures of screens; how well Hyvel types, and what a key and a frame cost. Never shipped. |
-| `rig`, `replay`, `tools/{compare,parity,logs,speed}` | The old keyboard's answers beside ours. They go when `../crates` goes, all but `rig/models.blood`, which loads the shipped models for every test and tool. Where several people build on one small computer, `CARGO_LOCK=FILE` makes them take turns. |
+| `rig` | For tests and tools: an app's text field as Android has it, and the shipped models. |
+| `tools/pack` | Presses the models and dictionaries of `../data` into the files that the APK has or fetches. |
 
 `pub` is for other packages, a bare name for this one, `priv` for a file, or for a free function that only its package
 calls. The compiler checks only the last. A package may only depend on those above it. Every shipped package but `android` has `caps: []`: no files, clock or
@@ -43,8 +42,7 @@ have the other end.
    else needs one.
 4. **States are enums, not flags.** If two booleans can't both be true, they are one enum.
 5. **Tables over branches.** Layouts, themes, icons, settings and languages are data.
-6. **No translation.** Don't port a Rust function because it exists. Start from what a person sees, then ask what the
-   least code is. Drop workarounds for the old split. If you drop something a person could notice, say so.
+6. **Start from what a person sees**, then ask what the least code is. If you drop something a person could notice, say so.
 7. **Short names, whole words, no stutter**: `board.Key`, `edit.Change`, `Field.finish`. A comment says why, or what a
    caller must know. No comment repeats the code. Files stay under about 500 lines.
 8. **Test what a person or caller can see**, in `NAME_tests.blood` beside the code. Few and strong: one test that
@@ -84,29 +82,23 @@ tools/shot.sh SCENE...        # look at a screen: shot/shot.blood, or the whole 
 android/build.sh [--dev]      # an app to have beside the real one, in seconds; `private` and `public` are the real one: android/README.md
 android/test.sh [CLASS]       # the settings app, and the real service in Android's own text field, on the computer
 android/test.sh look SCENE    # pictures of settings pages
-tools/speed/run.sh            # how fast `typing` answers, beside the same engine in Rust (six minutes); `arm64.sh` counts the phone's instructions
 tools/loc.sh                  # code and test lines per package
 tools/font.py                 # makes android/inter.ttf, and checks every character of it against the whole font
-tools/speech/compare.sh MODELS SOUND...   # whether libspeech.so hears what the old app heard, on an old chip and a new one (QEMU)
+tools/speech/compare.sh MODELS SOUND...   # whether libspeech.so hears what Hex's own libraries hear, on an old chip and a new one (QEMU)
 tools/files.sh                # the languages that are fetched, to push, and their rows of `config.FILES`: android/README.md
 HYVEL_SEED=500000 HYVEL_ROUNDS=500 android/test.sh FetchTest   # files that break off, are damaged, wrong or no longer wanted
 
 mise run typing:gate           # how well it types: 800 held-out sentences and 1,100 words, beside trial/gate/baseline.tsv (seconds)
 blood test keyboard -k anything --release --seeds 800   # 20,000 random sessions in two and a half minutes
-rig/compare.sh 50000 7        # the text field beside the old one's
-rig/touch.sh                  # what a key costs, beside the old one's Rust
+blood test keyboard -k "costs little" --release --show-output   # what a key and a swipe cost
 blood test keyboard -k "every kind" --release --show-output    # each kind of frame and touch: time, allocations, what crosses to Java
-tools/compare/run.sh          # the keys and fingers beside the old one's; hold menus and the time to open them differ on purpose
-tools/parity/parity.sh        # every answer of `typing` and `convert` beside the old core's (13 minutes, 47 to ask Rust again)
-tools/logs/run.sh             # the typing log's reading view and hex's files beside the old ones, from random and damaged logs
-tools/logs/typing.sh 5000 7   # what is recorded beside the old keyboard's records of the same typing
 blood test keyboard -k marks --release --seeds 500   # secrets everywhere the log may not look: 10,000 sessions
 blood test --tag edge --release --seeds 1000   # nonsense from Java, apps and files
 blood build trial.tail.main -o tools/out/tail; tools/out/tail full 400 3 trial/gate/{en,sv}.tsv | sort -rn | head   # the slowest keys of 800 sentences
 blood run --release trial.worst.main -- en,sv 20000 1   # looks for the word that takes longest to read: about a millisecond for two languages
 blood test keyboard -k "no more than they did" --show-output   # what a key and a frame allocate and copy; it fails when that grows
 blood --json profile trial.keys.main --release --alloc --runs 1 --warmup 0 --limit 400 -- keys 41   # where: `alloc.runtime_sites`; `clone<..>` copies. Or `frames 3000`
-tools/logs/broken.py          # breaks each of the log's rules and says whether that test notices (four minutes)
+tools/broken.py               # breaks each of the log's rules and says whether that test notices (four minutes)
 ```
 
 `keyboard/stage_tests.blood` is a phone with an app, a clock and a disk; the random test and the scripted sessions play

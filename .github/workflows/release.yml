@@ -33,7 +33,7 @@ jobs:
       actions: read
     env:
       # `mise run` installs whatever mise.toml names. Nothing is built here.
-      MISE_DISABLE_TOOLS: java,rust,github:anomalyco/blood
+      MISE_DISABLE_TOOLS: java,github:anomalyco/blood
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
     steps:

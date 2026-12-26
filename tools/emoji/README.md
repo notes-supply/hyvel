@@ -9,5 +9,5 @@ Unicode 17 and the English and Swedish annotations to CLDR 48.2 under
 the [Unicode License v3](../../licenses/Unicode-License-v3.txt).
 
 ```sh
-python3 tools/emoji/gen.py --sources android/app/build/emoji-source --fetch
+python3 tools/emoji/gen.py --sources .reports/emoji --fetch
 ```

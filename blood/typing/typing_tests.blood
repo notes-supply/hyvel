@@ -1,5 +1,4 @@
-/// Whole sentences typed against small models made here. The shipped models and their answers against the old keyboard's
-/// are `tools/parity/parity.sh`'s job.
+/// Whole sentences typed against small models made here. How well the shipped ones do is `trial/gate.blood`'s job.
 namespace typing
 
 /// A model of `words` (`word:cost`) and `pairs` (`first+second:cost`, second words in order), as the file has it.

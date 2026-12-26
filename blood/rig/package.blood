@@ -1,7 +1,6 @@
-/// A model of Android's side of a text field, and the replay that compares `edit` with the old session.
+/// A model of Android's side of a text field, with the shipped models: what tests and tools type into.
 Package {
     name: "rig"
-    entry: "rig.main"
     caps: [.Env, .Fs, .Stdio]
     deps: [Dep { name: "edit", caps: [] }, Dep { name: "typing", caps: [] }]
 }

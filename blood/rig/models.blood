@@ -1,16 +1,16 @@
-/// The typing models that Hyvel ships, for tests and tools. They all run in `blood/`, beside the folders of the old app.
+/// The typing models that Hyvel ships, for tests and tools. They all run in `blood/`.
 namespace rig
 
-pub const SHIPPED: str = "../android/app/src/main/assets/typing"
+pub const SHIPPED: str = "../data/typing"
 
-/// These languages from `folder`, loaded as the app does.
-pub fn models(codes: [str], folder: str = SHIPPED) -> typing.Languages needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+/// These languages, loaded as the app does.
+pub fn models(codes: [str]) -> typing.Languages needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
     let all = typing.Languages {}
-    let never = std.sys.Fs.read_text("$folder/never-suggest.tsv")?
+    let never = std.sys.Fs.read_text("$SHIPPED/never-suggest.tsv")?
     for code in codes {
         all.load(typing.Files {
-            language: code.clone(), model: std.sys.Fs.read("$folder/$code.hextm")?
-            valid: list("$folder/$code.valid")?, capitals: list("$folder/$code.capitals")?, spellings: list("$folder/$code.spellings")?
+            language: code.clone(), model: std.sys.Fs.read("$SHIPPED/$code.hextm")?
+            valid: list("$SHIPPED/$code.valid")?, capitals: list("$SHIPPED/$code.capitals")?, spellings: list("$SHIPPED/$code.spellings")?
         }, never)?
     }
     all

@@ -43,7 +43,7 @@ public final class Phoney {
     /** A file that is fetched: its name on the phone, and its bytes here. */
     private static byte[] file(String name) throws java.io.IOException {
         String plain = name.replaceFirst("-[0-9a-f]{8}\\.", ".");
-        return Files.readAllBytes(Path.of(plain.endsWith(".gif") ? "../../android/app/src/main/assets/gifs" : "out/test/pressed", plain));
+        return Files.readAllBytes(Path.of(plain.endsWith(".gif") ? "../../data/gifs" : "out/test/pressed", plain));
     }
 
     /** As if everything the settings ask for had come before. */

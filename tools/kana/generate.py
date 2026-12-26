@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from itertools import islice
 from pathlib import Path
 
-OUTPUT = Path(__file__).resolve().parents[2] / "android/app/src/main/assets/typing/ja.kana"
+OUTPUT = Path(__file__).resolve().parents[2] / "data/typing/ja.kana"
 HASHES = {
     "connection_single_column.txt": "07aa59453223ecbff74739b5219da7bfdc6a3691a6f8a13a56fc2d4d509432c5",
     "dictionary00.txt": "5b81c3daccdb4cd61606d61f136ed1f553df64ffde3f3ebcb586e389fb298f83",

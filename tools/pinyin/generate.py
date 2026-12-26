@@ -3,7 +3,7 @@
 https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/jni/data/rawdict_utf16_65105_freq.txt
 Copyright (c) 2009, The Android Open Source Project. Apache License 2.0.
 Hyvel selects flag-zero rows, adds v spellings for lüe/nüe, and re-encodes
-the readings and frequencies for lookup in crates/core/src/typing/pinyin.rs.
+the readings and frequencies for lookup in blood/convert/pinyin.blood.
 """
 
 import hashlib
@@ -29,7 +29,7 @@ for line in source.decode("utf-16").splitlines():
     for spelling in {key, alias}:
         rows.append((spelling, -count, widths, word))
 
-asset = Path(__file__).resolve().parents[2] / "android/app/src/main/assets/typing/zh.pinyin"
+asset = Path(__file__).resolve().parents[2] / "data/typing/zh.pinyin"
 with asset.open("w", encoding="utf-8", newline="\n") as out:
     for key, negative_count, widths, word in sorted(rows):
         cost = round(8 * math.log(total / -negative_count))
