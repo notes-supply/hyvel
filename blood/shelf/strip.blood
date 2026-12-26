@@ -27,14 +27,6 @@ pub struct Strip {
 
 const WORD: f32 = 16.0
 const SMALL: f32 = 12.0
-const SHOWN: u64 = 8
-
-/// New suggestions. A finger still on an old one picks nothing.
-pub fn Strip.suggest(mut s: Strip, move words: Vec<typing.Choice>) {
-    s.words = words
-    s.slots.deck.room = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    s.slots.deck.top()
-}
 
 pub fn Strip.offer_manager(mut s: Strip, app: str) { s.manager = app.clone(); s.chips = Chips { copy: std.u64.MAX } }
 
@@ -57,10 +49,8 @@ pub fn Strip.lay(mut s: Strip, room: paint.Rect, clips: Clips, now: Now) {
     if s.log != .Off { s.after.add(Button { group: 1, does: .Log, held: .PauseLog, icon: "record", face: "record", state: s.log.state(), tone: if s.log == .Recording { .Lit } else { .Plain }, w: 44.0 }) }
     s.after.add(Button { group: 1, does: .Voice, icon: "mic", face: "mic", state: if now.secrecy == .No { .Rest } else { .Cant }, w: 44.0 })
 
-    let first: f32 = 0.0
-    for b in s.before.buttons { first += b.w }
-    let last: f32 = 0.0
-    for b in s.after.buttons { last += b.w }
+    let first = s.before.buttons.fold(0.0f32) { sum, b => sum + b.w }
+    let last = s.after.buttons.fold(0.0f32) { sum, b => sum + b.w }
     s.before.lay(paint.Rect { w: first, ..room })
     s.after.lay(paint.Rect { x: room.right() - last, w: last, ..room })
     let middle = paint.Rect { x: room.x + first, w: std.f32.max(room.w - first - last, 0.0), ..room }
@@ -70,7 +60,6 @@ pub fn Strip.lay(mut s: Strip, room: paint.Rect, clips: Clips, now: Now) {
 priv fn Strip.offer(mut s: Strip, offer: Option<Offer>) {
     s.before.forget()
     if s.chips.fills { return }
-    let private = s.chips.private
     if s.chips.copy == 0 || !s.chips.open {
         if s.manager != "" { s.before.add(Button { does: .Manager, icon: "key", label: s.manager.clone(), tone: .Chip, w: worded(s.manager, 14.0, true, 208.0) }) }
     } else if offer is .Some(o) {
@@ -80,10 +69,10 @@ priv fn Strip.offer(mut s: Strip, offer: Option<Offer>) {
             let w = worded(label, 14.0, true, if o.clip.shortcut.is_some() { 116.0 } else { 208.0 })
             s.before.add(Button { does: .Paste { from: .Chip, id, what: .Text }, icon: "paste", label, tone: .Chip, w })
         }
-        if o.clip.shortcut is .Some(link) {
+        if !s.chips.private && o.clip.shortcut is .Some(link) {
             let label = link.name()
             let held: Did = if link is .Sharing(_) { .Paste { from: .Chip, id, what: .Preview } } else { .Nothing }
-            if !private { s.before.add(Button { does: .Paste { from: .Chip, id, what: .Shortcut }, held, w: worded(label, 14.0, false, 120.0), label, tone: .Lit }) }
+            s.before.add(Button { does: .Paste { from: .Chip, id, what: .Shortcut }, held, w: worded(label, 14.0, false, 120.0), label, tone: .Lit })
         }
     }
 }
@@ -92,20 +81,20 @@ priv fn Strip.offer(mut s: Strip, offer: Option<Offer>) {
 priv fn Strip.arrange(mut s: Strip, room: paint.Rect) {
     let converts = s.converts()
     let tap: f32 = if converts { 48.0 } else { 56.0 }
-    let widths: Vec<f32> = []
-    let least: Vec<f32> = []
+    let widths = [0.0f32; 8]
+    let least = [0.0f32; 3]
+    let count = if s.chips.fills { 0 } else { std.num.min<u64>(s.words.len(), widths.len()) }
     s.slots.clear()
-    for i in 0..(if s.chips.fills { 0 } else { std.num.min<u64>(s.words.len(), SHOWN) }) {
+    for i in 0..count {
         let label = worded_as(s.words[i])
-        widths.push(std.f32.max(width(label, WORD) + 20.0, tap))
-        least.push(std.f32.max(width(label, SMALL) + 20.0, tap))
+        widths[i] = std.f32.max(width(label, WORD) + 20.0, tap)
+        if !converts && i < least.len() { least[i] = std.f32.max(width(label, SMALL) + 20.0, tap) }
         // What a space puts in.
         let chosen = s.words[i].kind is .Fix | .Phrase || converts && i == 0
         s.slots.add(Button { does: .Pick(i), held: if converts || s.chips.private { .Nothing } else { .WordMenu(i) }, label, tone: if chosen { .Chip } else { .Plain } })
     }
-    let count = std.num.min<u64>(widths.len(), 3)
-    if !converts { fit(room.w, mut widths, least, count) }
-    for i in 0..widths.len() { s.slots.buttons[i].w = widths[i] }
+    if !converts { fit(room.w, mut widths, least, std.num.min<u64>(count, least.len())) }
+    for i in 0..count { s.slots.buttons[i].w = widths[i] }
     s.slots.lay(room)
 }
 

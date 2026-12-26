@@ -325,6 +325,20 @@ test "GIPHY is asked only on submit, and an answer nobody waits for changes noth
     assert dropped == 2
 }
 
+test "reordering GIFs keeps loaded pictures once and drops only those that went away" {
+    let p = GifPanel {}
+    let room = paint.Rect { x: 0.0, y: 0.0, w: 400.0, h: 270.0 }
+    p.gifs = [Gif { title: "", small: name.clone(), full: name.clone() } for name in ["a", "b", "c"]]
+    p.lay(room, false)
+    let loads = std.mem.take(mut p.fetches)
+    for load in loads { if load is .Load { number, .. } { p.loaded(number) } }
+    p.gifs = [p.gifs[2].clone(), p.gifs[0].clone(), p.gifs[2].clone()]
+    p.lay(room, false)
+    let .Load { number, .. } = loads[1] else { assert false; return }
+    assert p.fetches == [Fetch.Drop(number)]
+    assert [pic.source.clone() for pic in p.pictures if pic.loaded] == ["c", "a"]
+}
+
 test "Hyvel's own GIFs come in their order whenever each arrives, and the one being looked at stays" {
     let s = shelf_with("")
     let files = [f.file() for f in config.gifs()]

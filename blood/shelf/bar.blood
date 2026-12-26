@@ -86,7 +86,7 @@ pub fn Bar.paint(b: Bar, mut pen: paint.Pen, theme: paint.Theme, mut faces: pain
         first = i + 1
     }
     for i in 0..b.buttons.len() {
-        let k = b.buttons[i]
+        let k: view Button = b.buttons[i]
         let at = b.deck.place(i)
         if b.ruled && i > 0 && k.tone != .Chip && b.buttons[i - 1].tone != .Chip { pen.fill(paint.Rect { x: at.x, y: at.mid_y() - 10.0, w: 1.0, h: 20.0 }, theme.divider, 0.0) }
         let pose = if k.face == "" { paint.Pose { state: k.state, was: k.state } } else { faces.pose(k.face, k.state, ms) }

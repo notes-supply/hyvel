@@ -54,6 +54,12 @@ pub fn Deck.settle(mut d: Deck, room: paint.Rect) {
 
 pub fn Deck.top(mut d: Deck) { d.scroll = Scroll { at: 0.0, motion: .Rest, ..d.scroll } }
 
+/// The contents changed. Lay them out again, starting at the top.
+fn Deck.renew(mut d: Deck) {
+    d.room = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    d.top()
+}
+
 /// Out of sight: no finger holds it, and nothing coasts on.
 pub fn Deck.rest(mut d: Deck) { d.scroll.motion = .Rest; d.under = .None }
 
@@ -61,13 +67,8 @@ pub fn Deck.rest(mut d: Deck) { d.scroll.motion = .Rest; d.under = .None }
 pub fn Deck.visible(d: Deck) -> (u64, u64) {
     let start = d.scroll.at
     let end = start + if d.sideways { d.room.w } else { d.room.h }
-    let low: u64 = 0
-    let high = d.cells.len()
-    while low < high {
-        let mid = (low + high) / 2
-        let c = d.cells[mid]
-        if (if d.sideways { c.right() } else { c.bottom() }) <= start { low = mid + 1 } else { high = mid }
-    }
+    let low = d.cells.view_of().partition_point { c => (if d.sideways { c.right() } else { c.bottom() }) <= start }
+    let high = low
     while high < d.cells.len() && (if d.sideways { d.cells[high].x } else { d.cells[high].y }) < end { high += 1 }
     (low, high)
 }
@@ -99,8 +100,8 @@ const TALLEST: f32 = 100.0
 pub fn Deck.rows(d: Deck) -> u64 { (((if d.sideways { d.room.w } else { d.room.h }) + TALLEST) / STRETCH).to_u64() + 2 }
 
 /// The cells, `from` up to `to`, that layer `n` has now.
-pub fn Deck.row_of(d: Deck, n: u64) -> (u64, u64) {
-    let (from, to) = d.visible()
+fn Deck.row_of(d: Deck, n: u64, visible: (u64, u64)) -> (u64, u64) {
+    let (from, to) = visible
     let first = from
     while first < to && d.turn_of(first) != n { first += 1 }
     let end = first
@@ -112,15 +113,14 @@ priv fn Deck.turn_of(d: Deck, i: u64) -> u64 { ((if d.sideways { d.cells[i].x } 
 pub fn Deck.pressed(d: Deck, i: u64) -> bool { d.under == .Some(i) && d.scroll.pressed() }
 
 pub fn Deck.touch(mut d: Deck, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Press {
+    if phase == .Down && !d.room.holds(x, y) { return .None }
+    let felt = if d.sideways { d.scroll.touch(finger, phase, x, y, ms) } else { d.scroll.touch(finger, phase, y, x, ms) }
     if phase == .Down {
-        if !d.room.holds(x, y) { return .None }
-        d.scroll.step(ms)
         d.under = .None
         d.x = x
         let (from, to) = d.visible()
         for i in from..to { if d.at(i).holds(x, y) { d.under = .Some(i) } }
     }
-    let felt = if d.sideways { d.scroll.touch(finger, phase, x, y, ms) } else { d.scroll.touch(finger, phase, y, x, ms) }
     d.press(felt)
 }
 

@@ -98,7 +98,10 @@ test "every cell in sight is drawn by one layer, wherever the content was scroll
             d.scroll.move_to(d.scroll.reach * step.to_f32() / steps.to_f32())
             let (from, to) = d.visible()
             let drawn = [0u64 for _ in d.cells]
-            for n in 0..d.rows() { let (a, b) = d.row_of(n); for i in a..b { drawn[i] += 1 } }
+            for n in 0..d.rows() {
+                let (a, b) = d.row_of(n, (from, to))
+                for i in a..b { drawn[i] += 1 }
+            }
             for i in 0..drawn.len() { assert drawn[i] == (if i >= from && i < to { 1u64 } else { 0 }) }
         }
     }

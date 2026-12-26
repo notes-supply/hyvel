@@ -58,8 +58,7 @@ pub fn EmojiPanel.find(mut p: EmojiPanel, c: Catalogue, query: str) {
 priv fn EmojiPanel.renew(mut p: EmojiPanel) {
     p.tones = .None
     p.goal = .None
-    p.deck.room = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    p.deck.top()
+    p.deck.renew()
 }
 
 /// The first cell on the screen says which category this is; 0 is the recent ones.
@@ -120,9 +119,10 @@ priv fn EmojiPanel.go(mut p: EmojiPanel, tab: u64) {
 pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c: Catalogue, mut faces: paint.Faces, ms: u64) {
     pen.layer()
     if p.cells.len() == 0 { say(mut pen, theme, p.deck.room, if c.all.len() == 0 { "Loading emoji…" } else { "No matches. Try an English or Swedish name." }) }
+    let visible = p.deck.visible()
     for n in 0..p.deck.rows() {
         p.deck.layer(mut pen)
-        let (from, to) = p.deck.row_of(n)
+        let (from, to) = p.deck.row_of(n, visible)
         for i in from..to {
             let at = p.deck.place(i)
             let e: view Emoji = c.all[p.cells[i]]

@@ -129,15 +129,16 @@ priv fn tab(page: Page, label: str) -> Button { Button { does: .Here(.Clips(page
 pub fn ClipPanel.draw(mut p: ClipPanel, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, full: bool, ms: u64) {
     pen.layer()
     if p.message != "" { say(mut pen, theme, p.deck.room, p.message) }
+    let visible = p.deck.visible()
     for n in 0..p.deck.rows() {
         p.deck.layer(mut pen)
-        let (from, to) = p.deck.row_of(n)
+        let (from, to) = p.deck.row_of(n, visible)
         for i in from..to { p.draw_card(mut pen, theme, i, mut faces, full, ms) }
     }
 }
 
 priv fn ClipPanel.draw_card(mut p: ClipPanel, mut pen: paint.Pen, theme: paint.Theme, i: u64, mut faces: paint.Faces, full: bool, ms: u64) {
-    let k = p.cards[i]
+    let k: view Card = p.cards[i]
     let at = p.deck.place(i).inset(3.0)
     let slid = if p.deck.under == .Some(i) { p.deck.scroll.slide() } else { 0.0 }
     if slid != 0.0 {
@@ -166,7 +167,7 @@ fn Card.side(k: Card, n: u64) -> str { if k.spoken.is_none() { "more" } else if 
 
 /// Lays the choices for card `i` over it.
 priv fn ClipPanel.offer(mut p: ClipPanel, i: u64, at: paint.Rect, full: bool) {
-    let k = p.cards[i]
+    let k: view Card = p.cards[i]
     p.choices.clear()
     let pinned = p.page == .Pinned
     if !k.secret { p.choices.add(Button { does: .Here(.Pin(k.id)), label: if pinned { "Unpin" } else { "Pin" }, face: "pin", state: if full && !pinned { .Cant } else { .Rest }, w: 0.0 }) }
@@ -181,12 +182,10 @@ pub fn ClipPanel.touch(mut p: ClipPanel, finger: u32, phase: board.Phase, x: f32
     if p.opened is .Some(_) {
         let did = p.choices.touch(finger, phase, x, y, ms)
         if did != .Nothing { return did }
-        // The open card is only its buttons, but the list can still be dragged by it.
-        let press = p.deck.touch(finger, phase, x, y, ms)
-        let on_open = if p.deck.under is .Some(i) { p.opened == .Some(p.cards[i].id) } else { false }
-        return if on_open { .Nothing } else { p.did(press) }
     }
+    // The open card is only its buttons, but the list can still be dragged by it.
     let press = p.deck.touch(finger, phase, x, y, ms)
+    if p.deck.under is .Some(i) && p.cards.get_view(i) is .Some(k) && p.opened == .Some(k.id) { return .Nothing }
     p.did(press)
 }
 
@@ -194,8 +193,7 @@ pub fn ClipPanel.step(mut p: ClipPanel, ms: u64) -> Did { p.choices.step(ms); le
 
 priv fn ClipPanel.did(p: ClipPanel, press: Press) -> Did {
     let .Some(i) = p.deck.under else { return .Nothing }
-    if i >= p.cards.len() { return .Nothing }
-    let k = p.cards[i]
+    let .Some(k) = p.cards.get_view(i) else { return .Nothing }
     match press {
         .None => .Nothing
         .Hold(_) => if k.spoken.is_none() { .Here(.Choices(k.id)) } else { .Nothing }

@@ -134,12 +134,12 @@ pub fn Shelf.takes_typing(s: Shelf) -> bool { s.typing && !s.found }
 /// The emoji have the tools' room too, so that there is one thing above them, to search with, and one below.
 pub fn Shelf.tooled(s: Shelf) -> bool { !s.compact && !s.typing && s.open != .Emoji }
 
-fn Shelf.private(s: Shelf) -> bool { s.clips.here.private }
-
 /// What the field offers now. False if that is what the strip has already.
 pub fn Shelf.suggest(mut s: Shelf, move words: Vec<typing.Choice>) -> bool {
     if words == s.strip.words { return false }
-    s.strip.suggest(words)
+    s.strip.words = words
+    // A finger still on an old suggestion picks nothing.
+    s.strip.slots.deck.renew()
     if s.open == .Conversions { if s.strip.converts() { s.fill_conversions() } else { s.show(.Keys) } }
     true
 }
@@ -314,20 +314,17 @@ const BESIDE: f32 = 60.0
 /// Where the next letter of a query goes.
 priv fn Shelf.draw_caret(s: Shelf, mut pen: paint.Pen, theme: paint.Theme) {
     if !s.takes_typing() { return }
-    for i in 0..s.header.buttons.len() {
-        let k = s.header.buttons[i]
-        if k.does != .Here(.Query) { continue }
-        let at = s.header.deck.place(i)
-        pen.fill(paint.Rect { x: at.x + 42.5 + if s.query == "" { 0.0 } else { width(k.label, 14.0) }, y: at.mid_y() - 9.0, w: 1.5, h: 18.0 }, theme.accent, 0.75)
-    }
+    let .Some(i) = s.header.buttons.find_index({ k => k.does == .Here(.Query) }) else { return }
+    let at = s.header.deck.place(i)
+    let x = at.x + 42.5 + if s.query == "" { 0.0 } else { width(s.header.buttons[i].label, 14.0) }
+    pen.fill(paint.Rect { x, y: at.mid_y() - 9.0, w: 1.5, h: 18.0 }, theme.accent, 0.75)
 }
 
 /// How far the tools have unfolded over the suggestions, 0 to 1.
 fn Shelf.unfolded(s: Shelf, ms: u64) -> f32 {
-    if !s.compact { return 0.0 }
+    if !s.compact || s.revealed_at == 0 { return 0.0 }
     let t = if s.faces.still { 1.0 } else { std.f32.min(ms.saturating_sub(s.revealed_at).to_f32() / UNFOLD, 1.0) }
     let eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
-    if s.revealed_at == 0 { return 0.0 }
     if s.revealed { eased } else { 1.0 - eased }
 }
 
@@ -508,7 +505,7 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
         .Insert(i) => {
             let text = s.catalogue.all[i].text.clone()
             s.found = s.typing
-            if !s.private() { s.recents.add(text); s.orders.push(.Recents(s.recents.saved())) }
+            if !s.clips.here.private { s.recents.add(text); s.orders.push(.Recents(s.recents.saved())) }
             return .Emoji(text)
         }
         .Query => if !s.search() { return .Settings("gifs") }

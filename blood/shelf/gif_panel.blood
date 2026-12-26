@@ -60,11 +60,10 @@ pub fn GifPanel.open(mut p: GifPanel, online: bool, query: str) {
 
 /// What there is of Hyvel's own. The one being looked at stays that.
 fn GifPanel.look(mut p: GifPanel, query: str) {
-    let seen = if p.chosen is .Some(i) { p.gifs[i].small.clone() } else { "" }
     let (gifs, coming) = own_gifs(query, p.here)
+    if p.chosen is .Some(i) { p.chosen = gifs.find_index { g => g.small == p.gifs[i].small } }
     p.gifs = gifs
     p.coming = coming
-    p.chosen = p.gifs.find_index { g => g.small == seen }
 }
 
 /// Lets go of everything on the screen. An answer still on its way is for nobody.
@@ -100,16 +99,28 @@ pub fn GifPanel.answered(mut p: GifPanel, ticket: u64, json: str, trouble: str) 
 pub fn GifPanel.loaded(mut p: GifPanel, number: u32) { if number == POWERED { p.powered = true }; for held in mut p.pictures { if held.number == number { held.loaded = true } } }
 
 /// Asks for the pictures now on the screen, keeps them in that order and drops the others.
-priv fn GifPanel.hold(mut p: GifPanel, wanted: Vec<str>, small: bool) {
-    let old = std.mem.replace(mut p.pictures, [])
-    for source in wanted {
-        if p.pictures.any({ held => held.source == source }) { continue }
-        if old.find_index({ held => held.source == source }) is .Some(i) { p.pictures.push(old[i].clone()); continue }
-        p.numbers += 1
-        p.pictures.push(Picture { number: p.numbers, source: source.clone() })
-        p.fetches.push(.Load { number: p.numbers, source: source.clone(), small })
+priv fn GifPanel.hold(mut p: GifPanel) {
+    let (from, to) = if p.chosen.is_some() { (0u64, 2u64) } else { p.deck.visible() }
+    let kept: u64 = 0
+    for i in from..to {
+        let source: view str = if p.chosen is .Some(n) {
+            if i == 0 { p.gifs[n].small } else { p.gifs[n].full }
+        } else { p.gifs[i].small }
+        // The first `kept` are already in order. A result can repeat a picture.
+        let same = kept < p.pictures.len() && p.pictures[kept].source == source
+        if !same && p.pictures.find_index({ pic => pic.source == source }) is .Some(at) {
+            if at < kept { continue }
+            let pictures = p.pictures.view_of_mut()
+            pictures.rotate(kept, at, at + 1)
+        } else if !same {
+            p.numbers += 1
+            p.pictures.insert(kept, Picture { number: p.numbers, source: source.to_owned() }) ?? ()
+            p.fetches.push(.Load { number: p.numbers, source: source.to_owned(), small: p.chosen.is_none() })
+        }
+        kept += 1
     }
-    for held in old { if !wanted.contains(held.source) { p.fetches.push(.Drop(held.number)) } }
+    for old in p.pictures[kept..] { p.fetches.push(.Drop(old.number)) }
+    p.pictures.truncate(kept)
 }
 
 /// The picture's number once Android has it.
@@ -128,7 +139,7 @@ pub fn GifPanel.lay(mut p: GifPanel, room: paint.Rect, row: bool) {
     }
     p.foot.clear()
     if p.chosen is .Some(i) {
-        let g = p.gifs[i]
+        let g: view Gif = p.gifs[i]
         let ready = p.number(g.full).is_some()
         p.foot.add(Button { does: if ready { .Gif { source: g.full.clone(), share: !p.takes } } else { .Nothing }, label: if !ready { "Loading…" } else if p.takes { "Insert GIF" } else { "Share GIF…" }, tone: if ready { .Main } else { .Plain }, state: if ready { .Rest } else { .Cant }, w: 0.0 })
         if g.link != "" { p.foot.add(Button { does: .Type { text: g.link.clone(), secret: false }, label: "Insert link", tone: .Lit, w: 0.0 }) }
@@ -139,13 +150,7 @@ pub fn GifPanel.lay(mut p: GifPanel, room: paint.Rect, row: bool) {
         p.foot.add(Button { does: if more { .Here(.GifPage(p.page + 1)) } else { .Nothing }, icon: "arrow_right", state: if more { .Rest } else { .Cant }, w: 0.0 })
     }
     if foot { p.foot.lay(p.under()) }
-    if p.chosen is .Some(i) { p.hold([p.gifs[i].small.clone(), p.gifs[i].full.clone()], false) } else {
-        let (from, to) = p.deck.visible()
-        // Called for every frame, so it looks before it builds a list.
-        let same = p.pictures.len() == to - from
-        for i in from..to { if same && p.pictures[i - from].source != p.gifs[i].small { same = false } }
-        if !same { p.hold([p.gifs[i].small.clone() for i in from..to], true) }
-    }
+    p.hold()
 }
 
 /// What stands where there are no pictures.
@@ -168,15 +173,17 @@ fn GifPanel.under(p: GifPanel) -> paint.Rect { paint.Rect { y: p.deck.room.botto
 pub fn GifPanel.draw(p: GifPanel, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64) {
     pen.layer()
     if p.chosen is .Some(i) {
-        let g = p.gifs[i]
+        let g: view Gif = p.gifs[i]
         let room = p.deck.room.inset(8.0)
         let side = if g.link == "" { std.f32.min(150.0, room.h) } else { room.h }
         picture(mut pen, theme, paint.Rect { x: room.mid_x() - side / 2.0, y: room.mid_y() - side / 2.0, w: side, h: side }, if p.number(g.full) is .Some(n) { .Some(n) } else { p.number(g.small) }, g.title)
     } else {
-        if p.words() != "" { say(mut pen, theme, p.deck.room, p.words()) }
+        let words = p.words()
+        if words != "" { say(mut pen, theme, p.deck.room, words) }
+        let visible = p.deck.visible()
         for n in 0..p.deck.rows() {
             p.deck.layer(mut pen)
-            let (from, to) = p.deck.row_of(n)
+            let (from, to) = p.deck.row_of(n, visible)
             for i in from..to { picture(mut pen, theme, p.deck.place(i).inset(3.0), p.number(p.gifs[i].small), p.gifs[i].title) }
         }
     }
