@@ -282,9 +282,6 @@ public final class MovingTest {
 
     private static boolean has(KeyboardTest k, String start) { return k.surface.reader.all().stream().anyMatch(n -> n.name().contains(start)); }
     /** Some of it comes from other threads. */
-    private static void wait(KeyboardTest k, String start) throws Exception {
-        for (int i = 0; i < 100 && !has(k, start); i++) { Thread.sleep(10); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)); k.settle(); }
-    }
     private static String names(KeyboardTest k) { return k.surface.reader.all().stream().map(Reader.Node::name).toList().toString(); }
 
     /** Frames wait for the clock, or something that keeps moving would run it on. */
@@ -300,7 +297,7 @@ public final class MovingTest {
         models();
         recent(old);
         KeyboardTest k = keyboard();
-        wait(k, "Paused. Continue recording");
+        k.until(() -> has(k, "Paused. Continue recording"));
         assertTrue("the unfinished dictation waits: " + names(k), has(k, "Paused. Continue recording"));
         nothingIsReadable();
         assertEquals(3, new Vault(c).all("sound").length);
@@ -312,7 +309,7 @@ public final class MovingTest {
         // The sound that is there belongs to the other draft.
         try (var f = new RandomAccessFile(new File(inside, "dictation-recovery/audio.enc"), "rw")) { f.setLength(0); }
         KeyboardTest k = keyboard();
-        wait(k, "Half a thought.");
+        k.until(() -> has(k, "Half a thought."));
         assertTrue(names(k), has(k, "Half a thought."));
     }
 
@@ -357,13 +354,13 @@ public final class MovingTest {
         k.type("zorbleq");
         assertTrue("a saved word: " + names(k), has(k, "Zorblequa"));
         k.press("Clipboard");
-        wait(k, "A recent copy");
+        k.until(() -> has(k, "A recent copy"));
         assertTrue(names(k), has(k, "A recent copy") && has(k, "See you in five."));
         k.press("Pinned");
         assertTrue(names(k), has(k, "A pin") && has(k, "Another pin"));
         k.press("Back");
         k.press("Emoji");
-        wait(k, "grinning face");
+        k.until(() -> has(k, "grinning face"));
         assertTrue(names(k), has(k, "shrimp"));
     }
 
