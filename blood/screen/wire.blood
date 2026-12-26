@@ -59,7 +59,9 @@ fn Out.text(mut o: Out, t: str) {
 /// What Java has to know of it besides what it draws: when to draw again, the window's own colour, whether Back does something
 /// here, how the keyboard can be tried, and the field to write in.
 pub fn Screen.stage(s: Screen, ms: u64) -> Out {
-    let (o, p, t) = (Out {}, s.page.clone(), s.theme.clone())
+    let o = Out {}
+    let p: view settings.Page = s.page
+    let t: view paint.Theme = s.theme
     o.number(if s.wake(ms) is .Some(at) { std.num.min<u64>(at.saturating_sub(ms), 100000).to_i64() } else { -1 })
     o.number(t.page.to_i64())
     for on in [t.dark, p.back, p.keys != .No, p.keys == .Real, p.sample.is_some()] { o.flag(on) }
