@@ -161,6 +161,8 @@ for someone else goes in `tools/lint-waits.txt`.
 - After a new file `sync` isn't enough: sync its folder too, or a power cut can take the whole file.
 - Give a service every part before Blood is told anything: any `tell` can order something of any part.
 - A fold or a turn gives the keyboard a new view. Ask `Keys` for its surface; don't hold on to one.
+- `javac` sees Android 16 and people have Android 12: a newer call builds and passes every test, and ends the app there. `android/apis.py`, which
+  every built APK goes through, says who asks for what. A call behind a look at `SDK_INT` is named in it.
 - Android knows Hyvel by the names in `android/names.txt`. Start those in tests too: a service the manifest doesn't have behaves otherwise.
 - Blood drops `--lto` without a word when `BLOOD_CC` is a wrapper, unless that is called `clang` and `ld.lld`, `llvm-ar` and `llvm-profdata`
   lie beside it, outside any package. Compare with a build without it, under the same file name: a library has its own name inside.

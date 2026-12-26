@@ -356,7 +356,8 @@ final class Rows {
             case Progress -> {
                 ProgressBar bar = (ProgressBar) v;
                 at.height = dp(24);
-                bar.setProgressTintList(ColorStateList.valueOf(look.control()));
+                tint(bar);
+                bar.setIndeterminateTintList(ColorStateList.valueOf(look.control()));
                 bar.setIndeterminate(row.now() < 0);
                 bar.setProgress(row.now());
             }
@@ -507,8 +508,13 @@ final class Rows {
         bar.setProgress(row.now() / row.step());
         bar.setContentDescription(row.title());
         bar.setStateDescription(row.value());
-        bar.setProgressTintList(ColorStateList.valueOf(look.control()));
+        tint(bar);
         bar.setThumbTintList(ColorStateList.valueOf(look.control()));
+    }
+
+    private void tint(ProgressBar bar) {
+        bar.setProgressTintList(ColorStateList.valueOf(look.control()));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(look.quiet()));
     }
 
     // ---- fields ----

@@ -67,6 +67,18 @@ test "a phrase needs its abbreviation and all of its words" {
     }
 }
 
+test "Android's words and abbreviations are there for every English, whichever of them it calls them" {
+    for (locale, language, there) in [("en_GB", "en-GB", true), ("en_US", "en-GB", true), ("en_GB", "en", true), ("en", "en-GB", true), ("fr_FR", "fr-CA", true), ("no", "nb", true), ("sv", "en-GB", false)] {
+        let f = Field.open(.Text, "")
+        let typed: Vec<str> = [language.clone()]
+        f.rules.languages = typed.clone()
+        f.phrases = Phrases.from_rows([("on my way", "omw", locale.clone()), ("Quillfeather", "", locale.clone())])
+        for c in ["o", "m", "w"] { f.letter(c) }
+        assert f.offers().any({ c => c.kind == .Phrase }) == there
+        assert f.phrases.has("quillfeather", typed) == there && (f.phrases.spellings(typed) == ["Quillfeather"]) == there
+    }
+}
+
 test "the last words tell the language, without what isn't prose" {
     let f = Field { before: "cut jag bor i https://x.se en \"stad\", GITHUB don't ", at: 900 }
     assert f.evidence() == ["jag", "bor", "i", "en", "stad", "don't"]

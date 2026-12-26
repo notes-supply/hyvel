@@ -172,6 +172,10 @@ public class KeyboardService extends InputMethodService {
         var place = window.getAttributes();
         place.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         window.setAttributes(place);
+        // Android does this by itself from 15 on: the keyboard goes on behind the phone's buttons, and only `Surface` leaves room for them.
+        window.setDecorFitsSystemWindows(false);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.setNavigationBarContrastEnforced(false);
         frame = new FrameLayout(this);
         frame.addView(new Surface(this, keys, true, gifs), FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         keys.surface.setKeepScreenOn(awake);

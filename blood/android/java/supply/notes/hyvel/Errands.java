@@ -11,6 +11,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -23,6 +24,7 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.Signature;
@@ -88,7 +90,7 @@ final class Errands {
             case 12 -> IO.execute(() -> told.by(19, 0, t[0] + '\0' + asset(t[0])));
             case 13 -> IO.execute(() -> {
                 byte[] plain = t[2].getBytes(StandardCharsets.UTF_8);
-                try { vault.write(t[0], t[1], plain, plain.length); told.by(16, 1, t[0]); } catch (IOException e) { told.by(16, 0, t[0]); }
+                try { vault.write(t[0], t[1], plain, plain.length); told.by(16, 1, t[0]); heard(); } catch (IOException e) { told.by(16, 0, t[0]); }
             });
             case 14 -> IO.execute(() -> {
                 try {
@@ -96,7 +98,7 @@ final class Errands {
                     told.by(17, plain == null ? 0 : 1, t[0] + '\0' + (n == 1 && plain != null ? new String(plain, StandardCharsets.UTF_8) : ""));
                 } catch (IOException e) { told.by(17, 2, t[0]); }
             });
-            case 15 -> IO.execute(() -> { try { vault.drop(t[0]); Moving.forget(c, t[0]); told.by(18, 1, t[0]); } catch (IOException e) { told.by(18, 0, t[0]); } });
+            case 15 -> IO.execute(() -> { try { vault.drop(t[0]); Moving.forget(c, t[0]); told.by(18, 1, t[0]); heard(); } catch (IOException e) { told.by(18, 0, t[0]); } });
             case 16 -> IO.execute(() -> { try (InputStream in = connect(t[0])) { told.by(10, 0, text(in, 2 << 20)); } catch (IOException e) { told.by(10, 0, ""); } });
             case 17 -> IO.execute(() -> told.by(11, proven(t[1], t[0]) ? 1 : 0, ""));
             case 18 -> { AtomicBoolean mine = stop = new AtomicBoolean(); IO.execute(() -> fetch(t[0], t[1], Long.parseLong(t[2]), t[3], mine)); }
@@ -113,6 +115,9 @@ final class Errands {
         }
         return true;
     }
+
+    /** The keyboard reads again what it was told of the vault: whether there is a GIPHY key, and the words to listen for. */
+    private void heard() { c.getMainExecutor().execute(KeyboardService::reload); }
 
     /** The model on its way is given up for another, which this can stop. */
     private static AtomicBoolean another() {
@@ -197,17 +202,35 @@ final class Errands {
         try (FileOutputStream out = new FileOutputStream(part)) {
             out.write(text.getBytes(StandardCharsets.UTF_8));
             out.getFD().sync();
-            Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            move(part, file);
             return null;
         } catch (IOException e) { part.delete(); return "could not write the settings (" + e.getMessage() + "); nothing changed"; }
     }
 
+    /** Also a power cut leaves the whole new file or the whole old one. */
+    static void move(File part, File file) throws IOException {
+        Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        settle(file.getParentFile());
+    }
+
+    /** The names in a folder are kept for good. */
+    static void settle(File dir) throws IOException { try (FileChannel names = FileChannel.open(dir.toPath(), StandardOpenOption.READ)) { names.force(true); } }
+
     String asset(String name) { try (InputStream in = c.getAssets().open(name)) { return text(in, 4 << 20); } catch (IOException e) { return ""; } }
 
     private static String text(InputStream in, int most) throws IOException {
-        byte[] all = in.readNBytes(most + 1);
-        if (all.length > most) throw new IOException("too long");
-        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(all)).toString();
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(all(in, most))).toString();
+    }
+
+    /** Fails if there is more than `most`. */
+    static byte[] all(InputStream in, int most) throws IOException {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        byte[] some = new byte[1 << 14];
+        for (int n; (n = in.read(some)) != -1; ) {
+            if (all.size() + n > most) throw new IOException("too long");
+            all.write(some, 0, n);
+        }
+        return all.toByteArray();
     }
 
     /** A file a person picked: words to compare with theirs, or a model, which gets its name once Blood has looked at it. */

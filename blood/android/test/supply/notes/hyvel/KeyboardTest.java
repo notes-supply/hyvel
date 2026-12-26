@@ -754,6 +754,26 @@ public final class KeyboardTest {
         assertEquals("GIF89a", new String(service.getContentResolver().openInputStream(uri).readNBytes(6)));
     }
 
+    @Test public void aKeySavedInSettingsIsUsedByTheKeyboardThatIsOpen() throws Exception {
+        // A build with a key of its own never lacks one.
+        org.junit.Assume.assumeTrue(Giphy.KEY.isEmpty());
+        Phoney.keystore(true);
+        try {
+            open("{\"gif_search\":true}", TEXT, "");
+            press("Find a GIF");
+            press("GIPHY");
+            assertTrue(says("Add a GIPHY key in Settings"));
+            Errands settings = new Errands(RuntimeEnvironment.getApplication(), (what, n, text) -> {});
+            for (int what : new int[] {13, 15}) {
+                settings.run(what, 0, new String[] {"gif key", "https://api.giphy.com/v1/gifs/search", "synthetic"});
+                for (int i = 0; i < 100 && says("Add a GIPHY key in Settings") == (what == 13); i++) { Thread.sleep(10); settle(); if (!says("Offline")) press("Back"); press("Offline"); press("GIPHY"); }
+                assertEquals(what == 15, says("Add a GIPHY key in Settings"));
+            }
+        } finally { Phoney.keystore(false); }
+    }
+
+    private boolean says(String name) { return surface.reader.all().stream().anyMatch(n -> n.name().equals(name)); }
+
     private static String kept(android.content.Context app) { return String.join(" ", new File(app.getNoBackupFilesDir(), "vault").list()); }
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})

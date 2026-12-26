@@ -10,6 +10,7 @@ import android.content.Context;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
  * Gets the files that a person's choices need and the APK hasn't, such as the words of a language. Blood says which: `config/files.blood`.
@@ -39,16 +41,17 @@ public final class Fetch extends JobService {
 
     static File dir(Context c) { return new File(c.getNoBackupFilesDir(), "fetched"); }
 
-    static List<String> stuck() { return STUCK.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toList(); }
+    static List<String> stuck() { return STUCK.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.toList()); }
 
     private static List<Wanted> wanted(Context c) {
-        return Core.wanted(Errands.bytes(Errands.settings(c))).lines().map(line -> line.split(" ")).map(w -> new Wanted(w[0], Long.parseLong(w[1]), w[2], w[3])).toList();
+        return Arrays.stream(Core.wanted(Errands.bytes(Errands.settings(c))).split("\n")).filter(line -> !line.isEmpty()).map(line -> line.split(" "))
+                .map(w -> new Wanted(w[0], Long.parseLong(w[1]), w[2], w[3])).collect(Collectors.toList());
     }
 
     /** What isn't here and can be had. The ones that didn't come last time are tried after the others. */
     private static List<Wanted> missing(Context c) {
         return wanted(c).stream().filter(w -> new File(dir(c), w.name).length() != w.size && STUCK.getOrDefault(w.name, Errands.LOST) != Errands.BROKEN)
-                .sorted(Comparator.comparing(w -> STUCK.containsKey(w.name))).toList();
+                .sorted(Comparator.comparing(w -> STUCK.containsKey(w.name))).collect(Collectors.toList());
     }
 
     /** Whenever the settings changed, and when a file turned out to be damaged. Does nothing when all is here. */
@@ -59,7 +62,7 @@ public final class Fetch extends JobService {
     /** At a start of the keyboard. What nobody wants any more goes only then: people change their minds within a minute. */
     static void tidy(Context c) {
         KeyboardService.DISK.execute(() -> {
-            List<String> wanted = wanted(c).stream().map(Wanted::name).toList();
+            List<String> wanted = wanted(c).stream().map(Wanted::name).collect(Collectors.toList());
             File[] all = dir(c).listFiles();
             if (all != null) for (File f : all) if (!wanted.contains(f.getName().replace(".part", ""))) f.delete();
             // And what was unpacked of a dictionary.

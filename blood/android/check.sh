@@ -11,6 +11,8 @@ while read -r name; do grep -qxF "$(sed "$own" <<< "$name")" <<< "$has" || stop 
 [ "$own" ] || grep -q "^package: name='supply.notes.devkeyboard.dev'" <<< "$about" || stop "another application id"
 grep -q "^minSdkVersion:'31'$" <<< "$about" || stop "another minimum Android version"
 for file in assets/licenses/NOTICES.txt assets/release.md classes.dex; do unzip -l "$apk" "$file" > /dev/null || stop "no $file"; done
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; unzip -q "$apk" 'lib/*' 'assets/*' classes.dex -d "$work"
+"$tools/dexdump" -d "$work/classes.dex" | python3 -I apis.py "${jar%/*}/data/api-versions.xml" || stop "not for the oldest Android it says it is for"
 # The updater refuses more than 256 MB.
 size=$(stat -c %s "$apk"); [ "$size" -le $((256 << 20)) ] || stop "$size bytes"
 # Blood makes nothing for other chips yet. Android would take a library of the wrong one, or do without, and Hyvel then crash.
@@ -31,7 +33,6 @@ $([ "$own" ] && [ -z "${people:-}" ] && echo 4500000 || echo 3500000) lib/arm64-
 END
 # Android maps libraries straight from the APK, also on phones with pages of 16 KB.
 "$tools/zipalign" -c -P 16 4 "$apk" || stop "not aligned"
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; unzip -q "$apk" 'lib/*' 'assets/*' -d "$work"
 twice=$(find "$work/assets" -type f -exec sha256sum {} + | grep -F "$(grep -o '[0-9a-f]\{64\}' ../config/files.blood)" || true); [ -z "$twice" ] || stop "what is fetched lies in it too: $(sed 's/.*assets/assets/' <<< "$twice" | xargs)"
 packed=$(unzip -Zl "$apk" 'lib/*' | awk '/\.so$/ && !/ stor / { print $NF }'); [ -z "$packed" ] || stop "compressed: $packed"
 for lib in "$work"/lib/*/*.so; do

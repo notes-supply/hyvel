@@ -307,7 +307,8 @@ test "an incomplete or unsigned newest build is a problem, never an older offer 
         let (u, orders) = weigh([broken.clone(), release(112, SIGNED)], 111)
         assert u.offer is .None && u.problem == NO_CHECK && orders.is_empty()
     }
-    for body in ["", "$SIGNED$SIGNED"] { assert weigh([release(113, body)], 111).0.problem == NO_PROOF }
+    let cut = SIGNED.replace(" -->", "")
+    for body in ["", "$SIGNED$SIGNED", cut.clone(), cut.replace("News.\\n", ""), "A --> B $cut"] { assert weigh([release(113, body)], 111).0.problem == NO_PROOF }
     assert weigh([], 1).0.problem == NO_CHECK
 }
 

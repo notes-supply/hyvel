@@ -88,12 +88,13 @@ pub fn Updates.weigh(mut u: Updates, text: str, installed: u64, mut orders: Vec<
     }
     let mark = "<!-- hyvel-android-v1:"
     let at = best.2.find(mark) ?? return u.fail_with(NO_PROOF)
-    let end = best.2.find_from(" -->", at) ?? 0
-    if end < at || end - at > 1100 || best.2[at + 1..].contains(mark) { return u.fail_with(NO_PROOF) }
+    let from = at + mark.len()
+    let end = best.2.find_from(" -->", from) ?? return u.fail_with(NO_PROOF)
+    if end - from > 1100 || best.2[from..].contains(mark) { return u.fail_with(NO_PROOF) }
     u.step = .Proving
     orders.push(.Prove {
         text: "Hyvel Android release v1\nsupply.notes.devkeyboard.dev\n${o.saved()}\n"
-        signature: best.2[at + mark.len()..end].clone()
+        signature: best.2[from..end].clone()
     })
     u.offer = .Some(o.clone())
 }

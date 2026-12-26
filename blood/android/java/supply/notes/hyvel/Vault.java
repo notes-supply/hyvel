@@ -9,7 +9,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.Key;
 import java.security.KeyStore;
@@ -31,7 +30,7 @@ final class Vault {
     private File dir() {
         Moving.in(c, this);
         File dir = new File(c.getNoBackupFilesDir(), "vault");
-        dir.mkdirs();
+        if (dir.mkdirs()) try { Errands.settle(dir.getParentFile()); } catch (IOException e) { /* It is there, only not safe from a power cut yet. */ }
         return dir;
     }
 
@@ -59,7 +58,7 @@ final class Vault {
             out.write(c.doFinal(plain, 0, length));
             out.getFD().sync();
         } catch (GeneralSecurityException e) { throw new IOException(e); }
-        Files.move(part.toPath(), file(name).toPath(), StandardCopyOption.ATOMIC_MOVE);
+        Errands.move(part, file(name));
     }
 
     /** Null when there is none; fails when it can't be opened. */

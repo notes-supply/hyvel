@@ -140,7 +140,7 @@ final class Gifs implements Player.Pictures {
     /** One of Hyvel's own, one of GIPHY's own addresses, which Blood has checked, or GIPHY's mark. */
     private static byte[] bytes(Context c, String source, int most) throws IOException {
         if (source.startsWith("https://")) return get(source, most);
-        if (!source.endsWith(".gif")) try (InputStream in = c.getAssets().open(source)) { return in.readAllBytes(); }
+        if (!source.endsWith(".gif")) try (InputStream in = c.getAssets().open(source)) { return Errands.all(in, most); }
         ByteBuffer file = Fetch.open(c, source);
         if (file == null) throw new IOException("not here");
         byte[] all = new byte[file.remaining()];
@@ -160,11 +160,7 @@ final class Gifs implements Player.Pictures {
             if (status == 429) throw new IOException("!GIPHY limit reached. Try later.");
             if (status == 401 || status == 403) throw new IOException("!Check your GIPHY key in Settings");
             if (status != 200) throw new IOException("status");
-            try (InputStream in = c.getInputStream()) {
-                byte[] all = in.readNBytes(most + 1);
-                if (all.length > most) throw new IOException("too large");
-                return all;
-            }
+            try (InputStream in = c.getInputStream()) { return Errands.all(in, most); }
         } finally { c.disconnect(); }
     }
 

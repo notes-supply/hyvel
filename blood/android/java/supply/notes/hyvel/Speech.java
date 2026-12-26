@@ -22,7 +22,6 @@ import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -31,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
+import java.util.stream.Collectors;
 
 import ly.anoma.hex.speech.Parakeet;
 import ly.anoma.hex.speech.Whisper;
@@ -49,8 +49,8 @@ public final class Speech extends Service {
     static boolean quick = quick();
 
     private static boolean quick() {
-        try (var about = Files.lines(Path.of("/proc/cpuinfo"))) {
-            var cores = about.filter(l -> l.startsWith("Features")).map(l -> List.of(l.split("[\\s:]+"))).toList();
+        try (var about = Files.lines(new File("/proc/cpuinfo").toPath())) {
+            var cores = about.filter(l -> l.startsWith("Features")).map(l -> List.of(l.split("[\\s:]+"))).collect(Collectors.toList());
             return !cores.isEmpty() && cores.stream().allMatch(c -> c.containsAll(List.of("asimddp", "fphp", "asimdhp")));
         } catch (IOException | UncheckedIOException e) { return false; }
     }

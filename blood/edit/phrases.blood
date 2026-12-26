@@ -39,9 +39,14 @@ priv fn is_short(s: str) -> bool {
     first(s) is .Some(c) && std.text.is_alphanumeric(c) && ends_in(s, { c => std.text.is_alphanumeric(c) })
 }
 
+/// Whether a row is in the language someone types. Android may say `en_US` where they type `en-GB`: a row has the `family` alone.
+priv fn speaks(r: Phrase, language: str) -> bool {
+    language.starts_with(r.language) && (language.len() == r.language.len() || language[r.language.len()..].starts_with("-"))
+}
+
 /// The first row that `wanted` takes: those of `languages` in their order, then those of any language.
 priv fn find(rows: Vec<Phrase>, languages: Vec<str>, wanted: Phrase -> bool) -> Option<str> {
-    for language in languages { for r in rows { if r.language == language && wanted(r) { return .Some(r.text.clone()) } } }
+    for language in languages { for r in rows { if speaks(r, language) && wanted(r) { return .Some(r.text.clone()) } } }
     for r in rows { if r.language == "" && wanted(r) { return .Some(r.text.clone()) } }
     .None
 }
@@ -54,7 +59,7 @@ pub fn Phrases.has(p: Phrases, word: str, languages: Vec<str>) -> bool {
 
 /// The words Android has for these languages, for the engine to offer.
 pub fn Phrases.spellings(p: Phrases, languages: Vec<str>) -> Vec<str> {
-    [r.text.clone() for r in p.words if r.language == "" || languages.contains(r.language)]
+    [r.text.clone() for r in p.words if r.language == "" || languages.any({ language => speaks(r, language) })]
 }
 
 /// What to say about an abbreviation. None if it isn't one.
