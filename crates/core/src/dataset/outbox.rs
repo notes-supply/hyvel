@@ -113,13 +113,16 @@ impl Outbox {
     /// The recording epoch records are queued for. A new one (enable,
     /// disable, clear) discards everything queued for the old one, losses
     /// included; the same one (another session joining it) keeps the queue.
-    pub fn reset(&mut self, epoch: u64) {
+    /// True if it was a new one: then what the session still holds goes too.
+    #[must_use]
+    pub fn reset(&mut self, epoch: u64) -> bool {
         if epoch == self.epoch {
-            return;
+            return false;
         }
         let capacity = self.capacity;
         *self = Outbox::with_capacity(capacity);
         self.epoch = epoch;
+        true
     }
 
     /// Queue released records; whatever does not fit is counted as lost.

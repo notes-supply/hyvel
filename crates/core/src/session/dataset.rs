@@ -77,6 +77,12 @@ impl Session {
         fx
     }
 
+    /// The log was cleared, so what this session recorded is gone as well.
+    /// [`Session::dataset_configure`] follows.
+    pub fn dataset_clear(&mut self) {
+        self.dataset.clear();
+    }
+
     /// Records released since the last call, for storage. The host calls
     /// this after every session call; it also ends that call's time.
     pub fn take_dataset_records(&mut self) -> Vec<Envelope> {

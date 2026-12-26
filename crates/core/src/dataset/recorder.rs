@@ -519,6 +519,13 @@ impl Recorder {
         self.a = run.map(|r| Box::new(Active::new(r, 0, config_id, "configured")));
     }
 
+    /// The log was cleared: nothing recorded so far may still leave, the word
+    /// in progress and the last run's `stop` included.
+    pub fn clear(&mut self) {
+        self.a = None;
+        self.ended.clear();
+    }
+
     /// The recorder of a session replacing this one after an internal error:
     /// same configuration, a new run id (nothing joins across the reset).
     pub fn reincarnate(&self) -> Recorder {
