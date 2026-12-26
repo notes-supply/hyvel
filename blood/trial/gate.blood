@@ -10,7 +10,7 @@
 /// - Cases that must come out right, whatever else changes.
 ///
 /// `slips.blood` types single words. The method, the thresholds and some of the cases are from hex's gate for its Android
-/// keyboard (`quality-gate.py`), MIT: licenses/hex-MIT.txt.
+/// keyboard (`quality-gate.py`), MIT: licenses/hex/LICENSE.txt.
 ///
 ///     blood run --release trial.gate.main -- FOLDER     # writes summary.tsv, and words.tsv with every word that went wrong
 namespace trial.gate

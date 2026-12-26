@@ -1,5 +1,5 @@
 /// What the taps most likely meant, in every language at once, and whether a space should put it in.
-/// Method and numbers from hex (`SpatialDecoder.kt` at b174c41f and 05f2229f), MIT: licenses/hex-MIT.txt.
+/// Method and numbers from hex (`SpatialDecoder.kt` at b174c41f and 05f2229f), MIT: licenses/hex/LICENSE.txt.
 namespace typing
 
 /// The taps as words, and what that costs in nats.

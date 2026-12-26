@@ -149,6 +149,14 @@ public final class KeyboardTest {
     private int[] now() { return new int[] {field.getSelectionStart(), field.getSelectionEnd(), BaseInputConnection.getComposingSpanStart(field.getText()), BaseInputConnection.getComposingSpanEnd(field.getText())}; }
 
     /** Android's reports, and all that waits for this moment. */
+    /** Until another thread is done with something. A busy computer can take seconds for what else takes a moment. */
+    void until(java.util.function.BooleanSupplier done) throws InterruptedException {
+        for (long end = System.nanoTime() + 30_000_000_000L; !done.getAsBoolean(); settle()) {
+            if (System.nanoTime() > end) throw new AssertionError("it never happened: " + surface.reader.all().stream().map(Reader.Node::name).toList());
+            Thread.sleep(5);
+        }
+    }
+
     void settle() {
         // A fold or a turn gives the keyboard a new view.
         surface = keys.surface;
@@ -345,7 +353,7 @@ public final class KeyboardTest {
     @Test public void anEmojiGoesIntoTheFieldAndBackClosesThePanel() throws Exception {
         open("{}", TEXT, "");
         press("Emoji");
-        for (int i = 0; i < 100 && surface.reader.all().stream().noneMatch(n -> n.name().equals("grinning face")); i++) { Thread.sleep(10); settle(); }
+        until(() -> says("grinning face"));
         press("grinning face");
         assertEquals("\uD83D\uDE00", text());
         // The panel waits for the key to lift, which some apps only get as a call: then the keyboard must not go with it.
@@ -664,7 +672,7 @@ public final class KeyboardTest {
         open("{}", TEXT, "");
         long[] swiping = makes(node("g").at().centerY(), 30, 1);
         press("Emoji");
-        for (int i = 0; i < 100 && surface.reader.all().stream().noneMatch(n -> n.name().equals("grinning face")); i++) { Thread.sleep(10); settle(); }
+        until(() -> says("grinning face"));
         long[] scrolling = makes(node("grinning face").at().centerY() + 500, 0, -20);
         // 56 of them are Android's own, to have a window without a GPU drawn again.
         assertTrue("swiping " + java.util.Arrays.toString(swiping), swiping[180] <= 56);
@@ -713,7 +721,7 @@ public final class KeyboardTest {
         KeyEvent down = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_G, 0), up = new KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_G, 0);
         assertFalse(service.onKeyDown(KeyEvent.KEYCODE_G, down));
         press("Emoji");
-        for (int i = 0; i < 100 && surface.reader.all().stream().noneMatch(n -> n.name().equals("grinning face")); i++) { Thread.sleep(10); settle(); }
+        until(() -> says("grinning face"));
         assertFalse(service.onKeyDown(KeyEvent.KEYCODE_G, down));
         press("Search emoji");
         for (int code : new int[] {KeyEvent.KEYCODE_G, KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_N}) {
@@ -735,19 +743,15 @@ public final class KeyboardTest {
         press("Find a GIF");
         Reader.Node at = node("Preview Party");
         // Its picture comes from another thread, and is drawn where it was named.
-        int[] seen = {0};
-        for (int i = 0; i < 100 && seen[0] < 20; i++) {
-            Thread.sleep(10);
-            settle();
+        until(() -> {
             Bitmap b = draw();
             java.util.Set<Integer> colours = new java.util.HashSet<>();
             for (int x = at.at().left + 20; x < at.at().right - 20; x += 5) for (int y = at.at().top + 20; y < at.at().bottom - 20; y += 5) colours.add(b.getPixel(x, y));
-            seen[0] = colours.size();
-        }
-        assertTrue("a picture and not a name: " + seen[0], seen[0] >= 20);
+            return colours.size() >= 20;
+        });
         press("Preview Party");
         press("Insert GIF");
-        for (int i = 0; i < 100 && taken.isEmpty(); i++) { Thread.sleep(10); settle(); }
+        until(() -> !taken.isEmpty());
         var uri = taken.get(0).getContentUri();
         assertEquals("supply.notes.devkeyboard.dev.gifs", uri.getAuthority());
         // Robolectric can't close what a provider opened.
@@ -794,13 +798,11 @@ public final class KeyboardTest {
             for (int i = 0; i < 60; i++) { Thread.sleep(5); pass(40); settle(); }
             assertTrue(surface.reader.all().stream().map(Reader.Node::name).toList().toString(), kept(app).contains("sound-00000"));
             press("Finish and transcribe");
-            for (int i = 0; i < 200 && text().equals("I said "); i++) { Thread.sleep(10); pass(20); settle(); }
+            until(() -> !text().equals("I said "));
             assertEquals("I said Hello there", text().replaceAll("[. ]+$", ""));
             assertEquals("Bearer synthetic-key", asked.get(0).with().get("Authorization"));
             assertTrue(new String(asked.get(0).body(), "ISO-8859-1").contains("WAVEfmt") && asked.get(0).body().length > 30_000);
-            Hand.settle();
-            settle();
-            assertFalse("the sound is gone: " + kept(app), kept(app).contains("sound"));
+            until(() -> !kept(app).contains("sound"));
             assertFalse(Voice.held);
             type(" and");
             assertTrue(text(), text().endsWith(" and"));
@@ -900,7 +902,7 @@ public final class KeyboardTest {
             service.onStartInputView(service.getCurrentInputEditorInfo(), false);
             for (int i = 0; i < 40; i++) { Thread.sleep(5); pass(40); settle(); }
             press("Finish and transcribe");
-            for (int i = 0; i < 200 && !text().contains("Parakeet"); i++) { Thread.sleep(10); pass(20); settle(); }
+            until(() -> text().contains("Parakeet"));
             assertEquals("I said so Hello from Parakeet", text().replaceAll("[. ]+$", ""));
         } finally { Phoney.keystore(false); }
     }

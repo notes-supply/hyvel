@@ -1,6 +1,6 @@
 /// A finger's path over the letters, measured in keys: how it runs, where it turned or slowed, and which letters it passes.
 /// Method and numbers from hex (`SwipeDecoder.kt` at b174c41f), after SHARK2 (Kristensson and Zhai, 2004), MIT,
-/// (c) 2026 Christopher Langton and the hex authors: licenses/hex-MIT.txt.
+/// (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt.
 namespace typing
 
 /// Where a swiping finger was, and when (ms).

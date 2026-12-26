@@ -1,6 +1,6 @@
 /// One language reading one word's taps: a beam search over its sorted word list, with one slip allowed.
 /// Method and numbers from hex (`SpatialDecoder.kt` at b174c41f and 05f2229f), MIT, (c) 2026 Christopher Langton and the
-/// hex authors: licenses/hex-MIT.txt.
+/// hex authors: licenses/hex/LICENSE.txt.
 namespace typing
 
 /// Longest word the taps are read of.

@@ -191,6 +191,7 @@ abstract class Keys extends Drawn {
             // The first edit that finds other text stops the rest of its batch.
             else if (what < 10) {
                 if (ic == null || refused != 0) continue;
+                // This calls the app, so only an edit may do it, or every frame would wake the app too.
                 if (!edits) ic.beginBatchEdit();
                 edits = true;
                 if (!edit(ic, what, amount, text)) { refused = what; went = false; }

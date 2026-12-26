@@ -3,7 +3,7 @@ namespace shot
 const WIDTH: f32 = 411.0
 
 /// A named screen. Add one for whatever you build.
-priv fn scene(name: str, mut k: keyboard.Keyboard, mut pen: paint.Pen) -> bool {
+priv fn scene(name: str, mut k: keyboard.Keyboard, mut pen: paint.Pen) -> bool needs { std.sys.Fs } {
     match name {
         "letters" => {}
         "held" => k.touch(1, .Down, 100.0, 180.0, 0)

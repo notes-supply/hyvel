@@ -25,17 +25,8 @@ classes (the keyboard and the update job, because Android has no alias for a ser
 
 ## What it weighs
 
-`check.sh` has a budget for each part of the APK, which is about 7.3 MB in all. In bytes, from before all languages but English and the GIFs
-moved out of it (below):
-
-| | Before | Now | How |
-|---|---|---|---|
-| Eight typing languages | 15,240,000 | 7,026,000 | `press/`: each to the byte again when it is opened |
-| Japanese and Chinese | 9,142,000 | 1,385,000 | `press/`: unpacked once, 6.8 and 2.3 MB, by who types them |
-| Hex's speech engines | 8,063,000 | 2,000,000 | `speech/`: one library, one ggml, two builds of its kernels |
-| Whistle | 2,369,000 | 611,000 | linked without what it never calls |
-| `libhyvel.so` | 4,369,000 | 3,387,000 | `small.sh`: what no key waits for is made small instead of quick |
-| Inter | 880,000 | 0 | the settings use the phone's own letters |
+`check.sh` has a budget for each part of the APK, which is about 7.3 MB in all. What keeps it there: `press/` packs words and dictionaries by what
+is known of them, `speech/` is one library with one ggml, and `small.sh` makes what no key waits for small instead of quick.
 
 ## What is fetched
 
@@ -74,11 +65,11 @@ The rest is used where it lies:
 | Updates: whether to look, the last offer and look | preferences `hyvel-updates`: `alerts`, `offer`, `notes`, `checked`, `installed`, `seen` |
 | The typing log: its switch and its files | preferences `hyvel-dataset`: `enabled` and `epoch` (1 when missing); `no_backup/personal-dataset/` |
 
-A few versions later `Moving.java`, its calls in `Vault` and `Errands`,
-`MovingTest.java` and `moving/` can go.
-
 What that app learned of typing, `no_backup/typing-learning`, is read by `typing/moving.blood` and stored as `typing-touch`; then
 it goes. `moving/typing-learning` is one that it wrote.
+
+A few versions later all of it can go: `Moving.java` with its calls in `Vault` and `Errands`, `MovingTest.java`, `moving/`, and
+`typing/moving.blood` with its calls in `touch.blood` and `Touch.refuses`.
 
 `moving/updater.sh` asks the updaters inside older builds, from their tags, whether they take the APK that `build.sh private` made.
 

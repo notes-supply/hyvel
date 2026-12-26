@@ -1,5 +1,5 @@
 /// What the strip offers: other readings and completions of the word being typed, or the words that come next.
-/// Rules from hex (`TypingWord.kt` at b174c41f), MIT: licenses/hex-MIT.txt.
+/// Rules from hex (`TypingWord.kt` at b174c41f), MIT: licenses/hex/LICENSE.txt.
 namespace typing
 
 @derive(Copy, Eq, Show)

@@ -1,6 +1,6 @@
 /// Scripts where a key can change the letter before it. The text is rendered again from all the keys of a word, so
 /// that delete can take back one key. The rules are Hex's (HangulComposer, GreekTyping, CzechTyping), MIT, see
-/// `licenses/hex-MIT.txt`.
+/// `licenses/hex/LICENSE.txt`.
 namespace edit
 
 /// `None` types what its keys say.

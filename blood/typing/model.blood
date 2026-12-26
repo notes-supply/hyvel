@@ -1,6 +1,6 @@
 /// One language: hex's HXTM v3 file and the word lists beside it, checked once and then read where they lie.
 /// Format and numbers come from hex (https://github.com/anomalyco/hex at b174c41f, `TypingModel.kt`, `Capitals.kt`,
-/// `NeverSuggest.kt`), MIT, (c) 2026 Christopher Langton and the hex authors: licenses/hex-MIT.txt.
+/// `NeverSuggest.kt`), MIT, (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt.
 ///
 ///     "HXTM" u32 version=3, u32 words N, u32 pairs B, u32 letters' bytes, u32 alphabet size A, char[4] language
 ///     A x (u32 scalar, u8 code, u8 base code, u16 0)       codes 1..A by scalar; the base of é is e

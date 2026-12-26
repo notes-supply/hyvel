@@ -81,11 +81,9 @@ reconstruct what you typed.
 
 ## Inside
 
-Hyvel is written in [Blood](https://blood-lang.org), with Java only where Android
-offers no other way in. It lives in [`blood/`](blood/AGENTS.md).
-[Build it](CONTRIBUTING.md) on Linux with four commands. The source of Hyvel up to
-0.7 is at the tag [`v0.7.71-alpha`](https://github.com/notes-supply/hyvel/tree/v0.7.71-alpha).
-
-Hyvel builds on [Hex](https://github.com/anomalyco/hex), [Språkbanken Text](https://spraakbanken.gu.se)
-and [AOSP LatinIME](https://android.googlesource.com/platform/packages/inputmethods/LatinIME).
+Hyvel is written in [Blood](https://blood-lang.org), with Java only where Android offers
+no other way in. It lives in [`blood/`](blood/AGENTS.md), and [four commands](CONTRIBUTING.md)
+build it on Linux. It builds on [Hex](https://github.com/anomalyco/hex),
+[Språkbanken Text](https://spraakbanken.gu.se) and
+[AOSP LatinIME](https://android.googlesource.com/platform/packages/inputmethods/LatinIME).
 See the [MIT licence](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

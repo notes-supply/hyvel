@@ -1,6 +1,6 @@
 /// English's own rules: slips with one meaning ("dont", "teh"), and words the ones around them decide ("its" or "it's").
 /// Lists, rules and numbers from hex (`ContextWords.kt`, `EnglishFixes.kt`, `TypingWord.kt` at b174c41f), MIT,
-/// (c) 2026 Christopher Langton and the hex authors: licenses/hex-MIT.txt. "were" and "its" before a predicate are Hyvel's.
+/// (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt. "were" and "its" before a predicate are Hyvel's.
 namespace typing
 
 /// `slip:meant`, each between spaces.

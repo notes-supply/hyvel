@@ -29,8 +29,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Takes over what the app before Blood (builds up to 130 or so) had sealed: API keys, clips, dictations and their vocabulary.
- * The rest of what it kept is still used where it lies. A few versions later this file can go, with its calls in `Vault` and
- * `Errands` and with `android/moving`.
+ * The rest of what it kept is still used where it lies.
  *
  * The new file is written and read back before the old one goes, and doing that twice changes nothing, so it may end anywhere.
  * What can't be read stays where it is. It is tried again at every start, and the person hears of it once.

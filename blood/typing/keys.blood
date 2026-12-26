@@ -1,5 +1,5 @@
 /// The keys as taps are read against them, and what a tap costs as each letter.
-/// Numbers from hex (`SpatialDecoder.kt` at b174c41f and 05f2229f), MIT: licenses/hex-MIT.txt.
+/// Numbers from hex (`SpatialDecoder.kt` at b174c41f and 05f2229f), MIT: licenses/hex/LICENSE.txt.
 namespace typing
 
 /// Where a letter was tapped, and in what haste, from 0 to 1. A hasty tap strays further from its key.

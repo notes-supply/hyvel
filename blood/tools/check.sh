@@ -3,11 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 blood check
-# Lint: fix what it finds, or allow it in blood-lint.json and say why there. `lint-waits.txt` has what waits for someone else.
+# Lint: fix what it finds, or allow it in blood-lint.json and say why there.
 found=$( (blood --json lint 2>/dev/null || [ $? = 1 ]) | python3 -I -c 'import json, sys
 for f in json.load(sys.stdin)["findings"]: print(f["rule"], f["def_name"])')
-new=$(sort -u <<<"$found" | grep -vxFf tools/lint-waits.txt | grep . || true)
-[ -z "$new" ] || { blood lint 2>&1 | grep -F "$(cut -d" " -f2- <<<"$new")" | tail -20; echo "STOP: blood lint has something new" >&2; exit 1; }
+[ -z "$found" ] || { blood lint 2>&1 | grep -F "$(cut -d" " -f2- <<<"$found")" | tail -20; echo "STOP: blood lint has something new" >&2; exit 1; }
 # Two orders with one number: Java does the first, whatever Blood meant.
 for wire in keyboard/wire.blood dictate/wire.blood settings/orders.blood; do
     twice=$(sed -n '/fn Order.sent(/,/^}/p' $wire | grep -oE '(=> |  )\([1-9][0-9]*, [^,]*,' | tr -d ' ' | sort | uniq -d | tr '\n' ' ')

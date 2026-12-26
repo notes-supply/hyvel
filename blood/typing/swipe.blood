@@ -2,7 +2,7 @@
 /// as long, by how far the straight way through its keys is from the path. The best of them also by how well its keys
 /// explain where the finger turned or slowed. Then the word before has its say.
 /// Method and numbers from hex (`SwipeDecoder.kt` and `SwipeReader` at b174c41f), MIT, (c) 2026 Christopher Langton and the
-/// hex authors: licenses/hex-MIT.txt. Following the letter tree along the path, instead of trying every word, is Hyvel's.
+/// hex authors: licenses/hex/LICENSE.txt. Following the letter tree along the path, instead of trying every word, is Hyvel's.
 namespace typing
 
 /// The words a finger's path may mean, the likeliest first and five at most, as they are written inside a sentence, with

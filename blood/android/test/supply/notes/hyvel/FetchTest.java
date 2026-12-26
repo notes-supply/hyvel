@@ -360,7 +360,9 @@ public final class FetchTest {
         all[60_000] ^= 1;
         Files.write(party.toPath(), all);
         k.press("Find a GIF");
-        for (int i = 0; i < 100 && party.exists(); i++) { Thread.sleep(10); Hand.settle(); k.settle(); }
+        k.until(() -> !party.exists());
+        Hand.settle();
+        k.settle();
         assertTrue(names(k).toString(), names(k).contains("One more is on its way"));
         assertFalse(run());
         k.settle();
