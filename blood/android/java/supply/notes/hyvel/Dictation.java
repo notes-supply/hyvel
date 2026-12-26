@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -200,13 +199,9 @@ final class Dictation {
                 tell(REPLY, job, 4, "");
                 return;
             }
-            c = (HttpURLConnection) new URL(f[0]).openConnection();
+            c = Errands.line(f[0], 15_000, 60_000);
             if (!stoppable(job, c::disconnect)) return;
             byte[] head = Errands.bytes(f[4]), tail = Errands.bytes(f[5]), wav = sound == null ? new byte[0] : wav(sound.length);
-            c.setInstanceFollowRedirects(false);
-            c.setUseCaches(false);
-            c.setConnectTimeout(15_000);
-            c.setReadTimeout(60_000);
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(head.length + wav.length + (sound == null ? 0 : sound.length) + tail.length);
             c.setRequestProperty("Content-Type", f[2]);

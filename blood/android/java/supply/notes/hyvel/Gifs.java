@@ -24,7 +24,6 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -146,12 +145,8 @@ final class Gifs implements Player.Pictures {
 
     /** A message that starts with "!" is for the person. */
     private static byte[] get(String url, int most) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = Errands.line(url, 5000, 7000);
         try {
-            c.setInstanceFollowRedirects(false);
-            c.setUseCaches(false);
-            c.setConnectTimeout(5000);
-            c.setReadTimeout(7000);
             int status = c.getResponseCode();
             if (status == 429) throw new IOException("!GIPHY limit reached. Try later.");
             if (status == 401 || status == 403) throw new IOException("!Check your GIPHY key in Settings");

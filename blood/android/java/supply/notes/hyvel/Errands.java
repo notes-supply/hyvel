@@ -290,16 +290,23 @@ final class Errands {
 
     // ---- the network ----
 
+    /** A request to be: it goes nowhere else, and waits so many ms for an answer and for each part of it. */
+    static HttpURLConnection line(String url, int connect, int read) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setUseCaches(false);
+        c.setConnectTimeout(connect);
+        c.setReadTimeout(read);
+        return c;
+    }
+
     private static InputStream connect(String url) throws IOException { return connect(new URL(url), 0, true); }
 
     /** What there is after the first `from` bytes. Unless it `strays`, no other host is asked for it. */
     private static InputStream connect(URL at, long from, boolean strays) throws IOException {
         for (int hops = 0; hops < 5; hops++) {
-            HttpURLConnection c = (HttpURLConnection) at.openConnection();
+            HttpURLConnection c = line(at.toString(), 15_000, 30_000);
             c.setInstanceFollowRedirects(strays);
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(30000);
-            c.setUseCaches(false);
             c.setRequestProperty("User-Agent", "Hyvel");
             if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
             int code = c.getResponseCode();
