@@ -67,13 +67,33 @@ const ICONS: [(str, str); 60] = [
     ("toolbar", "T r 2 6.5 20 11 4 T R 2 6.5 20 11 4 o 7 12 1.4 o 12 12 1.4 o 17 12 1.4"),
 ]
 
+/// The same, read while Hyvel is built, so that no frame has to: names as their hashes, a number in hundredths, a letter with
+/// the highest bit set. An icon's words begin at `starts`, and end where the next one's do.
+priv struct Paths { names: [u64; 60], starts: [u64; 61], words: [u16; 1987] }
+priv const PATHS: Paths = read_paths()
+
+priv fn read_paths() -> Paths {
+    let out = Paths { names: [0; 60], starts: [0; 61], words: [0; 1987] }
+    for i in 0..ICONS.len() {
+        out.names[i] = std.hash.fnv1a(ICONS[i].0)
+        let words = ICONS[i].1.split(" ")
+        out.starts[i + 1] = out.starts[i] + words.len()
+        for n in 0..words.len() {
+            let b = words[n].byte(0)
+            out.words[out.starts[i] + n] = if b >= 'A' { 0x8000 | b.to_u16() } else { ((std.num.parse_f64(words[n]) ?? 0.0) * 100.0).round().to_u16() }
+        }
+    }
+    out
+}
+
 priv const LINE: f32 = 1.8
 priv const TINT: f32 = 0.16
 
 /// Centred on x, y. Curves are short straight lines, fine at the size of an icon. `behind` is what shows where it is cut out,
 /// `tint` the colour that it has a hint of, else its own. `turn` is in radians and leaves boxes upright.
 pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, behind: u32 = 0, tint: u32 = 0, turn: f32 = 0.0) {
-    let .Some(which) = ICONS.find_index { icon => icon.0 == name } else { return }
+    let called = std.hash.fnv1a(name)
+    let .Some(which) = PATHS.names.find_index { n => n == called } else { return }
     let s = size / 24.0
     let (left, top) = (x - size / 2.0, y - size / 2.0)
     let (sin, cos) = std.f32.sin_cos(turn)
@@ -82,14 +102,11 @@ pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, beh
     let drawing = false
     let ink = argb
     let last = (0.0f32, 0.0f32)
-    let args: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
-    let n: u64 = 0
-    let at: u64 = 0
-    let path: view str = ICONS[which].1
-    while at < path.len() {
-        let b = path.byte(at)
-        if b >= 'A' {
-            at += 2
+    let at = PATHS.starts[which]
+    while at < PATHS.starts[which + 1] {
+        if PATHS.words[at] >= 0x8000 {
+            let b = PATHS.words[at].to_u8()
+            at += 1
             draws = std.text.ascii_upper(b)
             if draws == 'L' || draws == 'Q' { continue }
             if drawing { p.done() }
@@ -100,12 +117,10 @@ pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, beh
             if drawing { p.begin(ink, if filled { .None } else { .Some(LINE * s) }) }
             continue
         }
-        let (number, next) = number(path, at)
-        at = next
-        args[n] = number * s
-        n += 1
-        if n < (match draws { 'O' => 3, 'R' => 5, 'Q' => 4, _ => 2 }) { continue }
-        n = 0
+        let takes: u64 = match draws { 'O' => 3, 'R' => 5, 'Q' => 4, _ => 2 }
+        let args = [0.0f32; 5]
+        for n in 0..takes { args[n] = PATHS.words[at + n].to_f32() / 100.0 * s }
+        at += takes
         let (ax, ay) = (left + args[0], top + args[1])
         match draws {
             'O' => { let (cx, cy) = turned(ax - x, ay - y, sin, cos); p.outline(Rect { x: x + cx - args[2], y: y + cy - args[2], w: 2.0 * args[2], h: 2.0 * args[2] }, ink, args[2], LINE * s, filled) }
@@ -128,19 +143,6 @@ pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, beh
 
 @inline
 priv fn turned(x: f32, y: f32, sin: f32, cos: f32) -> (f32, f32) { (x * cos - y * sin, x * sin + y * cos) }
-
-/// The number at `at`, and where the next word starts.
-priv fn number(path: str, at: u64) -> (f32, u64) {
-    let i = at
-    let digits: u32 = 0
-    let part: u32 = 0
-    while i < path.len() && path.byte(i) != ' ' {
-        let b = path.byte(i)
-        if b == '.' { part = 1 } else { digits = digits * 10 + (b - '0').to_u32(); part *= 10 }
-        i += 1
-    }
-    (if part > 1 { digits.to_f32() / part.to_f32() } else { digits.to_f32() }, i + 1)
-}
 
 priv fn Pen.outline(mut p: Pen, at: Rect, argb: u32, radius: f32, width: f32, filled: bool) {
     if filled { p.fill(at, argb, radius) } else { p.frame(at, argb, radius, width) }
