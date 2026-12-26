@@ -56,7 +56,8 @@ pub fn Theme.of(look: Look, night: bool) -> Theme {
     let halves = line.split(" | ")
     let words = halves[0].split(" ")
     let roles = [colour(w) for w in words.view_of()[1..]]
-    complete(mut roles)
+    // What a palette leaves out follows from the rest.
+    if roles.len() == SHIFTED { roles.append_move([mix(roles[KEY], roles[ACCENT], 0.3), roles[KEY], roles[PRESSED]]) }
     let more = if halves.len() > 1 { halves[1].clone() } else { ACCENTS.clone() }
     Theme.mixed(move name, move roles, more, look)
 }
@@ -76,14 +77,6 @@ priv fn palette(name: str) -> Option<str> {
     for p in PAIRS { if p.0 == name { return palette(p.2) } }
     for line in PALETTES.trim().split_views("\n") { if line.starts_with("$name ") { return .Some(line.to_owned()) } }
     .None
-}
-
-/// What a palette leaves out follows from the rest.
-priv fn complete(mut r: Vec<u32>) {
-    if r.len() > SHIFTED { return }
-    r.push(mix(r[KEY], r[ACCENT], 0.3))
-    r.push(r[KEY])
-    r.push(r[PRESSED])
 }
 
 priv fn Theme.mixed(move name: str, move own: Vec<u32>, more: str, look: Look) -> Theme {

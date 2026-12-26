@@ -45,9 +45,8 @@ fn Board.fold(mut b: Board) {
     for f in mut b.fingers { if f.doing == .Choose { f.doing = .Done } }
 }
 
-fn Board.point(mut b: Board, x: f32, y: f32) {
+fn Board.point(mut b: Board, f: Finger, x: f32, y: f32) {
     let .Some(m) = std.mem.take(mut b.menu) else { return }
-    let f = b.fingers[b.fingers.find_index({ f => f.doing == .Choose }) ?? 0].clone()
     if m.slide(b.keys()[m.key].at, (f.x, f.y), (x, y)) {
         b.stale = true
         if m.pick.is_some() { b.did.push(.Felt(.Tick)) }

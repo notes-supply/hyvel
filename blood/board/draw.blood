@@ -95,7 +95,6 @@ pub fn Board.draw(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut faces: p
 priv fn Board.draw_fingers(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64) {
     let keys = b.keys()
     let cap = b.gaps()
-    let flick = b.fingers.find_index { f => f.doing is .Flick(_) }
     pen.layer()
     for i in 0..keys.len() {
         if !b.pressed(i) { continue }
@@ -103,23 +102,18 @@ priv fn Board.draw_fingers(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut
         b.draw_key(mut pen, theme, mut faces, keys[i], keycap(keys[i], cap), true, ms)
     }
     if b.focus is .Some(id) && b.key_of(id) is .Some(i) { ring(mut pen, theme, keycap(keys[i], cap), theme.radius) }
-    if b.menu.is_some() {
-        pen.fill(paint.Rect { x: 0.0, y: 0.0, w: b.screen.width, h: b.screen.height }, paint.faint(theme.background, 0.5), 0.0)
-    } else if flick.is_none() {
-        for i in 0..keys.len() {
-            if b.pressed(i) { b.draw_preview(mut pen, theme, keys[i], keycap(keys[i], cap)) }
-        }
-    }
     if b.menu is .Some(m) {
+        pen.fill(paint.Rect { x: 0.0, y: 0.0, w: b.screen.width, h: b.screen.height }, paint.faint(theme.background, 0.5), 0.0)
         let ids = CELLS + m.key.to_u32() * PAGE_IDS
         m.draw(mut pen, theme, -b.screen.above, b.focus.filter({ id => id >= ids }).map({ move id => (id - ids).to_u64() }))
-    } else if flick is .Some(i) {
-        let f = b.fingers[i]
+    } else if b.fingers.find({ f => f.doing is .Flick(_) }) is .Some(f) {
         // Its own page: a tool can turn to another while the finger is still down.
         let k = b.key(f)
         let items: Vec<str> = [k.word.clone()]
         items.append_cloned(k.menu)
         Menu { finger: .Some(f.id), key: f.key, items: move items, cells: b.compass(k.at), pick: if f.doing is .Flick(way) { way } else { .None } }.draw(mut pen, theme, -b.screen.above)
+    } else {
+        for i in 0..keys.len() { if b.pressed(i) { b.draw_preview(mut pen, theme, keys[i], keycap(keys[i], cap)) } }
     }
 }
 

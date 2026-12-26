@@ -185,9 +185,9 @@ priv fn Pose.picture(k: Pose, mut pen: Pen, theme: Theme, name: str, at: f32, y:
     let argb = if new == old { k.ink(theme, ink, behind) } else { k.state.ink(theme, ink, behind) }
     k.state.icon(mut pen, theme, new, at, y, size, argb, if new == old { shown } else { shown * k.turned }, behind, k.turn)
     // A corner that comes or goes, or stays.
-    if k.state.corner() == .None && (k.turned == 1.0 || k.was.corner() == .None) { return }
-    for (s, much) in [(k.was, if k.state.corner() == k.was.corner() { 0.0 } else { 1.0 - k.turned }), (k.state, if k.state.corner() == k.was.corner() { 1.0 } else { k.turned })] {
-        if much * shown > 0.0 { s.mark(mut pen, theme, at, y, size, ink, much * shown, behind) }
+    let stays = k.state.corner() == k.was.corner()
+    for (s, much) in [(k.was, if stays { 0.0 } else { 1.0 - k.turned }), (k.state, if stays { 1.0 } else { k.turned })] {
+        if s.corner() != .None && much * shown > 0.0 { s.mark(mut pen, theme, at, y, size, ink, much * shown, behind) }
     }
 }
 

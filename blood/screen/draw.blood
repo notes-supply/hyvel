@@ -72,9 +72,6 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     pen.finish()
 }
 
-/// Quick at first, then ever slower.
-priv fn settled(t: f32) -> f32 { 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t) }
-
 priv fn Screen.pressed(s: Screen) -> Option<Place> {
     let u = s.under?
     let down = if u.of == .Body && s.carry.is_none() { s.pane(u.pane).scroll.pressed() } else { s.finger.is_some() && s.tap.pressed() }

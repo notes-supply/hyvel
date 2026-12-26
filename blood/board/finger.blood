@@ -142,7 +142,7 @@ priv fn Board.land(mut b: Board, id: u32, x: f32, y: f32, ms: u64) {
         if i >= b.fingers.len() { break }
         let f = b.fingers[i].clone()
         match f.doing {
-            .Tap(_) | .Drag(.None) | .Flick(_) | .Erase { .. } => { b.fingers[i].doing = .Done; b.whose(f.id); b.finish(f) }
+            .Tap(_) | .Drag(.None) | .Flick(_) | .Erase { .. } => { b.fingers[i].doing = .Done; b.whose(f.id); let _ = b.finish(f) }
             .Turned { .. } => b.fingers[i].doing = .Done
             _ => {}
         }
@@ -186,7 +186,7 @@ priv fn Board.slide(mut b: Board, i: u64, x: f32, y: f32, ms: u64) {
             b.trace(i, x, y, ms)
         }
         .Swipe(_) => b.trace(i, x, y, ms)
-        .Choose => b.point(x, y)
+        .Choose => b.point(f, x, y)
         .Drag(steps) => {
             let .Some(to) = b.dragged(f, x, ms) else { return }
             b.fingers[i].doing = .Drag(.Some(to))
@@ -217,19 +217,18 @@ priv fn Board.lift(mut b: Board, i: u64, x: f32, y: f32, ms: u64) {
     b.slide(i, x, y, ms)
     let f = b.fingers[i].clone()
     let types = match f.doing {
-        .Tap(_) | .Flick(.Some(_)) | .Drag(.None) | .Turned { .. } => true
-        .Erase { far, again: false, words: .None, .. } => far < NO_TAP
-        _ => false
-    }
-    match f.doing {
-        .Turned { from } => if b.onto(f, x, y) is .Some(does) { b.act(does, .Some((x, y)), 0); b.page = from }
+        .Turned { from } => {
+            if b.onto(f, x, y) is .Some(does) { b.act(does, .Some((x, y)), 0); b.page = from }
+            true
+        }
         .Held { m, used } => {
             // Typing with it down was its use.
             if used { b.release(m) }
             else if m == .Shift && b.onto(f, x, y) is .Some(does) { b.act(does, .Some((x, y)), 0); b.release(m) }
             else { b.tap_mod(m, ms) }
+            false
         }
-        .Choose => types = b.choose()
+        .Choose => b.choose()
         .Swipe(_) => {
             let end = b.path[b.path.len() - 1]
             if end.x != x || end.y != y { b.path.push(Spot { x, y, at: ms }) }
@@ -237,6 +236,7 @@ priv fn Board.lift(mut b: Board, i: u64, x: f32, y: f32, ms: u64) {
             b.guess = ""
             b.did.push(.Swiped { capital: b.capitals() })
             b.spend()
+            false
         }
         _ => b.finish(f)
     }
@@ -244,18 +244,19 @@ priv fn Board.lift(mut b: Board, i: u64, x: f32, y: f32, ms: u64) {
     if types && ms.saturating_sub(f.since) >= LONG { b.did.push(.Felt(.Lift)) }
 }
 
-/// What a finger was going to type, it types.
-priv fn Board.finish(mut b: Board, f: Finger) {
+/// What a finger was going to type, it types. False if it wasn't.
+priv fn Board.finish(mut b: Board, f: Finger) -> bool {
     let k = b.key(f).clone()
     let at = Option.Some(b.twin(f))
     match f.doing {
         .Tap(_) => b.act(b.does(k), at, 0)
         .Drag(.None) => b.act(.Space, at, 0)
         .Flick(.Some(way)) => b.act(if way == 0 { b.does(k) } else { meaning(k.menu[way - 1]).does }, at, 0)
-        .Erase { words: .Some(_), .. } => b.did.push(.DeleteWords)
+        .Erase { words: .Some(_), .. } => { b.did.push(.DeleteWords); return false }
         .Erase { far, again: false, .. } if far < NO_TAP => b.act(.Backspace, .None, 0)
-        _ => {}
+        _ => return false
     }
+    true
 }
 
 /// The text key a finger slid on to from a page switch or Shift.
