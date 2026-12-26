@@ -190,7 +190,7 @@ pub fn Dictation.look(d: Dictation, here: Here) -> Look {
 }
 
 priv fn Dictation.offer(d: Dictation, id: u64, why: str) -> Look {
-    let text = if why != "" { why.clone() } else if d.find(id) is .Some(i) { d.recent[i].text() } else { "" }
+    let text = if why != "" { why.clone() } else if d.find(id) is .Some(i) { d.recent[i].text().to_owned() } else { "" }
     Look { shows: .Words(text), button: .Insert, tap: .Recent, back: .Dismiss }
 }
 
@@ -446,7 +446,7 @@ priv fn Dictation.insert(mut d: Dictation, alone: bool, here: Here) {
     let .Some(i) = d.find(id) else { return }
     d.state = .Inserting { id, alone }
     d.job = d.fresh()
-    d.orders.push(.Insert { job: d.job, text: d.recent[i].text() })
+    d.orders.push(.Insert { job: d.job, text: d.recent[i].text().to_owned() })
 }
 
 /// Ends without inserting. The transcript stays among the recent ones.
@@ -553,7 +553,7 @@ pub fn Dictation.pick(mut d: Dictation, id: u64, how: Pick, here: Here) {
             d.orders.push(.Keep(d.draft()))
             d.insert(false, here)
         }
-        .Copy => { d.orders.push(.Copy(d.recent[i].text())); if own && waits { d.leave_kept() } }
+        .Copy => { d.orders.push(.Copy(d.recent[i].text().to_owned())); if own && waits { d.leave_kept() } }
         .Version => if d.recent[i].cleaned.is_some() {
             d.recent[i].tidy = !d.recent[i].tidy
             if own { d.orders.push(.Keep(d.draft())) }

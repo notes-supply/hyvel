@@ -219,7 +219,7 @@ pub fn Words.spellings(w: Words) -> Vec<str> {
 }
 
 /// The same but for hidden ones, from A to Z.
-pub fn Words.saved(w: Words) -> Vec<str> { [e.spelling() for e in w.all() if !e.hidden && e.spelling() != ""] }
+pub fn Words.saved(w: Words) -> Vec<str> { [e.spelling().to_owned() for e in w.all() if !e.hidden && e.spelling() != ""] }
 
 /// Empty if the engine needn't read it as the person's own.
 pub fn Entry.spelling(e: Entry) -> view str { if e.preferred != "" { e.preferred } else if e.familiar == .Saved { e.form } else { "" } }

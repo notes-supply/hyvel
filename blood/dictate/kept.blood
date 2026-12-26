@@ -52,7 +52,7 @@ pub struct Transcript {
     tidy: bool = false
 }
 
-pub fn Transcript.text(t: Transcript) -> str { if t.tidy && t.cleaned is .Some(c) { c.clone() } else { t.original.clone() } }
+pub fn Transcript.text(t: Transcript) -> view str { if t.tidy && t.cleaned is .Some(c) { c } else { t.original } }
 
 /// `version` is `original` or `cleaned`; builds up to 126 also wrote `edited`.
 @derive(std.Json)

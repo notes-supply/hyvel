@@ -468,15 +468,8 @@ fn Keyboard.finish(mut k: Keyboard, ms: u64) {
     k.field.caps = k.board.caps()
     k.log.at(ms)
     k.learn(ms)
-    // Saving a change to the list gives an order. Loading can add entries without one,
-    // and reopening a draft can switch its version without saving.
+    k.listen(ms)
     let bar = k.dictation.look(k.around(ms))
-    let covered = k.shelf.open == .Keys && bar.shows != .Nothing
-    let restored = k.dictation.state is .Ready(id, _) && k.dictation.find(id) is .Some(i)
-        && k.shelf.spoken.get_view(i) is .Some(t) && (t.version == .Cleaned) != k.dictation.recent[i].tidy
-    if !k.dictation.orders.is_empty() || covered != k.shelf.covered || restored || k.dictation.recent.len() != k.shelf.spoken.len() {
-        k.listen(ms)
-    }
     // The log hears what was done before it hears what is offered for it.
     k.pass_edits()
     if k.think() && k.shelf.suggest(k.field.offers()) { k.stale = true; k.log_strip() }
