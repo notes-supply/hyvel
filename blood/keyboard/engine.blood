@@ -21,7 +21,10 @@ const SLICE: u64 = 200
 priv fn Keyboard.start_reading(mut k: Keyboard) {
     let path = [typing.Spot { x: s.x, y: s.y, at: s.at } for s in k.board.path]
     let english: Option<typing.English> = .None
-    for code in k.config.typing() { if english.is_none() { english = typing.English.of(code) } }
+    for code in k.field.rules.languages {
+        english = typing.English.of(code)
+        if english.is_some() { break }
+    }
     let m = typing.Moment { before: "${k.field.before}${k.field.word}", in_use: k.in_use(), english }
     k.languages.start(mut k.guess.swipe, k.keys, path, m)
 }
@@ -83,7 +86,7 @@ fn Keyboard.think(mut k: Keyboard) -> bool {
     let capital = k.board.capitals()
     if k.field.asked == .Some(capital) { return false }
     let question = k.field.question(capital)
-    let languages = k.config.typing()
+    let languages: view Vec<str> = k.field.rules.languages
     if k.field.converts() { if k.field.word != "" { k.order(.Convert(languages[0].clone())) } }
     // Without a model there are still packs and your own words.
     else if move question is .Some(m) {
@@ -110,13 +113,13 @@ pub fn Keyboard.convert(mut k: Keyboard, dictionary: [u8], ms: u64) {
 
 /// The languages being typed, and how sure the last words make us of each.
 priv fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> {
-    let all = [typing.InUse { language: m.clone() } for m in k.config.models()]
+    let all = [typing.InUse { language: m.clone() } for m in k.models]
     if all.len() > 1 { for word in k.field.evidence() { k.languages.hear(mut all, word) } }
     all
 }
 
 /// Whether the engine has a model for one of the languages being typed.
-fn Keyboard.reads(k: Keyboard) -> bool { k.config.models().any { m => k.has_words(m) } }
+fn Keyboard.reads(k: Keyboard) -> bool { k.models.any { m => k.has_words(m) } }
 
 priv fn Keyboard.has_words(k: Keyboard, language: str) -> bool { k.languages.models.any { have => have.tongue.code == language } }
 
@@ -148,7 +151,7 @@ fn Keyboard.tell_word(mut k: Keyboard, word: str) {
 /// The engine learns all of the person's words again, and the strip follows them.
 fn Keyboard.tell_words(mut k: Keyboard) {
     let (hidden, left) = k.field.words.barred()
-    let lent = k.field.phrases.spellings(k.config.typing())
+    let lent = k.field.phrases.spellings(k.field.rules.languages)
     if k.reads() { lent.append_move(std.text.split_whitespace(typing.TECH)) }
     k.languages.keep(k.field.words.spellings(), hidden, left, lent)
     // What was read so far was read in the words before.

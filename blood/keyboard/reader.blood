@@ -54,9 +54,8 @@ pub fn Keyboard.page(mut k: Keyboard, forward: bool, ms: u64) { if k.shelf.page(
 fn Keyboard.tell(mut k: Keyboard, words: str) { if !(k.dictation.state is .Recording { .. }) { k.order(.Say(words.clone())) } }
 
 /// What is worth saying aloud when it changes.
-fn Keyboard.situation(k: Keyboard, ms: u64) -> str {
+fn Keyboard.situation(k: Keyboard, look: dictate.Look) -> str {
     if k.shelf.covered {
-        let look = k.dictation.look(k.around(ms))
         return match look.shows { .Listening { .. } => "", .Working => if k.dictation.state is .Loading { .. } { "Reading what was dictated before" } else { "Transcribing" }, _ => look.says() }
     }
     if k.shelf.open == .Emoji && k.shelf.emoji.tones is .Some(t) { return "Skin tones for ${k.shelf.catalogue.all[t.base].name}" }

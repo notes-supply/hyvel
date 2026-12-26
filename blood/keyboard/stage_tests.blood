@@ -148,7 +148,10 @@ fn Stage.obey(mut s: Stage) {
     if s.ponders && !s.busy { s.ponders = false; while s.k.ponder(s.ms) {}; s.obey() }
 }
 
-fn Stage.convert(mut s: Stage, code: str) { if s.lacks { s.k.convert([], s.ms) } else { s.k.convert(if code == "ja" { s.kana } else { s.pinyin }, s.ms) } }
+fn Stage.convert(mut s: Stage, code: str) {
+    let dictionary: view Vec<u8> = if code == "ja" { s.kana } else { s.pinyin }
+    if s.lacks { s.k.convert([], s.ms) } else { s.k.convert(dictionary.view_of(), s.ms) }
+}
 
 /// Stores what the typing log has.
 fn Stage.keep(mut s: Stage) { let new = s.k.log.take(); if !new.is_empty() { s.log.push(move new) } }
@@ -175,7 +178,7 @@ priv fn Stage.dictate(mut s: Stage, o: dictate.Order, went: bool) {
 
 /// When one of the parts is due, asked of each of them rather than of the keyboard.
 fn Stage.due(s: Stage) -> Option<u64> {
-    let k = s.k
+    let k: view Keyboard = s.k
     let bar = if k.shelf.covered && k.seen { k.bar.wake(k.dictation.look(k.around(s.ms)), k.phone.still) } else { Option<u64>.None }
     let first: Option<u64> = .None
     for at in [k.board.wake(), k.shelf.wake(s.ms), k.dictation.due(), k.keep_at, k.log.wake(), bar] { if at is .Some(t) { first = .Some(std.num.min(first ?? t, t)) } }
@@ -229,9 +232,10 @@ fn Stage.types(mut s: Stage, text: str) {
     for c in text.chars() {
         let own = std.text.from_scalar(c)
         match own { " " => s.tap("space"), "<" => s.tap("backspace"), "\n" => s.tap("enter"), _ => {
-            if std.text.lower(own) != own && !s.k.board.capitals() { s.tap("shift") }
-            if std.text.lower(own) == own && s.k.board.capitals() && std.text.is_alphabetic(c) { s.tap("shift") }
-            let at = s.key(std.text.lower(own))
+            let lower = std.text.lower(own)
+            let shift = if s.k.board.capitals() { lower == own && std.text.is_alphabetic(c) } else { lower != own }
+            if shift { s.tap("shift") }
+            let at = s.key(lower)
             s.tap_at((at.0 + 3.0, at.1 - 4.0))
         } }
         assert s.k.wake(s.ms).is_none() || s.alarm.is_some()

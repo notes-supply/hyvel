@@ -104,13 +104,14 @@ fn Keyboard.unanswered(mut k: Keyboard, tool: shelf.Tool, ms: u64) {
 const BY: str = "\u{1}"
 
 /// Over the button that does this.
-priv fn Keyboard.menu(mut k: Keyboard, over: shelf.Did, title: str, items: Vec<Item>) {
+priv fn Keyboard.menu(mut k: Keyboard, over: shelf.Did, title: str, move items: Vec<Item>) {
     let at = k.shelf.place_of(over)
-    k.order(.Menu { x: at.mid_x(), y: at.y, title: title.clone(), items: items.clone() })
+    k.order(.Menu { x: at.mid_x(), y: at.y, title: title.clone(), items })
 }
 
 priv fn Keyboard.languages(k: Keyboard) -> Vec<Item> {
-    let out = [Item { id: "language$BY${c.0}", label: c.1.clone(), on: c.0 == k.config.word(.Language) } for c in k.config.choices(.Language)]
+    let current = k.config.word(.Language)
+    let out = [Item { id: "language$BY${c.0}", label: c.1.clone(), on: c.0 == current } for c in k.config.choices(.Language)]
     out.push(Item { id: "languages", label: "Manage languages" })
     out
 }
@@ -204,7 +205,9 @@ pub fn Keyboard.lookup(mut k: Keyboard, rows: Vec<(str, str, str)>, ms: u64) {
 /// Passes on what typing taught, and keeps it a little later, so that a word a second is one file every few.
 fn Keyboard.learn(mut k: Keyboard, ms: u64) {
     for lesson in std.mem.take(mut k.field.lessons) {
-        if lesson is .Chosen(word) | .Kept(word) && k.config.on(.ShareDictionary) { k.order(.Share { word: word.replace("’", "'"), language: k.config.typing()[0].clone() }) }
+        if lesson is .Chosen(word) | .Kept(word) && k.config.on(.ShareDictionary) {
+            k.order(.Share { word: word.replace("’", "'"), language: k.field.rules.languages[0].clone() })
+        }
         if lesson is .Kept(word) { k.tell_word(word) }
         if lesson is .Touch(what) {
             k.aimed(what)

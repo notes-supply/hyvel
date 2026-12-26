@@ -123,8 +123,8 @@ test "a swipe costs little" {
 
 // Counted, not timed, so they are the same on every machine: two allocations less without `--guard`. Lower them when you
 // make something cheaper.
-const KEY_ALLOCS: u64 = 70
-const KEY_COPIES: u64 = 7
+const KEY_ALLOCS: u64 = 66
+const KEY_COPIES: u64 = 6
 const FRAME_ALLOCS: u64 = 0
 
 /// What some work allocates and copies.
@@ -162,6 +162,32 @@ test "a key and a frame allocate and copy no more than they did" {
     }
 }
 
+test "recent dictations stay current without copying the list on every event" {
+    let s = Stage.new(typing.Languages {}, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
+    s.open(edit.Place {})
+    let saved = dictate.Dictation {}
+    for id in 1u64..=20 {
+        saved.add(dictate.Transcript { id, original: "example".repeat(160), cleaned: .Some("Example.") })
+    }
+    s.k.dictated(13, 0, 0, std.bytes.of_str(saved.list()), s.ms)
+    s.obey()
+    assert s.k.shelf.spoken.len() == 20
+    let id = s.k.shelf.spoken[0].id
+    let (made, copied) = cost(mut s) { mut s => s.k.finish(s.ms) }
+    assert made == 0 && copied == 0
+    s.k.did(.Spoken { id, what: .Switch }, s.ms)
+    s.k.finish(s.ms)
+    assert s.k.shelf.spoken[0].text == "Example." && s.k.shelf.spoken[0].version == .Cleaned
+    s.k.did(.Spoken { id, what: .Dismiss }, s.ms)
+    s.k.finish(s.ms)
+    assert s.k.shelf.spoken.len() == 19 && s.k.shelf.spoken[0].id != id
+    // A draft can reopen a different version of an entry already there, even behind a panel.
+    s.k.show(.Clips)
+    saved.state = .Ready(saved.recent[0].id, "")
+    saved.recent[0].tidy = true
+    s.k.dictated(13, 0, 0, std.bytes.of_str("\0${saved.draft()}"), s.ms)
+    assert s.k.shelf.spoken[0].version == .Cleaned && s.k.shelf.spoken.len() == 19
+}
 
 /// What the space allocates that keeps a word whose correction was taken back, for someone with so many words of their own, in
 /// Hyvel and in Android's dictionary.
