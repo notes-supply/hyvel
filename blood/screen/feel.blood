@@ -232,7 +232,7 @@ pub fn Screen.nodes(s: Screen) -> Vec<Node> {
         // While it is being written in, Android has a field of its own there.
         if i.row.id == s.writing { continue }
         let name = i.row.name()
-        if i.part == .Reset { out.push(Node { id: number("${i.row.id} reset"), at, name: "Reset $name", seen }); continue }
+        if i.part == .Reset { out.push(Node { id: i.id, at, name: "Reset $name", seen }); continue }
         if i.row.kind == .Grip {
             // It can't be dragged by name, so its halves move it one place each.
             for down in [false, true] {
@@ -269,8 +269,8 @@ pub fn Screen.act(mut s: Screen, id: u32, how: Act) {
         let .Some(i) = s.item(at) else { return }
         let row = i.row.id.clone()
         let way = if number("$row up") == id { "up" } else if number("$row down") == id { "down" } else { "" }
-        let part = way != "" || i.part == .Reset && number("$row reset") == id
-        if !part && (i.id != id || i.part != .All) { continue }
+        if way == "" && i.id != id { continue }
+        let part = way != "" || i.part == .Reset
         match how { .Press => if part { s.use_it(row, way) } else { s.press(at) }, .On | .Back if !part => s.nudge(at, how == .On), _ => s.reveal(row) }
         return
     }

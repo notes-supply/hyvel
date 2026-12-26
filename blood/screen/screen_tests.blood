@@ -170,6 +170,18 @@ test "a slider goes with the hand and stays where a tap was, and the page doesn'
     assert h.a.config.number(.Haptics) == 5
     h.tap(r.right() - 21.0, y)
     assert h.a.config.number(.Haptics) == 100
+    // Under a finger its handle becomes thinner and stays that, also with a Reset beside it.
+    h.a.go(.Look)
+    h.settle()
+    let tall = h.where_is("Key height")
+    h.tap(tall.right() - 21.0, tall.bottom() - 28.0)
+    assert h.s.nodes().any({ n => n.name == "Reset Key height" })
+    // The keyboard above it has grown.
+    let there = h.where_is("Key height")
+    let rests = h.glass.marks()
+    h.finger(.Down, there.right() - 21.0, there.bottom() - 28.0)
+    h.wait(500)
+    assert h.s.wake(h.ms) is .None && h.glass.marks() != rests
 }
 
 test "a line is dragged by its grip to where it is let go, and the others make room" {

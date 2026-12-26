@@ -155,7 +155,7 @@ priv fn Laid.band(d: Laid, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
         ground = plate
     }
     for i in b.from..b.to { d.items[i].draw(mut pen, mut m, t, h, ground, down == i, from, to) }
-    for i in b.from..b.to { if d.items[i].id == h.focus && d.items[i].part == .All { pen.frame(d.items[i].at.inset(2.0), t.control, std.f32.max(b.top, b.bottom) - 2.0, 2.0) } }
+    for i in b.from..b.to { if d.items[i].id == h.focus { pen.frame(d.items[i].at.inset(2.0), t.control, std.f32.max(b.top, b.bottom) - 2.0, 2.0) } }
 }
 
 fn usable(r: settings.Row) -> bool { r.live && !(r.does is .Nothing) }

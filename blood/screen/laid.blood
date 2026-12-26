@@ -17,7 +17,7 @@ pub enum Part { All, Reset }
 
 pub struct Item {
     row: settings.Row
-    /// The row's name as a number: what moves, and a screen reader, know it by that.
+    /// The name of the row, or of this part of it, as a number: what moves, and a screen reader, know it by that.
     id: u32
     part: Part = .All
     /// What can be pressed, and what of it is drawn besides words: a switch, a track, a box, a picture.
@@ -260,7 +260,7 @@ priv fn Laid.slider(mut d: Laid, mut l: Letters, move i: Item, k: f32, inset: f3
     i.spot = paint.Rect { x: x + inset, y: end + 4.0, w: w - 2.0 * inset, h: 44.0 }
     let high = end + 4.0 + 44.0 + 6.0 - y
     i.at.h = high
-    let reset = Item { row: i.row.clone(), id: i.id, part: .Reset, at: paint.Rect { x: x + w - inset - wide - back - 4.0, y, w: back, h: LEAST } }
+    let reset = Item { row: i.row.clone(), id: number("${r.id} reset"), part: .Reset, at: paint.Rect { x: x + w - inset - wide - back - 4.0, y, w: back, h: LEAST } }
     d.items.push(move i)
     if back > 0.0 {
         reset.word("Reset", 600, reset.at.mid_x(), y + above, 21.0 * k, 14.5 * k, .Quiet, .Middle, 0.0)
