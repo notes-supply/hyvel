@@ -17,24 +17,27 @@ pub enum Part { All, Reset }
 
 pub struct Item {
     row: settings.Row
+    /// The row's name as a number: what moves, and a screen reader, know it by that.
+    id: u32
     part: Part = .All
     /// What can be pressed, and what of it is drawn besides words: a switch, a track, a box, a picture.
     at: paint.Rect
-    spot: paint.Rect = NOWHERE
+    spot: paint.Rect = paint.NOWHERE
+    /// Its picture, there and in that size.
+    marks: Vec<paint.Mark> = []
     texts: Vec<Text> = []
     band: u64 = 0
 }
 
 /// A line of items, with the plate it stands on if it is in a card. It moves as one.
-pub struct Band { id: str, at: paint.Rect, card: bool, fill: u32 = 0, top: f32 = INNER, bottom: f32 = INNER, items: Pair = Pair {} }
+@derive(Copy)
+pub struct Band { at: paint.Rect, card: bool, fill: u32 = 0, top: f32 = INNER, bottom: f32 = INNER, items: Pair = Pair {} }
 
 /// From one up to another.
 @derive(Copy)
 pub struct Pair { from: u64 = 0, to: u64 = 0 }
 
 pub struct Laid { items: Vec<Item> = [], bands: Vec<Band> = [], high: f32 = 0.0 }
-
-const NOWHERE: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 
 /// Corners at the ends of a stack and inside it, and the gap between its plates.
 const OUTER: f32 = 22.0
@@ -80,12 +83,13 @@ pub fn lay(mut l: Letters, rows: Vec<settings.Row>, way: Way) -> Laid {
             let last = out.bands.len() - 1
             out.bands[last].at.h = y + high - out.bands[last].at.y
             out.bands[last].items.to = out.items.len()
-        } else { out.bands.push(Band { id: r.id.clone(), at: paint.Rect { x: way.x, y, w: way.w, h: high }, card: !open, fill, items: Pair { from, to: out.items.len() } }) }
+        } else { out.bands.push(Band { at: paint.Rect { x: way.x, y, w: way.w, h: high }, card: !open, fill, items: Pair { from, to: out.items.len() } }) }
         for n in from..out.items.len() { out.items[n].band = out.bands.len() - 1 }
         y += high
         i = end
     }
     out.close(first, open)
+    for i in mut out.items { if i.row.kind is .Tile | .Picture { i.marks = i.row.picture.placed(i.spot.x, i.spot.y, i.spot.w / i.row.across.to_f32()) } }
     out.high = y
     out
 }
@@ -117,21 +121,19 @@ priv fn Laid.line(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (
     let tail: f32 = if grips { LEAST + 6.0 } else if !rows[end - 1].wide && end - i > 1 { 6.0 } else { 0.0 }
     let share = if wide > 0.0 { std.f32.max(0.0, (left - tail) / wide) } else { 0.0 }
     let x = way.x + side
-    let highs: Vec<(u64, f32)> = []
+    let from = d.items.len()
     let high: f32 = 0.0
     for n in i..end {
         let w = if rows[n].wide { share } else { fixed[n - i] }
-        let from = d.items.len()
-        let h = d.cell(mut l, rows[n], x, w, y, way, joins && n == i, open)
-        highs.push((from, h))
-        high = std.f32.max(high, h)
+        high = std.f32.max(high, d.cell(mut l, rows[n], x, w, y, way, joins && n == i, open))
         x += w + gap
     }
     // What is lower than the rest stands in the middle, and can be pressed in all of its height.
-    for n in 0..highs.len() {
-        let to = if n + 1 < highs.len() { highs[n + 1].0 } else { d.items.len() }
-        let down = (high - highs[n].1) / 2.0
-        for m in highs[n].0..to { d.items[m].lower(down, if d.items[m].part == .All && !buttons { high } else { d.items[m].at.h }) }
+    let down: f32 = 0.0
+    for n in from..d.items.len() {
+        let all = d.items[n].part == .All
+        if all { down = (high - d.items[n].at.h) / 2.0 }
+        d.items[n].lower(down, if all && !buttons { high } else { d.items[n].at.h })
     }
     high
 }
@@ -153,8 +155,7 @@ priv fn Item.lower(mut i: Item, down: f32, high: f32) {
 
 /// How wide something is that takes only what it needs.
 priv fn natural(mut l: Letters, r: settings.Row, k: f32) -> f32 {
-    if r.kind == .Grip { return LEAST }
-    if r.title == "" { return LEAST }
+    if r.kind == .Grip || r.title == "" { return LEAST }
     let words = l.lines(r.title, 600, 14.5 * k, 10000.0)[0].width
     std.f32.max(LEAST, words + 28.0 + if r.icon == "" { 0.0 } else { 26.0 })
 }
@@ -174,7 +175,7 @@ priv fn Item.word(mut i: Item, text: str, weight: u32, x: f32, y: f32, high: f32
 /// One row, `w` wide from `x`. Says how high it wants to be.
 priv fn Laid.cell(mut d: Laid, mut l: Letters, r: settings.Row, x: f32, w: f32, y: f32, way: Way, joins: bool, open: bool) -> f32 {
     let k = way.k
-    let i = Item { row: r.clone(), at: paint.Rect { x, y, w, h: 0.0 } }
+    let i = Item { row: r.clone(), id: number(r.id), at: paint.Rect { x, y, w, h: 0.0 } }
     // In front of a page, words begin where its title does.
     let inset = if way.front { 14.0 } else { INSET }
     let left = x + inset + if r.icon == "" { 0.0 } else { ICON }
@@ -269,7 +270,7 @@ priv fn Laid.slider(mut d: Laid, mut l: Letters, move i: Item, k: f32, inset: f3
     i.spot = paint.Rect { x: x + inset, y: end + 4.0, w: w - 2.0 * inset, h: 44.0 }
     let high = end + 4.0 + 44.0 + 6.0 - y
     i.at.h = high
-    let reset = Item { row: i.row.clone(), part: .Reset, at: paint.Rect { x: x + w - inset - wide - back - 4.0, y, w: back, h: LEAST } }
+    let reset = Item { row: i.row.clone(), id: i.id, part: .Reset, at: paint.Rect { x: x + w - inset - wide - back - 4.0, y, w: back, h: LEAST } }
     d.items.push(move i)
     if back > 0.0 {
         reset.word("Reset", 600, reset.at.mid_x(), y + above, 21.0 * k, 14.5 * k, .Quiet, .Middle, 0.0)
@@ -312,9 +313,10 @@ priv fn Laid.flow(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (
     let k = way.k
     let n = which.1 - which.0
     let kind = rows[which.0].kind
-    let side: f32 = match kind { .Tile => 10.0, .Chip => 13.0, .Cap => 5.0, _ => INSET - 4.0 }
+    let (side, high, below): (f32, f32, f32) = match kind {
+        .Tile => (10.0, 66.0 + 18.0 * k, 4.0), .Chip => (13.0, LEAST, 10.0), .Cap => (5.0, 58.0, 0.0), _ => (INSET - 4.0, std.f32.max(44.0, 24.0 + 20.0 * k), 10.0)
+    }
     let room = way.w - 2.0 * side
-    let high: f32 = match kind { .Tile => 66.0 + 18.0 * k, .Chip => LEAST, .Cap => 58.0, _ => std.f32.max(44.0, 24.0 + 20.0 * k) }
     // Pills are as wide as their words, all others alike.
     let most: f32 = match kind { .Tile => std.f32.max(2.0, std.f32.floor(room / (82.0 * k))), .Cap => 10.0, _ => std.f32.max(1.0, std.f32.floor(room / LEAST)) }
     // Eight stand better as four and four than as five and three.
@@ -327,7 +329,7 @@ priv fn Laid.flow(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (
         let r: view settings.Row = rows[m]
         let w = if kind == .Pill { std.f32.min(room, l.lines(r.title, 500, 14.5 * k, 10000.0)[0].width + 32.0) } else { each }
         if m > which.0 && x + w > room + 0.5 { x = 0.0; at += high }
-        let i = Item { row: rows[m].clone(), at: paint.Rect { x: way.x + side + x, y: at, w, h: high } }
+        let i = Item { row: rows[m].clone(), id: number(r.id), at: paint.Rect { x: way.x + side + x, y: at, w, h: high } }
         match kind {
             .Tile => {
                 i.spot = paint.Rect { x: i.at.mid_x() - 35.0, y: at + 6.0, w: 70.0, h: 50.0 }
@@ -349,5 +351,5 @@ priv fn Laid.flow(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (
         // Pills stand a little apart.
         x += w + if kind == .Pill { 6.0 } else { 0.0 }
     }
-    at + high + (match kind { .Cap => 0.0, .Tile => 4.0, _ => 10.0 }) - y
+    at + high + below - y
 }

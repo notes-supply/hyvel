@@ -48,7 +48,7 @@ fn Hands.where_is(mut h: Hands, name: str) -> paint.Rect {
     h.frame()
     let at = h.s.find(id)
     assert at is .Some(_)
-    if at is .Some(i) { h.s.place(i) } else { NOWHERE }
+    if at is .Some(i) { h.s.place(i) } else { paint.NOWHERE }
 }
 fn Hands.press(mut h: Hands, name: str) { let r = h.where_is(name); h.tap(r.x + 30.0, r.mid_y()) }
 
@@ -68,7 +68,7 @@ priv fn Laid.faults(d: Laid, view: paint.Rect, where_: str) -> Vec<str> {
     let out: Vec<str> = []
     let end: f32 = -0.01
     for b in d.bands {
-        if b.at.y < end - 0.01 { out.push("$where_: ${b.id} begins over the line before it") }
+        if b.at.y < end - 0.01 { out.push("$where_: ${d.items[b.items.from].row.id} begins over the line before it") }
         end = b.at.bottom()
         for i in b.items.from..b.items.to {
             let k: view Item = d.items[i]
@@ -138,23 +138,23 @@ test "going back leads to where one was, and going on to the top" {
     let h = hands(FULL, Room { w: 411.0, h: 560.0 })
     h.press("Clipboard")
     let _ = h.where_is("Sensitive copies")
-    let far = h.s.main.scroll.at
+    let far = h.s.pane(.Main).scroll.at
     assert far > 0.0
     h.a.go(.Typing)
     h.settle()
-    assert h.s.main.scroll.at == 0.0
+    assert h.s.pane(.Main).scroll.at == 0.0
     h.a.go(.Clips)
     h.settle()
-    assert h.s.main.scroll.at == far
+    assert h.s.pane(.Main).scroll.at == far
     // The first page is a pane of its own, and is found again as it was too.
     let g = hands("{}", Room { w: 411.0, h: 560.0 })
     let _ = g.where_is("About")
-    let low = g.s.menu.scroll.at
+    let low = g.s.pane(.Menu).scroll.at
     assert low > 0.0
     g.press("About")
-    assert g.s.main.on
+    assert g.s.pane(.Main).on
     g.press("Back")
-    assert g.a.page == .Home && g.s.menu.scroll.at == low
+    assert g.a.page == .Home && g.s.pane(.Menu).scroll.at == low
 }
 
 test "a slider goes with the hand and stays where a tap was, and the page doesn't scroll meanwhile" {
@@ -165,7 +165,7 @@ test "a slider goes with the hand and stays where a tap was, and the page doesn'
     let y = r.bottom() - 28.0
     // Half of its width is half of 5 to 100.
     h.drag(r.x + 60.0, y, r.x + 60.0 + (r.w - 40.0) / 2.0, y)
-    assert h.a.config.number(.Haptics) == 75 && h.s.main.scroll.at == 0.0
+    assert h.a.config.number(.Haptics) == 75 && h.s.pane(.Main).scroll.at == 0.0
     h.tap(r.x + 21.0, y)
     assert h.a.config.number(.Haptics) == 5
     h.tap(r.right() - 21.0, y)
@@ -195,13 +195,13 @@ test "what stands in front keeps a finger from the page, and goes with a tap bes
     h.a.go(.Languages)
     h.settle()
     h.press("Letter layout")
-    assert h.s.front.on && h.seen().contains("Dvorak")
+    assert h.s.pane(.Front).on && h.seen().contains("Dvorak")
     assert h.s.find("languages") is .None
     h.tap(200.0, 60.0)
-    assert !h.s.front.on && h.a.config.word(.Arrangement) == "qwerty"
+    assert !h.s.pane(.Front).on && h.a.config.word(.Arrangement) == "qwerty"
     h.press("Letter layout")
     h.press("Dvorak")
-    assert !h.s.front.on && h.a.config.word(.Arrangement) == "dvorak"
+    assert !h.s.pane(.Front).on && h.a.config.word(.Arrangement) == "dvorak"
     h.wait(600)
     assert !h.seen().contains("Colemak")
 }
@@ -325,17 +325,17 @@ test "a real keyboard puts lines in order, and a screen reader scrolls the pane 
         assert h.a.config.list(.Languages) == order
     }
     let menu = h.s.nodes()[h.s.nodes().find_index({ n => n.name.starts_with("Typing") }) ?? 0].id
-    assert h.s.leaf(true, menu) && h.s.menu.scroll.at > 0.0 && h.s.main.scroll.at == 0.0
-    assert h.s.leaf(true) && h.s.main.scroll.at > 0.0
+    assert h.s.leaf(true, menu) && h.s.pane(.Menu).scroll.at > 0.0 && h.s.pane(.Main).scroll.at == 0.0
+    assert h.s.leaf(true) && h.s.pane(.Main).scroll.at > 0.0
 }
 
 test "a sheet keeps room for what is in it, however little there is" {
     let h = hands(FULL, Room { w: 360.0, h: 250.0, top: 24.0, text: 2.0 })
     h.a.hear(.Found { name: "hints", is: .Secret, text: "Sigrid" })
     h.settle()
-    assert h.s.front.view().h > 100.0
+    assert h.s.pane(.Front).view().h > 100.0
     h.press("Cancel")
-    assert !h.s.front.on
+    assert !h.s.pane(.Front).on
 }
 
 test "a finger that looks for the head never finds what has scrolled behind it" {
@@ -343,9 +343,9 @@ test "a finger that looks for the head never finds what has scrolled behind it" 
     h.a.go(.Clips)
     h.settle()
     for at in 0u64..60 {
-        h.s.main.scroll.move_to(at.to_f32() * 7.0)
-        let view = h.s.main.view()
-        let (x, y) = (h.s.main.head.items[0].at.mid_x(), view.y - 20.0)
+        h.s.panes[1].scroll.move_to(at.to_f32() * 7.0)
+        let view = h.s.pane(.Main).view()
+        let (x, y) = (h.s.pane(.Main).head.items[0].at.mid_x(), view.y - 20.0)
         let nodes = h.s.nodes()
         assert [n.name.clone() for n in nodes if n.seen && n.at.holds(x, y)] == ["Back"]
         assert nodes.all({ n => !n.seen || n.at.h > 0.0 && n.at.bottom() <= 560.5 })
@@ -380,15 +380,20 @@ test "whatever is touched, told or said, it stays whole" (seed: u64) {
     }
 }
 
-test "a frame of a long page takes next to nothing" {
-    // Pictures in a page, such as a keyboard and its themes, are most of it. Raise a number only with a reason beside it.
-    for (page, most) in [(config.Page.Home, 20u64), (.Clips, 70), (.EditTheme, 20), (.Look, 450), (.Themes, 520)] {
+test "a frame allocates nothing, whatever the page has" {
+    for page in PAGES {
         let h = hands(FULL)
         h.a.go(page)
         h.settle()
         h.wait(600)
-        let before = std.perf.heap_allocs()
-        for i in 0u64..100 { h.ms += 8; h.s.main.scroll.move_to(i.to_f32()); h.s.draw(mut h.pen, h.ms) }
-        assert (std.perf.heap_allocs() - before) / 100 <= most
+        // The first time down the page, buffers grow to its size.
+        let before: u64 = 0
+        for i in 0u64..200 {
+            if i == 100 { before = std.perf.heap_allocs() }
+            h.ms += 8
+            h.s.panes[1].scroll.move_to((i % 100).to_f32())
+            h.s.draw(mut h.pen, h.ms)
+        }
+        assert std.perf.heap_allocs() == before
     }
 }

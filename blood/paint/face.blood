@@ -96,7 +96,8 @@ pub fn Faces.letters(f: Faces, name: str) -> str { if f.all.find_index({ k => k.
 /// What this button answered last, and when.
 pub fn Faces.answered(f: Faces, name: str) -> Option<(Answer, u64)> { if f.all.find_index({ k => k.name == name }) is .Some(i) { f.all[i].answer } else { .None } }
 
-priv fn part(ms: u64, since: u64, of: u64) -> f32 { (ms.saturating_sub(since).to_f32() / of.to_f32()).min(1.0) }
+/// How much of what began at `since` and takes `of` is over.
+pub fn part(ms: u64, since: u64, of: u64) -> f32 { (ms.saturating_sub(since).to_f32() / of.to_f32()).min(1.0) }
 
 /// How the button looks now, when its state is this. Another state than the last time starts to show from here.
 pub fn Faces.pose(mut f: Faces, name: str, state: State, ms: u64) -> Pose {
