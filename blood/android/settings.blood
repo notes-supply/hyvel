@@ -1,39 +1,98 @@
-/// The settings app's doors. Its order and page numbers are in `settings/orders.blood`.
+/// The settings app's doors. `settings/orders.blood` and `screen/wire.blood` have the numbers.
 namespace android
 
-@export("hyvel_settings")
-pub fn open_settings() -> u64 { std.hot.box_new(settings.App {}) }
+/// The app, what of it is on the screen, and what that shows.
+priv struct Desk { app: settings.App, screen: screen.Screen = screen.Screen {}, pen: paint.Pen = paint.Pen.new() }
 
-/// Something Android says, or a row that was used.
+@export("hyvel_settings")
+pub fn open_settings() -> u64 { std.hot.box_new(Desk { app: settings.App {} }) }
+
+/// Does to the app what was done to its rows, and shows what came of it.
+priv fn Desk.settle(mut d: Desk, ms: u64) {
+    loop {
+        for u in std.mem.take(mut d.screen.used) { if u.id == "" { d.app.back() } else { d.app.did(u.id, u.value, u.moving) } }
+        for o in d.app.orders { if o is .Say(words) { d.screen.say(words, ms) } }
+        d.app.orders.retain { o => !(o is .Say(_)) }
+        d.screen.show(d.app.show(), d.app.theme, ms)
+        // Turning the page leaves a field, and what was in it is stored.
+        if d.screen.used.is_empty() { return }
+    }
+}
+
+/// Something Android says.
 @export("hyvel_told")
-pub fn told(app: u64, what: u32, n: u64, text: [u8]) { let _ = std.hot.try_with_box_mut<settings.App, ()>(app) { mut a => a.told(what, n, text) } }
+pub fn told(desk: u64, what: u32, n: u64, ms: u64, text: [u8]) {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
+    if !d.screen.told(what, n, text, time(ms)) { d.app.told(what, n, text) }
+    d.settle(time(ms))
+    std.hot.box_put<Desk>(desk, move d)
+}
 
 @export("hyvel_asks")
-pub fn asks(app: u64, mut out: [u8]) -> u64 {
+pub fn asks(desk: u64, mut out: [u8]) -> u64 {
     let bytes = std.bytes.Bytes.new()
-    let _ = std.hot.try_with_box_mut<settings.App, ()>(app) { mut a =>
-        for o in a.orders { let (what, n, text) = o.sent(); say(mut bytes, what, n, text) }
-        if bytes.len() <= out.len() { a.orders.clear() }
-    }
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0 }
+    for o in d.app.orders { let (what, n, text) = o.sent(); say(mut bytes, what, n, text) }
+    for a in d.screen.asks { match a { .Tick => say(mut bytes, screen.TICK, 0, ""), .Say(words) => say(mut bytes, screen.SAY, 0, words) } }
+    if bytes.len() <= out.len() { d.app.orders.clear(); d.screen.asks.clear() }
+    std.hot.box_put<Desk>(desk, move d)
     give(bytes.view_of(), mut out)
 }
 
-/// The page as it is now. `keys` is the keyboard to try, or 0; it wears what the page has.
-@export("hyvel_page")
-pub fn page(app: u64, keys: u64, ms: u64, mut out: [u8]) -> u64 {
-    let bytes = std.bytes.Bytes.new()
-    let worn: Option<(config.Config, board.Setup, paint.Theme)> = .None
-    let _ = std.hot.try_with_box_mut<settings.App, ()>(app) { mut a =>
-        if keys != 0 && std.mem.replace(mut a.fresh, false) { worn = .Some((a.config.clone(), a.setup(), a.theme.clone())) }
-        a.show().write(a.theme, mut bytes)
+/// What there is to know of the screen besides what it draws. `keys` is the keyboard to try, or 0; it wears what the page has.
+@export("hyvel_stage")
+pub fn stage(desk: u64, keys: u64, ms: u64, mut out: [u8]) -> u64 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0 }
+    if keys != 0 && std.mem.replace(mut d.app.fresh, false) {
+        let (config, setup, theme) = (d.app.config.clone(), d.app.setup(), d.app.theme.clone())
+        let _ = std.hot.try_with_box_mut<Host, ()>(keys) { mut h => h.k.wear(config.clone(), setup.clone(), theme.clone(), time(ms)) }
     }
-    if worn is .Some(w) { let _ = std.hot.try_with_box_mut<Host, ()>(keys) { mut h => h.k.wear(w.0.clone(), w.1.clone(), w.2.clone(), time(ms)) } }
-    give(bytes.view_of(), mut out)
+    let o = d.screen.stage(time(ms))
+    std.hot.box_put<Desk>(desk, move d)
+    give(o.bytes.view_of(), mut out)
+}
+
+/// The words that are to be measured, one to a line, each after its weight.
+@export("hyvel_words")
+pub fn words(desk: u64, mut out: [u8]) -> u64 { give(std.bytes.of_str(std.hot.try_with_box<Desk, str>(desk) { d => std.text.join(d.screen.letters.wants, "\n") } ?? ""), mut out) }
+
+@export("hyvel_felt")
+pub fn felt(desk: u64, finger: u32, phase: u32, x: f32, y: f32, ms: u64) {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
+    d.screen.touch(finger, match phase { 0 => .Down, 1 => .Move, 2 => .Up, _ => .Cancel }, x, y, time(ms))
+    if !d.screen.used.is_empty() { d.settle(time(ms)) }
+    std.hot.box_put<Desk>(desk, move d)
+}
+
+/// A frame of it, as `draw` says it of the keyboard.
+@export("hyvel_painted")
+pub fn painted(desk: u64, ms: u64, mut out: [u8]) -> u64 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0 }
+    d.screen.draw(mut d.pen, time(ms))
+    let n = layers(d.pen, 0, mut out)
+    std.hot.box_put<Desk>(desk, move d)
+    n
+}
+
+@export("hyvel_strokes")
+pub fn strokes(desk: u64, layer: u32, mut out: [u8]) -> u64 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0 }
+    let n = if layer.to_u64() < d.pen.layers.len() { give(d.pen.layers[layer.to_u64()].bytes(), mut out) } else { 0 }
+    std.hot.box_put<Desk>(desk, move d)
+    n
+}
+
+@export("hyvel_names")
+pub fn names(desk: u64, mut out: [u8]) -> u64 {
+    let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return 0 }
+    let o = d.screen.reader()
+    std.hot.box_put<Desk>(desk, move d)
+    give(o.bytes.view_of(), mut out)
 }
 
 /// The page to come back to, by name.
 @export("hyvel_place")
-pub fn place(app: u64, mut out: [u8]) -> u64 { give(std.bytes.of_str(std.hot.try_with_box<settings.App, str>(app) { a => a.place() } ?? ""), mut out) }
+pub fn place(app: u64, mut out: [u8]) -> u64 { give(std.bytes.of_str(std.hot.try_with_box<Desk, str>(app) { d => d.app.place() } ?? ""), mut out) }
 
 /// What a file a person picked can be called as a dictation model; nothing if it is none.
 @export("hyvel_imported")

@@ -3,7 +3,6 @@ package supply.notes.hyvel;
 import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
@@ -15,6 +14,7 @@ import android.content.IntentFilter;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Insets;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
@@ -24,6 +24,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -31,9 +32,8 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -43,15 +43,13 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.util.List;
 
-/** Shows the page Blood has and does what it asks. Android makes this again when the phone turns, unfolds or goes dark. */
+/** The window the settings app is drawn in, and the doors to Android that it asks for. Android makes this again when the phone turns, unfolds or goes dark. */
 public final class SettingsActivity extends Activity {
     /** What `App.told` calls these. */
-    private static final int USED = 1, BACK = 2, PHONE = 3, STORED = 4, OPEN = 5, RETURN = 6, PASTED = 7, UNSAVED = 8, FETCHING = 12, WORDS_ARE = 20, PLACE = 21, SHARED = 22, IMPORTING = 25, GETTING = 27, LOG = 40, EXPORTED = 41;
+    private static final int SAY = 0, BACK = 2, PHONE = 3, STORED = 4, OPEN = 5, RETURN = 6, PASTED = 7, UNSAVED = 8, FETCHING = 12, WORDS_ARE = 20, PLACE = 21, SHARED = 22, IMPORTING = 25, GETTING = 27, LOG = 40, EXPORTED = 41;
     private static final int MODEL = 1, WORDS = 2, EXPORT = 3, ALERTS = 4, RIGHT = 5, LOG_FILE = 40, LOG_FOR_HEX = 41;
 
     /** The app's state, and the keyboard to try. Both outlive this screen. Every test has an app of its own. */
@@ -59,29 +57,25 @@ public final class SettingsActivity extends Activity {
     private static final long TRIAL = Core.open();
     private static boolean begun;
     private static SettingsActivity shown;
-    private static ByteBuffer room = Surface.room(1 << 16);
 
     private Errands errands;
     private TypingLog log;
-    private LinearLayout root, detail;
-    private ScrollView index, scroll;
-    private Rows menu, bar, rows;
-    private Page page;
-    private TextView status;
+    private LinearLayout root;
+    private Pages pages;
     private Keys keys;
     private EditText sample;
     /** Which keyboard that is: none, the one below, or the real one. */
     private int tried;
-    private AlertDialog dialog;
-    private Rows front;
-    private String asking, lit;
     private OnBackInvokedCallback back;
     private boolean busy, resumed, seen, away, picking;
+    private String said = "";
+    private int painted;
+    /** What the phone's own bars cover, and the keyboard. */
+    private Insets bars = Insets.NONE, typing = Insets.NONE;
     /** A right to ask for once this is in front: Android shows its question over nothing else. */
     private String right;
     /** When it was asked for because a person pressed a button; 0 when nobody did. */
     private long pressed;
-    private final Runnable quiet = () -> status.setVisibility(View.GONE);
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -107,7 +101,7 @@ public final class SettingsActivity extends Activity {
         if (code == ALERTS) Watch.turn(this, true);
         // Refused for good, Android answers at once and shows nothing. Its own page is the only way then.
         boolean silent = how.length > 0 && how[0] != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(what[0]);
-        if (code == RIGHT && silent && SystemClock.uptimeMillis() - pressed < 400) go(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())), "Android couldn’t open this action");
+        if (code == RIGHT && silent && pressed != 0 && SystemClock.uptimeMillis() - pressed < 400) go(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())), "Android couldn’t open this action");
         phone();
         refresh();
     }
@@ -133,16 +127,17 @@ public final class SettingsActivity extends Activity {
     @Override protected void onStart() { super.onStart(); away = false; }
     @Override protected void onStop() { away = true; super.onStop(); }
 
-    /** A field that is being written in is left. */
+    /** A field that is being written in is left, but not when the phone only turns or unfolds. */
     @Override protected void onPause() {
         seen = false;
-        if (getCurrentFocus() instanceof EditText e && e != sample) e.clearFocus();
+        if (!isChangingConfigurations()) pages.done();
         super.onPause();
     }
 
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { return sample == null && pages.key(e) || super.dispatchKeyEvent(e); }
+
     @Override protected void onDestroy() {
         if (shown == this) shown = null;
-        if (dialog != null) dialog.dismiss();
         unregisterReceiver(installed);
         super.onDestroy();
     }
@@ -187,7 +182,6 @@ public final class SettingsActivity extends Activity {
     /** How far a file is that was chosen here or before. */
     static void hear(int what, long n, String name) { if (shown != null) shown.tell(what, n, name); }
 
-    private void use(String id, String value, boolean moving) { Core.told(app, USED, moving ? 1 : 0, bytes(id + '\0' + value)); refresh(); }
     private void back() { Core.told(app, BACK, 0, bytes("")); refresh(); }
 
     /** How Android ended the app the last times, by its own numbers. Its descriptions could hold anything, so they stay out. */
@@ -230,93 +224,58 @@ public final class SettingsActivity extends Activity {
         log.look(found -> tell(LOG, 0, found));
     }
 
-    // ---- the page ----
+    // ---- the window ----
 
-    private static LinearLayout column(Context c) { LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL); return l; }
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-
-    private ScrollView scrolling(LinearLayout column, int top) {
-        ScrollView s = new ScrollView(this);
-        column.setPadding(dp(16), dp(top), dp(16), dp(24));
-        s.addView(column);
-        return s;
-    }
 
     private void lay() {
         getWindow().setDecorFitsSystemWindows(false);
-        root = column(this);
-        // So that no field is written in until a person chooses one.
-        root.setFocusableInTouchMode(true);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout stage = new FrameLayout(this);
+        root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        pages = new Pages(this, app, stage, () -> Errands.asks(app, this::obey), this::shown);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            var in = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            v.setPadding(in.left, in.top, in.right, in.bottom);
+            bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            typing = insets.getInsets(WindowInsets.Type.ime());
+            place();
             return insets;
         });
-        LinearLayout panes = new LinearLayout(this), left = column(this), head = column(this), right = column(this);
-        root.addView(panes, new LinearLayout.LayoutParams(-1, 0, 1));
-        panes.addView(index = scrolling(left, 0));
-        panes.addView(detail = column(this), new LinearLayout.LayoutParams(0, -1, 1));
-        detail.addView(head);
-        detail.addView(scroll = scrolling(right, 4), new LinearLayout.LayoutParams(-1, 0, 1));
-        index.setId(R.id.index);
-        scroll.setId(R.id.page);
-        menu = new Rows(left, false, this::use);
-        bar = new Rows(head, false, this::use);
-        rows = new Rows(right, false, this::use);
-        status = new TextView(this);
-        status.setTextSize(14);
-        status.setPadding(dp(20), dp(8), dp(20), dp(8));
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setVisibility(View.GONE);
-        root.addView(status);
+        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t != ob - ot) fit(r - l, b - t); });
         setContentView(root);
     }
 
-    private Page read() {
-        long trial = keys == null ? 0 : TRIAL, now = SystemClock.uptimeMillis();
-        int n = Core.page(app, trial, now, room);
-        if (n > room.capacity()) { room = Surface.room(2 * n); Core.page(app, trial, now, room); }
-        if (keys != null) keys.obey();
-        return Page.read(room);
+    /** Whatever is under the page keeps clear of the phone's own bar, and the page of the keyboard. */
+    private void place() {
+        boolean under = keys != null || sample != null || typing.bottom > 0;
+        root.setPadding(0, 0, 0, Math.max(typing.bottom, under ? bars.bottom : 0));
+        View stage = root.getChildAt(0);
+        if (stage.getWidth() > 0) fit(stage.getWidth(), stage.getHeight());
+    }
+
+    private void fit(int w, int h) {
+        float d = getResources().getDisplayMetrics().density;
+        pages.fit(w / d, h / d, bars.left / d, bars.top / d, bars.right / d, root.getPaddingBottom() > 0 ? 0 : bars.bottom / d);
     }
 
     /** Does what Blood asks, then shows the page as it is now. */
-    private void refresh() {
+    private void refresh() { pages.changed(); }
+
+    /** The page is another, or looks otherwise. */
+    private void shown(Pages.Stage now) {
         if (busy) return;
         busy = true;
-        Errands.asks(app, this::obey);
-        Page next = read();
-        if (tried != (next.keys() ? next.real() ? 2 : 1 : 0)) { tryKeys(next); next = read(); }
-        boolean turned = page == null || !page.key().equals(next.key());
-        if (page == null || page.dark() != next.dark() || page.page() != next.page()) {
-            root.setBackgroundColor(next.page());
+        if (painted != now.page()) {
+            painted = now.page();
+            root.setBackgroundColor(painted);
             int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            getWindow().getInsetsController().setSystemBarsAppearance(next.dark() ? 0 : light, light);
+            getWindow().getInsetsController().setSystemBarsAppearance(now.dark() ? 0 : light, light);
         }
-        page = next;
-        View typed = root.findFocus();
-        pane(index, menu, next.index());
-        index.setLayoutParams(new LinearLayout.LayoutParams(next.rows().isEmpty() ? -1 : dp(312), -1));
-        pane(detail, rows, next.rows());
-        if (!next.rows().isEmpty()) bar.show(next, next.bar());
-        if (turned) {
-            detail.setAccessibilityPaneTitle(next.title());
-            // A saved place comes back after this, and wins.
-            scroll.scrollTo(0, 0);
-            // The field that the keyboard was for is on the page before.
-            if (typed instanceof EditText && !typed.isAttachedToWindow() && sample == null) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
-        }
-        front(next.sheet());
-        backs(next.back());
-        if (!next.lit().isEmpty() && (turned || !next.lit().equals(lit))) rows.light(next.lit());
-        lit = next.lit();
+        if (tried != (now.keys() ? now.real() ? 2 : 1 : 0)) { tryKeys(now); place(); }
+        if (keys != null) keys.obey();
+        if (!now.title().equals(said)) pages.surface.setAccessibilityPaneTitle(said = now.title());
+        backs(now.back());
         busy = false;
-    }
-
-    /** A pane without rows is out of sight, as it was. */
-    private void pane(View pane, Rows of, List<Page.Row> all) {
-        pane.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
-        if (!all.isEmpty()) of.show(page, all);
     }
 
     /** Only while Back does something here: without it Android shows where Back leads as the finger moves. */
@@ -328,49 +287,13 @@ public final class SettingsActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation") // Android 12 only.
-    @Override public void onBackPressed() { if (page.back()) back(); else super.onBackPressed(); }
-
-    private void front(Page.Sheet sheet) {
-        if (dialog != null && (sheet == null || !sheet.title().equals(asking))) {
-            dialog.setOnCancelListener(null);
-            dialog.dismiss();
-            dialog = null;
-        }
-        if (sheet == null) return;
-        List<Page.Row> buttons = sheet.buttons();
-        int[] which = {AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL, AlertDialog.BUTTON_POSITIVE};
-        if (dialog == null) {
-            AlertDialog.Builder b = new AlertDialog.Builder(this, page.dark() ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);
-            LinearLayout column = column(b.getContext());
-            ScrollView body = new ScrollView(b.getContext());
-            column.setPadding(dp(24), dp(4), dp(24), dp(4));
-            body.addView(column);
-            front = new Rows(column, true, this::use);
-            dialog = b.setTitle(sheet.title()).setView(body).setOnCancelListener(d -> back()).create();
-            for (int i = 0; i < buttons.size(); i++) dialog.setButton(which[place(i, buttons.size())], buttons.get(i).title(), (d, w) -> {});
-            front.show(page, sheet.rows());
-            dialog.show();
-            asking = sheet.title();
-        } else front.show(page, sheet.rows());
-        for (int i = 0; i < buttons.size(); i++) {
-            Page.Row row = buttons.get(i);
-            var button = dialog.getButton(which[place(i, buttons.size())]);
-            button.setAllCaps(false);
-            button.setText(row.title());
-            button.setEnabled(row.live());
-            // Blood closes the dialog, or keeps it open to say what is wrong.
-            button.setOnClickListener(v -> use(row.id(), "", false));
-        }
-    }
-
-    /** The main button is last, the way out first. */
-    private static int place(int i, int of) { return i == of - 1 ? 2 : i; }
+    @Override public void onBackPressed() { if (pages.stage.back()) back(); else super.onBackPressed(); }
 
     /**
      * The keyboard under the page, and a line above it to write in where the page has one. Someone who uses Hyvel gets the real one, as
      * for any other app; the other shows what a hand on a slider does.
      */
-    private void tryKeys(Page next) {
+    private void tryKeys(Pages.Stage next) {
         if (keys != null) root.removeView(keys.surface);
         if (sample != null) {
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(sample.getWindowToken(), 0);
@@ -378,10 +301,10 @@ public final class SettingsActivity extends Activity {
         }
         keys = null;
         sample = null;
+        pages.trial = next.keys() && !next.real() ? TRIAL : 0;
         tried = next.keys() ? next.real() ? 2 : 1 : 0;
         if (!next.keys()) return;
         String text = next.sample() == null ? "" : next.sample();
-        int above = root.indexOfChild(status);
         InputConnection[] field = {null};
         if (!next.real()) {
             keys = new Keys(TRIAL) {
@@ -390,7 +313,7 @@ public final class SettingsActivity extends Activity {
                 @Override void act() { if (sample != null) { sample.setText(""); tell(Core.FIELD, 1 << 8 | 1 << 18, 0, "\0"); } }
                 @Override void host(int what, int amount, String text) { if (what == 20) Haptics.play(surface, amount, text); }
             };
-            root.addView(new Surface(this, keys, false, null), above, new LinearLayout.LayoutParams(-1, -2));
+            root.addView(new Surface(this, keys, false, null), new LinearLayout.LayoutParams(-1, -2));
             keys.tell(Core.FIELD, 1 << 8 | 1 << 18, Keys.pair(text.length(), text.length()), text + "\0");
         }
         if (next.sample() == null) return;
@@ -408,7 +331,7 @@ public final class SettingsActivity extends Activity {
         sample.setShowSoftInputOnFocus(next.real());
         sample.setContentDescription("Try keys");
         if (!next.real()) field[0] = sample.onCreateInputConnection(new EditorInfo());
-        root.addView(sample, above);
+        root.addView(sample, 1);
         sample.requestFocus();
         sample.setSelection(text.length());
         if (next.real()) { EditText line = sample; line.post(() -> getSystemService(InputMethodManager.class).showSoftInput(line, 0)); }
@@ -419,9 +342,10 @@ public final class SettingsActivity extends Activity {
     private void obey(int what, int n, String text) {
         String[] t = text.split("\0", -1);
         switch (what) {
-            case 1 -> say(text, n == 1);
             case 2 -> save(text);
             case 4 -> root.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            case 35 -> root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            case 36 -> { if (pages.surface.reader.listens()) pages.surface.announceForAccessibility(text); }
             case 5 -> {
                 Uri data = t[1].isEmpty() ? null : Uri.parse(t[1].equals("package:") ? t[1] + getPackageName() : t[1]);
                 go(new Intent(t[0], data).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()), t[2]);
@@ -433,7 +357,7 @@ public final class SettingsActivity extends Activity {
                 extras.putBoolean("android.content.extra.IS_SENSITIVE", n == 1);
                 clip.getDescription().setExtras(extras);
                 getSystemService(ClipboardManager.class).setPrimaryClip(clip);
-                say(t[0], false);
+                say(t[0]);
             }
             case 8 -> {
                 ClipData d = getSystemService(ClipboardManager.class).getPrimaryClip();
@@ -458,7 +382,7 @@ public final class SettingsActivity extends Activity {
             case 33 -> { if (!away) KeyboardService.speak(); finish(); }
             case 27 -> {
                 if (n == 1 && Watch.mustAsk(this)) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ALERTS);
-                else { String failed = Watch.turn(this, n == 1); if (failed != null) say(failed, true); }
+                else { String failed = Watch.turn(this, n == 1); if (failed != null) say(failed); }
             }
             case 28 -> { Watch.found(this, t[0], t[1], System.currentTimeMillis()); Watch.seen(this); }
             case 29 -> Watch.seen(this);
@@ -477,7 +401,7 @@ public final class SettingsActivity extends Activity {
         switch (code) {
             case EXPORT -> tell(PLACE, 0, data.getData().toString());
             case LOG_FILE, LOG_FOR_HEX -> {
-                say("Exporting…", false);
+                say("Exporting…");
                 log.export(data.getData(), code == LOG_FOR_HEX, (ok, said) -> tell(EXPORTED, ok ? 1 : 0, said));
             }
             default -> errands.picked(data.getData(), code == WORDS);
@@ -489,17 +413,12 @@ public final class SettingsActivity extends Activity {
         right = null;
     }
 
-    private void ask(Intent file, int code) { try { startActivityForResult(file, code); } catch (ActivityNotFoundException e) { say("No file picker available", true); } }
+    private void ask(Intent file, int code) { try { startActivityForResult(file, code); } catch (ActivityNotFoundException e) { say("No file picker available"); } }
 
-    private void go(Intent intent, String otherwise) { try { startActivity(intent); } catch (ActivityNotFoundException | SecurityException e) { say(otherwise, true); } }
+    private void go(Intent intent, String otherwise) { try { startActivity(intent); } catch (ActivityNotFoundException | SecurityException e) { say(otherwise); } }
 
-    private void say(String words, boolean bad) {
-        status.removeCallbacks(quiet);
-        status.setText(words);
-        status.setTextColor(page == null ? 0xFF808080 : bad ? page.danger() : page.words());
-        status.setVisibility(View.VISIBLE);
-        status.postDelayed(quiet, 4000);
-    }
+    /** Blood shows it at the bottom of the page for a moment. */
+    private void say(String words) { tell(SAY, 0, words); }
 
     /** Android asks the person before it installs, and hands over the question here. */
     private final BroadcastReceiver installed = new BroadcastReceiver() {

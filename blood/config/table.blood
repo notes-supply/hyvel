@@ -114,7 +114,7 @@ pub fn Page.up(p: Page) -> Page {
 }
 
 /// A setting without a title is on its page all the same: among the rows of an `Own` beside it.
-pub const ROWS: [Row; 130] = [
+pub const ROWS: [Row; 131] = [
     Row { page: .Home, kind: .Go { to: .Languages, icon: "globe" }, words: "language keyboards locale" }
     Row { page: .Home, kind: .Go { to: .Look, icon: "palette" }, words: "appearance layout theme size design" }
     Row { page: .Home, kind: .Go { to: .Typing, icon: "keyboard" }, words: "writing" }
@@ -138,6 +138,7 @@ pub const ROWS: [Row; 130] = [
     Row { page: .Languages, kind: .Card }
     Row { page: .Languages, kind: .Do("keyboards"), title: "Switch keyboard", about: "To another one on this phone", words: "choose change input method gboard other" }
 
+    Row { page: .Look, kind: .Own("portrait") }
     Row { page: .Look, kind: .Own("themes"), words: "theme colours colors skin" }
     Row { page: .Look, kind: .Go { to: .Themes }, words: "theme colours colors skin dark mode light black night" }
     Row { page: .Look, kind: .Go { to: .EditTheme }, words: "theme colours colors accent background corners roundness edges border shadow label size hints share copy paste" }

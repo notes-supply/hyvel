@@ -39,9 +39,14 @@ uint64_t hyvel_export(uint64_t store, bool hex, int64_t wall, int64_t elapsed, i
 uint32_t hyvel_step(uint64_t trip, int32_t to, uint64_t epoch);
 uint64_t hyvel_end(uint64_t trip, uint64_t epoch, uint32_t left, uint8_t *out, size_t cap);
 uint64_t hyvel_settings(void);
-void hyvel_told(uint64_t app, uint32_t what, uint64_t n, const uint8_t *text, size_t len);
+void hyvel_told(uint64_t app, uint32_t what, uint64_t n, uint64_t ms, const uint8_t *text, size_t len);
 uint64_t hyvel_asks(uint64_t app, uint8_t *out, size_t cap);
-uint64_t hyvel_page(uint64_t app, uint64_t keys, uint64_t ms, uint8_t *out, size_t cap);
+uint64_t hyvel_stage(uint64_t app, uint64_t keys, uint64_t ms, uint8_t *out, size_t cap);
+uint64_t hyvel_words(uint64_t app, uint8_t *out, size_t cap);
+void hyvel_felt(uint64_t app, uint32_t finger, uint32_t phase, float x, float y, uint64_t ms);
+uint64_t hyvel_painted(uint64_t app, uint64_t ms, uint8_t *out, size_t cap);
+uint64_t hyvel_strokes(uint64_t app, uint32_t layer, uint8_t *out, size_t cap);
+uint64_t hyvel_names(uint64_t app, uint8_t *out, size_t cap);
 uint64_t hyvel_place(uint64_t app, uint8_t *out, size_t cap);
 uint64_t hyvel_imported(const uint8_t *file, size_t size, const uint8_t *digest, size_t length, uint8_t *out, size_t cap);
 
@@ -248,10 +253,10 @@ static void convert(JNIEnv *e, jclass c, jlong host, jobject dictionary, jlong m
 
 static jlong settings(JNIEnv *e, jclass c) { (void)e, (void)c; jlong app = (jlong)hyvel_settings(); sound(); return app; }
 
-static void told(JNIEnv *e, jclass c, jlong app, jint what, jlong n, jbyteArray text) {
+static void told(JNIEnv *e, jclass c, jlong app, jint what, jlong n, jlong ms, jbyteArray text) {
     (void)c;
     jbyte *at = (*e)->GetByteArrayElements(e, text, NULL);
-    hyvel_told((uint64_t)app, (uint32_t)what, (uint64_t)n, (const uint8_t *)at, (size_t)(*e)->GetArrayLength(e, text));
+    hyvel_told((uint64_t)app, (uint32_t)what, (uint64_t)n, (uint64_t)ms, (const uint8_t *)at, (size_t)(*e)->GetArrayLength(e, text));
     (*e)->ReleaseByteArrayElements(e, text, at, JNI_ABORT);
     sound();
 }
@@ -263,11 +268,45 @@ static jint asks(JNIEnv *e, jclass c, jlong app, jobject out) {
     return n;
 }
 
-static jint page(JNIEnv *e, jclass c, jlong app, jlong keys, jlong ms, jobject out) {
+static jint stage(JNIEnv *e, jclass c, jlong app, jlong keys, jlong ms, jobject out) {
     (void)c;
-    jint n = (jint)hyvel_page((uint64_t)app, (uint64_t)keys, (uint64_t)ms, (*e)->GetDirectBufferAddress(e, out), (size_t)(*e)->GetDirectBufferCapacity(e, out));
+    jint n = (jint)hyvel_stage((uint64_t)app, (uint64_t)keys, (uint64_t)ms, (*e)->GetDirectBufferAddress(e, out), (size_t)(*e)->GetDirectBufferCapacity(e, out));
     sound();
     return n;
+}
+
+static jint words(JNIEnv *e, jclass c, jlong app, jobject out) {
+    (void)c;
+    jint n = (jint)hyvel_words((uint64_t)app, (*e)->GetDirectBufferAddress(e, out), (size_t)(*e)->GetDirectBufferCapacity(e, out));
+    sound();
+    return n;
+}
+
+static jint painted(JNIEnv *e, jclass c, jlong app, jlong ms, jobject out) {
+    (void)c;
+    jint n = (jint)hyvel_painted((uint64_t)app, (uint64_t)ms, (*e)->GetDirectBufferAddress(e, out), (size_t)(*e)->GetDirectBufferCapacity(e, out));
+    sound();
+    return n;
+}
+
+static jint strokes(JNIEnv *e, jclass c, jlong app, jint layer, jobject out) {
+    (void)c;
+    jint n = (jint)hyvel_strokes((uint64_t)app, (uint32_t)layer, (*e)->GetDirectBufferAddress(e, out), (size_t)(*e)->GetDirectBufferCapacity(e, out));
+    sound();
+    return n;
+}
+
+static jint names(JNIEnv *e, jclass c, jlong app, jobject out) {
+    (void)c;
+    jint n = (jint)hyvel_names((uint64_t)app, (*e)->GetDirectBufferAddress(e, out), (size_t)(*e)->GetDirectBufferCapacity(e, out));
+    sound();
+    return n;
+}
+
+static void felt(JNIEnv *e, jclass c, jlong app, jint finger, jint phase, jfloat x, jfloat y, jlong ms) {
+    (void)e, (void)c;
+    hyvel_felt((uint64_t)app, (uint32_t)finger, (uint32_t)phase, x, y, (uint64_t)ms);
+    sound();
 }
 
 static jstring place(JNIEnv *e, jclass c, jlong app) {
@@ -325,9 +364,14 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
         {"step", "(JIJ)I", step},
         {"end", "(JJI)Ljava/lang/String;", end},
         {"settings", "()J", settings},
-        {"told", "(JIJ[B)V", told},
+        {"told", "(JIJJ[B)V", told},
         {"asks", "(JLjava/nio/ByteBuffer;)I", asks},
-        {"page", "(JJJLjava/nio/ByteBuffer;)I", page},
+        {"stage", "(JJJLjava/nio/ByteBuffer;)I", stage},
+        {"words", "(JLjava/nio/ByteBuffer;)I", words},
+        {"felt", "(JIIFFJ)V", felt},
+        {"painted", "(JJLjava/nio/ByteBuffer;)I", painted},
+        {"strokes", "(JILjava/nio/ByteBuffer;)I", strokes},
+        {"names", "(JLjava/nio/ByteBuffer;)I", names},
         {"place", "(J)Ljava/lang/String;", place},
         {"imported", "(Ljava/nio/ByteBuffer;Ljava/lang/String;)Ljava/lang/String;", imported},
     };

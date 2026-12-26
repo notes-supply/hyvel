@@ -59,7 +59,8 @@ test "no choice of colours hides a label" {
             assert contrast(t.text, t.key) >= 3.0 && contrast(t.text, t.special) >= 3.0 && contrast(t.hint, t.key) >= 3.0
             assert contrast(t.on_accent, t.accent) >= 3.0 && contrast(t.strip_text, t.background) >= 3.0
             check_states(t, 2.0)
-            assert contrast(t.control, t.card) >= 4.5 && contrast(t.control, t.page) >= 4.5
+            for on in [t.card, t.page] { for c in [t.control, t.page_text, t.page_hint, t.danger] { assert contrast(c, on) >= 4.5 } }
+            assert contrast(t.on_filled, t.filled) >= 3.0 && contrast(t.page_text, t.chosen) >= 4.5
         }
     }
 }

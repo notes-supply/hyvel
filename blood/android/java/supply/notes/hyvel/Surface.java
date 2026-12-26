@@ -24,11 +24,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shows what a keyboard draws, in layers that Blood says are old or have moved, and reports fingers. It decides nothing. */
+/** Shows what Blood draws, in layers that Blood says are old or have moved, and reports fingers. It decides nothing. */
 final class Surface extends ViewGroup implements Choreographer.FrameCallback {
     private static final int BARS = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
 
-    private final Keys keys;
+    private final Drawn keys;
     /** It reaches to the edges of the screen, so the phone's own bars lie over it. */
     private final boolean whole;
     private final float density = getResources().getDisplayMetrics().density;
@@ -48,7 +48,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
     private final View pulse;
 
     /** `gifs` may be null: then there are no pictures. */
-    Surface(Context c, Keys keys, boolean whole, Gifs gifs) {
+    Surface(Context c, Drawn keys, boolean whole, Gifs gifs) {
         super(c);
         this.gifs = gifs;
         player = new Player(gifs);
@@ -77,7 +77,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
             var screen = getContext().getSystemService(WindowManager.class).getMaximumWindowMetrics();
             h = screen.getBounds().height() - screen.getWindowInsets().getInsetsIgnoringVisibility(BARS).top;
         }
-        float tall = Core.fit(keys.core, (w - bars.left - bars.right) / density, (h - bars.bottom) / density);
+        float tall = keys.fit((w - bars.left - bars.right) / density, (h - bars.bottom) / density);
         setMeasuredDimension(w, Math.round(tall * density) + bars.bottom);
     }
 
@@ -90,18 +90,21 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         /** Where what can be seen of it is, and whether that matters. */
         private final Rect room = new Rect();
         private boolean cut;
+        private float much;
 
         Layer(int number) { this.number = number; }
 
         /** Takes its place from Blood's list, and is drawn again if that says so. True if it looks different now. */
         boolean place() {
             boolean old = list.getInt() == 1;
-            float wants = list.getFloat(), x = f(), y = f(), w = f(), h = f();
+            float wants = list.getFloat();
+            much = list.getFloat();
+            float x = f(), y = f(), w = f(), h = f();
             int left = (int) Math.floor(x), top = (int) Math.floor(y);
             boolean moves = node.setPosition(left + bars.left, top, (int) Math.ceil(x + w) + bars.left, (int) Math.ceil(y + h));
             // Whole pixels: words between two would shimmer as they move.
             int right = Math.round(f()), down = Math.round(f());
-            moves |= node.setTranslationX(right) | node.setTranslationY(down);
+            moves |= node.setTranslationX(right) | node.setTranslationY(down) | node.setAlpha(much);
             x = f();
             y = f();
             w = f();
@@ -129,7 +132,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
                 ((RecordingCanvas) on).drawRenderNode(node);
                 return;
             }
-            on.save();
+            if (much == 1) on.save(); else on.saveLayerAlpha(null, Math.round(255 * much));
             on.translate(node.getLeft() + node.getTranslationX(), node.getTop() + node.getTranslationY());
             on.clipRect(0, 0, node.getWidth(), node.getHeight());
             if (cut) on.clipRect(room);
@@ -138,10 +141,10 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         }
 
         private void play(Canvas c) {
-            int n = Core.marks(keys.core, number, marks);
+            int n = keys.marks(number, marks);
             if (n > marks.capacity()) {
                 marks = room(2 * n);
-                n = Core.marks(keys.core, number, marks);
+                n = keys.marks(number, marks);
             }
             c.translate(bars.left - node.getLeft(), -node.getTop());
             c.scale(density, density);
@@ -199,7 +202,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         keys.tick(ms);
         asked = false;
         Times.busy(Times.DRAWS);
-        Core.draw(keys.core, ms, list);
+        keys.draw(ms, list);
         Times.busy(Times.PAINTS);
         list.position(0);
         doing = list.getInt();
@@ -222,7 +225,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         super.onVisibilityAggregated(seen);
         if (keys.surface != this) return;
         if (whole) Times.seen(seen);
-        keys.tell(Core.SEEN, seen ? 1 : 0, 0, "");
+        keys.seen(seen);
     }
 
     // Fingers.
@@ -240,7 +243,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         if (whole) Times.touched();
         moving = action == MotionEvent.ACTION_MOVE;
         if (whole && moving) Times.moved(began);
-        if (!moving) keys.read();
+        if (!moving) keys.touches();
         if (action == MotionEvent.ACTION_CANCEL) finger(e, at, 3);
         else {
             // Every point there was, and what the other fingers did before this one lands or lifts.
@@ -267,7 +270,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
 
     private boolean finger(int id, int phase, float x, float y, long ms) {
         int was = Times.busy(Times.READS);
-        boolean key = Core.touch(keys.core, id, phase, (x - bars.left) / density, y / density, ms);
+        boolean key = keys.touch(id, phase, (x - bars.left) / density, y / density, ms);
         Times.busy(was);
         return key;
     }
@@ -277,7 +280,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
 
     /** How it touches, for the typing log and only while that wants to know: point `h` of those that came late, or the last. */
     private void feel(MotionEvent e, int i, int h) {
-        if (!keys.feels) return;
+        if (!keys.feels()) return;
         int was = Times.busy(Times.LOGS);
         InputDevice d = e.getDevice();
         how[0] = e.getDeviceId();

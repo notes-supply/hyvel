@@ -3,7 +3,6 @@ package supply.notes.hyvel;
 import static org.junit.Assert.*;
 
 import android.content.Context;
-import android.widget.CompoundButton;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -382,7 +381,7 @@ public final class MovingTest {
         JSONObject was = new JSONObject(Hand.saved());
         Hand h = new Hand(Hand.saved());
         h.press("Look");
-        assertEquals("110%", ((android.widget.SeekBar) h.find("Key height")).getStateDescription());
+        assertEquals("110%", h.find("Key height").state());
         h.press("Number row");
         java.util.List<String> gone = new java.util.ArrayList<>();
         missing("", was, new JSONObject(Hand.saved()), gone);
@@ -397,9 +396,9 @@ public final class MovingTest {
         models();
         Hand h = new Hand(Hand.saved());
         h.press("Dictation");
-        assertTrue(h.names().toString(), ((CompoundButton) h.find("Dictation")).isChecked());
+        assertTrue(h.names().toString(), h.on("Dictation"));
         h.press("Names and words");
-        assertEquals("Hyvel\nsmögen räkor", ((android.widget.EditText) h.find("Names and phrases")).getText().toString());
+        assertEquals("Hyvel\nsmögen räkor", h.field().getText().toString());
         h.press("Cancel");
         h.press("Back");
         h.press("Toolbar");
@@ -409,6 +408,6 @@ public final class MovingTest {
         assertNotNull(h.names().toString(), h.find("Zorblequa"));
         h.press("Back");
         h.press("About");
-        assertTrue(((CompoundButton) h.find("Notify about updates")).isChecked());
+        assertTrue(h.on("Notify about updates"));
     }
 }

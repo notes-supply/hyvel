@@ -1,0 +1,303 @@
+/// The settings app on a phone nobody can see: real pages, laid out and used by where things are.
+namespace screen
+
+struct Hands { a: settings.App, s: Screen = Screen {}, pen: paint.Pen = paint.Pen.new(), glass: paint.Glass = paint.Glass {}, ms: u64 = 1000 }
+
+const FULL: str = r#"{"theme": "blood", "languages": ["en", "sv", "ja"], "gif_search": true, "clipboard_history": true, "voice": {"enabled": true, "consent_version": 1, "mode": "clean"}}"#
+
+fn hands(json: str = "{}", room: Room = Room { w: 411.0, h: 891.0, top: 24.0, bottom: 20.0 }) -> Hands {
+    let a = settings.App {}
+    a.hear(.Phone(settings.Phone { version: "0.8.1-alpha", build: 133, keyboard: true, chosen: true, microphone: true, width: room.w.to_u64(), text: (room.text * 100.0).to_u64(), smallest: 411 }))
+    a.hear(.Stored { json: json.clone(), toml: "", language: "en-US" })
+    a.words.wants.clear()
+    a.orders.clear()
+    let h = Hands { a }
+    let _ = h.s.fit(room)
+    h.settle()
+    h
+}
+
+/// As `android` does it.
+fn Hands.settle(mut h: Hands) {
+    loop {
+        for u in std.mem.take(mut h.s.used) { if u.id == "" { h.a.back() } else { h.a.did(u.id, u.value, u.moving) } }
+        for o in h.a.orders { if o is .Say(words) { h.s.say(words, h.ms) } }
+        h.s.show(h.a.show(), h.a.theme, h.ms)
+        if h.s.used.is_empty() { return }
+    }
+}
+
+fn Hands.frame(mut h: Hands) { h.s.draw(mut h.pen, h.ms); h.glass.show(h.pen) }
+fn Hands.wait(mut h: Hands, ms: u64) { for _ in 0..ms / 16 { h.ms += 16; h.frame() } }
+
+fn Hands.finger(mut h: Hands, phase: board.Phase, x: f32, y: f32) { h.s.touch(0, phase, x, y, h.ms); if !h.s.used.is_empty() { h.settle() }; h.frame() }
+fn Hands.tap(mut h: Hands, x: f32, y: f32) { h.finger(.Down, x, y); h.ms += 40; h.finger(.Up, x, y); h.wait(500) }
+fn Hands.drag(mut h: Hands, x: f32, y: f32, to_x: f32, to_y: f32) {
+    h.finger(.Down, x, y)
+    for i in 1u64..=10 { h.ms += 16; h.finger(.Move, std.f32.lerp(x, to_x, i.to_f32() / 10.0), std.f32.lerp(y, to_y, i.to_f32() / 10.0)) }
+    h.ms += 100
+    h.finger(.Up, to_x, to_y)
+    h.wait(500)
+}
+
+/// Where the row with this name is now, scrolled into sight.
+fn Hands.where_is(mut h: Hands, name: str) -> paint.Rect {
+    let id = ""
+    for r in h.s.page.all() { if r.name() == name && id == "" { id = r.id.clone() } }
+    h.s.reveal(id)
+    h.frame()
+    let at = h.s.find(id)
+    assert at is .Some(_)
+    if at is .Some(i) { h.s.place(i) } else { NOWHERE }
+}
+fn Hands.press(mut h: Hands, name: str) { let r = h.where_is(name); h.tap(r.x + 30.0, r.mid_y()) }
+
+/// The words that can be seen.
+fn Hands.seen(h: Hands) -> str {
+    let out = ""
+    for m in h.glass.marks() { if m is .Words { text, .. } { out.push("$text\n") } }
+    out
+}
+
+const PAGES: [config.Page; 22] = [
+    .Home, .Search, .Languages, .Look, .Themes, .EditTheme, .Typing, .Shortcuts, .Words, .Packs, .Files, .Feel, .Hold, .Backspace, .Toolbar, .Voice, .Clips, .Privacy, .Log, .About, .Installed, .Update
+]
+
+/// What is wrong with how this is laid out, if anything.
+priv fn Laid.faults(d: Laid, view: paint.Rect, where_: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let end: f32 = -0.01
+    for b in d.bands {
+        if b.at.y < end - 0.01 { out.push("$where_: ${b.id} begins over the line before it") }
+        end = b.at.bottom()
+        for i in b.items.from..b.items.to {
+            let k: view Item = d.items[i]
+            let id = "$where_: ${k.row.id}"
+            if k.at.y < b.at.y - 0.6 || k.at.bottom() > b.at.bottom() + 0.6 || k.at.x < view.x || k.at.right() > view.right() + 0.6 { out.push("$id is outside its line: ${k.at} in ${b.at}") }
+            if usable(k.row) && (k.at.h < 43.9 || k.at.w < 43.9 && k.row.kind != .Cap) { out.push("$id is ${k.at.w} by ${k.at.h}") }
+            for t in k.texts {
+                let bottom = t.y + t.lead * t.lines.len().to_f32()
+                if t.y < b.at.y - 1.0 || bottom > b.at.bottom() + 1.0 { out.push("$id has words outside: ${t.y} to $bottom in ${b.at}") }
+                if t.align == .Left && t.room == 0.0 { for l in t.lines { if t.x + l.width > view.right() - 4.0 { out.push("$id is too long: ${t.x} + ${l.width}") } } }
+            }
+            for j in i + 1..b.items.to {
+                let r = d.items[j].at
+                if k.part == .All && d.items[j].part == .All && r.x < k.at.right() - 0.6 && k.at.x < r.right() - 0.6 && r.y < k.at.bottom() - 0.6 && k.at.y < r.bottom() - 0.6 { out.push("$id is under ${d.items[j].row.id}") }
+            }
+        }
+    }
+    if end > d.high + 0.6 { out.push("$where_ is higher than it says") }
+    out
+}
+
+fn Screen.faults(s: Screen, where_: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in [Which.Menu, .Main, .Front] {
+        let p: view Pane = s.pane(w)
+        if !p.on { continue }
+        for of in SECTIONS { out.append_move(p.part(of).faults(p.room, "$where_ $w $of")) }
+        if p.scroll.at < 0.0 || p.scroll.at > p.scroll.reach { out.push("$where_ $w is scrolled to ${p.scroll.at} of ${p.scroll.reach}") }
+        if p.view().h < 40.0 && p.body.high > 40.0 && w != .Front { out.push("$where_ $w leaves only ${p.view().h}") }
+    }
+    out
+}
+
+test "every page fits a phone, an unfolded one and large text, with nothing over anything else" {
+    let wrong: Vec<str> = []
+    for (w, text) in [(360.0f32, 1.0f32), (411.0, 1.0), (750.0, 1.0), (884.0, 1.3), (411.0, 2.0)] {
+        for json in ["{}", FULL] {
+            let h = hands(json, Room { w, h: 840.0, top: 24.0, bottom: 20.0, text })
+            for page in PAGES {
+                h.a.go(page)
+                h.settle()
+                wrong.append_move(h.s.faults("$page at $w, $text"))
+            }
+        }
+    }
+    for i in 0..std.num.min<u64>(wrong.len(), 12) { dbg(wrong[i].clone()) }
+    assert wrong.len() == 0
+}
+
+test "a tap uses what is under it, and a drag only scrolls" {
+    let h = hands()
+    h.wait(100)
+    let r = h.where_is("Typing")
+    h.drag(r.mid_x(), r.mid_y(), r.mid_x(), r.mid_y() - 60.0)
+    assert h.a.page == .Home
+    h.press("Typing")
+    assert h.a.page == .Typing && h.seen().contains("Swipe typing") && !h.seen().contains("Languages")
+    h.press("Swipe typing")
+    assert !h.a.config.on(.Swipe)
+    // The first page isn't there any more to be hit.
+    h.press("Back")
+    assert h.a.page == .Home && h.seen().contains("Languages")
+}
+
+test "going back leads to where one was, and going on to the top" {
+    let h = hands(FULL, Room { w: 411.0, h: 560.0 })
+    h.press("Clipboard")
+    let _ = h.where_is("Sensitive copies")
+    let far = h.s.main.scroll.at
+    assert far > 0.0
+    h.a.go(.Typing)
+    h.settle()
+    assert h.s.main.scroll.at == 0.0
+    h.a.go(.Clips)
+    h.settle()
+    assert h.s.main.scroll.at == far
+}
+
+test "a slider goes with the hand and stays where a tap was, and the page doesn't scroll meanwhile" {
+    let h = hands()
+    h.a.go(.Feel)
+    h.settle()
+    let r = h.where_is("Strength")
+    let y = r.bottom() - 28.0
+    // Half of its width is half of 5 to 100.
+    h.drag(r.x + 60.0, y, r.x + 60.0 + (r.w - 40.0) / 2.0, y)
+    assert h.a.config.number(.Haptics) == 75 && h.s.main.scroll.at == 0.0
+    h.tap(r.x + 21.0, y)
+    assert h.a.config.number(.Haptics) == 5
+    h.tap(r.right() - 21.0, y)
+    assert h.a.config.number(.Haptics) == 100
+}
+
+test "a line is dragged by its grip to where it is let go, and the others make room" {
+    let h = hands()
+    h.a.go(.Toolbar)
+    h.settle()
+    h.wait(100)
+    let (from, to) = (h.where_is("Move Clipboard"), h.where_is("Move Undo"))
+    h.finger(.Down, from.mid_x(), from.mid_y())
+    for i in 1u64..=10 { h.ms += 16; h.finger(.Move, from.mid_x(), std.f32.lerp(from.mid_y(), to.mid_y(), i.to_f32() / 10.0)) }
+    // Nothing is stored before it is let go.
+    assert h.a.config.tools()[0] == "clipboard"
+    h.finger(.Up, to.mid_x(), to.mid_y())
+    h.wait(500)
+    let now = h.a.config.tools()
+    assert now[..4] == ["paste", "copy", "undo", "clipboard"]
+    let r = h.where_is("Move Clipboard")
+    assert (r.mid_y() - to.mid_y()).abs() < 8.0
+}
+
+test "what stands in front keeps a finger from the page, and goes with a tap beside it" {
+    let h = hands()
+    h.a.go(.Languages)
+    h.settle()
+    h.press("Letter layout")
+    assert h.s.front.on && h.seen().contains("Dvorak")
+    assert h.s.find("languages") is .None
+    h.tap(200.0, 60.0)
+    assert !h.s.front.on && h.a.config.word(.Arrangement) == "qwerty"
+    h.press("Letter layout")
+    h.press("Dvorak")
+    assert !h.s.front.on && h.a.config.word(.Arrangement) == "dvorak"
+    h.wait(600)
+    assert !h.seen().contains("Colemak")
+}
+
+test "a field is there to be written in where it was tapped, and what is in it is stored once it is left" {
+    let h = hands(FULL)
+    h.a.go(.Voice)
+    h.settle()
+    h.press("Model")
+    assert h.s.field() is .Some(f) && f.0.id == "voice.model" && f.0.value == "gpt-transcribe" && f.1.w > 200.0
+    // Its words are Android's now.
+    assert !h.seen().contains("gpt-transcribe")
+    h.s.wrote("another-model")
+    h.settle()
+    assert h.a.config.word(.VoiceModel) == "gpt-transcribe"
+    h.press("Keep final periods")
+    assert h.a.config.word(.VoiceModel) == "another-model" && h.s.writing == "" && !h.a.config.on(.FinalPeriod)
+    // The search is there to be written in at once, and its field stays while what is found changes.
+    h.a.go(.Search)
+    h.settle()
+    assert h.s.writing == "query"
+    h.s.wrote("vib")
+    h.settle()
+    assert h.s.writing == "query" && h.a.show().rows.any({ r => r.title == "Vibration" })
+}
+
+test "lines are as long as Android's own letters make them" {
+    let l = Letters {}
+    let words = "one two three four"
+    let _ = l.lines(words, 400, 10.0, 1000.0)
+    assert l.wants.len() == 5 && l.wants.contains("400  ") && l.wants.contains("400 three")
+    // Here every letter is as wide as the text is high.
+    l.learn([(w.len() - 4).to_f32() for w in l.wants])
+    assert [std.text.join([p.text.clone() for p in x.pieces], "|") for x in l.lines(words, 400, 10.0, 71.0)] == ["one two", "three", "four"]
+    assert [x.width for x in l.lines(words, 400, 10.0, 71.0)] == [70.0, 50.0, 40.0]
+    assert l.wants.is_empty()
+    // What is too long for a line breaks anywhere, and other looks begin where the last ended.
+    assert l.lines("three", 400, 10.0, 12.0).len() > 1
+    let mixed = l.wrap(settings.styled("one **two**, `x`\nthree"), 400, 10.0, 1000.0)
+    assert [p.text.clone() for p in mixed[0].pieces] == ["one", "two", ",", "x"] && mixed[1].pieces[0].text == "three"
+    assert mixed[0].pieces[1].x == 40.0
+}
+
+test "it comes to rest, and what only scrolls isn't drawn again" {
+    let h = hands(FULL)
+    h.press("Typing")
+    h.wait(5000)
+    assert h.s.wake(h.ms) is .None
+    h.a.go(.Clips)
+    h.settle()
+    assert h.s.wake(h.ms) == Option<u64>.Some(h.ms)
+    h.wait(5000)
+    assert h.s.wake(h.ms) is .None
+    h.finger(.Down, 200.0, 600.0)
+    for i in 1u64..5 { h.ms += 8; h.finger(.Move, 200.0, 600.0 - 12.0 * i.to_f32()) }
+    h.wait(200)
+    h.ms += 8
+    h.finger(.Move, 200.0, 540.0)
+    // Only moved: nothing under the finger is another mark.
+    let stale = [l.stale for l in h.pen.layers]
+    assert !stale.contains(true)
+}
+
+test "a screen reader and a real keyboard reach everything that a finger does" {
+    let h = hands(FULL)
+    h.a.go(.Feel)
+    h.settle()
+    let nodes = h.s.nodes()
+    let ids: Set<u32> = Set.new()
+    for n in nodes { assert n.name != "" && ids.insert(n.id) }
+    let slider = nodes.find_index({ n => n.role == .Slider }) ?? 0
+    assert nodes[slider].state == "25%"
+    h.s.act(nodes[slider].id, .On)
+    h.settle()
+    assert h.a.config.number(.Haptics) == 30
+    // From key to key down to the switch, which Enter turns.
+    for _ in 0u64..20 { if h.s.focus != "key_sound" { assert h.s.key(.Next) } }
+    assert h.s.key(.Press)
+    h.settle()
+    assert !h.a.config.on(.KeySound)
+}
+
+/// Another hand, that knows nothing of what it holds.
+test "whatever is touched, told or said, it stays whole" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let h = hands(if seed % 2 == 0 { FULL } else { "{}" }, Room { w: if seed % 3 == 0 { 800.0 } else { 390.0 }, h: 800.0, top: 30.0, bottom: 40.0 })
+    for _ in 0u64..250 {
+        let (x, y) = (rng.below(900).to_f32() - 40.0, rng.below(900).to_f32() - 40.0)
+        match rng.below(12) {
+            0 | 1 | 2 | 3 => { h.finger(.Down, x, y); h.ms += rng.below(60); h.finger(.Up, x, y) }
+            4 => { h.finger(.Down, x, y); for _ in 0..rng.below(6) { h.ms += rng.below(20); h.finger(.Move, x + rng.below(200).to_f32() - 100.0, y + rng.below(400).to_f32() - 200.0) }; if rng.below(3) > 0 { h.finger(if rng.below(2) == 0 { .Up } else { .Cancel }, x, y) } }
+            5 => h.wait(rng.below(400))
+            6 => { let _ = h.s.fit(Room { w: rng.below(1000).to_f32(), h: rng.below(1000).to_f32(), top: rng.below(60).to_f32(), bottom: rng.below(400).to_f32(), text: 0.8 + rng.below(14).to_f32() / 10.0, still: rng.below(4) == 0 }) }
+            7 => { let _ = h.s.told(60 + rng.below(8).to_u32(), rng.below(1 << 40), std.bytes.of_str("\0\0\0\0ÿÿÿÿabc defg"), h.ms) }
+            8 => { let n = h.s.nodes(); if !n.is_empty() { h.s.act(n[rng.below(n.len())].id, match rng.below(4) { 0 => .On, 1 => .Back, 2 => .Look, _ => .Press }) } }
+            9 => { let _ = h.s.key(match rng.below(5) { 0 => .Before, 1 => .Left, 2 => .Right, 3 => .Press, _ => .Next }) }
+            10 => { h.a.go(PAGES[rng.below(PAGES.len())]) }
+            _ => { h.a.back() }
+        }
+        // The clock may also run back.
+        if rng.below(20) == 0 { h.ms -= std.num.min<u64>(h.ms, rng.below(300)) }
+        h.settle()
+        h.frame()
+        let _ = h.s.stage(h.ms)
+        let _ = h.s.reader()
+        h.a.orders.clear()
+        for w in [Which.Menu, .Main, .Front] { let p: view Pane = h.s.pane(w); assert p.scroll.at >= 0.0 && p.scroll.at <= p.scroll.reach }
+    }
+}

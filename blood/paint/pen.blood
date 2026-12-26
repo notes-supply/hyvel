@@ -25,13 +25,15 @@ pub enum Align { Left, Middle, Right }
 
 /// `room` is the width the words must fit in (0: any); the view shrinks them to `least`, then ends them with "…".
 /// A `label` is never cut, and is measured in capitals and in small letters, whichever is wider: a key's label stays the
-/// same size when Shift is tapped.
+/// same size when Shift is tapped. `mono` is for letters of one width.
 @derive(Copy, Eq, Show)
-pub struct Ink { argb: u32, size: f32, weight: u32 = 450, align: Align = .Middle, room: f32 = 0.0, least: f32 = 0.0, label: bool = false }
+pub struct Ink { argb: u32, size: f32, weight: u32 = 450, align: Align = .Middle, room: f32 = 0.0, least: f32 = 0.0, label: bool = false, mono: bool = false }
 
 @derive(Eq, Show)
 pub enum Mark {
     Box { argb: u32, at: Rect, radius: f32 }
+    /// A box whose upper corners aren't as round as its lower ones: the first and the last of a stack.
+    Slab { argb: u32, at: Rect, top: f32, bottom: f32 }
     /// The outline of a box, its line centred on the edge.
     Frame { argb: u32, at: Rect, radius: f32, width: f32 }
     /// Words centred on `y`, starting at, around or ending at `x`.
@@ -60,6 +62,8 @@ pub struct Layer {
     room: Option<Rect> = .None
     /// How many frames a second it wants while it changes or moves; 0 leaves that to the phone.
     rate: f32 = 0.0
+    /// How much of it can be seen through: 1 for all of it, 0 for nothing.
+    much: f32 = 1.0
     /// Its marks aren't those of the last frame, so what the view has of it is old. There is no other rule, and so nobody
     /// has to say what changed.
     stale: bool = false
@@ -108,9 +112,9 @@ pub fn Pen.bytes(p: Pen) -> [u8] from { p } { p.out.view_of() }
 
 /// What is drawn from here on is the next layer, over the ones before. It is compared with the one that came as many-th in
 /// the last frame, so a layer that comes and goes is best kept, empty.
-pub fn Pen.layer(mut p: Pen, room: Option<Rect> = .None, by: Shift = Shift {}, rate: f32 = 0.0) {
+pub fn Pen.layer(mut p: Pen, room: Option<Rect> = .None, by: Shift = Shift {}, rate: f32 = 0.0, much: f32 = 1.0) {
     if p.used > 0 || !p.out.is_empty() { p.close() }
-    p.next = Layer { room: if room is .Some(r) { .Some(Rect { y: r.y + p.top, ..r }) } else { .None }, by, rate }
+    p.next = Layer { room: if room is .Some(r) { .Some(Rect { y: r.y + p.top, ..r }) } else { .None }, by, rate, much }
 }
 
 /// Ends the frame. Layers that the last one had besides are empty now.
@@ -125,6 +129,7 @@ priv fn Pen.close(mut p: Pen) {
     p.layers[p.used].by = p.next.by
     p.layers[p.used].room = p.next.room
     p.layers[p.used].rate = p.next.rate
+    p.layers[p.used].much = p.next.much
     p.used += 1
 }
 
@@ -142,6 +147,7 @@ priv fn Pen.keep(mut p: Pen, i: u64) {
 priv fn Pen.empty(mut p: Pen) { p.out.clear(); p.ends = Ends {} }
 
 pub fn Pen.fill(mut p: Pen, at: Rect, argb: u32, radius: f32) { p.mark(1, argb); p.rect(at); p.real(radius) }
+pub fn Pen.slab(mut p: Pen, at: Rect, argb: u32, top: f32, bottom: f32) { if top == bottom { p.fill(at, argb, top) } else { p.mark(11, argb); p.rect(at); p.real(top); p.real(bottom) } }
 pub fn Pen.frame(mut p: Pen, at: Rect, argb: u32, radius: f32, width: f32) { p.mark(7, argb); p.rect(at, width / 2.0); p.real(radius); p.real(width) }
 pub fn Pen.picture(mut p: Pen, at: Rect, number: u32, radius: f32) { p.mark(9, number); p.rect(at); p.real(radius) }
 pub fn Pen.words(mut p: Pen, ink: Ink, x: f32, y: f32, text: str) {
@@ -152,7 +158,7 @@ pub fn Pen.words(mut p: Pen, ink: Ink, x: f32, y: f32, text: str) {
     p.reach(left - 1.0, y + p.top - ink.size, left + w + 1.0, y + p.top + ink.size)
     p.mark(2, ink.argb)
     for v in [ink.size, ink.room, ink.least, x, y + p.top] { p.real(v) }
-    for v in [ink.weight, match ink.align { .Left => 0, .Middle => 1, .Right => 2 }, if ink.label { 1 } else { 0 }, text.len().to_u32()] { p.out.push_u32_le(v) }
+    for v in [ink.weight, match ink.align { .Left => 0, .Middle => 1, .Right => 2 }, (if ink.label { 1 } else { 0 }) + if ink.mono { 2 } else { 0 }, text.len().to_u32()] { p.out.push_u32_le(v) }
     p.out.push_str(text)
     while p.out.len() % 4 != 0 { p.out.push_byte(0) }
 }
@@ -243,6 +249,7 @@ pub fn Pen.play(mut p: Pen, marks: Vec<Mark>) {
     for m in marks {
         match m {
             .Box { argb, at, radius } => p.fill(at, argb, radius)
+            .Slab { argb, at, top, bottom } => p.slab(at, argb, top, bottom)
             .Frame { argb, at, radius, width } => p.frame(at, argb, radius, width)
             .Words { ink, x, y, text } => p.words(ink, x, y, text)
             .Dots { argb, radius, at } => p.dots(argb, radius, at)
@@ -251,6 +258,32 @@ pub fn Pen.play(mut p: Pen, marks: Vec<Mark>) {
             .Strip { at, argb } => p.strip(at, argb)
             .Picture { number, at, radius } => p.picture(at, number, radius)
             .Clip { at, radius } => p.clip(at, radius)
+            .End => p.end()
+        }
+    }
+}
+
+/// Something in another size: `k` times as large, from this corner.
+@derive(Copy)
+priv struct Small { x: f32, y: f32, k: f32 }
+priv fn Small.rect(s: Small, r: Rect) -> Rect { Rect { x: s.x + r.x * s.k, y: s.y + r.y * s.k, w: r.w * s.k, h: r.h * s.k } }
+priv fn Small.points(s: Small, at: Vec<f32>) -> Vec<f32> { [at[i] * s.k + (if i % 2 == 0 { s.x } else { s.y }) for i in 0..at.len()] }
+
+/// The same marks, `k` times as large, from this corner.
+pub fn Pen.play_in(mut p: Pen, marks: Vec<Mark>, x: f32, y: f32, k: f32) {
+    let s = Small { x, y, k }
+    for m in marks {
+        match m {
+            .Box { argb, at, radius } => p.fill(s.rect(at), argb, radius * k)
+            .Slab { argb, at, top, bottom } => p.slab(s.rect(at), argb, top * k, bottom * k)
+            .Frame { argb, at, radius, width } => p.frame(s.rect(at), argb, radius * k, width * k)
+            .Words { ink, x: left, y: middle, text } => p.words(Ink { size: ink.size * k, room: ink.room * k, least: ink.least * k, ..ink }, x + left * k, y + middle * k, text)
+            .Dots { argb, radius, at } => p.dots(argb, radius * k, s.points(at))
+            .Line { argb, width, at } => p.line(argb, width * k, s.points(at))
+            .Shape { argb, at } => p.shape(argb, s.points(at))
+            .Strip { at, argb } => p.strip(s.points(at), argb)
+            .Picture { number, at, radius } => p.picture(s.rect(at), number, radius * k)
+            .Clip { at, radius } => p.clip(s.rect(at), radius * k)
             .End => p.end()
         }
     }
@@ -266,6 +299,7 @@ priv fn Back.mark(mut b: Back) -> Mark {
         7 => .Frame { argb: b.word(), at: b.rect(), radius: b.real(), width: b.real() }
         8 => .Shape { argb: b.word(), at: b.points() }
         9 => .Picture { number: b.word(), at: b.rect(), radius: b.real() }
+        11 => .Slab { argb: b.word(), at: b.rect(), top: b.real(), bottom: b.real() }
         10 => { let at = b.points(); let argb = [b.word() for _ in 0..at.len() / 2]; .Strip { at, argb } }
         _ => .End
     }
@@ -280,12 +314,12 @@ priv fn Back.words(mut b: Back) -> Mark {
     let y = b.real() + b.by.y
     let weight = b.word()
     let align: Align = match b.word() { 0 => .Left, 1 => .Middle, _ => .Right }
-    let label = b.word() == 1
+    let how = b.word()
     let n = b.word().to_u64()
     let text = std.bytes.Bytes.new()
     for _ in 0..(n + 3) / 4 { text.push_u32_le(b.word()) }
     text.truncate(n)
-    .Words { ink: Ink { argb, size, weight, align, room, least, label }, x, y, text: text.to_str() ?? "" }
+    .Words { ink: Ink { argb, size, weight, align, room, least, label: how & 1 == 1, mono: how & 2 == 2 }, x, y, text: text.to_str() ?? "" }
 }
 
 const WIDTHS: [(f32, str); 13] = [

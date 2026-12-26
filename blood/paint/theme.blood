@@ -16,8 +16,9 @@ pub struct Theme {
     rail: u32, rail_text: u32
     /// Dictation's dots: at rest, their lit core, while it works; and the first two while paused.
     scope: u32, scope_core: u32, scope_cool: u32, paused: u32, paused_core: u32
-    /// Settings.
-    page: u32, card: u32, card_rim: u32, page_text: u32, page_hint: u32, danger: u32, control: u32
+    /// The settings app, in the keyboard's own colours: what words and quieter ones stand on, what is dangerous, the accent as
+    /// words, as a ground and what reads on that, and the ground of what is chosen.
+    page: u32, card: u32, card_rim: u32, page_text: u32, page_hint: u32, danger: u32, control: u32, filled: u32, on_filled: u32, chosen: u32
     /// The palette's own colours, offered when editing.
     offers: Vec<u32>
 }
@@ -122,9 +123,17 @@ priv fn Theme.mixed(move name: str, move own: Vec<u32>, more: str, look: Look) -
     // Keys that hardly differ from the background leave the buttons a ground of their own.
     let rail = mix(bg, key, 0.55)
     if contrast(rail, bg) < 1.06 { rail = mix(bg, strip_text, 0.08) }
-    let page: u32 = if dark { 0xFF111316 } else { 0xFFF5F4F9 }
-    let card: u32 = if dark { 0xFF1D1E24 } else { 0xFFFFFFFF }
-    let page_text: u32 = if dark { 0xFFEDEDF2 } else { 0xFF1D1B25 }
+    // The settings stand on the keyboard's own background, their cards between that and a key, unless words wouldn't read there.
+    let page = bg | BLACK
+    let (best, other) = if dark { (WHITE, BLACK) } else { (BLACK, WHITE) }
+    let page_text = reads(strip_text, best, [page])
+    let card = mix(page, key | BLACK, 0.62)
+    if contrast(card, page) < 1.08 { card = mix(page, page_text, 0.07) }
+    if contrast(page_text, card) < 5.5 { page_text = best; card = mix(page, other, 0.12) }
+    let filled = legible(r[ACCENT] | BLACK, page_text, card)
+    let much: f32 = if dark { 0.24 } else { 0.16 }
+    let chosen = mix(card, filled, much)
+    while much > 0.0 && contrast(page_text, chosen) < 4.5 { much -= 0.04; chosen = mix(card, filled, much) }
     Theme {
         name: move name, dark, background: bg, key, special, pressed: r[PRESSED], text, hint
         accent: r[ACCENT], on_accent: ink(r[ON_ACCENT], own[ON_ACCENT], [r[ACCENT]])
@@ -134,11 +143,13 @@ priv fn Theme.mixed(move name: str, move own: Vec<u32>, more: str, look: Look) -
         strip_text, strip_hint: ink(hint, strip_text, [bg]), divider: mix(bg, strip_text, 0.12), rail, rail_text: ink(mix(strip_text, rail, 0.1), text, [rail])
         scope, scope_core: ink(mix(scope, strip_text, 0.38), scope, [bg]), scope_cool: ink(mix(scope, r[COOL], 0.45), scope, [bg])
         paused, paused_core: ink(mix(paused, strip_text, 0.38), paused, [bg])
-        page, card, page_text
-        card_rim: if dark { 0xFF2E2F37 } else { 0xFFE3E2EB }
-        page_hint: if dark { 0xFFA3A1B3 } else { 0xFF6B6878 }
-        danger: if dark { 0xFFFF8A80 } else { 0xFFB3261E }
-        control: if worst(r[ACCENT], [page, card]) >= 4.5 { r[ACCENT] } else { page_text }
+        page, card, page_text, filled
+        on_filled: ink(if dark && contrast(page, filled) >= 4.5 { page } else { WHITE }, BLACK, [filled])
+        chosen
+        card_rim: mix(card, page_text, 0.12)
+        page_hint: reads(mix(page_text, card, 0.42), best, [card, page])
+        danger: reads(if dark { 0xFFFF6B61 } else { 0xFFB3261E }, best, [card, page])
+        control: reads(r[ACCENT] | BLACK, best, [card, page])
         offers: move offers
     }
 }
@@ -154,6 +165,13 @@ priv fn ink(c: u32, other: u32, on: [u32]) -> u32 {
 priv fn legible(c: u32, text: u32, on: u32) -> u32 {
     let t: f32 = 0.0
     while t < 1.0 && contrast(mix(c, text, t), on) < 3.0 { t += 0.125 }
+    mix(c, text, t)
+}
+
+/// The same for small words, on all of `on`: 4.5:1.
+priv fn reads(c: u32, text: u32, on: [u32]) -> u32 {
+    let t: f32 = 0.0
+    while t < 1.0 && worst(mix(c, text, t), on) < 4.5 { t += 0.0625 }
     mix(c, text, t)
 }
 

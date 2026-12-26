@@ -111,26 +111,30 @@ priv fn give(bytes: [u8], mut out: [u8]) -> u64 {
 
 /// Draws a frame that began at `ms`, and says what the view has to do for it: what it is for (`Doing`), how many layers
 /// there are, and for each, back to front, whether it must be played again, at how many frames a second it wants to move,
-/// the box around it, how far it has moved, and the room it is seen in, whose width is below 0 if that doesn't matter.
+/// how much of it there is, the box around it, how far it has moved, and the room it is seen in, whose width is below 0 if that doesn't matter.
 @export("hyvel_draw")
 pub fn draw(host: u64, ms: u64, mut out: [u8]) -> u64 {
     let .Some(h) = std.hot.try_box_take<Host>(host) else { return 0 }
     h.k.draw(mut h.pen, time(ms))
-    let all = h.pen.layers.view_of()
-    let n = 8 + 48 * all.len()
-    if n <= out.len() {
-        let doing: u32 = match h.k.doing() { .Typing => 0, .Swiping => 1, .Scrolling => 2, .Dictating => 3 }
-        std.bytes.store_u32_le_slice(mut out, 0, doing)
-        std.bytes.store_u32_le_slice(mut out, 4, all.len().to_u32())
-        for i in 0..all.len() {
-            let l: view paint.Layer = all[i]
-            let (a, r) = (l.around, l.room ?? paint.Rect { x: 0.0, y: 0.0, w: -1.0, h: -1.0 })
-            std.bytes.store_u32_le_slice(mut out, 8 + 48 * i, if l.stale { 1 } else { 0 })
-            let at = 12 + 48 * i
-            for v in [l.rate, a.x, a.y, a.w, a.h, l.by.x, l.by.y, r.x, r.y, r.w, r.h] { std.bytes.store_u32_le_slice(mut out, at, v.to_bits()); at += 4 }
-        }
-    }
+    let doing: u32 = match h.k.doing() { .Typing => 0, .Swiping => 1, .Scrolling => 2, .Dictating => 3 }
+    let n = layers(h.pen, doing, mut out)
     std.hot.box_put<Host>(host, move h)
+    n
+}
+
+priv fn layers(pen: paint.Pen, doing: u32, mut out: [u8]) -> u64 {
+    let all = pen.layers.view_of()
+    let n = 8 + 52 * all.len()
+    if n > out.len() { return n }
+    std.bytes.store_u32_le_slice(mut out, 0, doing)
+    std.bytes.store_u32_le_slice(mut out, 4, all.len().to_u32())
+    for i in 0..all.len() {
+        let l: view paint.Layer = all[i]
+        let (a, r) = (l.around, l.room ?? paint.Rect { x: 0.0, y: 0.0, w: -1.0, h: -1.0 })
+        std.bytes.store_u32_le_slice(mut out, 8 + 52 * i, if l.stale { 1 } else { 0 })
+        let at = 12 + 52 * i
+        for v in [l.rate, l.much, a.x, a.y, a.w, a.h, l.by.x, l.by.y, r.x, r.y, r.w, r.h] { std.bytes.store_u32_le_slice(mut out, at, v.to_bits()); at += 4 }
+    }
     n
 }
 

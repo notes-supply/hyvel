@@ -4,9 +4,9 @@ namespace settings
 pub fn App.show(a: App) -> Page {
     let at = a.at()
     let title = if a.looks_over() { a.words.title() } else { at.title() }
-    let p = Page { key: "$at $title ${a.words.open}", title: title.clone(), lit: a.lit.clone(), back: a.sheet is .Some(_) || a.back_to() is .Some(_) }
+    let p = Page { key: "$at $title ${a.words.open}", place: "$at $title ${a.words.open}", title: title.clone(), lit: a.lit.clone(), back: a.sheet is .Some(_) || a.back_to() is .Some(_) }
     // Two panes leave no room for the keyboard these pages show.
-    if at == .Home || a.wide() && !(at is .EditTheme | .Shortcuts | .Link) { p.index = a.home() }
+    if at == .Home || a.wide() && !(at is .EditTheme | .Shortcuts | .Link) { a.home(mut p.top, mut p.index) }
     if at != .Home {
         if a.back_to() is .Some(_) { p.bar.push(Row { say: "Back", wide: false, ..action("back", "back", "", .Back) }) }
         p.bar.push(Row { beside: !p.bar.is_empty(), ..if at == .Search { a.find_field() } else { heading("title", p.title, 22) } })
@@ -16,6 +16,7 @@ pub fn App.show(a: App) -> Page {
             // A screen reader says how many there are, as it says what page this is.
             p.title = a.search(mut p.rows)
             p.key = "Search ${a.find}"
+            p.place = "Search"
         } else if at is .Installed | .Update { a.release_notes(mut p.rows) } else if at == .Link { a.share_page(mut p.rows) } else { a.table(mut p.rows, at) }
     }
     p.keys = if at == .EditTheme { .Here } else if !a.trying { .No } else if a.phone.chosen && !(at is .Look | .Themes | .Shortcuts) { .Real } else { .Here }
@@ -59,7 +60,14 @@ fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
     match r.kind {
         .Card => if r.title == "" { next_card(mut out, id) } else { card(mut out, r.title) }
         .Switch(_) | .Either { .. } => out.push(switch(id, r.title, r.about, a.config.on(r.key), .Flip(r.key)))
-        .Choice { .. } | .Stops { .. } => out.push(link(id, r.title, a.chosen(r.key), .Ask(.Choose(r.key))))
+        .Choice { .. } | .Stops { .. } => {
+            let all = a.config.choices(r.key)
+            let long: u64 = 0
+            for c in all { long += std.text.char_count(c.1) }
+            // What is found by the search is one row.
+            if all.len() > 5 || long > 60 || a.page == .Search { return out.push(link(id, r.title, a.chosen(r.key), .Ask(.Choose(r.key)))) }
+            pills(mut out, id, r.title, [(c.0.clone(), c.1.clone(), .Pick(r.key, c.0.clone())) for c in all], a.config.word(r.key))
+        }
         .Number { is, least, most, step, unit, zero } => {
             let now = a.held_at(id, a.config.number(r.key))
             let value = if now == 0 && zero != "" {
@@ -110,6 +118,7 @@ fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
 priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
     match name {
         "languages" => a.languages(mut out)
+        "portrait" => out.push(a.portrait())
         "themes" => a.themes(mut out)
         "all themes" => a.all_themes(mut out)
         "edit theme" => a.edit_theme(mut out)

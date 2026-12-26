@@ -1,5 +1,7 @@
 package supply.notes.hyvel;
 
+import android.os.SystemClock;
+
 import java.nio.ByteBuffer;
 
 /** The Blood library. Main thread only, but where it says otherwise. */
@@ -71,11 +73,20 @@ final class Core {
     /** What to tell the person of it. `left`: the file is whole (0), was not and is removed again (1), or lies there incomplete (2). */
     static native String end(long export, long epoch, int left);
 
-    // The settings app. `settings/orders.blood` has its numbers.
+    // The settings app. `settings/orders.blood` and `screen/wire.blood` have its numbers.
     static native long settings();
-    static native void told(long app, int what, long n, byte[] text);
+    static void told(long app, int what, long n, byte[] text) { told(app, what, n, SystemClock.uptimeMillis(), text); }
+    static native void told(long app, int what, long n, long ms, byte[] text);
     static native int asks(long app, ByteBuffer out);
-    static native int page(long app, long keys, long ms, ByteBuffer out);
+    /** What there is to know of the screen besides its picture. `keys` is the keyboard to try, which wears what the page has, or 0. */
+    static native int stage(long app, long keys, long ms, ByteBuffer out);
+    /** The words that nobody has measured yet, one to a line, each after its weight. */
+    static native int words(long app, ByteBuffer out);
+    static native void felt(long app, int finger, int phase, float x, float y, long ms);
+    /** A frame, its layers, and what a screen reader can name, as those of a keyboard. */
+    static native int painted(long app, long ms, ByteBuffer out);
+    static native int strokes(long app, int layer, ByteBuffer out);
+    static native int names(long app, ByteBuffer out);
     static native String place(long app);
     /** What a file can be called as a dictation model, or "". Any thread. */
     static native String imported(ByteBuffer file, String digest);

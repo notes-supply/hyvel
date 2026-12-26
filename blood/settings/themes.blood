@@ -61,8 +61,8 @@ fn App.paste_theme(mut a: App, text: str) {
 }
 
 /// A keyboard in miniature: its window, two keys, a special key and its accent; day and night halves for a theme that
-/// follows the phone; and a ring around the one in use.
-pub fn swatch(day: paint.Theme, night: paint.Theme, ring: u32) -> paint.Pen {
+/// follows the phone.
+pub fn swatch(day: paint.Theme, night: paint.Theme) -> paint.Pen {
     let p = paint.Pen.new()
     small(mut p, day)
     if night.name != day.name {
@@ -70,7 +70,6 @@ pub fn swatch(day: paint.Theme, night: paint.Theme, ring: u32) -> paint.Pen {
         small(mut p, night)
         p.end()
     }
-    if ring != 0 { p.frame(paint.Rect { x: 1.0, y: 1.0, w: 54.0, h: 38.0 }, ring, 11.0, 2.0) }
     p
 }
 
@@ -106,7 +105,7 @@ priv fn App.tile(a: App, id: str, name: str, first: bool) -> Row {
         kind: .Tile
         title: name.clone()
         say: "Theme: ${theme_name(id)}${if on { ", selected" } else { "" }}"
-        picture: swatch(day, night, if on { a.theme.control } else { 0 })
+        picture: swatch(day, night)
         on
         beside: !first
         under: first
@@ -154,7 +153,6 @@ fn App.edit_theme(a: App, mut out: Vec<Row>) {
                 say: "${NAMES[i]} ${offered[n]}${if on { ", selected" } else { "" }}"
                 on
                 fill: argb.to_u32() | 0xFF000000
-                ink: if on { t.page_text } else { t.card_rim }
                 beside: n > 0
                 under: n == 0
                 does: .Tweak(name.clone(), .Some(offered[n].clone()))
@@ -166,7 +164,6 @@ fn App.edit_theme(a: App, mut out: Vec<Row>) {
             icon: "plus"
             say: "${NAMES[i]}: another colour"
             beside: true
-            ink: t.card_rim
             does: .Ask(.Colour(name.clone()))
         })
     }
@@ -186,12 +183,7 @@ fn App.edit_theme(a: App, mut out: Vec<Row>) {
         let changed = look.changes.get_cloned_str(name)
         let now = std.num.parse_i64(paint.valid(name, changed ?? "") ?? value_of(t, name)) ?? 0
         if name == "edge" {
-            out.push(link(name, title, EDGES[now.to_u64()], .Ask(.List {
-                title: title.clone()
-                choices: [(EDGES[e].clone(), .Tweak(name.clone(), .Some("$e"))) for e in 0..EDGES.len()]
-                now: now.to_u64()
-            })))
-            if changed.is_some() { out.push(reset(name, title)) }
+            pills(mut out, name, title, [("$e", EDGES[e].clone(), .Tweak(name.clone(), .Some("$e"))) for e in 0..EDGES.len()], "$now")
             continue
         }
         out.push(Row {

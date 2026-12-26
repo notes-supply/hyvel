@@ -90,7 +90,8 @@ pub enum Msg {
     Pick(config.Key, str)
     Set(config.Key, config.Value)
     Mark(str)
-    Move { key: config.Key, id: str, down: bool }
+    /// Another place in a list: the row's value is that place, or "up" or "down".
+    Carry(config.Key, str)
     Pack(str)
     Tool(str)
     /// A language to type in, or not any more.
@@ -423,7 +424,7 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
             if next.contains(code) { next.retain { p => p != code } } else { next.push(code.clone()) }
             a.sheet = .Some(.Languages(move next))
         }
-        .Move { key, id: what, down } => a.shift(key, what, down)
+        .Carry(key, what) => a.carry(key, what, value)
         .Pack(pack) => {
             let on = a.config.list(.WordPacks)
             if on.contains(pack) { on.retain { p => p != pack } } else { on.push(pack.clone()) }
@@ -515,12 +516,22 @@ fn App.flip(mut a: App, key: config.Key) {
 
 fn App.ask(mut a: App, title: str, words: str, yes: str, move then: Msg) { a.sheet = .Some(asks(title, words, yes, move then)) }
 
-fn App.shift(mut a: App, key: config.Key, id: str, down: bool) {
+fn App.carry(mut a: App, key: config.Key, id: str, to: str) {
     let all = if key == .PackOrder { [config.PACKS[p].id.clone() for p in a.config.packs()] } else { a.config.list(key) }
-    // Past the next one that shows.
+    // Among those that show.
     let seen = if key == .Tools { a.config.tools() } else { all.clone() }
     let at = seen.find_index({ x => x == id }) ?? return
-    let other = seen[if down { at + 1 } else { at - 1 }].clone()
-    all.swap(all.find_index({ x => x == id }) ?? return, all.find_index({ x => x == other }) ?? return)
-    let _ = a.change(key, .List(move all))
+    let place = match to { "up" => at.saturating_sub(1), "down" => at + 1, _ => std.num.parse_u64(to) ?? at }
+    if place == at || place >= seen.len() { return }
+    let other = seen[place].clone()
+    all.retain { x => x != id }
+    let there = all.find_index({ x => x == other }) ?? return
+    let out: Vec<str> = []
+    for i in 0..all.len() {
+        // Down it goes behind the one that had its place, up before it.
+        if i == there && place < at { out.push(id.clone()) }
+        out.push(all[i].clone())
+        if i == there && place > at { out.push(id.clone()) }
+    }
+    let _ = a.change(key, .List(move out))
 }

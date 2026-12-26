@@ -120,7 +120,7 @@ priv fn App.reachable(a: App, r: config.Row, id: str, lacks: Option<(config.Key,
             .Lead(_, _) | .Nothing | .Write => {}
             // Away from the rest of its family, "Dark" needs its whole name.
             .Look(theme) => out.push(Row { title: theme_name(theme), ..x.clone() })
-            _ => if !x.beside && !(x.kind is .Button | .Cap | .Chip) { out.push(x.clone()) }
+            _ => if !x.beside && !(x.kind is .Button | .Cap | .Chip | .Pill | .Picture) { out.push(x.clone()) }
         }
     }
     out

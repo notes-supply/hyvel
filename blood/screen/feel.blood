@@ -1,0 +1,313 @@
+/// What a finger, a real keyboard and a screen reader do to it.
+namespace screen
+
+/// What is under this point, and the pane that scrolls there.
+priv fn Screen.at(s: Screen, x: f32, y: f32) -> (Option<(Which, Section, u64)>, Option<Which>) {
+    for w in s.live() {
+        let p: view Pane = s.pane(w)
+        if !p.room.holds(x, y) { continue }
+        let scrolls = p.view().holds(x, y)
+        for of in SECTIONS {
+            if (of == .Body) != scrolls { continue }
+            let from = p.origin(of)
+            let all: view Laid = p.part(of)
+            // The last one that is there lies on top.
+            let found: Option<u64> = .None
+            for i in 0..all.items.len() { if all.items[i].at.holds(x, y - from) { found = .Some(i) } }
+            if found is .Some(i) { return (.Some((w, of, i)), if scrolls { .Some(w) } else { .None }) }
+        }
+        return (.None, if scrolls { .Some(w) } else { .None })
+    }
+    (.None, .None)
+}
+
+priv fn Screen.item(s: Screen, at: (Which, Section, u64)) -> Option<view Item> { s.pane(at.0).part(at.1).items.get_view(at.2) }
+
+pub fn Screen.touch(mut s: Screen, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) {
+    s.ms = ms
+    if phase == .Down {
+        if s.finger is .Some(_) { return }
+        s.finger = .Some(finger)
+        s.x = x
+        s.y = y
+        s.focus = ""
+        s.step(ms)
+        s.outside = s.front.on && !s.front.room.holds(x, y)
+        let (under, over) = s.at(x, y)
+        s.under = under
+        s.over = over
+        if s.take(y) { return }
+    }
+    if s.finger != Option<u32>.Some(finger) { return }
+    s.x = x
+    s.y = y
+    let ends = phase is .Up | .Cancel
+    if ends { s.finger = .None }
+    if s.carry is .Some(_) { return if phase == .Up { s.put_down() } else if phase == .Cancel { s.carry = .None } else { s.carried() } }
+    let felt = match s.over {
+        .Some(.Menu) => s.menu.scroll.touch(finger, phase, y, x, ms)
+        .Some(.Main) => s.main.scroll.touch(finger, phase, y, x, ms)
+        .Some(.Front) => s.front.scroll.touch(finger, phase, y, x, ms)
+        .None => s.tap.touch(finger, phase, y, x, ms)
+    }
+    match felt {
+        .Tap => s.tapped(x)
+        .Slid(by) => s.slide(by, true)
+        _ => if s.over is .Some(w) {
+            let by = s.pane(w).scroll.slide()
+            if by != 0.0 { s.slide(by, false) }
+        }
+    }
+    // A slider that Android takes away from the finger stays where it is.
+    if phase == .Cancel && s.slid is .Some(at) { s.use_it(s.held, "${at.1}") }
+    if ends { s.slid = .None; s.under = .None; s.over = .None }
+}
+
+/// A finger went down: on a grip it takes that line along, on a slider it may slide. True if it is carrying now.
+priv fn Screen.take(mut s: Screen, y: f32) -> bool {
+    let held = ""
+    let slides = false
+    let grip: Option<Carry> = .None
+    if s.under is .Some(at) && s.item(at) is .Some(i) {
+        held = i.row.id.clone()
+        slides = i.row.kind == .Slider && i.part == .All && usable(i.row)
+        if i.row.kind == .Grip && at.1 == .Body {
+            let p: view Pane = s.pane(at.0)
+            let (first, last) = (i.band, i.band)
+            while first > 0 && p.body.bands[first].top != OUTER { first -= 1 }
+            while last + 1 < p.body.bands.len() && p.body.bands[last].bottom != OUTER { last += 1 }
+            grip = .Some(Carry { band: i.band, from: y + p.scroll.at, first, last, slot: i.band, to: i.row.now.to_u64() })
+        }
+    }
+    s.held = move held
+    s.menu.scroll.slides = slides
+    s.main.scroll.slides = slides
+    s.front.scroll.slides = slides
+    s.carry = grip
+    if grip is .Some(_) { s.done(); s.asks.push(.Tick) }
+    grip.is_some()
+}
+
+/// The line in a hand is where the finger is now, and the others make room.
+priv fn Screen.carried(mut s: Screen) {
+    let .Some(c) = s.carry else { return }
+    let .Some(u) = s.under else { s.carry = .None; return }
+    let p: view Pane = s.pane(u.0)
+    if c.last >= p.body.bands.len() { s.carry = .None; return }
+    c.by = s.y + p.scroll.at - c.from
+    let me = p.body.bands[c.band].at
+    let slot = c.band
+    for n in c.first..=c.last {
+        let r = p.body.bands[n].at
+        if n > c.band && me.bottom() + c.by > r.mid_y() { slot += 1 }
+        if n < c.band && me.y + c.by < r.mid_y() { slot -= 1 }
+    }
+    let moved = slot != c.slot
+    c.slot = slot
+    // Lines that can't be dragged have no place of their own.
+    c.to = 0
+    for n in c.first..=c.last { if n != c.band && p.body.grips(n) && (if n > c.band { n <= slot } else { n < slot }) { c.to += 1 } }
+    s.carry = .Some(c)
+    if moved { s.asks.push(.Tick) }
+}
+
+priv fn Screen.put_down(mut s: Screen) {
+    s.carried()
+    let .Some(c) = s.carry else { return }
+    s.carry = .None
+    // It stays where it was if that is where it is; whoever has the list knows.
+    if c.slot != c.band { s.use_it(s.held, "${c.to}") }
+    s.under = .None
+}
+
+/// How far a slider was slid across.
+priv fn Screen.slide(mut s: Screen, by: f32, ends: bool) {
+    let .Some(at) = s.under else { return }
+    let .Some(i) = s.item(at) else { return }
+    if i.row.kind != .Slider { return }
+    let (step, least, most) = (std.num.max<i64>(i.row.step, 1), i.row.least, i.row.most)
+    let (start, last) = s.slid ?? (i.row.now, i.row.now)
+    let steps = ((by / std.f32.max(i.spot.w, 1.0)) * (most - least).to_f32() / step.to_f32()).round().to_i64()
+    let now = std.num.clamp<i64>(start + steps * step, least, most)
+    s.slid = .Some((start, now))
+    if now != last { s.asks.push(.Tick) }
+    if now != last || ends { s.use_it(s.held, "$now", !ends) }
+}
+
+/// It was tapped, there.
+priv fn Screen.tapped(mut s: Screen, x: f32) {
+    if s.outside { s.done(); s.use_it(""); return }
+    let .Some(at) = s.under else { return s.done() }
+    let value = ""
+    if s.item(at) is .Some(i) && i.row.kind == .Slider && i.part == .All {
+        let part = std.f32.clamp((x - i.spot.x) / std.f32.max(i.spot.w, 1.0), 0.0, 1.0)
+        let step = std.num.max<i64>(i.row.step, 1)
+        value = "${i.row.least + (part * (i.row.most - i.row.least).to_f32() / step.to_f32()).round().to_i64() * step}"
+    }
+    s.press(at, value)
+}
+
+/// Uses a row, as a tap on it does. Whatever was being written is stored first.
+priv fn Screen.press(mut s: Screen, at: (Which, Section, u64), value: str = "") {
+    let .Some(i) = s.item(at) else { return }
+    let (kind, id, does) = (i.row.kind, i.row.id.clone(), usable(i.row))
+    let goes = i.row.does is .Go(_)
+    if s.writing != id { s.done() }
+    if !does || kind == .Grip { return }
+    if kind == .Field && !goes { return s.write(id) }
+    if kind is .Switch | .Radio | .Check | .Pill | .Chip | .Tile { s.asks.push(.Tick) }
+    s.use_it(id, value)
+}
+
+/// Time goes by: what was flung goes on, and a line at the edge scrolls the page on.
+fn Screen.step(mut s: Screen, ms: u64) {
+    let _ = s.menu.scroll.step(ms)
+    let _ = s.main.scroll.step(ms)
+    let _ = s.front.scroll.step(ms)
+    if s.carry is .None || s.under is .None { return }
+    let .Some(u) = s.under else { return }
+    let room = s.pane(u.0).view()
+    let by: f32 = if s.y < room.y + 48.0 { -7.0 } else if s.y > room.bottom() - s.room.bottom - 48.0 { 7.0 } else { 0.0 }
+    if by != 0.0 {
+        match u.0 { .Menu => s.menu.scroll.move_to(s.menu.scroll.at + by), .Main => s.main.scroll.move_to(s.main.scroll.at + by), .Front => s.front.scroll.move_to(s.front.scroll.at + by) }
+        s.carried()
+    }
+}
+
+// ---- a real keyboard ----
+
+@derive(Copy, Eq, Show)
+pub enum Key { Next, Before, Left, Right, Press }
+
+/// Everything that can be used, in reading order.
+priv fn Screen.usables(s: Screen) -> Vec<(Which, Section, u64)> {
+    let out: Vec<(Which, Section, u64)> = []
+    for w in s.live() {
+        for of in SECTIONS {
+            let all: view Laid = s.pane(w).part(of)
+            for i in 0..all.items.len() { if usable(all.items[i].row) && all.items[i].part == .All && all.items[i].row.kind != .Grip { out.push((w, of, i)) } }
+        }
+    }
+    out
+}
+
+/// False if it is none of our business.
+pub fn Screen.key(mut s: Screen, k: Key) -> bool {
+    let all = s.usables()
+    if all.is_empty() { return false }
+    let now = if s.find(s.focus) is .Some(at) { all.find_index { a => a.0 == at.0 && a.1 == at.1 && a.2 == at.2 } } else { Option<u64>.None }
+    if now is .Some(n) && s.item(all[n]) is .Some(i) {
+        if k == .Press { s.press(all[n]); return true }
+        if k is .Left | .Right && i.row.kind == .Slider { return s.nudge(all[n], k == .Right) }
+    } else if k == .Press { return false }
+    let next = match now {
+        .Some(n) => if k is .Next | .Right { std.num.min<u64>(n + 1, all.len() - 1) } else { n.saturating_sub(1) }
+        // The page, not the way to it.
+        .None => all.find_index({ a => a.0 != .Menu && a.1 != .Head }) ?? 0
+    }
+    if s.item(all[next]) is .Some(i) { s.focus = i.row.id.clone() }
+    s.reveal(s.focus)
+    true
+}
+
+/// A slider goes one step on or back.
+priv fn Screen.nudge(mut s: Screen, at: (Which, Section, u64), on: bool) -> bool {
+    let .Some(i) = s.item(at) else { return false }
+    let step = std.num.max<i64>(i.row.step, 1)
+    let to = std.num.clamp<i64>(i.row.now + if on { step } else { -step }, i.row.least, i.row.most)
+    let id = i.row.id.clone()
+    s.use_it(id, "$to")
+    true
+}
+
+// ---- a screen reader ----
+
+@derive(Copy, Eq, Show)
+pub enum Role { Button, Heading, Switch, Radio, Check, Slider, Field, Words, Progress }
+
+/// Something with a name. `id` stays the same while the row does. `state` is what a slider or a field has now.
+pub struct Node { id: u32, at: paint.Rect, role: Role = .Button, name: str, state: str = "", on: bool = false, live: bool = true, seen: bool = true, news: bool = false }
+
+priv fn number(id: str) -> u32 { (std.hash.fnv1a(std.bytes.of_str(id)) & 0x3FFF_FFFF).to_u32() }
+
+priv fn role(r: settings.Row) -> Role {
+    match r.kind {
+        .Heading => .Heading, .Switch => .Switch, .Radio | .Pill => .Radio, .Check => .Check, .Slider => .Slider, .Field if !(r.does is .Go(_)) => .Field, .Progress => .Progress
+        .Note | .Sample | .Words => .Words, _ => .Button
+    }
+}
+
+/// All there is on the page, and whether it is in sight.
+pub fn Screen.nodes(s: Screen) -> Vec<Node> {
+    let out: Vec<Node> = []
+    if s.toast is .Some(said) { out.push(Node { id: number("said"), at: paint.Rect { x: 24.0, y: s.room.h - s.room.bottom - 68.0, w: std.f32.max(s.room.w - 48.0, 0.0), h: 48.0 }, role: .Words, name: said.0.clone() }) }
+    for w in s.live() {
+        let p: view Pane = s.pane(w)
+        let view = p.view()
+        for of in SECTIONS {
+            for i in p.part(of).items {
+                // While it is being written in, Android has a field of its own there.
+                if i.row.id == s.writing { continue }
+                let at = paint.Rect { y: i.at.y + p.origin(of), ..i.at }
+                let seen = of != .Body || at.bottom() > view.y + 1.0 && at.y < view.bottom() - 1.0
+                let name = i.row.name()
+                if i.part == .Reset { out.push(Node { id: number("${i.row.id} reset"), at, name: "Reset $name", seen }); continue }
+                if i.row.kind == .Grip {
+                    // It can't be dragged by name, so its halves move it one place each.
+                    for down in [false, true] {
+                        let way = if down { "down" } else { "up" }
+                        out.push(Node { id: number("${i.row.id} $way"), at: paint.Rect { y: at.y + if down { at.h / 2.0 } else { 0.0 }, h: at.h / 2.0, ..at }, name: "$name $way", live: if down { i.row.now + 1 < i.row.most } else { i.row.now > 0 }, seen })
+                    }
+                    continue
+                }
+                if name == "" { continue }
+                let role = role(i.row)
+                if i.row.about != "" && i.row.say == "" && i.row.title != "" { name.push("\n${i.row.about}") }
+                let secret = i.row.now == settings.Writes.Secret.number()
+                out.push(Node {
+                    id: number(i.row.id)
+                    at
+                    role
+                    name: move name
+                    state: match role { .Slider => i.row.value.clone(), .Field if !secret => i.row.value.clone(), _ => "" }
+                    on: i.row.on
+                    live: usable(i.row) || role is .Heading | .Words | .Progress
+                    seen
+                    news: i.row.news
+                })
+            }
+        }
+    }
+    out
+}
+
+/// A screen reader uses it: as a tap does, or it takes a slider one step on or back, or it only looks at it.
+@derive(Copy, Eq, Show)
+pub enum Act { Press, On, Back, Look }
+
+pub fn Screen.act(mut s: Screen, id: u32, how: Act) {
+    for w in s.live() {
+        for of in SECTIONS {
+            let n = s.pane(w).part(of).items.len()
+            for i in 0..n {
+                let row = s.pane(w).part(of).items[i].row.id.clone()
+                let part = s.pane(w).part(of).items[i].part
+                for way in ["up", "down"] { if number("$row $way") == id { s.use_it(row, way); return } }
+                if number("$row reset") == id && part == .Reset { s.use_it(row); return }
+                if number(row) != id || part != .All { continue }
+                match how { .Press => s.press((w, of, i)), .Look => s.reveal(row), .On | .Back => { let _ = s.nudge((w, of, i), how == .On) } }
+                return
+            }
+        }
+    }
+}
+
+/// Goes on by a screenful, or back. False if that was all.
+pub fn Screen.leaf(mut s: Screen, on: bool) -> bool {
+    let w = if s.front.on { Which.Front } else if s.main.on { Which.Main } else { Which.Menu }
+    let p: view Pane = s.pane(w)
+    let by = p.view().h * if on { 0.8 } else { -0.8 }
+    let was = p.scroll.at
+    match w { .Menu => s.menu.scroll.move_to(was + by), .Main => s.main.scroll.move_to(was + by), .Front => s.front.scroll.move_to(was + by) }
+    s.pane(w).scroll.at != was
+}

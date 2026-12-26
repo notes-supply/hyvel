@@ -48,14 +48,12 @@ test "a switch is stored as it is pressed, and what depends on it comes and goes
     assert a.page == .Home && !a.show().back
 }
 
-test "a choice is stored from its list" {
+test "a choice is stored from beside its name, or from its list if there are many" {
     let a = phone("{}")
     a.press("Sound and touch")
-    a.press("Vibration")
-    a.press("Deep tap")
-    assert a.saved().word(.Vibration) == "deep" && a.sheet is .None && a.orders.contains(Order.Feel)
-    a.press("Vibration")
-    a.press("Off")
+    a.press("Vibration: Deep tap")
+    assert a.saved().word(.Vibration) == "deep" && a.orders.contains(Order.Feel) && a.find("Vibration: Deep tap") is .Some(r) && r.on
+    a.press("Vibration: Off")
     assert a.find("Strength") is .None
     a.press("Backspace")
     a.press("Switch to whole words")
@@ -195,7 +193,8 @@ test "tools go on and off the bar and change places, but the way to the settings
     a.press("Copy")
     // It stays under the finger.
     assert [r.id.clone() for r in a.show().rows if r.kind is .Switch | .Words] == listed
-    a.press("Move Paste up")
+    // To where it was let go, past what isn't on the bar.
+    if a.find("Move Paste") is .Some(grip) { a.did(grip.id, "0") }
     assert a.saved().tools() == ["paste", "clipboard", "undo", "redo", "globe", "edit", "shield", "settings"]
     a.press("Copy")
     a.press("Find a GIF")
@@ -225,9 +224,6 @@ test "everything that can be used has a name and an id of its own, on a phone an
                 used += 1
             }
             if used < 2 { wrong.push("nothing to do on $page") }
-            let out = std.bytes.Bytes.new()
-            p.write(a.theme, mut out)
-            assert out.len() % 4 == 0
         }
     }
     assert std.text.join(wrong, ", ") == ""
@@ -239,10 +235,12 @@ test "everything that can be used has a name and an id of its own, on a phone an
 test "a row that has gone or can't be used does nothing" {
     let a = phone(r#"{"languages": ["en", "sv", "de"]}"#)
     a.go(.Languages)
-    let up = a.find("Move German up") ?? Row { id: "", kind: .Open }
-    a.did("up en")
+    let grip = a.find("Move German") ?? Row { id: "", kind: .Open }
+    a.did("grip en", "up")
+    a.did(grip.id, "3")
+    a.did(grip.id, "2")
     assert a.orders.is_empty()
-    a.did(up.id)
+    a.did(grip.id, "up")
     assert a.saved().list(.Languages) == ["en", "de", "sv"]
     a.press("Add or remove languages")
     a.press("English (US)")
@@ -253,7 +251,7 @@ test "a row that has gone or can't be used does nothing" {
     assert a.saved().list(.Languages) == ["de", "sv", "en-GB"]
     a.go(.Typing)
     a.orders.clear()
-    a.did(up.id)
+    a.did(grip.id, "up")
     assert a.orders.is_empty()
 }
 
@@ -315,7 +313,9 @@ test "an incomplete or unsigned newest build is a problem, never an older offer 
 test "release notes lose comments and the install section, and keep what only looks like code" {
     let text = clean("<!-- hidden\nheader -->## News\r\n\r\nOne<!-- signed -->.\r\n\r\n- Two\n- Three\n## Install\nDownload\n### Step\nTap\n## More\nFour<!-- unfinished")
     assert blocks("# Hyvel 1.0\n\n$text") == [Block { level: 1, text: "Hyvel 1.0" }, Block { level: 2, text: "News" }, Block { level: 0, text: "One.\n\n• Two\n• Three" }, Block { level: 2, text: "More" }, Block { level: 0, text: "Four" }]
-    assert styled("**Tap** `**word**` <img src='x'> [link](intent://x) & **a\nb** `") == "<b>Tap</b> <tt>**word**</tt> &lt;img src='x'> [link](intent://x) &amp; **a<br>b** `"
+    assert styled("**Tap** `**word**` <img src='x'> [link](intent://x) & **a\nb** `") == [
+        Run { text: "Tap", voice: .Bold }, Run { text: " " }, Run { text: "**word**", voice: .Code }, Run { text: " <img src='x'> [link](intent://x) & **a\nb** `" }
+    ]
     let fits: Vec<str> = ["a".repeat(ROOM - 27), "b".repeat(25)]
     assert together(fits) == std.text.join(fits, "\n\n") && together(["a".repeat(ROOM - 26), "b".repeat(25)]).len() <= ROOM && together([]) == ""
 }

@@ -1,0 +1,51 @@
+/// Numbers on their way: a knob, a row, a page. Whoever draws asks where one is now and says where it should be; a new goal
+/// starts from there. Nothing moves that hasn't been drawn before.
+namespace screen
+
+@derive(Copy)
+priv struct Move { from: f32, to: f32, since: u64 = 0, takes: u64 = 0 }
+
+pub struct Moves {
+    /// Animations are off: everything is where it should be at once.
+    still: bool = false
+    priv all: Map<str, Move> = Map.new()
+}
+
+const QUICK: u64 = 140
+const EASY: u64 = 240
+
+priv fn Move.now(m: Move, ms: u64) -> f32 {
+    let gone = ms.saturating_sub(m.since)
+    if gone >= m.takes { return m.to }
+    // Quick at first, then ever slower.
+    let left = 1.0 - gone.to_f32() / m.takes.to_f32()
+    m.to + (m.from - m.to) * left * left * left
+}
+
+/// Where `id` is now, on its way to `goal`. One that wasn't there yet begins at `from`, or is there at once.
+pub fn Moves.to(mut m: Moves, id: str, goal: f32, ms: u64, takes: u64 = EASY, from: Option<f32> = .None) -> f32 {
+    if m.still { return goal }
+    if m.all.get_view_str(id) is .Some(k) {
+        if k.to == goal { return k.now(ms) }
+        let here = k.now(ms)
+        m.all.insert(id.clone(), Move { from: here, to: goal, since: ms, takes })
+        return here
+    }
+    let start = from ?? goal
+    // What rests at its start needs no place here.
+    if from is .Some(_) && start == goal { return goal }
+    m.all.insert(id.clone(), Move { from: start, to: goal, since: ms, takes })
+    start
+}
+
+/// It is here now, wherever it was going: a finger has it.
+pub fn Moves.put(mut m: Moves, id: str, at: f32) { m.all.insert(id.clone(), Move { from: at, to: at }) }
+
+/// Lets go of it: the next time it is where it should be at once.
+pub fn Moves.forget(mut m: Moves, start: str) { m.all.retain { k, _ => !k.starts_with(start) } }
+
+pub fn Moves.moving(m: Moves, ms: u64) -> bool {
+    let any = false
+    m.all.for_each { _, k => if ms < k.since + k.takes { any = true } }
+    any
+}

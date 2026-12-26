@@ -9,11 +9,7 @@ fn App.shortcuts(a: App, mut out: Vec<Row>) {
     let own = a.config.map(.Shortcuts)
     let layer = LAYERS.find_index({ l => l.0 == a.layer }) ?? 0
     card(mut out)
-    out.push(link("layer", "Edit layer", LAYERS[layer].1, .Ask(.List {
-        title: "Edit layer"
-        choices: [(l.1.clone(), .Layer(l.0)) for l in LAYERS]
-        now: layer
-    })))
+    pills(mut out, "layer", "Which keys", [("$i", LAYERS[i].1.clone(), .Layer(LAYERS[i].0)) for i in 0..LAYERS.len()], "$layer")
     aside(mut out, "how", if holds { "Tap a letter to change its first hold. Its other options stay in the menu." } else { "Tap a symbol to replace it. Hold the new key to type the original." })
     out.push(Row { id: "card keys", kind: .Card, fill: t.background })
     for row in board.editable(a.config.setup(), a.layer) {
