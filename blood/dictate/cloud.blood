@@ -39,12 +39,13 @@ priv fn post(o: Options, path: str, kind: str, head: str) -> Post {
 
 priv fn part(name: str, value: str) -> str { "--$BOUNDARY\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n" }
 
-/// Asks for the words in the recording.
-pub fn listen(o: Options) -> Post {
+/// Asks for the words in the recording. `shares` is what the person allows now: a recording can wait for a day, and be older than
+/// this version, whose names were promised to stay on the phone.
+pub fn listen(o: Options, shares: bool) -> Post {
     let head = part("model", o.model)
     let languages: Vec<str> = if o.languages == "auto" { [] } else { o.languages.split("_") }
     // The API refuses a recording whose keywords have one of these.
-    let names = [n.clone() for n in o.hints.split(", ") if n != "" && !n.contains("<") && !n.contains(">")]
+    let names = [n.clone() for n in o.hints.split(", ") if shares && n != "" && !n.contains("<") && !n.contains(">")]
     if o.model == "gpt-transcribe" {
         for l in languages { head.push(part("languages[]", l)) }
         for n in names { head.push(part("keywords[]", n)) }

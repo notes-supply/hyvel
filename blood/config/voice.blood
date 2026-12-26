@@ -86,17 +86,15 @@ const NAMES: u64 = 64
 const ROOM: u64 = 200
 
 /// What the one who hears a person is told to spell right: the names written for dictation, then `saved` as far as there is room.
-/// A provider gets none unless the person said so.
 pub fn Config.names(c: Config, written: str, saved: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
-    if !c.shows(.Named) { return out }
     let engine = c.word(.VoiceEngine)
     let room = if engine == "cloud" || runs(engine) == "parakeet" { std.u64.MAX } else { ROOM }
     let all = hints(written) ?? []
     for word in saved { all.append_move(hints(word) ?? []) }
     for name in all {
-        if out.len() == NAMES || name.len() + 2 > room { break }
         if out.any({ o => std.text.eq_fold(o, name) }) { continue }
+        if out.len() == NAMES || name.len() + 2 > room { break }
         room -= name.len() + 2
         out.push(name.clone())
     }

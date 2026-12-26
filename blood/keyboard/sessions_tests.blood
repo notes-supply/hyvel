@@ -266,6 +266,29 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
     }
 }
 
+test "a provider gets a person's names only while they allow it, also once the recording has begun" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        for (then, now) in [(true, true), (true, false), (false, true), (false, false)] {
+            let s = Stage.new(move languages, cloud(then))
+            s.open(edit.Place {})
+            s.k.told(22, 0, 0, s.ms, b"Quivora")
+            s.press("Dictate")
+            let job = s.work[0].0
+            s.k.dictated(1, job, 0, [], s.ms)
+            for _ in 0u64..50 { s.pass(40); s.k.dictated(12, job, 0, sound(true), s.ms); s.obey() }
+            s.k.reload(config.read(cloud(now)), s.ms)
+            s.obey()
+            s.frame()
+            s.tap_at((400.0, s.k.shelf.row.mid_y()))
+            assert s.sent.contains("recording.wav") && s.sent.contains("Quivora") == now
+            languages = s.close()
+        }
+    }
+}
+
+priv fn cloud(shares: bool) -> str { "{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"send_names\":$shares}}" }
+
 test "an emoji is searched for with the keys, which then write in the app again" {
     provide { std.sys.Host } {
         let s = Stage.new(shipped()?, "{}")

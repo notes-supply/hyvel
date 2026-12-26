@@ -11,8 +11,9 @@ const CLEANUP_MS: u64 = 8_000
 const RECENT: u64 = 20
 
 /// What the keyboard knows at this moment. `Missing`: dictation is on, but its model or the right to use the microphone isn't here.
+/// `shares`: names to spell right may go to a provider.
 @derive(Copy, Eq, Show)
-pub struct Here { ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready }
+pub struct Here { ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready, shares: bool = false }
 
 @derive(Copy, Eq, Show)
 pub enum Voice { Ready, Off, Missing }
@@ -316,7 +317,7 @@ priv fn Dictation.transcribe(mut d: Dictation, here: Here) {
     let cloud = d.options.cloud()
     let due = here.ms + (if cloud { REQUEST_MS } else { REQUEST_MS + LONGEST_MS })
     d.state = .Transcribing { percent: 0, seen: 0, due, last: if cloud { due } else { due + LONGEST_MS } }
-    if cloud { d.orders.push(.Send { job: d.job, post: listen(d.options) }); return }
+    if cloud { d.orders.push(.Send { job: d.job, post: listen(d.options, here.shares) }); return }
     d.rest = .None
     // Less than a second left over is too little to decode alone.
     while !d.parts.is_empty() && (d.spoken ?? 0) < d.parts[d.parts.len() - 1].until + 1000 { d.parts.truncate(d.parts.len() - 1) }

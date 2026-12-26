@@ -42,9 +42,9 @@ test "an endpoint is HTTPS, or this machine, and nothing but a path" {
 
 test "a provider hears of names in the way that its model takes them" {
     let o = Options { model: "gpt-transcribe", languages: "en_sv", hints: "Hyvel, New York, <b>" }
-    let now = listen(o).head
+    let now = listen(o, true).head
     assert now.contains("name=\"keywords[]\"\r\n\r\nHyvel\r\n") && now.contains("name=\"keywords[]\"\r\n\r\nNew York\r\n") && !now.contains("<b>") && !now.contains("\"prompt\"")
-    let older = listen(Options { model: "gpt-4o-transcribe", ..o.clone() }).head
+    let older = listen(Options { model: "gpt-4o-transcribe", ..o.clone() }, true).head
     assert older.split("\"prompt\"").len() == 2 && older.contains("English and Swedish.") && older.contains("Names: Hyvel, New York.\r\n") && !older.contains("keywords")
-    assert !listen(Options { model: "gpt-4o-transcribe" }).head.contains("\"prompt\"")
+    assert !listen(Options { model: "gpt-4o-transcribe" }, true).head.contains("\"prompt\"")
 }
