@@ -71,8 +71,8 @@ fn Lexicon.grow(mut l: Lexicon) {
         ahead = next
     }
     l.nodes = Vec.with_capacity(count)
-    l.nodes.push(Node {})
-    let ends: Vec<u32> = [l.words.to_u32()]
+    // Until a node gets its children, its child slot holds the end of its run of words.
+    l.nodes.push(Node { child: l.words.to_u32() })
     let depth: u64 = 0
     let level: u64 = 1
     let i: u64 = 0
@@ -82,7 +82,7 @@ fn Lexicon.grow(mut l: Lexicon) {
             level = l.nodes.len()
         }
         let word = l.nodes[i].word.to_u64()
-        let end = ends[i].to_u64()
+        let end = l.nodes[i].child.to_u64()
         // A tail is its own child, which the root can't be.
         if i > 0 && end - word == 1 && l.len(word) - depth <= TAIL_LETTERS {
             l.nodes[i] = Node { next: l.tail(word, depth), child: depth.to_u32(), word: word.to_u32() }
@@ -97,10 +97,10 @@ fn Lexicon.grow(mut l: Lexicon) {
         while word < end {
             let code = l.data[l.start(word) + depth]
             n.next = n.next | 1u64 << code
-            l.nodes.push(Node { word: word.to_u32() })
+            let first = word.to_u32()
             word += 1
             while word < end && l.data[l.start(word) + depth] == code { word += 1 }
-            ends.push(word.to_u32())
+            l.nodes.push(Node { word: first, child: word.to_u32() })
         }
         l.nodes[i] = n
         i += 1

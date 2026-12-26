@@ -2,6 +2,7 @@
 /// beside a word of the model, and how often two words meet follows from how common each is.
 namespace press
 
+@derive(Eq)
 pub struct Language {
     files: typing.Files
     /// The lines of `never-suggest.tsv` that are for this language.
@@ -19,15 +20,16 @@ struct Word { letters: Vec<u8> = [], among: u64 = 0, cost: u64 = 0, rare: u64 = 
 /// The files, and how far each has been gone through. `typing/model.blood` has the model's format.
 struct Pages {
     of: typing.Files
-    words: u64 = 0
-    pairs: u64 = 0
-    alphabet: u64 = 0
-    starts: u64 = 0
-    costs: u64 = 0
-    rows: u64 = 0
-    letters: u64 = 0
+    words: u64
+    pairs: u64
+    starts: u64
+    costs: u64
+    rows: u64
+    seconds: u64
+    after: u64
+    letters: u64
     /// By letter code: the letter in UTF-8.
-    spelled: Vec<Vec<u8>> = []
+    spelled: Vec<str>
     word: u64 = 0
     letter: u64 = 0
     valid: u64 = 0
@@ -35,28 +37,21 @@ struct Pages {
 }
 
 struct Trees {
-    letters: Tree
-    among: Tree
-    costs: Tree
-    rare: Tree
-    capitals: Tree
-    pairs: Tree
-    times: Tree
-    counts: Tree
-    gaps: Tree
-    text: Tree
-}
-
-priv fn trees() -> Trees {
-    Trees {
-        letters: Tree.new(64), among: Tree.new(8), costs: Tree.new(256), rare: Tree.new(257), capitals: Tree.new(257)
-        pairs: Tree.new(512), times: Tree.new(24), counts: Tree.new(24), gaps: Tree.new(24), text: Tree.new(256)
-    }
+    letters: Tree = Tree.new(64)
+    among: Tree = Tree.new(8)
+    costs: Tree = Tree.new(256)
+    rare: Tree = Tree.new(257)
+    capitals: Tree = Tree.new(257)
+    pairs: Tree = Tree.new(512)
+    times: Tree = Tree.new(24)
+    counts: Tree = Tree.new(24)
+    gaps: Tree = Tree.new(24)
+    text: Tree = Tree.new(256)
 }
 
 /// Presses a language's files, in the form that hex gave them.
 pub fn press(move l: Language) -> Vec<u8> {
-    let t = trees()
+    let t = Trees {}
     let counted = Coder { way: .Counts }
     counted.language(mut l, mut t)
     let c = Coder { way: .Writes }
@@ -68,14 +63,13 @@ pub fn press(move l: Language) -> Vec<u8> {
 pub fn open(file: [u8]) -> Option<Language> {
     let c = Coder.reads(file)?
     let l = Language { files: typing.Files { language: "", model: [] }, never: "" }
-    let t = trees()
+    let t = Trees {}
     c.language(mut l, mut t)
     .Some(move l)
 }
 
 fn Coder.language(mut c: Coder, mut l: Language, mut t: Trees) {
-    let p = Pages { of: std.mem.replace(mut l.files, typing.Files { language: "", model: [] }) }
-    c.head(mut p)
+    let p = c.head(std.mem.replace(mut l.files, typing.Files { language: "", model: [] }))
     c.tree(mut t.letters)
     c.tree(mut t.among)
     c.tree(mut t.costs)
@@ -86,41 +80,33 @@ fn Coder.language(mut c: Coder, mut l: Language, mut t: Trees) {
     c.tree(mut t.counts)
     c.tree(mut t.gaps)
     c.tree(mut t.text)
-    let m = Mixer.of(256, 18)
+    let m = c.mixer(256, 18)
     c.words(mut m, mut t, mut p)
     c.pairs(mut t, mut p)
-    p.of.language = std.text.from_utf8_lossy(c.text(mut m, mut t.text, std.bytes.of_str(p.of.language)))
+    p.of.language = std.text.from_utf8_lossy(c.text(mut m, mut t.text, p.of.language))
     p.of.spellings = c.text(mut m, mut t.text, p.of.spellings)
-    l.never = std.text.from_utf8_lossy(c.text(mut m, mut t.text, std.bytes.of_str(l.never)))
+    l.never = std.text.from_utf8_lossy(c.text(mut m, mut t.text, l.never))
     l.files = move p.of
 }
 
 /// How large all is, and the model's alphabet.
-fn Coder.head(mut c: Coder, mut p: Pages) {
-    let reads = c.way is .Reads
-    if !reads {
-        p.words = p.u32(8)
-        p.pairs = p.u32(12)
-        p.alphabet = p.u32(20)
+fn Coder.head(mut c: Coder, move files: typing.Files) -> Pages {
+    let size = c.flat(32, files.model.len())
+    let valid = c.flat(32, files.valid.len())
+    let capitals = c.flat(32, files.capitals.len())
+    let words = c.flat(32, number(files.model, 8))
+    let pairs = c.flat(32, number(files.model, 12))
+    let alphabet = c.flat(32, number(files.model, 20))
+    if c.way is .Reads {
+        files.model = Vec.filled(size, 0)
+        files.valid = Vec.with_capacity(valid)
+        files.capitals = Vec.with_capacity(capitals)
     }
-    let size = c.flat(32, p.of.model.len())
-    let valid = c.flat(32, p.of.valid.len())
-    let capitals = c.flat(32, p.of.capitals.len())
-    p.words = c.flat(32, p.words)
-    p.pairs = c.flat(32, p.pairs)
-    p.alphabet = c.flat(32, p.alphabet)
-    if reads {
-        p.of.model = Vec.filled(size, 0)
-        p.of.valid = Vec.with_capacity(valid)
-        p.of.capitals = Vec.with_capacity(capitals)
-    }
-    for i in 0..7 + 2 * p.alphabet { p.set(4 * i, c.flat(32, p.u32(4 * i))) }
-    p.starts = 28 + 8 * p.alphabet
-    p.costs = p.starts + 4 * (p.words + 1)
-    p.rows = (p.costs + p.words + 3) / 4 * 4
-    p.letters = p.rows + 4 * (p.words + 1) + 5 * p.pairs
-    p.spelled = [[]]
-    for i in 0..p.alphabet { p.spelled.push(std.bytes.of_str(std.text.from_scalar(p.u32(28 + 8 * i).to_u32()))) }
+    let (starts, costs, rows, seconds, after, letters) = typing.layout(alphabet, words, pairs)
+    let p = Pages { of: files, words, pairs, starts, costs, rows, seconds, after, letters, spelled: [""] }
+    for i in 0..starts / 4 { p.set(4 * i, c.flat(32, p.u32(4 * i))) }
+    for i in 0..alphabet { p.spelled.push(std.text.from_scalar(p.u32(28 + 8 * i).to_u32())) }
+    p
 }
 
 fn Pages.u32(p: Pages, at: u64) -> u64 { std.bytes.load_u32_le(p.of.model, at).to_u64() }
@@ -131,10 +117,10 @@ fn Pages.set(mut p: Pages, at: u64, n: u64) { p.of.model.put_u32_le(at, n.to_u32
 fn Coder.words(mut c: Coder, mut m: Mixer, mut t: Trees, mut p: Pages) {
     let reads = c.way is .Reads
     let more = EVEN
-    let among = Vec.filled<u32>(8 * 8 * 32 * 32, EVEN)
-    let costs = Vec.filled<u32>(256 * 8 * 32, EVEN)
-    let rare = Vec.filled<u32>(512 * 2 * 32, EVEN)
-    let capitals = Vec.filled<u32>(512 * 8 * 8, EVEN)
+    let among = c.chances(8 * 8 * 32 * 32)
+    let costs = c.chances(256 * 8 * 32)
+    let rare = c.chances(512 * 2 * 32)
+    let capitals = c.chances(512 * 8 * 8)
     let s = Spelling.new()
     let ahead = Word {}
     loop {
@@ -153,41 +139,39 @@ fn Coder.words(mut c: Coder, mut m: Mixer, mut t: Trees, mut p: Pages) {
         ahead = move w
     }
     if reads { p.set(p.starts + 4 * p.word, p.letter) }
-    p.word = 0
-    p.valid = 0
-    p.capital = 0
 }
 
 /// The next word of any file, in letter codes, and what they say of it.
 fn Pages.next(mut p: Pages) -> Word {
-    let w = Word {}
-    let model: Vec<u8> = []
-    if p.word < p.words {
-        let at = p.starts + 4 * p.word
-        model = p.of.model.view_range(p.letters + p.u32(at), p.letters + p.u32(at + 4)).to_vec()
-    }
+    let at = p.starts + 4 * p.word
+    let model: [u8] = if p.word == p.words { [] } else { p.of.model.view_range(p.letters + p.u32(at), p.letters + p.u32(at + 4)) }
     let (valid, rare, valid_end) = p.line(p.of.valid, p.valid)
     let (capitals, capital, capital_end) = p.line(p.of.capitals, p.capital)
-    for l in [model.view_of(), valid.view_of(), capitals.view_of()] {
-        if l.len() > 0 && (w.letters.is_empty() || std.bytes.cmp(l, w.letters) == .Less) { w.letters = l.to_vec() }
-    }
-    if w.letters.is_empty() { return w }
-    if model == w.letters {
+    let first = earlier(model, earlier(valid, capitals))
+    if first.is_empty() { return Word {} }
+    let w = Word {}
+    if model == first {
         w.among |= MODEL
         w.cost = p.of.model[p.costs + p.word].to_u64()
         p.word += 1
     }
-    if valid == w.letters {
+    if valid.view_of() == first {
         w.among |= VALID
         w.rare = rare
         p.valid = valid_end
     }
-    if capitals == w.letters {
+    if capitals.view_of() == first {
         w.among |= CAPITALS
         w.capital = capital
         p.capital = capital_end
     }
+    w.letters = if w.among & VALID != 0 { valid } else if w.among & CAPITALS != 0 { capitals } else { model.to_vec() }
     w
+}
+
+/// An empty list has no word left.
+priv fn earlier(a: [u8], b: [u8]) -> [u8] from { a, b } {
+    if b.is_empty() || !a.is_empty() && std.bytes.cmp(a, b) == .Less { a } else { b }
 }
 
 /// The word in the line at `at`, the number beside it, and where the next line starts.
@@ -197,7 +181,7 @@ fn Pages.line(p: Pages, list: Vec<u8>, at: u64) -> (Vec<u8>, u64, u64) {
     let tab = std.bytes.find_byte(list, at, end, '\t')
     let letters: Vec<u8> = []
     for c in std.text.from_utf8_lossy(list.view_range(at, tab)).chars() {
-        let spelled = std.bytes.of_str(std.text.from_scalar(c))
+        let spelled = std.text.from_scalar(c)
         letters.push((p.spelled.find_index { s => s == spelled } ?? 0).to_u8())
     }
     let n = if tab < end { 1 + (std.num.parse_u64(std.text.from_utf8_lossy(list.view_range(tab + 1, end))) ?? 0) } else { 0 }
@@ -216,12 +200,11 @@ fn Pages.put(mut p: Pages, letters: [u8], w: Word) {
     if w.among & CAPITALS != 0 { spell(mut p.of.capitals, p.spelled, letters, w.capital) }
 }
 
-priv fn spell(mut list: Vec<u8>, spelled: Vec<Vec<u8>>, letters: [u8], n: u64) {
-    for l in letters { list.push_bytes(spelled[l.to_u64()]) }
+priv fn spell(mut list: Vec<u8>, spelled: Vec<str>, letters: [u8], n: u64) {
+    for l in letters { list.push_str(spelled[l.to_u64()]) }
     if n > 0 {
         list.push('\t')
-        let digits = "${n - 1}"
-        list.push_bytes(std.bytes.of_str(digits))
+        list.push_u64(n - 1)
     }
     list.push('\n')
 }
@@ -229,20 +212,18 @@ priv fn spell(mut list: Vec<u8>, spelled: Vec<Vec<u8>>, letters: [u8], n: u64) {
 /// Which words come right after which, and what each such pair costs.
 fn Coder.pairs(mut c: Coder, mut t: Trees, mut p: Pages) {
     let reads = c.way is .Reads
-    let seconds = p.rows + 4 * (p.words + 1)
-    let after = seconds + 4 * p.pairs
     // The words by how often they come second. Common ones are close together then, and most steps from one to the next small.
     let times = Vec.filled<u64>(p.words, 0)
-    if !reads { for i in 0..p.pairs { times[p.u32(seconds + 4 * i)] += 1 } }
-    let chances = Vec.filled<u32>(256 * NUMBER, EVEN)
+    if !reads { for i in 0..p.pairs { times[p.u32(p.seconds + 4 * i)] += 1 } }
+    let chances = c.chances(256 * NUMBER)
     for w in 0..p.words { times[w] = c.number(mut t.times, mut chances, NUMBER * p.of.model[p.costs + w].to_u64(), times[w]) }
     let ranked = [(0xFFFF_FFFF - times[w]) << 32 | p.of.model[p.costs + w].to_u64() << 24 | w for w in 0..p.words if times[w] > 0]
-    ranked.sort()
+    ranked.sort_unstable()
     let ranks = Vec.filled<u64>(if reads { 0 } else { p.words }, 0)
     if !reads { for i in 0..ranked.len() { ranks[ranked[i] & 0xFF_FFFF] = i } }
-    let counts = Vec.filled<u32>(256 * NUMBER, EVEN)
-    let gaps = Vec.filled<u32>(20 * 40 * NUMBER, EVEN)
-    let joint = Vec.filled<u32>(512 * 512, EVEN)
+    let counts = c.chances(256 * NUMBER)
+    let gaps = c.chances(20 * 40 * NUMBER)
+    let joint = c.chances(512 * 512)
     let row: Vec<u64> = []
     let pair: u64 = 0
     for first in 0..p.words {
@@ -250,8 +231,8 @@ fn Coder.pairs(mut c: Coder, mut t: Trees, mut p: Pages) {
         let many = c.number(mut t.counts, mut counts, NUMBER * cost, if reads { 0 } else { p.u32(p.rows + 4 * first + 4) - pair })
         row.clear()
         if !reads {
-            for i in pair..pair + many { row.push(ranks[p.u32(seconds + 4 * i)] << 8 | p.of.model[after + i].to_u64()) }
-            row.sort()
+            for i in pair..pair + many { row.push(ranks[p.u32(p.seconds + 4 * i)] << 8 | p.of.model[p.after + i].to_u64()) }
+            row.sort_unstable()
         }
         let rank: u64 = 0
         for i in 0..many {
@@ -266,10 +247,10 @@ fn Coder.pairs(mut c: Coder, mut t: Trees, mut p: Pages) {
         }
         if reads {
             p.set(p.rows + 4 * first, pair)
-            row.sort()
+            row.sort_unstable()
             for i in 0..many {
-                p.set(seconds + 4 * (pair + i), row[i] >> 8)
-                p.of.model[after + pair + i] = row[i].to_u8()
+                p.set(p.seconds + 4 * (pair + i), row[i] >> 8)
+                p.of.model[p.after + pair + i] = row[i].to_u8()
             }
         }
         pair += many
