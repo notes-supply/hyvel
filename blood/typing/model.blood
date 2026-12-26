@@ -158,7 +158,8 @@ fn Model.bar(mut m: Model, never: str) {
             continue
         }
         // A word the model lacks still counts as the word before: a number past the model's own.
-        let before = m.word(words[0]) ?? m.list.words + m.never.pairs.len()
+        let before = m.before(words[0])
+        if before == NONE { before = m.list.words + m.never.pairs.len() }
         if before < m.list.words { m.never.words[before] = m.never.words[before] | STARTS }
         m.never.pairs.push(Pair { first: words[0].clone(), second: words[1].clone(), before, word: m.word(words[1]) ?? NONE })
     }
