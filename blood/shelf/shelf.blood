@@ -395,7 +395,9 @@ priv fn Shelf.feel(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32
     let did = if s.open == .Emoji && s.emoji.tones.is_some() { Did.Nothing } else { s.header.touch(finger, phase, x, y, ms) }
     if did != .Nothing { return did }
     match s.open {
-        .Clips => s.clip_panel.touch(finger, phase, x, y, ms), .Emoji => s.emoji.touch(s.catalogue, finger, phase, x, y, ms), .Gifs => s.gifs.touch(finger, phase, x, y, ms)
+        .Clips => s.clip_panel.touch(finger, phase, x, y, ms)
+        .Emoji => s.emoji.touch(finger, phase, x, y, ms)
+        .Gifs => s.gifs.touch(finger, phase, x, y, ms)
         _ => s.conversions.touch(finger, phase, x, y, ms)
     }
 }

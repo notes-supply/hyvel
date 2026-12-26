@@ -1,12 +1,10 @@
 /// What a scrolling frame costs: `blood test shelf -k frame --release --show-output`.
 namespace shelf
 
-const CATALOGUE_FILE: str = "../data/emoji.tsv"
-
 priv fn full(open: Open) -> Shelf needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let s = Shelf { compact: open == .Keys }
     s.clips = started(Policy { history: true, keep: .Week })
-    s.catalogue = Catalogue.read(std.sys.Fs.read_text(CATALOGUE_FILE)?) ?? Catalogue {}
+    s.catalogue = Catalogue.read(std.sys.Fs.read_text(CATALOGUE)?) ?? Catalogue {}
     for i in 0u64..20 { s.copied("Copy number $i, long enough to need three lines on a phone because it goes on and on, and then on again until it ends somewhere here", .App, i) }
     for i in 0u64..20 { s.clips.pinned.push(s.clips.recent[i].clone()) }
     s.have([f.file() for f in config.FILES])
@@ -62,23 +60,5 @@ test "a scrolling frame is cheap for every panel" {
             std.sys.Stdio.eprintln("$name: $ns ns and $allocs allocations a frame")
             assert ns < 1_000_000 && allocs == 0 && own == 0
         }
-    }
-}
-
-test "reading and searching emoji is quick enough to do while someone types" {
-    provide { std.sys.Host } {
-        let text = std.sys.Fs.read_text(CATALOGUE_FILE)?
-        let from = std.perf.now_ns()
-        let c = Catalogue.read(text) ?? Catalogue {}
-        std.sys.Stdio.eprintln("catalogue: ${(std.perf.now_ns() - from) / 1000} us")
-        for query in ["h", "heart", "woman cod", "kaffe", "zzz", "👩🏽‍💻"] {
-            let start = std.perf.now_ns()
-            let found: u64 = 0
-            for _ in 0u64..100 { found = c.search(query, FOUND).len() }
-            std.sys.Stdio.eprintln("search $query: ${(std.perf.now_ns() - start) / 100_000} us, $found found")
-        }
-        let start = std.perf.now_ns()
-        for _ in 0u64..1000 { assert shortcut("https://x.com/demo/status/42?s=20&t=abc").is_some() }
-        std.sys.Stdio.eprintln("shortcut: ${(std.perf.now_ns() - start) / 1000} ns")
     }
 }

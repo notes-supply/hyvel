@@ -41,7 +41,7 @@ pub fn EmojiPanel.browse(mut p: EmojiPanel, c: Catalogue, recents: Recents) {
     for e in recents.list { if c.find(e) is .Some(i) { p.cells.push(i) } }
     p.recent = p.cells.len()
     for i in 0..c.all.len() {
-        if !c.all[i].base { continue }
+        if c.all[i].base != i { continue }
         while p.starts.len() <= c.all[i].category { p.starts.push(p.cells.len()) }
         p.cells.push(i)
     }
@@ -65,9 +65,7 @@ priv fn EmojiPanel.renew(mut p: EmojiPanel) {
 /// The first cell on the screen says which category this is; 0 is the recent ones.
 priv fn EmojiPanel.tab(p: EmojiPanel) -> u64 {
     let (first, _) = p.deck.visible()
-    let tab: u64 = 0
-    for i in 0..p.starts.len() { if first >= p.starts[i] { tab = i + 1 } }
-    tab
+    p.starts.view_of().partition_point { start => start <= first }
 }
 
 /// `room` is all below the search while browsing, or one row above the keys while a query is typed.
@@ -127,7 +125,7 @@ pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c:
         let (from, to) = p.deck.row_of(n)
         for i in from..to {
             let at = p.deck.place(i)
-            let e = c.all[p.cells[i]]
+            let e: view Emoji = c.all[p.cells[i]]
             if p.deck.pressed(i) { pen.fill(at.inset(2.0), theme.pressed, 10.0) }
             pen.words(paint.Ink { argb: theme.strip_text, size: 28.0 }, at.mid_x(), at.mid_y(), e.text)
             // A corner says there are tones to hold for.
@@ -141,8 +139,8 @@ pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c:
     }
 }
 
-pub fn EmojiPanel.touch(mut p: EmojiPanel, c: Catalogue, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
-    if p.tones.is_some() { return p.choose(finger, phase, (x, y)) }
+pub fn EmojiPanel.touch(mut p: EmojiPanel, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
+    if p.tones.is_some() { return p.choose(phase, (x, y)) }
     if phase == .Down { p.x = x; p.y = y }
     if !p.deck.sideways { let did = p.tabs.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
     if p.deck.touch(finger, phase, x, y, ms) is .Tap(i) { return .Here(.Insert(p.cells[i])) }
@@ -152,7 +150,7 @@ pub fn EmojiPanel.touch(mut p: EmojiPanel, c: Catalogue, finger: u32, phase: boa
 pub fn EmojiPanel.step(mut p: EmojiPanel, c: Catalogue, ms: u64) -> Did {
     let did = p.tabs.step(ms)
     if p.deck.step(ms) is .Hold(i) {
-        let base = c.base_of(p.cells[i])
+        let base = c.all[p.cells[i]].base
         if c.all[base].variants == 0 { return .Nothing }
         let at = p.deck.at(i)
         p.tones = .Some(Tones { base, at, from: (p.x, p.y), menu: board.Menu.over(at, p.over, [c.all[i].text.clone() for i in base..=base + c.all[base].variants], 0) })
@@ -162,7 +160,7 @@ pub fn EmojiPanel.step(mut p: EmojiPanel, c: Catalogue, ms: u64) -> Did {
 }
 
 /// A finger while the tones show: the one that opened them, or one that taps.
-priv fn EmojiPanel.choose(mut p: EmojiPanel, finger: u32, phase: board.Phase, to: (f32, f32)) -> Did {
+priv fn EmojiPanel.choose(mut p: EmojiPanel, phase: board.Phase, to: (f32, f32)) -> Did {
     let .Some(t) = std.mem.take(mut p.tones) else { return .Nothing }
     if phase == .Down {
         // Beside them they go, and what is there isn't tapped.

@@ -167,7 +167,7 @@ const SITES: [(str, str, str); 10] = [
 
 /// Claude artifacts and ChatGPT chats, canvases and sites.
 priv fn shared(kind: str, id: str) -> Option<Preview> {
-    let uuid = id.len() == 36 && hexes(id.replace("-", ""), 32, 32) && [8u64, 13, 18, 23].all { i => id.byte(i) == '-' }
+    let uuid = (try std.Uuid.parse(id)).is_ok()
     let (good, url, path) = match kind {
         "artifact" => (id.len() == 22 && handle(id, 22, "-_"), "claude.ai/artifact/$id", "a")
         "public" => (uuid, "claude.ai/public/artifacts/$id", "a")
@@ -207,23 +207,14 @@ priv fn soundcloud(p: [str], ask: Ask) -> Option<Preview> {
         original: "https://soundcloud.com/$path"
         path: "/${if collides(at.before) { "soundcloud.com" } else { "sc" }}/$path"
     }
-    if !path.contains("/sets/") {
-        if clock_time(ask) is .Some(t) {
-            found.original.push("#t=${as_clock(t)}")
-            found.path.push("?t=$t")
-        }
+    if !path.contains("/sets/") && clock_time(ask) is .Some(t) {
+        found.original.push("#t=${as_clock(t)}")
+        found.path.push("?t=$t")
     }
     .Some(found)
 }
 
-priv fn secret(params: str) -> bool {
-    for pair in params.split("&") {
-        let name = ""
-        std.enc.push_percent_decode_form_lossy(mut name, upto(pair, "="))
-        if std.text.ascii_lower_str(name) == "secret_token" { return true }
-    }
-    false
-}
+priv fn secret(params: str) -> bool { params.split_views("&").any { pair => parameter(pair) == "secret_token" } }
 
 priv fn x(p: [str]) -> Option<Preview> {
     let m: Vec<str> = []
@@ -232,8 +223,8 @@ priv fn x(p: [str]) -> Option<Preview> {
         let at = either(fits(p, "i/web/status/*/**"), fits(p, "status/*/**"))?
         m = ["i", at[0].clone(), at[1].clone()]
     }
-    let user = m[0].clone()
-    let id = m[1].clone()
+    let user: view str = m[0]
+    let id: view str = m[1]
     if ordinal(id, std.u64.MAX).is_none() { return .None }
     if m[2] == "" && !p[p.len() - 1].is_empty() {
         let path = if user == "i" { "/x/$id" } else if collides(user) { "/x.com/$user/status/$id" } else { "/x/$user/$id" }
@@ -243,7 +234,7 @@ priv fn x(p: [str]) -> Option<Preview> {
     let n = count(at[1], 4).filter { n => n > 0 }?
     // X sends an address with only an ID on, but not with media after it.
     .Some(Preview {
-        original: "https://x.com/${if user == "i" { "i/web" } else { user.clone() }}/status/$id/${at[0]}/$n"
+        original: "https://x.com/${if user == "i" { "i/web" } else { user.to_owned() }}/status/$id/${at[0]}/$n"
         path: "/x/$user/$id/${at[0][..1]}$n"
     })
 }
@@ -279,19 +270,16 @@ priv fn youtube(host: str, p: [str], ask: Ask) -> Option<Preview> {
     if !video_id(id) { return .None }
     let picks: Vec<(str, str)> = []
     let start = either(query(ask.params, "t"), either(query(ask.params, "start"), after(ask.fragment ?? "", "t=")))
-    if start is .Some(raw) { if timestamp(raw) is .Some(t) { if t > 0 { picks.push(("t", "$t")) } } }
-    if query(ask.params, "list") is .Some(list) {
-        if handle(list, 128, "_-") {
-            picks.push(("list", list.clone()))
-            if count(query(ask.params, "index") ?? "", 100_000) is .Some(n) { if n > 0 { picks.push(("index", "$n")) } }
-        }
+    if start is .Some(raw) && timestamp(raw) is .Some(t) && t > 0 { picks.push(("t", "$t")) }
+    if query(ask.params, "list") is .Some(list) && handle(list, 128, "_-") {
+        picks.push(("list", list.clone()))
+        if count(query(ask.params, "index") ?? "", 100_000) is .Some(n) && n > 0 { picks.push(("index", "$n")) }
     }
-    if query(ask.params, "lc") is .Some(comment) { if handle(comment, 128, "._-") { picks.push(("lc", comment.clone())) } }
+    if query(ask.params, "lc") is .Some(comment) && handle(comment, 128, "._-") { picks.push(("lc", comment.clone())) }
     let found = Preview { original: "https://www.youtube.com/watch?v=$id", path: "/$id" }
-    for i in 0..picks.len() {
-        let (key, value) = picks[i].clone()
+    for (key, value) in picks {
         found.original.push("&$key=$value${if key == "t" { "s" } else { "" }}")
-        found.path.push("${if i == 0 { "?" } else { "&" }}$key=$value")
+        found.path.push("${if found.path.contains("?") { "&" } else { "?" }}$key=$value")
     }
     .Some(found)
 }

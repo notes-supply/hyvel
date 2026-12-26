@@ -22,8 +22,8 @@ pub fn Shortcut.url(s: Shortcut) -> str { match s { .Sharing(url) | .Clean(url) 
 
 pub fn shortcut(text: str) -> Option<Shortcut> {
     let link = clean_link(text, false)?
-    if link.embed is .Some(url) { return .Some(.Sharing(url.clone())) }
-    if link.clean == text.trim() { .None } else { .Some(.Clean(link.clean)) }
+    if move link.embed is .Some(url) { return .Some(.Sharing(move url)) }
+    if link.clean == text.trim_view() { .None } else { .Some(.Clean(link.clean)) }
 }
 
 /// `shared` text may have a title around the address. Any other must be just one address.
@@ -39,19 +39,15 @@ pub fn sharing_link(text: str) -> Option<str> {
 }
 
 /// A sharing.sh address as copied: its preview can be edited, but it needs no shortcut.
-pub fn is_sharing_link(text: str) -> bool { text.trim().starts_with("$SERVICE/") && sharing_link(text).is_some() }
+pub fn is_sharing_link(text: str) -> bool { text.trim_view().starts_with("$SERVICE/") && sharing_link(text).is_some() }
 
 /// The one address in a shared text. A line anchor can end a file name with spaces in it, but can't prove the words
 /// before it belong to the name, so the bare address comes too and the person chooses.
 priv fn incoming(text: str) -> Option<(str, Option<str>)> {
-    let one = ""
-    for word in std.text.split_whitespace(text) {
-        if word.contains("://") {
-            if one != "" { return .None }
-            one = word.clone()
-        }
-    }
-    if one == "" { return .None }
+    let words = text.split_whitespace()
+    words.retain { word => word.contains("://") }
+    if words.len() != 1 { return .None }
+    let one = words.pop() ?? ""
     if !one.contains("#") && !one.contains("?") {
         let line = std.text.lines(text[text.find(one) ?? 0..])[0].clone()
         if cut(line, "#") is .Some(at) {
@@ -92,30 +88,18 @@ priv fn keeps_place(source: str, path: str) -> bool {
     true
 }
 
-/// A parameter's name, decoded and in lower case.
-priv fn parameter(pair: str) -> str {
-    let name = ""
-    std.enc.push_percent_decode_lossy(mut name, upto(pair, "="))
-    std.text.ascii_lower_str(name)
-}
-
 /// The clean link, and its preview if it has one. `existing` also takes a sharing.sh address for what it previews.
 priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
     // Code hosts copy names such as `app/[id]/page.ts` as they are.
-    let strict = url.clone()
-    if !is_address(url) {
+    let (scheme, place) = if address(url) is .Some(parts) { parts } else {
         let start = url.find("://") ?? url.len()
         let path = url.find_from("/", std.num.min<u64>(start + 3, url.len())) ?? url.len()
         let end = url.find_byte_from(path, { b => b == '?' || b == '#' }) ?? url.len()
         let name = url[path..end].clone()
         if name.contains("://") || name.contains(" ") && !picks_lines(url) || !preview(url)?.stored { return .None }
-        strict = "${url[..path]}${name.replace("[", "%5B").replace("]", "%5D").replace(" ", "%20")}${url[end..]}"
-        if !is_address(strict) { return .None }
+        let strict = "${url[..path]}${name.replace("[", "%5B").replace("]", "%5D").replace(" ", "%20")}${url[end..]}"
+        address(strict)?
     }
-    let at = cut(strict, "://")?
-    let host_end = at.after.find_byte_from(0, { b => b == '/' || b == '?' || b == '#' }) ?? at.after.len()
-    let place = std.text.ascii_lower_str(at.after[..host_end].clone())
-    let scheme = std.text.ascii_lower_str(at.before)
     let full = upto(place, ":")
     if scheme != "http" && scheme != "https" || full == "" || place.contains("@") || hides_direction(url) { return .None }
     let host = after(full, "www.") ?? full
@@ -132,13 +116,10 @@ priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
     let sep = "?"
     let pairs: Vec<str> = if upto(url, "#").contains("?") { ask.params.split("&") } else { [] }
     // A short is the same video as on the normal player, which also keeps a playlist and a time.
-    if among(place, "youtube.com www.youtube.com m.youtube.com") {
-        if fits(past(clean, "://").split("/"), "*/shorts/*") is .Some(m) {
-            if video_id(m[1]) && !pairs.any({ p => parameter(p) == "v" }) {
-                clean = "https://www.youtube.com/watch?v=${m[1]}"
-                sep = "&"
-            }
-        }
+    if among(place, "youtube.com www.youtube.com m.youtube.com") && fits(past(clean, "://").split("/"), "*/shorts/*") is .Some(m)
+        && video_id(m[1]) && !pairs.any({ p => parameter(p) == "v" }) {
+        clean = "https://www.youtube.com/watch?v=${m[1]}"
+        sep = "&"
     }
     let video = among(host, "youtube.com m.youtube.com music.youtube.com youtu.be youtube-nocookie.com")
     for pair in pairs {
@@ -174,32 +155,30 @@ priv fn hides_direction(s: str) -> bool {
     false
 }
 
-/// Whether every character may stand where it does (RFC 3987). An address with a bare IPv6 number isn't one here.
-priv fn is_address(s: str) -> bool {
-    let .Some(at) = cut(s, "://") else { return false }
-    if !handle(at.before, 64, "+-.") || !std.text.is_ascii_alpha(at.before.byte(0)) { return false }
-    let host = at.before.len() + 3 + (at.after.find_byte_from(0, { b => b == '/' || b == '?' || b == '#' }) ?? at.after.len())
+/// Scheme and authority if every character may stand where it does (RFC 3987). An address with a bare IPv6 number isn't one here.
+priv fn address(s: str) -> Option<(str, str)> {
+    let at = cut(s, "://")?
+    if !handle(at.before, 64, "+-.") || !std.text.is_ascii_alpha(at.before.byte(0)) { return .None }
+    let end = at.after.find_byte_from(0, { b => b is '/' | '?' | '#' }) ?? at.after.len()
     let query_at = s.find("?") ?? s.len()
     let hash_at = s.find("#") ?? s.len()
-    let port = cut(at.after[..host - at.before.len() - 3], ":")
-    if port is .Some(p) { if p.after != "" && !digits(p.after) && !p.before.contains("@") { return false } }
-    let i: u64 = 0
-    for c in s.chars() {
+    let port = cut(at.after[..end], ":")
+    if port is .Some(p) { if p.after != "" && !digits(p.after) && !p.before.contains("@") { return .None } }
+    for (i, c) in std.text.char_indices(s) {
         if c < 128 {
             let b = c.to_u8()
             if b == '%' {
                 if i + 3 > s.len() || !std.text.is_ascii_hexdigit(s.byte(i + 1)) || !std.text.is_ascii_hexdigit(s.byte(i + 2)) {
-                    return false
+                    return .None
                 }
             }
-            else if b == '#' { if i != hash_at { return false } }
-            else if !std.text.is_ascii_alnum(b) && std.bytes.find_byte_opt("-._~:/?@!$&'()*+,;=", b).is_none() { return false }
-        } else if c < 0xA0 || c >= 0xFDD0 && c <= 0xFDEF || c >= 0xFFF0 && c < 0x10000 || c % 0x10000 >= 0xFFFE || c >= 0xE0000 && c < 0xE1000 { return false }
+            else if b == '#' { if i != hash_at { return .None } }
+            else if !std.text.is_ascii_alnum(b) && std.bytes.find_byte_opt("-._~:/?@!$&'()*+,;=", b).is_none() { return .None }
+        } else if c < 0xA0 || c >= 0xFDD0 && c <= 0xFDEF || c >= 0xFFF0 && c < 0x10000 || c % 0x10000 >= 0xFFFE || c >= 0xE0000 && c < 0xE1000 { return .None }
         // Private characters are only allowed in the query.
-        else if (c >= 0xE000 && c <= 0xF8FF || c >= 0xF0000) && !(i > query_at && i < hash_at) { return false }
-        i += std.text.scalar_len(s.byte(i))
+        else if (c >= 0xE000 && c <= 0xF8FF || c >= 0xF0000) && !(i > query_at && i < hash_at) { return .None }
     }
-    true
+    .Some((std.text.ascii_lower_str(at.before), std.text.ascii_lower_str(at.after[..end].clone())))
 }
 
 /// What the share sheet shows. `languages` and `lines` are there only where there is such a choice.
