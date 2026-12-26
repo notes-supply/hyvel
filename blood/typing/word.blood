@@ -54,6 +54,7 @@ fn Model.outright(m: Model, word: str) -> f64 {
 /// English, when it is in use and `word` is its own or nobody's.
 fn Word.english(w: Word, word: str, before: str, next: str) -> Option<u64> {
     let en = w.readers.find_index { r => r.model.tongue.code == "en" }
+    if w.readers.len() == 1 { return en }
     if en.is_some() && w.claimed(word, before, next) is .Some(i) && en != .Some(i) { .None } else { en }
 }
 
@@ -104,24 +105,22 @@ fn Word.dressed(w: Word, word: str) -> str {
 
 /// "Will" is your word, but "will" is one too.
 fn Word.yours(w: Word, word: str) -> str {
-    let lower = std.text.lower(word)
     if starts_upper(w.typed) || inner_capital(word) { return cased_as(w.typed, word) }
+    let lower = std.text.lower(word)
     let ordinary = w.readers.any { r => r.model.word(lower).is_some() && !(r.model.is_name(lower) ?? false) }
     if ordinary { lower } else { word.clone() }
 }
 
 /// What a space puts in for this word alone.
-fn Word.replacement(w: Word) -> Option<str> { if w.meant() is .Some(s) && s != w.typed { .Some(s) } else { .None } }
-
-fn Word.meant(w: Word) -> Option<str> {
-    if w.words.find(w.typed) is .Some(i) { return .Some(w.yours(w.words.texts[i])) }
+fn Word.meant(w: Word, barred: bool) -> Option<str> {
+    if w.words.find(w.typed) is .Some(i) { return .Some(w.yours(w.words.saved[i].text)) }
     if w.named == .Yes { return .None }
     let straight = w.typed.replace("’", "'")
     if listed(" i'm i've i'll i'd i'd've i'll've ", straight) && w.english(straight, w.previous, "").is_some() {
-        if !w.is_barred(w.typed) { return .Some(capital(w.typed)) }
+        if !barred { return .Some(capital(w.typed)) }
     }
     let shouted = is_shouted(w.typed)
-    if !w.tapped || w.is_barred(w.typed) || (inner_capital(w.typed) && !shouted) { return .None }
+    if !w.tapped || barred || (inner_capital(w.typed) && !shouted) { return .None }
     if w.english(w.plain, w.previous, "") is .Some(en) {
         if listed(SHORTHAND, w.plain) { return .None }
         if !shouted && !w.plain.contains("'") {

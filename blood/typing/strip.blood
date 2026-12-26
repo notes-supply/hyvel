@@ -38,30 +38,19 @@ fn rank(mut best: Vec<Ranked>, r: Ranked, most: u64) {
 /// What a word must cost less than to be among the `most` best.
 fn bar(best: Vec<Ranked>, most: u64) -> u64 { if best.len() < most { std.u64.MAX } else { best[most - 1].cost } }
 
-/// The three likeliest words after `before`, by their pairs.
-fn Model.next(m: Model, before: u64) -> Vec<Ranked> {
+/// The three best words in a run of pairs after the word before, or among all words starting with the same letters.
+fn Model.best(m: Model, before: u64, start: [u8]) -> Vec<Ranked> {
+    let pairs = start.is_empty()
+    let s = if pairs { m.after(before) } else { m.list.under(start) }
     let best: Vec<Ranked> = []
-    let s = m.after(before)
+    let base = if pairs { m.pairs } else { m.costs }
     let at = s.lo
     loop {
-        at = below(m.list.data, m.pairs + at, m.pairs + s.hi, bar(best, 3)) - m.pairs
+        at = below(m.list.data, base + at, base + s.hi, bar(best, 3)) - base
         if at >= s.hi { return best }
-        let word = m.second(at)
-        if !m.bars(before, word) { rank(mut best, Ranked { word, cost: m.pair_cost(at) }, 3) }
+        let word = if pairs { m.second(at) } else { at }
+        if !m.bars(before, word) { rank(mut best, Ranked { word, cost: m.list.data[base + at].to_u64() }, 3) }
         at += 1
-    }
-}
-
-/// The three commonest words that start like this.
-fn Model.common(m: Model, start: [u8], before: u64) -> Vec<Ranked> {
-    let best: Vec<Ranked> = []
-    let s = m.list.under(start)
-    let word = s.lo
-    loop {
-        word = m.commoner(word, s.hi, bar(best, 3))
-        if word >= s.hi { return best }
-        if !m.bars(before, word) { rank(mut best, Ranked { word, cost: m.rarity(word) }, 3) }
-        word += 1
     }
 }
 
@@ -102,16 +91,19 @@ fn Model.completes(m: Model, typed: u64, before: u64, word: u64) -> bool {
 }
 
 /// The languages' words together, each language's dearer by what it pays for being less likely.
-struct Pool { words: Vec<(str, f64)> = [] }
-
-fn Pool.add(mut p: Pool, r: Reader, found: Vec<Ranked>) {
-    for f in found { p.words.push((r.model.text(f.word), f.cost.to_f64() + 8.0 * r.penalty)) }
-}
-
-fn Pool.top(mut p: Pool, most: u64) -> Vec<str> {
-    p.words.sort_by { a, b => match a.1.cmp(b.1) { .Equal => a.0.cmp(b.0), o => o } }
+fn Word.top(w: Word, likely: bool) -> Vec<str> {
+    let words: Vec<(str, f64)> = []
+    for r in w.readers {
+        let found = if likely { r.model.likely(r.typed, r.before) } else { r.model.best(r.before, r.typed) }
+        for f in found { words.push((r.model.text(f.word), f.cost.to_f64() + 8.0 * r.penalty)) }
+    }
+    words.sort_by { a, b => match a.1.cmp(b.1) { .Equal => a.0.cmp(b.0), o => o } }
+    let most: u64 = if likely { 2 } else { 3 }
     let out: Vec<str> = []
-    for (word, _) in p.words { if out.len() < most && !out.contains(word) { out.push(word.clone()) } }
+    for (word, _) in move words {
+        if out.len() == most { break }
+        if !out.contains(word) { out.push(move word) }
+    }
     out
 }
 
@@ -129,24 +121,18 @@ fn Word.strip(w: Word, meant: Option<str>, corrects: bool, most: u64) -> Vec<Cho
     // Without a model there is nothing beside them, and one letter says too little.
     let yours = if n < 2 && w.readers.is_empty() { [] } else { w.words.completions(w.plain) }
     if n >= 2 && yours.len() > 0 { w.offer(mut out, w.yours(yours[0]), most) }
-    let likely: Vec<str> = []
-    if n <= 3 {
-        let pool = Pool {}
-        for r in w.readers { pool.add(r, r.model.likely(r.typed, r.before)) }
-        for word in pool.top(2) { likely.push(w.dressed(word)) }
-    }
+    let likely = if n <= 3 { [w.dressed(word) for word in w.top(true)] } else { [] }
     if !fixes {
         let new = likely.find_index { s => !out.any({ o => std.text.eq_fold(o.text, s) }) }
         if new is .Some(i) { w.offer(mut out, likely[i], most) }
     }
     if n >= 3 { w.offer_readings(mut out, most) }
     for s in likely { w.offer(mut out, s, most) }
-    for s in yours { w.offer(mut out, w.yours(s), most) }
-    if out.len() < most {
-        let pool = Pool {}
-        for r in w.readers { pool.add(r, r.model.common(r.typed, r.before)) }
-        for word in pool.top(3) { w.offer(mut out, w.dressed(word), most) }
+    for s in yours {
+        if out.len() == most { return out }
+        w.offer(mut out, w.yours(s), most)
     }
+    if out.len() < most { for word in w.top(false) { w.offer(mut out, w.dressed(word), most) } }
     if n == 2 { w.offer_readings(mut out, most) }
     out
 }
@@ -168,26 +154,25 @@ fn Word.offer(w: Word, mut out: Vec<Choice>, word: str, most: u64) {
 
 /// Up to three words for the strip between words. At a sentence's start its common first words, after a comma a
 /// clause's; after a word the likeliest to follow, and common ones; nothing after a handle, a path or a number.
-fn Word.next(w: Word, capitals: bool) -> Vec<Choice> {
+fn Word.next(mut w: Word, capitals: bool) -> Vec<Choice> {
     let out: Vec<Choice> = []
     if w.readers.is_empty() { return out }
-    let tongue: view Tongue = w.readers[0].model.tongue
-    let text = w.before.to_owned()
-    if !text.is_empty() && is_word(last_char(text)) { text.push(" ") }
+    let text: view str = w.before
+    let c = last_char(text)
+    if !text.is_empty() && !is_blank(c) && !is_word(c) { return out }
+    let body: view str = if is_word(c) { text } else { without(text, 1) }
     let words: Vec<str> = []
-    if starts_sentence(text) { words = tongue.starters.split(" ") }
-    else if !is_blank(last_char(text)) { return out }
-    else if ",;:)\"'”’—".contains(without(text, 1)[last(without(text, 1))..]) { words = tongue.clauses.split(" ") }
+    if ends_sentence(text, false) { words = w.readers[0].model.tongue.starters.split(" ") }
+    else if ",;:)\"'”’—".contains(body[last(body)..]) { words = w.readers[0].model.tongue.clauses.split(" ") }
     else {
-        let .Some(done) = word_at(without(text, 1)) else { return out }
+        let .Some(done) = word_at(body) else { return out }
         let previous = plain(done)
-        let pool = Pool {}
-        for r in w.readers { pool.add(r, r.model.next(r.model.before(previous))) }
-        words = pool.top(3)
-        words.append_move(tongue.common.split(" "))
+        for r in mut w.readers { r.before = r.model.before(previous) }
+        words = w.top(false)
+        words.append_move(w.readers[0].model.tongue.common.split(" "))
         words.retain { s =>
             let word = std.text.lower(s)
-            word != previous && !w.readers.any({ r => r.model.bars_text(r.model.before(previous), word) })
+            word != previous && !w.readers.any({ r => r.model.bars_text(r.before, word) })
         }
     }
     for s in words {

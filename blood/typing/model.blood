@@ -153,8 +153,9 @@ priv fn rises(d: [u8], at: u64, n: u64, last: u64) -> bool {
 fn Model.bar(mut m: Model, never: str) {
     m.never.words = Vec.filled(m.list.words, 0)
     for line in never.lines() {
+        if line.starts_with("#") { continue }
         let f = line.split("\t")
-        if line.starts_with("#") || f.len() < 3 || (f[0] != "*" && f[0] != m.tongue.code) { continue }
+        if f.len() < 3 || (f[0] != "*" && f[0] != m.tongue.code) { continue }
         let words = f[2].split_views(" ")
         if words.len() == 1 {
             m.never.spellings.insert(words[0].to_owned())
@@ -301,10 +302,15 @@ fn Model.written(m: Model, word: str) -> str {
     m.spelling(word) ?? (if m.is_name(word) ?? false { capital(word) } else { word.clone() })
 }
 
+/// Only the first words of banned pairs need a search, including those outside the model.
+@inline
+fn Model.starts_pair(m: Model, before: u64) -> bool {
+    before != NONE && (before >= m.list.words || m.never.words[before] & STARTS != 0)
+}
+
 /// Whether `word` right after `before` makes a pair that is never offered.
 pub fn Model.bars_after(m: Model, before: u64, word: u64) -> bool {
-    if before == NONE || (before < m.list.words && m.never.words[before] & STARTS == 0) { return false }
-    m.never.pairs.any { p => p.before == before && p.word == word }
+    m.starts_pair(before) && m.never.pairs.any({ p => p.before == before && p.word == word })
 }
 
 @inline
@@ -312,5 +318,5 @@ pub fn Model.bars(m: Model, before: u64, word: u64) -> bool { m.never.words[word
 
 pub fn Model.bars_text(m: Model, before: u64, word: str) -> bool {
     if m.never.spellings.contains_str(word) { return true }
-    before != NONE && m.never.pairs.any({ p => p.before == before && p.second == word })
+    m.starts_pair(before) && m.never.pairs.any({ p => p.before == before && p.second == word })
 }

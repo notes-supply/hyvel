@@ -234,7 +234,10 @@ fn Trail.explain(t: Trail, m: Model, route: Route, best: Vec<Guess>, before: u64
         top.insert_top_k(Guess { cost, ..g }, CHOICES) { a, b => a.cost < b.cost }
     }
     for g in top {
-        if g.extra { out.push(Reading { text: m.beside.words[g.word].text.clone(), cost: g.cost + penalty }); continue }
+        if g.extra {
+            out.push(Reading { text: m.beside.words[g.word].text.clone(), cost: g.cost + penalty })
+            continue
+        }
         let word = m.text(g.word)
         let name = m.tongue.code != "en" && m.rarity(g.word) > RARE && std.text.char_count(word) > 1 && (m.is_name(word) ?? false)
         out.push(Reading { text: m.written(word), cost: g.cost + penalty + (if name { NAME } else { 0.0 }) })

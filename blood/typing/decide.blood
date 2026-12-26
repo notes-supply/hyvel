@@ -24,7 +24,7 @@ fn Reader.literal(r: Reader, typed: str, yours: bool) -> Literal {
     let m = r.model
     let word = m.list.find(r.typed)
     let listed: Option<f64> = if word.is_some() || yours { .None } else { m.listed_cost(typed) }
-    let known = word.is_some() || yours || m.listed(typed)
+    let known = word.is_some() || yours || listed.is_some() || m.listed(typed)
     let cost: f64 = if word is .Some(w) { m.cost(r.before, w) } else { listed ?? (if known { LISTED } else { UNKNOWN }) }
     let words: f64 = 1.0
     if yours && YOURS < cost + r.penalty {
@@ -49,7 +49,7 @@ fn Reader.readings(
     if yours is .Some(w) {
         for f in r.search(Stretch { from: 0, end: n, before: r.before, own: true }) {
             if m.yours.list.spelled(f.word) == r.typed.view_of() { continue }
-            out.push(Reading { text: w.texts[m.yours.ids[f.word]].clone(), cost: f.cost + m.tongue.weight * YOURS })
+            out.push(Reading { text: w.saved[m.yours.ids[f.word]].text.clone(), cost: f.cost + m.tongue.weight * YOURS })
         }
     }
     if ends { r.with_endings(most, mut out) }
@@ -79,6 +79,7 @@ fn Reader.with_endings(r: Reader, most: f64, mut out: Vec<Reading>) {
         for e in m.endings {
             if e.letters.len() != len { continue }
             let tail = r.exact(n - len, e.letters)
+            if tail + r.weigh(LISTED, 1.0) >= most { continue }
             for f in stems {
                 let cost = r.weigh(std.f64.max(LISTED, m.cost(r.before, f.word) + ENDING), 1.0)
                 let all = f.cost + tail + cost
@@ -142,7 +143,7 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
     let all: Vec<(Reading, u64)> = []
     for k in 0..live.len() {
         let found: Vec<Reading> = []
-        let own: Option<view Words> = if k == 0 && words.texts.len() > 0 { .Some(words) } else { .None }
+        let own: Option<view Words> = if k == 0 && !words.saved.is_empty() { .Some(words) } else { .None }
         readers[live[k].0].readings(live[k].1.word, own, !inflected, gap, most, mut found)
         for f in move found { all.push((move f, k)) }
     }

@@ -108,7 +108,7 @@ fn between(m: Model, word: str, before: str, next: str, starts: bool) -> f64 {
             cost += m.cost_of(last, next)
             if listed(RICH, last) && !m.follows(last, next) { cost += 5.0 }
         }
-        best = std.f64.min(best, cost)
+        best = less(best, cost)
     }
     // Sentences start with "I'd" and "It's" far more often than the word list alone says.
     if expanded.is_some() && starts { best - 3.0 } else { best }
@@ -118,7 +118,7 @@ fn between(m: Model, word: str, before: str, next: str, starts: bool) -> f64 {
 /// `before` and `next` are plain, "" when there is none or it isn't known.
 fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<str> {
     let lower = std.text.lower(word)
-    let around = Around { m, before: before.clone(), next: next.clone() }
+    let around = Around { m, before, next }
     if lower == "were" {
         if next == "" || inner_capital(word) || !(starts || around.lacks_subject()) || !around.has_predicate() { return .None }
         return .Some(with_capital(word, "we're"))
@@ -138,7 +138,7 @@ fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<s
     let shown = capital(lower)
     if !listed(GROUPS, lower) && !listed(GROUPS, shown) { return .None }
     let groups = GROUPS.split(",")
-    let .Some(g) = groups.find_index({ g => listed(g, lower) || listed(g, shown) }) else { return .None }
+    let g = groups.find_index({ g => listed(g, lower) || listed(g, shown) })?
     let clause = starts
     if !starts && lower == "its" && !inner_capital(word) && next != "" {
         match around.its() {
@@ -172,11 +172,12 @@ fn with_capital(word: str, best: str) -> str {
 }
 
 /// A model and the words on either side.
-struct Around { m: view Model, before: str, next: str }
+@derive(Copy)
+struct Around { m: view Model, before: view str, next: view str }
 
 /// Whether the books have any of `words` after the word before, or before the next one.
-fn Around.ahead(a: Around, words: str) -> bool { words.split(" ").any { w => a.m.follows(a.before, w) } }
-fn Around.after(a: Around, words: str) -> bool { words.split(" ").any { w => a.m.follows(w, a.next) } }
+fn Around.ahead(a: Around, words: str) -> bool { words.split_views(" ").any { w => a.m.follows(a.before, w) } }
+fn Around.after(a: Around, words: str) -> bool { words.split_views(" ").any { w => a.m.follows(w, a.next) } }
 
 @derive(Copy)
 enum Its { Possessive, Clause, Unclear }

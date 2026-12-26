@@ -175,14 +175,16 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
     if !starts_word(m.before) {
         let a = Answer { strip: [Choice { text: m.typed.clone(), kind: .Typed }], known: in_list }
         if hits.all.len() > 0 {
-            w.name(hits, m.caps, mut a)
+            w.name(move hits, m.caps, mut a)
             w.rank(mut a)
         }
         return a
     }
     let corrects = m.corrects && !w.readers.is_empty() && !l.lacks_surest(m.in_use)
-    let meant = w.replacement()
-    let known = in_list || w.is_barred(w.typed)
+    let barred = w.is_barred(w.typed)
+    let meant = w.meant(barred)
+    if meant is .Some(s) && s == w.typed { meant = .None }
+    let known = in_list || barred
     let strip = w.strip(meant, corrects, if meant.is_some() || known { 3 } else { 4 })
     let fix: Option<Fix> = .None
     if corrects && w.fix(meant, keys, previous_of(m)) is .Some(f) && l.words.allows(f, m) { fix = .Some(f) }
@@ -198,7 +200,7 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
     }
     let a = Answer { strip, fix, known, read }
     if m.english is .Some(e) { w.respell(e, mut a) }
-    if hits.all.len() > 0 { w.name(hits, m.caps, mut a) }
+    if hits.all.len() > 0 { w.name(move hits, m.caps, mut a) }
     w.rank(mut a)
     a
 }
