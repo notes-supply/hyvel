@@ -33,10 +33,10 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     if turned == 1.0 { s.turn = .None }
     let side: f32 = if s.turn is .Some(k) && k.back { -1.0 } else { 1.0 }
     // A new page comes from the side one went to, once the old one has mostly gone: two texts over each other are none.
-    let come = settled(std.f32.max(0.0, (turned - 0.2) / 0.8))
+    let come = paint.settled(std.f32.max(0.0, (turned - 0.2) / 0.8))
     let fast = s.turn is .Some(_) || s.moves.moving(ms)
     if s.turn is .Some(k) {
-        let gone = How { ms, pane: .None, by: paint.Shift { x: -24.0 * settled(turned) * side }, much: std.f32.max(0.0, 1.0 - 3.6 * turned), fast: true, ground: t.page }
+        let gone = How { ms, pane: .None, by: paint.Shift { x: -24.0 * paint.settled(turned) * side }, much: std.f32.max(0.0, 1.0 - 3.6 * turned), fast: true, ground: t.page }
         k.old.draw(mut pen, mut s.moves, t, gone)
     }
     let how = How {
@@ -324,7 +324,7 @@ priv fn Screen.words(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     let wide = widest(lines)
     let high = lines.len().to_f32() * size * 1.4 + 28.0
     let at = paint.Rect { x: (s.room.w - wide - 40.0) / 2.0, y: s.room.h - s.room.bottom - 20.0 - high, w: wide + 40.0, h: high }
-    pen.layer(.None, paint.Shift { y: 16.0 * (1.0 - settled(much)) }, paint.FAST, much)
+    pen.layer(.None, paint.Shift { y: 16.0 * (1.0 - paint.settled(much)) }, paint.FAST, much)
     pen.fill(at, s.theme.page_text, std.f32.min(high / 2.0, 24.0))
     Text { lines, x: at.x + 20.0, y: at.y + 14.0, size, lead: size * 1.4, shade: .Words }.draw(mut pen, s.theme.page, -1.0, 100000.0)
 }

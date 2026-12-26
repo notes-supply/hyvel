@@ -156,7 +156,7 @@ pub struct Keyboard {
 }
 
 pub fn Keyboard.new() -> Keyboard {
-    let k = Keyboard { room: (411.0, 800.0), held: (false, false, false), chips: NOWHERE, space: ("", "") }
+    let k = Keyboard { room: (411.0, 800.0), held: (false, false, false), chips: paint.NOWHERE, space: ("", "") }
     k.dress()
     k
 }
@@ -164,7 +164,6 @@ pub fn Keyboard.new() -> Keyboard {
 /// The latest time (ms) that `android` lets through. Whatever is added to one fits, whatever clock Java read.
 pub const LATEST: u64 = 1 << 53
 
-const NOWHERE: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 
 /// A line of the app stays in sight above the keyboard, however short the screen is.
 const LINE: f32 = 48.0
@@ -532,7 +531,7 @@ pub fn Keyboard.draw(mut k: Keyboard, mut pen: paint.Pen, began: u64) {
     if k.seen { k.stale = false; k.board.stale = false; k.orders.retain { o => o != .Redraw } }
     // Drawing finds out which pictures are in sight, and where there is room in the strip.
     k.pass_shelf()
-    let chips = if k.shelf.now.fills && k.shelf.open == .Keys && !k.shelf.covered { k.shelf.strip.slots.deck.room } else { NOWHERE }
+    let chips = if k.shelf.now.fills && k.shelf.open == .Keys && !k.shelf.covered { k.shelf.strip.slots.deck.room } else { paint.NOWHERE }
     if chips != k.chips { k.chips = chips; k.orders.push(.Chips(chips)) }
     // And what moves may want its next frame sooner than was asked.
     if k.wake(ms) is .Some(at) && at < (k.alarm ?? std.u64.MAX) { k.orders.push(.Wake(at)); k.alarm = .Some(at) }

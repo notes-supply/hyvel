@@ -98,6 +98,8 @@ pub fn Faces.answered(f: Faces, name: str) -> Option<(Answer, u64)> { if f.all.f
 
 /// How much of what began at `since` and takes `of` is over.
 pub fn part(ms: u64, since: u64, of: u64) -> f32 { (ms.saturating_sub(since).to_f32() / of.to_f32()).min(1.0) }
+/// Quick at first, then ever slower.
+pub fn settled(t: f32) -> f32 { 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t) }
 
 /// How the button looks now, when its state is this. Another state than the last time starts to show from here.
 pub fn Faces.pose(mut f: Faces, name: str, state: State, ms: u64) -> Pose {

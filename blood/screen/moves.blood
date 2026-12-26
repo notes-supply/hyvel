@@ -26,11 +26,8 @@ const EASY: u64 = 240
 priv fn Move.now(m: Move, ms: u64) -> f32 {
     let gone = ms.saturating_sub(m.since)
     if gone >= m.takes { return m.to }
-    std.f32.lerp(m.from, m.to, settled(gone.to_f32() / m.takes.to_f32()))
+    std.f32.lerp(m.from, m.to, paint.settled(gone.to_f32() / m.takes.to_f32()))
 }
-
-/// Quick at first, then ever slower.
-priv fn settled(t: f32) -> f32 { 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t) }
 
 /// Where `id` is now, on its way to `goal`. One that wasn't there yet begins at `from`, or is there at once.
 fn Moves.to(mut m: Moves, id: Moving, goal: f32, ms: u64, takes: u64 = EASY, from: Option<f32> = .None) -> f32 {

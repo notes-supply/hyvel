@@ -295,7 +295,7 @@ fn Stage.frame(mut s: Stage) {
         if first { first = false; continue }
         match m {
             .Clip { at, .. } => clips.push(at)
-            .End => { let _ = clips.pop() ?? paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+            .End => { let _ = clips.pop() ?? paint.NOWHERE }
             .Box { at, .. } | .Picture { at, .. } => {
                 let r = clips.get_cloned(clips.len().saturating_sub(1)) ?? at
                 if !(r.x >= -4.1 && r.y >= -0.1 && r.right() <= w + 4.1 && r.bottom() <= h + 3.1) { s.k.pretend("$m is outside $w by $h, in $r") }

@@ -104,7 +104,7 @@ test "nothing grows: every panel and search is drawn inside the room the keyboar
                     for m in pen.marks() {
                         match m {
                             .Clip { at, .. } => clips.push(at)
-                            .End => { let _ = clips.pop() ?? paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+                            .End => { let _ = clips.pop() ?? paint.NOWHERE }
                             .Box { at, .. } => { let r = clips.get_cloned(clips.len().saturating_sub(1)) ?? at; assert r.x >= -0.1 && r.y >= -0.1 && r.right() <= width + 0.1 && r.bottom() <= bottom + 0.1 }
                             .Words { x, y, .. } => assert clips.len() > 0 || x >= 0.0 && x <= width && y >= 0.0 && y <= bottom
                             _ => {}

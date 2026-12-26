@@ -17,7 +17,7 @@ pub struct EmojiPanel {
     /// Where the finger went down, and what may be drawn over.
     x: f32 = 0.0
     y: f32 = 0.0
-    over: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    over: paint.Rect = paint.NOWHERE
 }
 
 /// An emoji in every tone, over the one that was held `at` a place. A finger slides to one, or lifts and taps one.

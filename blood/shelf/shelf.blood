@@ -107,16 +107,16 @@ pub struct Shelf {
     erases: u64 = 0
     /// The clipboard panel must take its cards again.
     stale: bool = false
-    top: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    row: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    body: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    top: paint.Rect = paint.NOWHERE
+    row: paint.Rect = paint.NOWHERE
+    body: paint.Rect = paint.NOWHERE
     orders: Vec<Order> = []
     /// The fingers that went down here.
     fingers: Vec<u32> = []
 }
 
 pub const ROW: f32 = 48.0
-const UNFOLD: f32 = 190.0
+const UNFOLD: u64 = 190
 /// Unfolded tools stay this long after a tap, to show what came of it or to be used again.
 const LINGER: u64 = 1200
 /// Between two that a held Backspace takes.
@@ -323,8 +323,7 @@ priv fn Shelf.draw_caret(s: Shelf, mut pen: paint.Pen, theme: paint.Theme) {
 /// How far the tools have unfolded over the suggestions, 0 to 1.
 fn Shelf.unfolded(s: Shelf, ms: u64) -> f32 {
     if !s.compact || s.revealed_at == 0 { return 0.0 }
-    let t = if s.faces.still { 1.0 } else { std.f32.min(ms.saturating_sub(s.revealed_at).to_f32() / UNFOLD, 1.0) }
-    let eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    let eased = if s.faces.still { 1.0 } else { paint.settled(paint.part(ms, s.revealed_at, UNFOLD)) }
     if s.revealed { eased } else { 1.0 - eased }
 }
 
@@ -431,7 +430,7 @@ pub fn Shelf.wake(s: Shelf, ms: u64) -> Option<u64> {
         s.faces.wake(ms), if s.folds > 0 { .Some(s.folds) } else { .None }, if s.erases > 0 { .Some(s.erases) } else { .None }
     ]
     for at in parts { if at is .Some(t) { first = std.num.min<u64>(first, t) } }
-    if s.compact && !s.faces.still && s.revealed_at > 0 && ms < s.revealed_at + UNFOLD.to_u64() { first = ms }
+    if s.compact && !s.faces.still && s.revealed_at > 0 && ms < s.revealed_at + UNFOLD { first = ms }
     if first == std.u64.MAX { .None } else { .Some(first) }
 }
 
