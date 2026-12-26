@@ -116,7 +116,7 @@ priv fn searchable(s: str) -> str {
     let out = ""
     let gap = false
     for c in std.text.lower(s).chars() {
-        let p = plain(c)
+        let p = paint.plain(c)
         if p >= 0x300 && p < 0x370 { continue }
         if p < 128 && std.text.is_ascii_alnum(p.to_u8()) || p == '+' || p == '#' || is_word(c) {
             if gap && out != "" { out.push(" ") }

@@ -157,7 +157,7 @@ priv fn Face.ink(f: Face, hint: str, at: paint.Rect, theme: paint.Theme) -> pain
     let small = HINT * s * theme.hints
     let under = (at.h / 2.0 - (HINT_TOP + 1.0) * s - ASCENT * small) / RISE
     if hint == "" || size <= under { return ink }
-    let beside = at.w - 2.0 * ((HINT_END + 1.0) * s + paint.width(hint) * small)
+    let beside = at.w - 2.0 * ((HINT_END + 1.0) * s + paint.width(hint, small))
     paint.Ink { room: ink.room.min(beside.max(1.0)), least: under.max(1.0), ..ink }
 }
 
@@ -273,7 +273,7 @@ priv fn Board.knot(b: Board, x: f32, y: f32, at: f64, bright: f32) -> paint.Knot
 /// The word so far, in a layer that follows the finger and is only drawn again for another word.
 priv fn Board.draw_guess(b: Board, mut pen: paint.Pen, theme: paint.Theme) {
     if !b.swiping() || b.guess == "" { return pen.layer() }
-    let at = paint.Rect { x: 0.0, y: 0.0, w: paint.width(b.guess) * 16.0 + 20.0, h: 30.0 }
+    let at = paint.Rect { x: 0.0, y: 0.0, w: paint.width(b.guess, 16.0) + 20.0, h: 30.0 }
     let top = pen.top
     pen.top = 0.0
     pen.layer(.None, paint.Shift { x: (b.tip.x - at.w / 2.0).min(b.screen.width - at.w - 4.0).max(4.0), y: top + (b.tip.y - 79.0).max(4.0) }, paint.FAST)

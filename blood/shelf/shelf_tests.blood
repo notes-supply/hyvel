@@ -262,7 +262,7 @@ test "what is typed last stays in sight, also where a search shares its row" {
             let label = s.header.buttons[1].label
             let at = s.header.deck.at(1)
             assert query.ends_with(label) && label.ends_with("hand") || label.ends_with("hands") && query.ends_with(label)
-            assert width(label, 14.0) <= at.w - 48.0
+            assert paint.width(label, 14.0) <= at.w - 48.0
         }
     }
 }

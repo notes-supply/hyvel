@@ -23,7 +23,7 @@ pub fn Letters.width(mut l: Letters, word: str, weight: u32) -> f32 {
     if weight == MONO && word != "0" { return l.width("0", MONO) * std.text.char_count(word).to_f32() }
     let key = "$weight $word"
     if l.known.get_cloned_str(key) is .Some(w) { return w }
-    let guess = shelf.width(word, 1.0) * if weight >= 600 { 1.06 } else { 1.0 }
+    let guess = paint.width(word, 1.0) * if weight >= 600 { 1.06 } else { 1.0 }
     l.known.insert(key.clone(), guess)
     l.wants.push(move key)
     guess

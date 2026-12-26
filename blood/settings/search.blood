@@ -6,7 +6,7 @@ priv fn folded(text: str) -> str {
     let low = std.text.lower(text)
     if std.text.is_ascii(low) { return low }
     let out = ""
-    for c in low.chars() { out.push(std.text.from_scalar(shelf.plain(c))) }
+    for c in low.chars() { out.push(std.text.from_scalar(paint.plain(c))) }
     out.replace("’", "'")
 }
 

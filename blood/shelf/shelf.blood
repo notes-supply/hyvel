@@ -204,7 +204,7 @@ priv fn Shelf.fill_conversions(mut s: Shelf) {
     s.conversions.clear()
     for i in 0..s.strip.words.len() {
         let label = worded_as(s.strip.words[i])
-        s.conversions.add(Button { does: .Pick(i), w: std.f32.max(48.0, width(label, 19.0) + 32.0), label, tone: if i == 0 { .Chip } else { .Plain } })
+        s.conversions.add(Button { does: .Pick(i), w: std.f32.max(48.0, paint.width(label, 19.0) + 32.0), label, tone: if i == 0 { .Chip } else { .Plain } })
     }
 }
 
@@ -299,7 +299,7 @@ priv fn Shelf.fill_header(mut s: Shelf, room: f32) {
     // What was typed last must be in sight, so a long query loses its start.
     let left = room - BESIDE - if back { 48.0 } else { 0.0 } - if clears { 40.0 } else { 0.0 } - if asks { 48.0 } else { 0.0 } - if picks { 128.0 } else { 0.0 }
     let hint = if !gifs { "Search emoji" } else if s.gifs.online { "Search GIPHY" } else { "Find a GIF" }
-    s.header.add(Button { does: .Here(.Query), icon: "search", label: if s.query == "" { hint.clone() } else { ending(s.query, 14.0, left) }, tone: if s.query == "" { .Soft } else { .Plain }, w: 0.0, group: 1 })
+    s.header.add(Button { does: .Here(.Query), icon: "search", label: if s.query == "" { hint.clone() } else { paint.ending(s.query, 14.0, left) }, tone: if s.query == "" { .Soft } else { .Plain }, w: 0.0, group: 1 })
     if clears { s.header.add(Button { does: .Here(.ClearQuery), icon: "close", tone: .Soft, w: 40.0, group: 1 }) }
     if asks { s.header.add(Button { does: .Here(.Results), icon: "arrow_right", tone: .Main }) }
     if picks {
@@ -316,7 +316,7 @@ priv fn Shelf.draw_caret(s: Shelf, mut pen: paint.Pen, theme: paint.Theme) {
     if !s.takes_typing() { return }
     let .Some(i) = s.header.buttons.find_index({ k => k.does == .Here(.Query) }) else { return }
     let at = s.header.deck.place(i)
-    let x = at.x + 42.5 + if s.query == "" { 0.0 } else { width(s.header.buttons[i].label, 14.0) }
+    let x = at.x + 42.5 + if s.query == "" { 0.0 } else { paint.width(s.header.buttons[i].label, 14.0) }
     pen.fill(paint.Rect { x, y: at.mid_y() - 9.0, w: 1.5, h: 18.0 }, theme.accent, 0.75)
 }
 

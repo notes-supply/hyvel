@@ -1,0 +1,10 @@
+namespace paint
+
+test "text breaks at words, then inside a word too long, and says what it left out" {
+    assert wrap("one two\nthree", 15.0, 1000.0, 3) == ["one two", "three"]
+    assert wrap("今天天气很好", 15.0, 60.0, 3) == ["今天天气", "很好"]
+    let long = wrap("supercalifragilisticexpialidocious and more words after it to fill", 15.0, 100.0, 3)
+    assert long.len() == 3 && long[2].ends_with("…")
+    for line in long { assert width(line, 15.0) <= 116.0 }
+    assert width("é", 10.0) == width("e", 10.0)
+}

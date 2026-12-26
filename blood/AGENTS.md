@@ -7,7 +7,7 @@ has besides code, such as typing models and dictionaries, is in `../data`. Hyvel
 
 | Package | Owns |
 |---|---|
-| `paint` | The draw list and its layers, colours, icons, and how a button shows its state (`face.blood`). Knows nothing about keyboards. |
+| `paint` | The draw list and its layers, colours, icons, how wide words are and where they break, and how a button shows its state (`face.blood`). Knows nothing about keyboards. |
 | `dataset` | The typing log a person can turn on: what of their typing may be kept, where it lies, the reading view and hex's files. |
 | `board` | Layouts, where keys are, what each finger is doing, hold menus. |
 | `config` | Every setting and page as one table; reading, writing and what follows from them. |

@@ -58,7 +58,7 @@ pub fn ClipPanel.fill(mut p: ClipPanel, c: Clips, spoken: Vec<Spoken>, room: pai
             for clip in c.list(if p.page == .Pinned { .Pins } else { .Recents }) {
                 let text = if clip.secret { "Sensitive copy" } else { preview_of(clip.text) }
                 p.cards.push(Card {
-                    id: clip.id, lines: wrap(text, 15.0, w - SIDE - 22.0, 3), note: if p.page == .Pinned { "" } else { ago(clip.age(now)) }, order: clip.age(now)
+                    id: clip.id, lines: paint.wrap(text, 15.0, w - SIDE - 22.0, 3), note: if p.page == .Pinned { "" } else { ago(clip.age(now)) }, order: clip.age(now)
                     spoken: .None, link: if clip.shortcut is .Some(s) { s.name() } else { "" }, editable: clip.editable, secret: clip.secret
                 })
             }
@@ -67,7 +67,7 @@ pub fn ClipPanel.fill(mut p: ClipPanel, c: Clips, spoken: Vec<Spoken>, room: pai
             for s in spoken {
                 let age = if s.at is .Some(at) { now.saturating_sub(at) } else { std.u64.MAX }
                 let side = SIDE * if s.version == .Only { 2.0 } else { 3.0 }
-                p.cards.push(Card { id: s.id, lines: wrap(preview_of(s.text), 15.0, w - side - 22.0, 3), note: if s.at.is_some() { "Voice · ${ago(age)}" } else { "Voice" }, order: age, spoken: .Some(s.version) })
+                p.cards.push(Card { id: s.id, lines: paint.wrap(preview_of(s.text), 15.0, w - side - 22.0, 3), note: if s.at.is_some() { "Voice · ${ago(age)}" } else { "Voice" }, order: age, spoken: .Some(s.version) })
             }
         }
         if p.page == .Recent { p.cards.sort_by { a, b => a.order.cmp(b.order) } }
@@ -212,6 +212,6 @@ priv fn ClipPanel.did(p: ClipPanel, press: Press) -> Did {
 
 /// A few words in the middle of an empty room.
 fn say(mut pen: paint.Pen, theme: paint.Theme, room: paint.Rect, text: str) {
-    let lines = wrap(text, 15.0, room.w - 40.0, 4)
+    let lines = paint.wrap(text, 15.0, room.w - 40.0, 4)
     for i in 0..lines.len() { pen.words(paint.Ink { argb: theme.strip_hint, size: 15.0 }, room.mid_x(), room.mid_y() + (i.to_f32() - (lines.len().to_f32() - 1.0) / 2.0) * 21.0, lines[i]) }
 }

@@ -87,8 +87,8 @@ priv fn Strip.arrange(mut s: Strip, room: paint.Rect) {
     s.slots.clear()
     for i in 0..count {
         let label = worded_as(s.words[i])
-        widths[i] = std.f32.max(width(label, WORD) + 20.0, tap)
-        if !converts && i < least.len() { least[i] = std.f32.max(width(label, SMALL) + 20.0, tap) }
+        widths[i] = std.f32.max(paint.width(label, WORD) + 20.0, tap)
+        if !converts && i < least.len() { least[i] = std.f32.max(paint.width(label, SMALL) + 20.0, tap) }
         // What a space puts in.
         let chosen = s.words[i].kind is .Fix | .Phrase || converts && i == 0
         s.slots.add(Button { does: .Pick(i), held: if converts || s.chips.private { .Nothing } else { .WordMenu(i) }, label, tone: if chosen { .Chip } else { .Plain } })
