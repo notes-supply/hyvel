@@ -88,7 +88,7 @@ tools/speech/compare.sh MODELS SOUND...   # whether libspeech.so hears what Hex'
 tools/files.sh                # the languages that are fetched, to push, and their rows of `config.FILES`: android/README.md
 HYVEL_SEED=500000 HYVEL_ROUNDS=500 android/test.sh FetchTest   # files that break off, are damaged, wrong or no longer wanted
 
-mise run typing:gate           # how well it types: 800 held-out sentences and 1,100 words, beside trial/gate/baseline.tsv (seconds)
+mise run typing:gate           # how well it types: 800 held-out sentences and 1,200 words, beside trial/gate/baseline.tsv (seconds)
 blood test keyboard -k anything --release --seeds 800   # 20,000 random sessions in two and a half minutes
 blood test keyboard -k "costs little" --release --show-output   # what a key and a swipe cost
 blood test keyboard -k "every kind" --release --show-output    # each kind of frame and touch: time, allocations, what crosses to Java

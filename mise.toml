@@ -59,6 +59,7 @@ description = "How well Hyvel types: held-out sentences and single words on the 
 dir = "blood"
 run = """
 status=0
+rm -rf tools/out/gate
 blood run --release trial.gate.main -- tools/out/gate || status=$?
 diff -u trial/gate/baseline.tsv tools/out/gate/summary.tsv && echo 'As it was: trial/gate/baseline.tsv'
 exit $status
