@@ -129,6 +129,7 @@ public final class Speech extends Service {
             @Override public void onServiceDisconnected(ComponentName n) { there.complete(null); }
             @Override public void onNullBinding(ComponentName n) { there.complete(null); }
         };
+        // Android holds on to a connection that it refused, too, until it is told to let go.
         java.util.concurrent.atomic.AtomicBoolean bound = new java.util.concurrent.atomic.AtomicBoolean(true);
         Runnable stop = () -> {
             there.complete(null);
