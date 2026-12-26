@@ -261,7 +261,7 @@ fn Model.alone(m: Model, word: u64) -> f64 { 0.92 + m.rarity(word).to_f64() * 0.
 /// -ln P(word | before) in nats.
 pub fn Model.cost(m: Model, before: u64, word: u64) -> f64 {
     let alone = m.alone(word)
-    if m.pair(before, word) is .Some(c) { std.f64.min(alone, c.to_f64() * 0.125) } else { alone }
+    if m.pair(before, word) is .Some(c) { less(alone, c.to_f64() * 0.125) } else { alone }
 }
 
 /// Whether the books have `second` right after `first`.
@@ -287,12 +287,12 @@ pub fn Model.listed_cost(m: Model, word: str) -> Option<f64> {
 
 /// Whether the books nearly always give this word a capital; `None` when they do so less than half the time.
 pub fn Model.is_name(m: Model, word: str) -> Option<bool> {
-    if entry(m.capitals, word) is .Some(v) { .Some(number(v) >= 95) } else { .None }
+    .Some(number(entry(m.capitals, word)?) >= 95)
 }
 
 /// The word's own spelling: "chatgpt" is "ChatGPT".
 pub fn Model.spelling(m: Model, word: str) -> Option<str> {
-    if entry(m.spellings, word) is .Some(v) { .Some(std.text.from_utf8_lossy(v)) } else { .None }
+    .Some(std.text.from_utf8_lossy(entry(m.spellings, word)?))
 }
 
 /// `word`, a small one, as this language writes it inside a sentence.

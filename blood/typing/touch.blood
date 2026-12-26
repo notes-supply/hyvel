@@ -93,7 +93,6 @@ struct Hand {
     word: Option<Finished> = .None
     /// The first tap that was deleted at each place, and how long the word was when that began.
     erased: Vec<Option<Tap>> = []
-    from: u64 = 0
 }
 
 /// A word that ended.
@@ -132,7 +131,7 @@ pub fn Touch.meet(mut t: Touch, keys: Keys, density: f64) {
 
 /// Whether this person undid this correction twice in the app before Blood. The words' own list has those since.
 pub fn Touch.refuses(t: Touch, f: Fix) -> bool {
-    t.known.refused.contains(std.hash.fnv1a(std.bytes.of_str("${plain(f.gone)}\0${plain(f.put)}")))
+    !t.known.refused.is_empty() && t.known.refused.contains(std.hash.fnv1a("${plain(f.gone)}\0${plain(f.put)}"))
 }
 
 priv const MARK: [u8; 4] = b"HYVT"
@@ -177,7 +176,7 @@ pub fn Touch.keys(t: Touch, drawn: Keys, learns: Learns) -> Keys {
     for i in 0..k.centres.len() {
         let c = k.centres[i]
         // Which of a letter's two keys was meant isn't known, so neither moves.
-        if k.centres.count({ o => o.letter == c.letter }) > 1 { continue }
+        if c.place != .Only { continue }
         k.centres[i].dx = moved[i].0.to_f64() * c.w
         k.centres[i].dy = moved[i].1.to_f64() * c.h
     }
@@ -208,15 +207,14 @@ pub fn Touch.learn(mut t: Touch, what: Lesson, keys: Keys, learns: Learns, place
         }
         .Lost => t.hand = Hand {}
         .Erased { at, tap } => {
-            if t.hand.from == 0 { t.hand.from = at + 1 }
-            if t.hand.erased.len() <= at { t.hand.erased.append_move(Vec.filled(at + 1 - t.hand.erased.len(), .None)) }
-            if t.hand.erased[at].is_none() { t.hand.erased[at] = tap }
+            if t.hand.erased.is_empty() { t.hand.erased = Vec.filled(at + 1, .None) }
+            if at < t.hand.erased.len() && t.hand.erased[at].is_none() { t.hand.erased[at] = tap }
         }
         .Word { typed, before, taps, end } => {
             if end is .Picked(text) && learns.haste { t.hurried(typed, text, taps, 1.0) }
             let hand = std.mem.replace(mut t.hand, Hand {})
             if !learns.places { return }
-            t.hand.word = finished(keys, typed, taps, end, hand)
+            t.hand.word = finished(keys, typed, taps, end, move hand.erased)
             if hand.word is .Some(w) && w.keys == keys.id && ends_with_word(before, w.stands) { t.teach(keys, w) }
         }
         .Undone { from, to, taps } => {
@@ -253,9 +251,9 @@ priv fn bare(text: str) -> str {
 }
 
 priv fn letters(text: str) -> Vec<u32> {
-    let out: Vec<u32> = []
-    for c in std.text.lower(text).chars() {
-        let letter: u32 = c
+    let out = Vec.with_capacity<u32>(text.len())
+    for c in text.chars() {
+        let letter: u32 = std.text.lower_char(c)
         out.push(letter)
     }
     out
@@ -265,14 +263,17 @@ priv fn letters(text: str) -> Vec<u32> {
 priv fn ends_with_word(text: str, word: Vec<u32>) -> bool {
     let end = text.len()
     while end > 0 && !is_letter(text, last(text[..end])) { end = last(text[..end]) }
-    let all = letters(text[..end])
-    let n = word.len()
-    if n == 0 || all.len() < n || all[all.len() - n..] != word[..] { return false }
-    all.len() == n || !std.text.is_alphabetic(std.text.Char(all[all.len() - n - 1]))
+    if word.is_empty() { return false }
+    for i in 1..=word.len() {
+        if end == 0 { return false }
+        end = std.text.char_start_before(text, end)
+        if std.text.lower_char(std.text.Char(char_at(text, end))) != word[word.len() - i] { return false }
+    }
+    end == 0 || !std.text.is_alphabetic(std.text.lower_char(std.text.Char(last_char(text[..end]))))
 }
 
 /// What this word can teach once it is known to stand; nothing if a letter wasn't tapped.
-priv fn finished(keys: Keys, typed: str, taps: Vec<Option<Tap>>, end: End, hand: Hand) -> Option<Finished> {
+priv fn finished(keys: Keys, typed: str, taps: Vec<Option<Tap>>, end: End, move erased: Vec<Option<Tap>>) -> Option<Finished> {
     let as_typed = letters(typed)
     if as_typed.len() > LONGEST || taps.len() != as_typed.len() || taps.any({ t => t.is_none() }) { return .None }
     let tapped = [t ?? Tap { x: 0.0, y: 0.0 } for t in taps]
@@ -283,10 +284,12 @@ priv fn finished(keys: Keys, typed: str, taps: Vec<Option<Tap>>, end: End, hand:
         if stands == as_typed { how = .Stood } else if !near || differ(stands, as_typed) > 2 { return .None }
     }
     // Deleted back to its end and typed again, but for one or two letters.
-    let erased: Vec<Option<Tap>> = [hand.erased.get_cloned(i) ?? .None for i in 0..tapped.len()]
-    let was = as_typed.clone()
-    for i in 0..was.len() { if erased[i] is .Some(e) { was[i] = keys.centres[keys.nearest(e)].letter } }
-    if hand.from != tapped.len() || differ(was, as_typed) > 2 { erased = [] }
+    if erased.len() != tapped.len() { erased.clear() }
+    let changes: u64 = 0
+    for i in 0..erased.len() {
+        if erased[i] is .Some(e) && keys.centres[keys.nearest(e)].letter != as_typed[i] { changes += 1 }
+    }
+    if changes > 2 { erased.clear() }
     .Some(Finished { keys: keys.id, typed: as_typed, stands, taps: tapped, end: how, erased })
 }
 
@@ -300,7 +303,7 @@ priv fn Keys.off(k: Keys, t: Tap, i: u64) -> f64 {
 /// The key a tap lands on.
 priv fn Keys.nearest(k: Keys, t: Tap) -> u64 {
     let best: u64 = 0
-    for i in 1..k.centres.len() { if !k.centres[i].twin && k.off(t, i) < k.off(t, best) { best = i } }
+    for i in 1..k.centres.len() { if k.centres[i].place != .Twin && k.off(t, i) < k.off(t, best) { best = i } }
     best
 }
 
@@ -412,11 +415,10 @@ priv fn Grip.is_proven(g: Grip) -> bool { g.taps >= 400 && g.fields >= 3 }
 /// The mean of the last `n` gains.
 priv fn Grip.gain(g: Grip, n: u64) -> (f32, f32) {
     let from = g.gains.len().saturating_sub(n)
-    let x: f32 = 0.0
-    let y: f32 = 0.0
-    for i in from..g.gains.len() {
-        x += g.gains[i].0
-        y += g.gains[i].1
+    let (x, y): (f32, f32) = (0.0, 0.0)
+    for (dx, dy) in g.gains.view_of()[from..] {
+        x += dx
+        y += dy
     }
     let count = std.num.max(g.gains.len() - from, 1).to_f32()
     (x / count, y / count)

@@ -36,8 +36,7 @@ fn read_old(bytes: [u8]) -> Option<Known> {
     let r = std.bytes.Reader.new(bytes[4..end])
     let _ = r.skip(4)?
     let k = Known { fields: r.u32_le()?.to_u64() }
-    let old: Vec<OldGrip> = []
-    for _ in 0..GRIPS { old.push(next_grip(mut r)?) }
+    let old = [next_grip(mut r)? for _ in 0..GRIPS]
     let grips: Vec<Grip> = []
     for o in old {
         let g = Grip { taps: o.taps.to_u64(), fields: o.fields.to_u64(), field: o.field.to_u64(), sums: [] }
@@ -78,12 +77,12 @@ fn read_old(bytes: [u8]) -> Option<Known> {
 fn Keys.old_name(k: Keys, density: f64, lift: f64) -> u64 {
     let name = ""
     for c in k.centres {
-        if c.twin { continue }
+        if c.place == .Twin { continue }
         std.text.push_char(mut name, std.text.Char(c.letter))
         let at = [std.f64.round(dp * density + lift).to_i64() for dp in [c.x - c.w / 2.0, c.y - c.h / 2.0, c.w, c.h]]
         name.push("${at[0]},${at[1]},${at[2]},${at[3]};")
     }
-    std.hash.fnv1a(std.bytes.of_str(name))
+    std.hash.fnv1a(name)
 }
 
 /// It had no second keys, and room for more letters than there are.
@@ -91,9 +90,9 @@ fn Grip.fit(mut g: Grip, keys: Keys) {
     let (sums, moved) = (std.mem.take(mut g.sums), std.mem.take(mut g.moved))
     let letter: u64 = 0
     for c in keys.centres {
-        let known = !c.twin && letter < LETTERS
+        let known = c.place != .Twin && letter < LETTERS
         for q in 0..QUARTERS { g.sums.push(if known { sums[letter * QUARTERS + q] } else { (0.0, 0.0, 0.0) }) }
         if moved.len() > 0 { g.moved.push(if known { moved[letter] } else { (0.0, 0.0) }) }
-        if !c.twin { letter += 1 }
+        if c.place != .Twin { letter += 1 }
     }
 }

@@ -3,18 +3,17 @@
 namespace typing
 
 /// Words read one after another.
+@derive(Copy)
 struct Path {
     words: [u64; 6] = [NONE; 6]
     count: u64 = 0
     cost: f64 = 0.0
-    /// Taps read as spaces.
-    spaces: u64 = 0
 }
 
 fn Path.last(p: Path) -> u64 { if p.count == 0 { NONE } else { p.words[p.count - 1] } }
 
 fn Path.then(p: Path, word: u64, cost: f64) -> Path {
-    let next = p.clone()
+    let next = p
     next.words[p.count] = word
     next.count += 1
     next.cost = cost
@@ -22,14 +21,12 @@ fn Path.then(p: Path, word: u64, cost: f64) -> Path {
 }
 
 /// Keeps the cheapest path for each last word and number of words, so more words never crowd out fewer.
-priv fn keep_cheapest(mut paths: Vec<Path>, move p: Path) {
-    for i in 0..paths.len() {
-        if paths[i].last() == p.last() && paths[i].count == p.count {
-            if p.cost < paths[i].cost { paths[i] = move p }
-            return
-        }
+priv fn keep_cheapest(mut paths: Vec<Path>, p: Path) {
+    if paths.find_index({ q => q.last() == p.last() && q.count == p.count }) is .Some(i) {
+        if p.cost < paths[i].cost { paths[i] = p }
+        return
     }
-    paths.push(move p)
+    paths.push(p)
 }
 
 /// In a fixed order, so equal costs always read the same.
@@ -48,33 +45,29 @@ fn Reader.reading(r: Reader, p: Path) -> Reading {
 
 /// Two words, or three to six, where nothing else read the taps: the words alone may cost no more than the run does
 /// as a word nobody knows.
-fn Reader.unspaced(r: Reader, mut beam: Beam, gap: f64, literal: f64) -> Option<Reading> {
+fn Reader.unspaced(r: Reader, gap: f64, literal: f64) -> Option<Reading> {
     let best: Option<Path> = .None
-    for found in [r.slipped_second(mut beam, gap), r.all_exact(gap)] {
+    for found in [r.slipped_second(gap), r.all_exact(gap)] {
         if found is .Some(p) {
             if p.cost - gap * (p.count - 1).to_f64() > literal { continue }
             if best is .Some(b) && b.cost <= p.cost { continue }
             best = .Some(p)
         }
     }
-    if best is .Some(p) { .Some(r.reading(p)) } else { .None }
+    .Some(r.reading(best?))
 }
 
 /// A word as typed and a second one with a slip: "specialchsracter". When the rest is a word, the plain split has it.
-fn Reader.slipped_second(r: Reader, mut beam: Beam, gap: f64) -> Option<Path> {
+fn Reader.slipped_second(r: Reader, gap: f64) -> Option<Path> {
     let m = r.model
     let n = r.typed.len()
     let best: Option<Path> = .None
-    let k: u64 = 2
-    while k + 3 <= n {
-        let at = k
-        k += 1
+    for at in 2..=n - 3 {
         let .Some(left) = m.list.find(r.typed.view_range(0, at)) else { continue }
         if !r.stands_alone(left) || m.bars(r.before, left) || m.list.find(r.typed.view_range(at, n)).is_some() { continue }
         let unknown = r.exact(at, r.typed.view_range(at, n)) + r.weigh(UNKNOWN, 1.0)
         let head = r.exact(0, r.typed.view_range(0, at)) + r.word_cost(r.before, left)
-        for f in r.search(mut beam, Stretch { from: at, end: n, before: left, most: 5 }) {
-            if m.bars_after(left, f.word) { continue }
+        for f in r.search(Stretch { from: at, end: n, before: left, most: 5 }) {
             let cost = f.cost + r.word_cost(left, f.word)
             if unknown - cost < 2.0 { continue }
             let all = head + cost + gap
@@ -91,8 +84,7 @@ fn Reader.all_exact(r: Reader, gap: f64) -> Option<Path> {
     let n = r.typed.len()
     let sums: Vec<f64> = [0.0]
     for i in 0..n { sums.push(sums[i] + r.aims[i].cost[r.typed[i].to_u64()]) }
-    let paths: Vec<Vec<Path>> = []
-    for i in 0..n { paths.push([]) }
+    let paths = Vec.filled<Vec<Path>>(n, [])
     paths[0].push(Path {})
     let best: Option<Path> = .None
     for start in 0..n {
@@ -113,7 +105,7 @@ fn Reader.all_exact(r: Reader, gap: f64) -> Option<Path> {
                 let cost = p.cost + (sums[end] - sums[start]) + r.word_cost(before, word)
                 if p.count > 0 { cost += gap }
                 if end == n {
-                    if p.count < 2 || p.count > 5 { continue }
+                    if p.count < 2 { continue }
                     if best is .Some(b) && b.cost <= cost { continue }
                     best = .Some(p.then(word, cost))
                 } else if p.count < 5 { keep_cheapest(mut paths[end], p.then(word, cost)) }
@@ -125,43 +117,38 @@ fn Reader.all_exact(r: Reader, gap: f64) -> Option<Path> {
 
 /// Taps low on the bottom row over the bar as the spaces they missed: several in a run ("thebcatbsat"), and one ending
 /// it before the real space ("hellob").
-fn Reader.over_bar(r: Reader, mut beam: Beam, gap: f64, literal: f64) -> Option<Reading> {
+fn Reader.over_bar(r: Reader, gap: f64, literal: f64) -> Option<Reading> {
     let m = r.model
     let n = r.typed.len()
-    let ends: Vec<u64> = []
-    for i in 1..n { if r.aims[i].lower < std.f64.INFINITY { ends.push(i) } }
+    let ends = [i for i in 1..n if r.aims[i].lower < std.f64.INFINITY]
     if ends.is_empty() { return .None }
     ends.sort_by { a, b => r.aims[a].lower.cmp(r.aims[b].lower) }
     ends.truncate(8)
     ends.sort()
-    let starts: Vec<u64> = [0]
-    for i in ends { if i + 1 < n { starts.push(i + 1) } }
     ends.push(n)
-    let paths: Vec<Vec<Path>> = []
-    for i in 0..n { paths.push([]) }
+    let paths = Vec.filled<Vec<Path>>(n, [])
     paths[0].push(Path {})
     let best: Option<Path> = .None
-    for start in starts {
+    for start in 0..n {
         let here = std.mem.take(mut paths[start])
+        if here.is_empty() { continue }
         in_order(mut here)
         for end in ends {
-            if end <= start || end - start > 20 || here.is_empty() { continue }
+            if end <= start || end - start > 20 || end == n && start == 0 { continue }
             // The tap past the word: a space, one more tap before the real space, or none.
             let space = if end == n { 0.0 } else { r.aims[end].lower }
             if end + 1 == n { space = space - gap + 2.0 }
-            let found = r.between(mut beam, start, end)
+            let found = r.between(start, end)
             for p in here {
                 if p.count >= 6 { continue }
                 let before = if p.count == 0 { r.before } else { p.last() }
                 for f in found {
                     if m.bars_after(before, f.word) { continue }
                     let next = p.then(f.word, p.cost + f.cost + r.word_cost(before, f.word) + space)
-                    if end < n { next.spaces += 1 }
                     if end + 1 < n {
                         keep_cheapest(mut paths[end + 1], next)
                         continue
                     }
-                    if next.spaces == 0 { continue }
                     if best is .Some(b) && b.cost <= next.cost { continue }
                     best = .Some(next)
                 }
@@ -176,11 +163,11 @@ fn Reader.over_bar(r: Reader, mut beam: Beam, gap: f64, literal: f64) -> Option<
 
 /// What a stretch between two such taps reads as: with a slip from four letters up, as typed when shorter, and of two
 /// letters only a common word.
-fn Reader.between(r: Reader, mut beam: Beam, from: u64, end: u64) -> Vec<Found> {
+fn Reader.between(r: Reader, from: u64, end: u64) -> Vec<Found> {
     let m = r.model
     let found: Vec<Found> = []
     let letters = r.typed.view_range(from, end)
-    if end - from >= 4 { found = r.search(mut beam, Stretch { from, end, before: if from == 0 { r.before } else { NONE } }) }
+    if end - from >= 4 { found = r.search(Stretch { from, end, before: if from == 0 { r.before } else { NONE } }) }
     else if m.list.find(letters) is .Some(word) {
         if letters.len() > 2 || m.rarity(word) <= 60 { found.push(Found { word, cost: r.exact(from, letters) }) }
     }

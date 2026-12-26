@@ -14,6 +14,10 @@ pub fn haste(ms: u64) -> f64 { (350 - std.num.clamp<u64>(ms, 110, 350)).to_f64()
 @derive(Copy)
 pub struct Key { letter: u32, x: f32, y: f32, w: f32, h: f32 }
 
+/// Only the first key of a repeated letter reads taps. Neither moves with the hand.
+@derive(Copy, Eq)
+enum Place { Only, First, Twin }
+
 @derive(Copy)
 struct Centre {
     letter: u32
@@ -21,8 +25,7 @@ struct Centre {
     y: f64
     w: f64
     h: f64
-    /// A letter's second key.
-    twin: bool
+    place: Place
     /// How far from the middle someone lands, once that is learned.
     dx: f64 = 0.0
     dy: f64 = 0.0
@@ -66,8 +69,9 @@ pub fn Keys.of(keys: [Key]) -> Keys {
         if key.letter == ' ' {
             if key.w > 0.0 { k.bars.push(Bar { left: key.x.to_f64(), right: (key.x + key.w).to_f64(), y }) }
         } else if key.letter < 0x110000 && std.text.is_alphabetic(std.text.Char(key.letter)) {
-            let twin = k.centres.any { c => c.letter == key.letter }
-            k.centres.push(Centre { letter: key.letter, x, y, w: key.w.to_f64(), h: key.h.to_f64(), twin })
+            let first = k.centres.find_index { c => c.letter == key.letter }
+            if first is .Some(i) { k.centres[i].place = .First }
+            k.centres.push(Centre { letter: key.letter, x, y, w: key.w.to_f64(), h: key.h.to_f64(), place: if first.is_some() { .Twin } else { .Only } })
             for part in [key.letter, key.x.to_bits(), key.y.to_bits(), key.w.to_bits(), key.h.to_bits()] { name.push_u32_le(part) }
             if !rows.any({ r => std.f64.abs(r - y) < 1.0 }) { rows.push(y) }
         }
@@ -75,8 +79,7 @@ pub fn Keys.of(keys: [Key]) -> Keys {
     rows.sort()
     let across: Vec<f64> = []
     for y in rows {
-        let xs: Vec<f64> = []
-        for c in k.centres { if std.f64.abs(c.y - y) < 1.0 { xs.push(c.x) } }
+        let xs = [c.x for c in k.centres if std.f64.abs(c.y - y) < 1.0]
         xs.sort()
         gaps(xs, mut across)
     }
@@ -124,9 +127,9 @@ struct Near { cost: f64 = 0.0, code: u64 = 0 }
 /// A tap against one alphabet, in nats.
 struct Aim {
     /// By letter code, nothing for the likeliest.
-    cost: [f64; 64]
+    cost: [f64; 64] = [std.f64.INFINITY; 64]
     /// The letters in reach, likeliest first.
-    near: [Near; 64]
+    near: [Near; 64] = [Near {}; 64]
     count: u64 = 0
     /// Under the letters, where only a space could be meant.
     below: bool = false
@@ -142,7 +145,7 @@ priv const ACCENT: f64 = 1.0
 
 /// What a tap costs as each letter of `m`, by the learned centres if they are `own`, or else by those drawn.
 fn Keys.aim(k: Keys, m: Model, t: Tap, own: bool) -> Aim {
-    let a = Aim { cost: [std.f64.INFINITY; 64], near: [Near {}; 64] }
+    let a = Aim {}
     let x = t.x.to_f64()
     let y = t.y.to_f64()
     let spread = 1.0 + k.hurry.to_f64() * t.haste
@@ -151,7 +154,7 @@ fn Keys.aim(k: Keys, m: Model, t: Tap, own: bool) -> Aim {
     let least = std.f64.INFINITY
     for c in k.centres {
         let code = m.code(c.letter)
-        if code == 0 || c.twin { continue }
+        if code == 0 || c.place == .Twin { continue }
         let dx = (x - c.x - (if own { c.dx } else { 0.0 })) / sx
         let dy = (y - c.y - (if own { c.dy } else { 0.0 })) / sy
         let cost = 0.5 * (dx * dx + dy * dy)
@@ -186,7 +189,7 @@ fn Keys.aim(k: Keys, m: Model, t: Tap, own: bool) -> Aim {
 
 /// A letter picked from a hold menu: that letter and no other.
 priv fn picked(code: u8) -> Aim {
-    let a = Aim { cost: [std.f64.INFINITY; 64], near: [Near {}; 64] }
+    let a = Aim {}
     if code != 0 {
         a.cost[code.to_u64()] = 0.0
         a.near[0] = Near { code: code.to_u64() }
