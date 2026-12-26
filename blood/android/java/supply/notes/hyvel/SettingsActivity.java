@@ -40,10 +40,8 @@ import android.window.OnBackInvokedDispatcher;
 
 import org.json.JSONArray;
 import org.json.JSONException;
-import org.json.JSONObject;
 
 import java.io.File;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 
 /** The window the settings app is drawn in, and the doors to Android that it asks for. Android makes this again when the phone turns, unfolds or goes dark. */
@@ -64,7 +62,7 @@ public final class SettingsActivity extends Activity {
     private Pages pages;
     private Keys keys;
     private EditText sample;
-    /** Which keyboard that is: none, the one below, or the real one. */
+    /** Which keyboard that is, as `Stage` has it. */
     private int tried;
     private OnBackInvokedCallback back;
     private boolean busy, resumed, seen, away, picking;
@@ -89,7 +87,7 @@ public final class SettingsActivity extends Activity {
         // On a new phone this may come before the keyboard.
         Fetch.look(this);
         if (saved == null) open(getIntent());
-        else if (!begun) Core.told(app, RETURN, 0, bytes(saved.getString("place", "")));
+        else if (!begun) Core.told(app, RETURN, 0, saved.getString("place", ""));
         begun = true;
         refresh();
     }
@@ -152,18 +150,16 @@ public final class SettingsActivity extends Activity {
         boolean send = Intent.ACTION_SEND.equals(intent.getAction());
         CharSequence text = intent.getCharSequenceExtra(send ? Intent.EXTRA_TEXT : Intent.EXTRA_PROCESS_TEXT);
         String page = intent.getStringExtra("page");
-        if (send || Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) Core.told(app, SHARED, 0, bytes(text == null || text.length() > 10_000 ? "" : text.toString()));
+        if (send || Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) Core.told(app, SHARED, 0, text == null || text.length() > 10_000 ? "" : text.toString());
         // The keyboard has already said which.
-        else if (!"link".equals(page)) Core.told(app, OPEN, 0, bytes(page == null ? "" : page));
+        else if (!"link".equals(page)) Core.told(app, OPEN, 0, page == null ? "" : page);
     }
 
     /** Edits a link's preview. The link itself stays out of the intent, which Android keeps. */
     static Intent edit(Context c, String link) {
-        Core.told(app, SHARED, 1, bytes(link));
+        Core.told(app, SHARED, 1, link);
         return new Intent(c, SettingsActivity.class).putExtra("page", "link");
     }
-
-    private static byte[] bytes(String s) { return Errands.bytes(s); }
 
     // ---- what Blood is told ----
 
@@ -171,7 +167,7 @@ public final class SettingsActivity extends Activity {
     private void tell(int what, long n, String text) {
         // The first three say often how far they are. The last two answer the phone's own news.
         if (shown != null && what != FETCHING && what != IMPORTING && what != GETTING && what != WORDS_ARE && what != LOG) shown.phone();
-        Core.told(app, what, n, bytes(text));
+        Core.told(app, what, n, text);
         if (shown != null) { shown.refresh(); return; }
         // Nobody is looking any more. A model that arrived is in use all the same.
         Errands.asks(app, (order, k, words) -> { if (order == 2) save(words); else errands.run(order, k, words.split("\0", -1)); });
@@ -179,7 +175,7 @@ public final class SettingsActivity extends Activity {
 
     private void save(String settings) {
         String failed = errands.save(settings);
-        if (failed != null) { Core.told(app, UNSAVED, 0, bytes(failed)); return; }
+        if (failed != null) { Core.told(app, UNSAVED, 0, failed); return; }
         KeyboardService.reload();
         Fetch.look(this);
     }
@@ -187,7 +183,7 @@ public final class SettingsActivity extends Activity {
     /** How far a file is that was chosen here or before. */
     static void hear(int what, long n, String name) { if (shown != null) shown.tell(what, n, name); }
 
-    private void back() { Core.told(app, BACK, 0, bytes("")); refresh(); }
+    private void back() { Core.told(app, BACK, 0, ""); refresh(); }
 
     /** How Android ended the app the last times, by its own numbers. Its descriptions could hold anything, so they stay out. */
     private String exits() {
@@ -215,17 +211,17 @@ public final class SettingsActivity extends Activity {
             var net = getSystemService(ConnectivityManager.class);
             var memory = new ActivityManager.MemoryInfo();
             getSystemService(ActivityManager.class).getMemoryInfo(memory);
-            Core.told(app, PHONE, 0, bytes(Phone.of(this)
+            Core.told(app, PHONE, 0, Phone.of(this)
                     .put("version", info.versionName).put("build", info.getLongVersionCode()).put("package", getPackageName())
                     .put("device", "Android " + Build.VERSION.RELEASE + " · API " + Build.VERSION.SDK_INT + "\n" + Build.MANUFACTURER + " " + Build.MODEL + " · " + (android.os.Process.is64Bit() ? "64-bit" : "32-bit"))
                     .put("exits", exits()).put("timings", Times.say(getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY)))
                     .put("width", now.screenWidthDp).put("text", Math.round(now.fontScale * 100))
                     .put("chosen", chosen()).put("keyboard", getSystemService(InputMethodManager.class).getEnabledInputMethodList().stream().anyMatch(i -> i.getPackageName().equals(getPackageName())))
                     .put("memory", memory.totalMem >> 20).put("fast", Speech.quick).put("room", errands.models().getUsableSpace()).put("metered", net.isActiveNetworkMetered()).put("online", net.getActiveNetwork() != null).put("stuck", new JSONArray(Fetch.stuck()))
-                    .put("aside", new java.io.File(getNoBackupFilesDir(), "vault/unreadable-transcripts").exists()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).put("files", files).toString()));
+                    .put("aside", new java.io.File(getNoBackupFilesDir(), "vault/unreadable-transcripts").exists()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).put("files", files).toString());
         } catch (JSONException | PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
         Watch.tell(this, app);
-        Core.told(app, STORED, 0, bytes(Errands.settings(this)));
+        Core.told(app, STORED, 0, Errands.settings(this));
         log.look(found -> tell(LOG, 0, found));
     }
 
@@ -281,7 +277,7 @@ public final class SettingsActivity extends Activity {
             int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             getWindow().getInsetsController().setSystemBarsAppearance(now.dark() ? 0 : light, light);
         }
-        if (tried != (now.keys() ? now.real() ? 2 : 1 : 0)) { tryKeys(now); place(); }
+        if (tried != now.keys()) { tryKeys(now); place(); }
         if (keys != null) keys.obey();
         if (!now.title().equals(said)) pages.surface.setAccessibilityPaneTitle(said = now.title());
         backs(now.back());
@@ -311,12 +307,13 @@ public final class SettingsActivity extends Activity {
         }
         keys = null;
         sample = null;
-        pages.trial = next.keys() && !next.real() ? TRIAL : 0;
-        tried = next.keys() ? next.real() ? 2 : 1 : 0;
-        if (!next.keys()) return;
+        tried = next.keys();
+        boolean ours = tried == Pages.Stage.OURS;
+        pages.trial = ours ? TRIAL : 0;
+        if (tried == Pages.Stage.NONE) return;
         String text = next.sample() == null ? "" : next.sample();
         InputConnection[] field = {null};
-        if (!next.real()) {
+        if (ours) {
             keys = new Keys(TRIAL) {
                 @Override InputConnection field() { return field[0]; }
                 /** Whatever was tried goes, and there is a new line to write in. */
@@ -338,13 +335,13 @@ public final class SettingsActivity extends Activity {
         sample.setMinHeight(dp(48));
         sample.setBackground(null);
         sample.setSaveEnabled(false);
-        sample.setShowSoftInputOnFocus(next.real());
+        sample.setShowSoftInputOnFocus(!ours);
         sample.setContentDescription("Try keys");
-        if (!next.real()) field[0] = sample.onCreateInputConnection(new EditorInfo());
+        if (ours) field[0] = sample.onCreateInputConnection(new EditorInfo());
         root.addView(sample, 1);
         sample.requestFocus();
         sample.setSelection(text.length());
-        if (next.real()) { EditText line = sample; line.post(() -> getSystemService(InputMethodManager.class).showSoftInput(line, 0)); }
+        if (!ours) { EditText line = sample; line.post(() -> getSystemService(InputMethodManager.class).showSoftInput(line, 0)); }
     }
 
     // ---- what Blood asks ----
@@ -371,7 +368,7 @@ public final class SettingsActivity extends Activity {
             }
             case 8 -> {
                 ClipData d = getSystemService(ClipboardManager.class).getPrimaryClip();
-                Core.told(app, PASTED, 0, bytes(d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString()));
+                Core.told(app, PASTED, 0, d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString());
             }
             case 9 -> {
                 right = text;

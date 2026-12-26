@@ -39,14 +39,18 @@ final class Player {
         strip.setColor(Color.WHITE);
     }
 
-    void play(Canvas c, ByteBuffer from, int end) {
+    /** All that is in it, from the beginning to its limit. */
+    void play(Canvas c, ByteBuffer from) {
         if (list != from) {
             list = from;
-            from.position(0);
+            // Of all that it can hold: there may be more in it the next time.
+            int end = from.limit();
+            from.clear();
             floats = from.asFloatBuffer();
             ints = from.asIntBuffer();
+            from.limit(end);
         }
-        for (list.position(0); list.position() < end; ) mark(c, list.getInt());
+        while (list.hasRemaining()) mark(c, list.getInt());
     }
 
     private void mark(Canvas c, int kind) {
@@ -97,7 +101,7 @@ final class Player {
             }
             case 10 -> {
                 int n = points();
-                if (n / 2 > colours.length) colours = new int[n];
+                if (n / 2 > colours.length) colours = new int[n / 2];
                 ints.position(list.position() / 4);
                 ints.get(colours, 0, n / 2);
                 list.position(list.position() + 2 * n);

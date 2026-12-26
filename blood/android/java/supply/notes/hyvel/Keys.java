@@ -11,6 +11,7 @@ import android.widget.Toast;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.function.ToIntFunction;
 
 /** One keyboard: its state in Blood, the view it is on, its clock, and the field it writes in. */
 abstract class Keys extends Drawn {
@@ -20,6 +21,7 @@ abstract class Keys extends Drawn {
     private static final byte[] NOTHING = {};
 
     private ByteBuffer orders = Surface.room(1 << 14);
+    private final ToIntFunction<ByteBuffer> ordered = out -> Core.orders(core, SystemClock.uptimeMillis(), out);
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Runnable tick = () -> { Times.idle(false); if (shown()) { due = true; surface.ask(); } else tell(Core.TICK, 0, 0, ""); };
     private final Choreographer frames = Choreographer.getInstance();
@@ -30,44 +32,16 @@ abstract class Keys extends Drawn {
     private final Choreographer.FrameCallback spare = at -> { until = at + SPARE; clock.post(ponder); };
     /** Whether the last batch of edits all went in. */
     boolean went;
-    /** Whether the typing log wants to know how fingers touch. */
-    boolean feels;
 
     Keys(long core) { this.core = core; }
 
-    @Override float fit(float width, float height) { return Core.fit(core, width, height); }
-    @Override int draw(long ms, ByteBuffer out) { return Core.draw(core, ms, out); }
-    @Override int marks(int layer, ByteBuffer out) { return Core.marks(core, layer, out); }
-    @Override boolean touch(int finger, int phase, float x, float y, long ms) { return Core.touch(core, finger, phase, x, y, ms); }
-    @Override void touches() { read(); }
-    @Override boolean feels() { return feels; }
     @Override void seen(boolean yes) { tell(Core.SEEN, yes ? 1 : 0, 0, ""); }
-
-    private static ByteBuffer names = Surface.room(1 << 14);
 
     @Override String name() { return "Hyvel keyboard"; }
     @Override void press(int id, boolean hold) { tell(Core.PRESS, id, hold ? 1 : 0, ""); }
     @Override void look(int id) { tell(Core.FOCUS, id, 0, ""); }
     @Override void leaf(int id, boolean on) { tell(Core.PAGE, on ? 1 : 0, 0, ""); }
     @Override void back() { tell(Core.BACK, 0, 0, ""); }
-
-    @Override java.util.List<Reader.Node> nodes(Surface on) {
-        long now = SystemClock.uptimeMillis();
-        int n = Core.nodes(core, now, names);
-        if (n > names.capacity()) {
-            names = Surface.room(2 * n);
-            n = Core.nodes(core, now, names);
-        }
-        java.util.List<Reader.Node> out = new java.util.ArrayList<>();
-        for (names.position(0); names.position() < n; ) {
-            float x = names.getFloat(), y = names.getFloat(), w = names.getFloat(), h = names.getFloat();
-            int id = names.getInt(), flags = names.getInt();
-            String name = Surface.text(names);
-            names.position(names.position() + 8);
-            out.add(new Reader.Node(id, on.pixels(x, y, w, h), flags, name, Surface.text(names), Reader.Role.Button, "", true, false));
-        }
-        return out;
-    }
 
     /** Android is done with this keyboard. What other threads still bring for it is dropped. */
     void end() {
@@ -170,19 +144,14 @@ abstract class Keys extends Drawn {
 
     /** False when there was nothing to do. */
     private boolean batch() {
-        long now = SystemClock.uptimeMillis();
-        int n = Core.orders(core, now, orders);
-        if (n > orders.capacity()) {
-            orders = Surface.room(2 * n);
-            n = Core.orders(core, now, orders);
-        }
-        if (n == 0) return false;
+        orders = Core.all(orders, ordered);
+        if (!orders.hasRemaining()) return false;
         InputConnection ic = field();
         int refused = 0;
         // The app hears of a batch only when there is something to change: most orders come with a frame, and are no business of its.
         boolean read = false, act = false, edits = false;
         went = ic != null;
-        for (orders.position(0); orders.position() < n; ) {
+        while (orders.hasRemaining()) {
             int what = orders.getInt(), amount = orders.getInt();
             String text = Surface.text(orders);
             Times.busy(what < 10 ? Times.TELLS : what);
@@ -208,7 +177,7 @@ abstract class Keys extends Drawn {
         // Some apps let go of the composing word only when the batch ends.
         if (act) act();
         Times.busy(Times.ELSE);
-        if (refused != 0) hear(Core.REFUSED, refused == 5 ? 1 : 0, 0, now, NOTHING);
+        if (refused != 0) hear(Core.REFUSED, refused == 5 ? 1 : 0, 0, SystemClock.uptimeMillis(), NOTHING);
         else if (read) {
             owes = true;
             if (surface == null || !surface.swipes()) read();
@@ -219,8 +188,7 @@ abstract class Keys extends Drawn {
     /** Blood wants the app's text. Asking for it takes a frame or two, and nobody needs it before a swipe is over. */
     boolean owes;
 
-    /** Asks for it, if it is still wanted. */
-    void read() {
+    @Override void read() {
         if (!owes) return;
         owes = false;
         SurroundingText t = around(field());

@@ -3,6 +3,7 @@ package supply.notes.hyvel;
 import android.os.SystemClock;
 
 import java.nio.ByteBuffer;
+import java.util.function.ToIntFunction;
 
 /** The Blood library. Main thread only, but where it says otherwise. */
 final class Core {
@@ -14,16 +15,24 @@ final class Core {
             HINTS = 22, CHOSEN = 23, BACK = 24, PRESS = 25, FOCUS = 26, PAGE = 27, FILLS = 28, KEPT = 29, TYPED = 30, LOG = 31, TOUCH = 32, SET_UP = 33, SHOWN = 34, SEEN = 35, OWN_GIFS = 36;
 
     static native long open();
+    /** The settings app. It goes through the same doors, with the numbers of `settings/orders.blood` and `screen/wire.blood`. */
+    static native long settings();
     /** Frees it. Whoever has its number takes 0 instead, which stands for a keyboard that has ended. */
     static native void close(long host);
     static native void tell(long host, int what, long a, long b, long ms, byte[] text);
+    /** Tells the settings app. */
+    static void told(long app, int what, long n, byte[] text) { tell(app, what, n, 0, SystemClock.uptimeMillis(), text); }
+    static void told(long app, int what, long n, String text) { told(app, what, n, Errands.bytes(text)); }
     /** True if the finger was on a key until now, and not on a button. */
     static native boolean touch(long host, int finger, int phase, float x, float y, long ms);
     /** Reads a little of the swipe under the finger. True while there is more to read. */
     static native boolean ponder(long host, long ms);
-    /** How tall the keyboard is where there is this much room, in dp. */
+    /** How tall it is where there is this much room, in dp. */
     static native float fit(long host, float width, float height);
-    /** Bytes the orders need; ask again with more room if that is more than `out` holds. */
+
+    // These say how many bytes they have. If that is more than `out` holds, nothing is in it: `all` asks again with more room.
+
+    /** What Blood wants done. */
     static native int orders(long host, long now, ByteBuffer out);
     /** Draws a frame that began at `ms`. `Surface.frame` reads what it says of each layer. */
     static native int draw(long host, long ms, ByteBuffer out);
@@ -31,8 +40,28 @@ final class Core {
     static native int marks(long host, int layer, ByteBuffer out);
     /** What a screen reader can name; `Reader` reads it. */
     static native int nodes(long host, long ms, ByteBuffer out);
-    /** The colours of a chip in the strip: behind, its words, and its quieter ones. */
+    /** What there is to know of the settings app besides its picture. `keys` is the keyboard to try, which wears what the page has, or 0. */
+    static native int stage(long app, long keys, long ms, ByteBuffer out);
+    /** The words that nobody has measured yet, one to a line, each after its weight. */
+    static native int words(long app, ByteBuffer out);
+
+    /** All that one of those has to say, from here to the limit: in `room`, or in a larger one that takes its place. */
+    static ByteBuffer all(ByteBuffer room, ToIntFunction<ByteBuffer> from) {
+        int n = from.applyAsInt(room);
+        if (n > room.capacity()) n = from.applyAsInt(room = Surface.room(2 * n));
+        room.clear();
+        room.limit(n);
+        return room;
+    }
+
+    /** The page to come back to, by name. */
+    static native String place(long app);
+    /** What a file can be called as a dictation model, or "". Any thread. */
+    static native String imported(ByteBuffer file, byte[] digest);
+    /** The keyboard's colours: its keys, the words in its strip, the quieter ones there, and what is behind it all. */
     static native int[] ink(long host);
+
+    // The typing models, dictionaries and emoji.
 
     /** An empty box for typing models. Any thread, and one at a time for each box. */
     static native long models();
@@ -72,22 +101,4 @@ final class Core {
     static native int step(long export, int to, long epoch);
     /** What to tell the person of it. `left`: the file is whole (0), was not and is removed again (1), or lies there incomplete (2). */
     static native String end(long export, long epoch, int left);
-
-    // The settings app. `settings/orders.blood` and `screen/wire.blood` have its numbers.
-    static native long settings();
-    static void told(long app, int what, long n, byte[] text) { told(app, what, n, SystemClock.uptimeMillis(), text); }
-    static native void told(long app, int what, long n, long ms, byte[] text);
-    static native int asks(long app, ByteBuffer out);
-    /** What there is to know of the screen besides its picture. `keys` is the keyboard to try, which wears what the page has, or 0. */
-    static native int stage(long app, long keys, long ms, ByteBuffer out);
-    /** The words that nobody has measured yet, one to a line, each after its weight. */
-    static native int words(long app, ByteBuffer out);
-    static native void felt(long app, int finger, int phase, float x, float y, long ms);
-    /** A frame, its layers, and what a screen reader can name, as those of a keyboard. */
-    static native int painted(long app, long ms, ByteBuffer out);
-    static native int strokes(long app, int layer, ByteBuffer out);
-    static native int names(long app, ByteBuffer out);
-    static native String place(long app);
-    /** What a file can be called as a dictation model, or "". Any thread. */
-    static native String imported(ByteBuffer file, String digest);
 }

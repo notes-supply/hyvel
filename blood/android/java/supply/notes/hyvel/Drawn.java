@@ -1,8 +1,5 @@
 package supply.notes.hyvel;
 
-import java.nio.ByteBuffer;
-import java.util.List;
-
 /** Something that Blood draws, on a `Surface`: a keyboard, or the settings app. */
 abstract class Drawn {
     /** Its state in Blood; 0 once it has ended. */
@@ -11,20 +8,15 @@ abstract class Drawn {
     /** Blood wants to hear of the next frame before it draws it. */
     boolean due;
 
-    /** How tall it is where there is this much room, in dp. */
-    abstract float fit(float width, float height);
-    /** Draws a frame that began at `ms`. `Surface.frame` reads what it says of each layer. */
-    abstract int draw(long ms, ByteBuffer out);
-    /** The marks of one of them, for `Player`. */
-    abstract int marks(int layer, ByteBuffer out);
+    /** The typing log wants to know how fingers touch. */
+    boolean feels;
+
     /** True if the finger was on a key until now. */
-    abstract boolean touch(int finger, int phase, float x, float y, long ms);
-    /** A finger did something of its own, and before it does. */
-    void touches() {}
+    boolean touch(int finger, int phase, float x, float y, long ms) { return Core.touch(core, finger, phase, x, y, ms); }
+    /** Asks the app for its text, if that is still wanted: before a finger does something of its own. */
+    void read() {}
     /** A wheel turned here: so far down, in dp. False if that means nothing. */
     boolean wheel(float x, float y, float down) { return false; }
-    /** How it touches, if anyone wants to know. */
-    boolean feels() { return false; }
     /** A frame that began at `ms` is about to be drawn. */
     abstract void tick(long ms);
     /** Does everything Blood ordered. */
@@ -36,7 +28,6 @@ abstract class Drawn {
 
     /** What it is called as a whole. */
     abstract String name();
-    abstract List<Reader.Node> nodes(Surface on);
     /** Uses one of them; `hold` as a finger does that stays. */
     abstract void press(int id, boolean hold);
     /** It is looked at now, or -1. */

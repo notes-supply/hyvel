@@ -84,7 +84,7 @@ public class Watch extends JobService {
         if (on && !can) dismiss(c);
         long at = kept.getLong("checked", 0);
         String last = at == 0 ? "" : DateUtils.formatDateTime(c, at, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME);
-        Core.told(app, KEPT, (on ? 1 : 0) | (!can && (on || kept.getBoolean("refused", false)) ? 2 : 0), Errands.bytes(last + '\0' + kept.getString("offer", "") + '\0' + kept.getString("notes", "")));
+        Core.told(app, KEPT, (on ? 1 : 0) | (!can && (on || kept.getBoolean("refused", false)) ? 2 : 0), last + '\0' + kept.getString("offer", "") + '\0' + kept.getString("notes", ""));
     }
 
     /** `offer` is `Offer.saved`, or "" when there is nothing newer. Files of other offers go. */
@@ -113,9 +113,9 @@ public class Watch extends JobService {
         if (!kept(this).getBoolean("alerts", false) || !allowed(this)) return false;
         running = job;
         if (looking == 0) looking = Core.settings();
-        try { Core.told(looking, PHONE, 0, Errands.bytes(new JSONObject().put("build", build(this)).toString())); }
+        try { Core.told(looking, PHONE, 0, new JSONObject().put("build", build(this)).toString()); }
         catch (JSONException e) { throw new IllegalStateException(e); }
-        Core.told(looking, LOOK, 0, new byte[0]);
+        Core.told(looking, LOOK, 0, "");
         obey();
         return running != null;
     }
@@ -124,7 +124,7 @@ public class Watch extends JobService {
     @Override public boolean onStopJob(JobParameters job) { running = null; return false; }
 
     private void obey() {
-        Errands errands = new Errands(this, (what, n, text) -> getMainExecutor().execute(() -> { Core.told(looking, what, n, Errands.bytes(text)); obey(); }));
+        Errands errands = new Errands(this, (what, n, text) -> getMainExecutor().execute(() -> { Core.told(looking, what, n, text); obey(); }));
         boolean[] waits = {false};
         Errands.asks(looking, (what, n, text) -> {
             // GitHub's list, and the proof that an offer is ours. Words are for a screen.

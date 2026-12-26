@@ -434,6 +434,7 @@ public final class KeyboardTest {
         assertTrue(surface.reader.performAction(node("o").id(), hold.getId(), null));
         Reader.Node cell = surface.reader.all().stream().filter(Reader.Node::inMenu).findFirst().get();
         assertTrue(surface.reader.createAccessibilityNodeInfo(cell.id()).isAccessibilityFocused());
+        assertTrue("lifting off it types it, too", cell.key());
         assertTrue(surface.reader.performAction(cell.id(), AccessibilityNodeInfo.ACTION_DISMISS, null));
         assertTrue(surface.reader.all().stream().noneMatch(Reader.Node::inMenu));
         // Exploring over a button doesn't press it. Two taps do.

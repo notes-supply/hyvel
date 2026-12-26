@@ -65,15 +65,14 @@ final class Errands {
 
     /** Everything the settings app asks for now. Doing one may lead to more. */
     static void asks(long app, Does does) {
-        ByteBuffer room = Surface.room(1 << 16);
-        for (int n; (n = Core.asks(app, room)) > 0; ) {
-            if (n > room.capacity()) { room = Surface.room(2 * n); continue; }
-            ByteBuffer asks = room;
-            // Doing one may need the room again.
-            room = Surface.room(1 << 16);
-            for (asks.position(0); asks.position() < n; ) does.one(asks.getInt(), asks.getInt(), Surface.text(asks));
+        for (int n; (n = Core.orders(app, 0, NONE)) > 0; ) {
+            // Doing one may lead here again, so what is asked for now has room of its own.
+            ByteBuffer asks = Surface.room(n);
+            Core.orders(app, 0, asks);
+            while (asks.hasRemaining()) does.one(asks.getInt(), asks.getInt(), Surface.text(asks));
         }
     }
+    private static final ByteBuffer NONE = Surface.room(0);
 
     /** The numbers are `settings/orders.blood`'s. False for one that needs a screen. */
     boolean run(int what, int n, String[] t) {
@@ -248,7 +247,7 @@ final class Errands {
                         if (n - last[0] >= 1 << 20 && !mine.get()) told.by(25, last[0] = n, "");
                         return !mine.get();
                     }), name;
-                    name = Core.imported(map(part), digest);
+                    name = Core.imported(map(part), bytes(digest));
                     // One that isn't Hyvel's own must also open, apart from everything else.
                     if (name.startsWith("local-") && !Speech.works(c, part, "own whisper")) name = "";
                     if (mine.get()) part.delete(); else told.by(14, 0, name);
