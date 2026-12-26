@@ -22,7 +22,7 @@ priv fn reals(bytes: [u8]) -> Vec<f32> {
 priv fn real(v: f32) -> f32 { if v >= -100000.0 && v <= 100000.0 { v } else { 0.0 } }
 
 /// Something Java says of the screen itself. False if it says it of something else.
-pub fn Screen.told(mut s: Screen, what: u32, n: u64, bytes: [u8], _ms: u64) -> bool {
+pub fn Screen.told(mut s: Screen, what: u32, n: u64, bytes: [u8]) -> bool {
     match what {
         FIT => {
             let v = reals(bytes)

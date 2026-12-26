@@ -363,7 +363,7 @@ test "whatever is touched, told or said, it stays whole" (seed: u64) {
             4 => { h.finger(.Down, x, y); for _ in 0..rng.below(6) { h.ms += rng.below(20); h.finger(.Move, x + rng.below(200).to_f32() - 100.0, y + rng.below(400).to_f32() - 200.0) }; if rng.below(3) > 0 { h.finger(if rng.below(2) == 0 { .Up } else { .Cancel }, x, y) } }
             5 => h.wait(rng.below(400))
             6 => { let _ = h.s.fit(Room { w: rng.below(1000).to_f32(), h: rng.below(1000).to_f32(), top: rng.below(60).to_f32(), bottom: rng.below(400).to_f32(), text: 0.8 + rng.below(14).to_f32() / 10.0, still: rng.below(4) == 0 }) }
-            7 => { let _ = h.s.told(60 + rng.below(9).to_u32(), rng.below(1 << 40), std.bytes.of_str("\0\0\0\0ÿÿÿÿabc defg"), h.ms) }
+            7 => { let _ = h.s.told(60 + rng.below(9).to_u32(), rng.below(1 << 40), std.bytes.of_str("\0\0\0\0ÿÿÿÿabc defg")) }
             8 => { let n = h.s.nodes(); if !n.is_empty() { h.s.act(n[rng.below(n.len())].id, match rng.below(4) { 0 => .On, 1 => .Back, 2 => .Look, _ => .Press }) } }
             9 => { let _ = h.s.key(match rng.below(5) { 0 => .Before, 1 => .Left, 2 => .Right, 3 => .Press, _ => .Next }) }
             10 => { h.a.go(PAGES[rng.below(PAGES.len())]) }

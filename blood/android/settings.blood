@@ -29,7 +29,7 @@ priv fn Desk.settle(mut d: Desk, ms: u64) {
 @export("hyvel_told")
 pub fn told(desk: u64, what: u32, n: u64, ms: u64, text: [u8]) {
     let .Some(d) = std.hot.try_box_take<Desk>(desk) else { return }
-    if !d.screen.told(what, n, text, time(ms)) { d.app.told(what, n, text) }
+    if !d.screen.told(what, n, text) { d.app.told(what, n, text) }
     d.settle(time(ms))
     std.hot.box_put<Desk>(desk, move d)
 }
