@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 import android.view.accessibility.AccessibilityNodeProvider;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,23 +25,34 @@ final class Reader extends AccessibilityNodeProvider {
         boolean reads() { return this == Heading || this == Words || this == Progress; }
     }
 
-    /** `more` is what holding it does, `state` what a slider has now. It is `seen` unless it has scrolled away, and speaks up when it is `news`. In pixels of the view. */
-    record Node(int id, Rect at, int flags, String name, String more, Role role, String state, boolean seen, boolean news) {
-        boolean fixed() { return (flags & 1) != 0; }
-        boolean on() { return (flags & 2) != 0; }
+    private static final Role[] ROLES = Role.values();
+
+    /** Something with a name, in pixels of the view. `Screen.reader` and `hyvel_nodes` say what is in `how`. */
+    record Node(int id, Rect at, int how, String name, String also) {
+        Role role() { return ROLES[how & 15]; }
+        boolean on() { return (how & 16) != 0; }
+        boolean fixed() { return (how & 32) == 0; }
+        /** It hasn't scrolled away. */
+        boolean seen() { return (how & 64) != 0; }
+        /** It speaks up when it changes. */
+        boolean news() { return (how & 128) != 0; }
         /** Lifting off it types it. Anything else wants a double tap, or exploring would press buttons. */
-        boolean key() { return (flags & 4) != 0; }
-        boolean inMenu() { return (flags & 8) != 0; }
+        boolean key() { return (how & 256) != 0; }
+        boolean inMenu() { return (how & 512) != 0; }
+        /** What holding it does, and what a slider or a field has now. */
+        String more() { return (how & 1024) != 0 ? also : ""; }
+        String state() { return (how & 1024) == 0 ? also : ""; }
+        String view() { return key() ? "android.inputmethodservice.Keyboard$Key" : role().view; }
     }
 
     private static final int NONE = Integer.MIN_VALUE, HOLD = android.R.id.custom;
-    private static final String KEY = "android.inputmethodservice.Keyboard$Key";
     /** Many tap twice after lifting, to confirm it. That isn't meant to press it again. */
     private static final long CONFIRMS = 2000;
 
     private final Surface view;
     private final Drawn keys;
     private final AccessibilityManager manager;
+    private ByteBuffer room = Surface.room(1 << 14);
     private int focused = NONE, hovered = NONE, lifted = NONE;
     private long liftedAt;
     /** What the screen reader was last told there is. */
@@ -57,7 +69,15 @@ final class Reader extends AccessibilityNodeProvider {
 
     boolean listens() { return manager != null && manager.isEnabled() && view.isAttachedToWindow(); }
 
-    List<Node> all() { return keys.nodes(view); }
+    List<Node> all() {
+        room = Core.all(room, out -> Core.nodes(keys.core, SystemClock.uptimeMillis(), out));
+        List<Node> all = new ArrayList<>();
+        while (room.hasRemaining()) {
+            Rect at = view.pixels(room.getFloat(), room.getFloat(), room.getFloat(), room.getFloat());
+            all.add(new Node(room.getInt(), at, room.getInt(), Surface.text(room), Surface.text(room)));
+        }
+        return all;
+    }
 
     private static Node find(List<Node> all, int id) {
         for (Node n : all) if (n.id == id) return n;
@@ -67,7 +87,7 @@ final class Reader extends AccessibilityNodeProvider {
     /** The one on top: what covers another comes after it. */
     private int at(float x, float y) {
         int found = NONE;
-        for (Node n : all()) if (n.seen && n.at.contains((int) x, (int) y)) found = n.id;
+        for (Node n : all()) if (n.seen() && n.at.contains((int) x, (int) y)) found = n.id;
         return found;
     }
 
@@ -76,7 +96,7 @@ final class Reader extends AccessibilityNodeProvider {
         List<Node> now = listens() ? all() : List.of();
         if (now.equals(told)) return;
         // It may only have moved.
-        for (Node n : now) if (n.news && n.seen && !told.isEmpty()) {
+        for (Node n : now) if (n.news() && n.seen() && !told.isEmpty()) {
             Node was = find(told, n.id);
             if (was == null || !was.name.equals(n.name)) view.announceForAccessibility(n.name);
         }
@@ -94,7 +114,7 @@ final class Reader extends AccessibilityNodeProvider {
         if (n == null) return;
         AccessibilityEvent e = new AccessibilityEvent(type);
         e.setPackageName(view.getContext().getPackageName());
-        e.setClassName(n.key() ? KEY : n.role.view);
+        e.setClassName(n.view());
         e.setSource(view, id);
         e.setContentDescription(n.name);
         e.setEnabled(true);
@@ -135,7 +155,7 @@ final class Reader extends AccessibilityNodeProvider {
         if (id == HOST_VIEW_ID) {
             AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(view);
             view.onInitializeAccessibilityNodeInfo(info);
-            for (Node n : all) if (n.seen) info.addChild(view, n.id);
+            for (Node n : all) if (n.seen()) info.addChild(view, n.id);
             info.setContentDescription(keys.name());
             info.setScrollable(true);
             info.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD);
@@ -146,7 +166,7 @@ final class Reader extends AccessibilityNodeProvider {
         if (n == null) return null;
         AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain();
         info.setPackageName(view.getContext().getPackageName());
-        info.setClassName(n.key() ? KEY : n.role.view);
+        info.setClassName(n.view());
         info.setSource(view, id);
         info.setParent(view);
         info.setContentDescription(n.name);
@@ -156,19 +176,19 @@ final class Reader extends AccessibilityNodeProvider {
         Rect screen = new Rect(n.at);
         screen.offset(on[0], on[1]);
         info.setBoundsInScreen(screen);
-        info.setVisibleToUser(n.seen);
-        info.setHeading(n.role == Role.Heading);
-        if (n.role.checks()) { info.setCheckable(true); info.setChecked(n.on()); }
-        if (!n.state.isEmpty()) if (n.role == Role.Field) info.setText(n.state); else info.setStateDescription(n.state);
-        if (n.role == Role.Slider) { info.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD); info.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD); }
-        info.setEnabled(n.role.reads() || n.role == Role.Button && n.key() || !n.fixed() || n.inMenu());
+        info.setVisibleToUser(n.seen());
+        info.setHeading(n.role() == Role.Heading);
+        if (n.role().checks()) { info.setCheckable(true); info.setChecked(n.on()); }
+        if (!n.state().isEmpty()) if (n.role() == Role.Field) info.setText(n.state()); else info.setStateDescription(n.state());
+        if (n.role() == Role.Slider) { info.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD); info.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD); }
+        info.setEnabled(n.role().reads() || n.role() == Role.Button && n.key() || !n.fixed() || n.inMenu());
         info.setFocusable(true);
         info.setSelected(n.on());
-        boolean presses = !n.fixed() && !n.role.reads();
+        boolean presses = !n.fixed() && !n.role().reads();
         info.setClickable(presses);
         if (presses) info.addAction(AccessibilityAction.ACTION_CLICK);
         if (n.inMenu()) info.addAction(AccessibilityAction.ACTION_DISMISS);
-        if (!n.more.isEmpty()) info.addAction(new AccessibilityAction(HOLD, n.more));
+        if (!n.more().isEmpty()) info.addAction(new AccessibilityAction(HOLD, n.more()));
         info.setAccessibilityFocused(id == focused);
         info.addAction(id == focused ? AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS : AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS);
         return info;
@@ -180,7 +200,7 @@ final class Reader extends AccessibilityNodeProvider {
     @Override public boolean performAction(int id, int action, Bundle with) {
         if (action == AccessibilityAction.ACTION_SCROLL_FORWARD.getId() || action == AccessibilityAction.ACTION_SCROLL_BACKWARD.getId()) {
             Node on = id == HOST_VIEW_ID ? null : find(all(), id);
-            keys.leaf(on != null && on.role == Role.Slider ? id : NONE, action == AccessibilityAction.ACTION_SCROLL_FORWARD.getId());
+            keys.leaf(on != null && on.role() == Role.Slider ? id : NONE, action == AccessibilityAction.ACTION_SCROLL_FORWARD.getId());
             return true;
         }
         if (id == HOST_VIEW_ID) return view.performAccessibilityAction(action, with);

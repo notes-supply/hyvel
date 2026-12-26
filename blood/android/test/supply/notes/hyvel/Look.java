@@ -55,7 +55,7 @@ public final class Look {
             var hyvel = new android.view.inputmethod.InputMethodInfo(app.getPackageName(), "supply.notes.devkeyboard.KeyboardService", "Hyvel", null);
             Shadows.shadowOf(app.getSystemService(android.view.inputmethod.InputMethodManager.class)).setEnabledInputMethodInfoList(on ? java.util.List.of(hyvel) : java.util.List.of());
             android.provider.Settings.Secure.putString(app.getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, on ? hyvel.getId() : "other/.Keyboard");
-            Speech.quick = phone.contains("strong");
+            Phone.quick = phone.contains("strong");
             if (rest.startsWith("{")) { int end = rest.indexOf("}:"); settings = rest.substring(0, end + 1); rest = rest.substring(end + 2); }
             RuntimeEnvironment.setQualifiers((phone.contains("rtl") ? "ar-rEG-ldrtl-" : "en-rUS-ldltr-") + (phone.contains("wide") ? "w884dp-h840dp" : "w411dp-h" + (phone.contains("tall") ? 2600 : 891) + "dp") + (phone.contains("dark") ? "-night" : "-notnight") + "-xhdpi");
             RuntimeEnvironment.setFontScale(phone.contains("large") ? 2 : 1);
@@ -63,8 +63,7 @@ public final class Look {
             if (!rest.isBlank()) for (String name : rest.split("/")) {
                 if (name.contains("~")) { h.write(name.split("~")[0].trim(), name.split("~")[1]); continue; }
                 if (!name.endsWith("...")) { h.press(name.trim()); continue; }
-                h.page().reader.performAction(h.find(name.substring(0, name.length() - 3).trim()).id(), android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null);
-                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                h.act(h.find(name.substring(0, name.length() - 3).trim()));
             }
             View v = h.root();
             Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);

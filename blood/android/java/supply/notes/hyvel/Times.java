@@ -12,7 +12,9 @@ import android.view.Window;
 
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /**
  * How long the keyboard and dictation took lately, for the diagnostics page. It never knows what was typed or said. It is
@@ -54,11 +56,7 @@ final class Times {
         String rate() { return Math.round(1e9 / Math.max(1, median())) + " a second"; }
     }
 
-    private static Ring[] rings(int n) {
-        Ring[] all = new Ring[n];
-        for (int i = 0; i < n; i++) all[i] = new Ring();
-        return all;
-    }
+    private static Ring[] rings(int n) { return Stream.generate(Ring::new).limit(n).toArray(Ring[]::new); }
 
     private static String text(String how, Object... with) { return String.format(Locale.ROOT, how, with); }
 
@@ -67,8 +65,8 @@ final class Times {
     static void add(int what, long nanos) { LAST[what].add(nanos); }
     static void felt(long nanos) { add(FELT, nanos); }
 
-    // What this thread is busy with, from `begin` to `done`. An order from Blood goes by its number in `wire.blood`, and what
-    // comes before and after them by numbers that are none of those.
+    // What this thread is busy with, from `begin` to `done`. An order from Blood goes by its number in `wire.blood`: asking for the
+    // app's text, a vibration and the typing log are 10, 20 and 50 there. The changes to that text, 1 to 9, are all `TELLS`.
 
     static final int ELSE = 0, TELLS = 1, READS = 2, DRAWS = 3, PAINTS = 4, ASKS = 10, FEELS = 20, LOGS = 50;
     private static final long[] spent = new long[128];
@@ -79,19 +77,9 @@ final class Times {
     private static final int[] PARTS = {READS, TELLS, ASKS, FEELS, LOGS, ELSE};
     private static final Ring[] PART = rings(PARTS.length);
 
-    private static String name(int what) {
-        return switch (what) {
-            case ELSE -> "the rest";
-            case TELLS -> "telling the app";
-            case READS -> "finding the words";
-            case DRAWS -> "laying it out";
-            case PAINTS -> "painting";
-            case ASKS -> "waiting for the app";
-            case FEELS -> "vibration and sound";
-            case LOGS -> "the typing log";
-            default -> "order " + what;
-        };
-    }
+    private static final Map<Integer, String> NAMED = Map.of(ELSE, "the rest", TELLS, "telling the app", READS, "finding the words", DRAWS, "laying it out",
+            PAINTS, "painting", ASKS, "waiting for the app", FEELS, "vibration and sound", LOGS, "the typing log");
+    private static String name(int what) { return NAMED.getOrDefault(what, "order " + what); }
 
     static long begin() {
         Arrays.fill(spent, 0);

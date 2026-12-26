@@ -82,8 +82,7 @@ public final class MovingTest {
     private void start() { Moving.done = false; new Vault(c).all(""); }
 
     private String kept(String name, String with) throws Exception {
-        byte[] plain = new Vault(c).read(name, with);
-        return plain == null ? null : new String(plain, StandardCharsets.UTF_8);
+        return new Vault(c).text(name, with, null);
     }
 
     /** Every file there is, by its place. */
@@ -207,10 +206,8 @@ public final class MovingTest {
         // It answers again, and someone has pinned a clip and saved another key by then.
         FakeKeys.broken = false;
         Moving.done = true;
-        for (String[] since : new String[][] {{"pins", "", "[\"New\",\"A pin\"]"}, {"key", "https://other.example.com", "another-synthetic-key"}}) {
-            byte[] plain = Errands.bytes(since[2]);
-            new Vault(c).write(since[0], since[1], plain, plain.length);
-        }
+        for (String[] since : new String[][] {{"pins", "", "[\"New\",\"A pin\"]"}, {"key", "https://other.example.com", "another-synthetic-key"}})
+            new Vault(c).write(since[0], since[1], since[2]);
         start();
         assertEquals("[\"New\",\"A pin\",\"Another pin\"]", kept("pins", ""));
         assertEquals("another-synthetic-key", kept("key", "https://other.example.com"));
@@ -246,7 +243,7 @@ public final class MovingTest {
 
     @Test public void aDraftBegunSinceStaysAndTheOldOneWaits() throws Exception {
         Moving.done = true;
-        new Vault(c).write("draft", "", Errands.bytes("{\"another\":1}"), 13);
+        new Vault(c).write("draft", "", "{\"another\":1}");
         start();
         assertEquals("{\"another\":1}", kept("draft", ""));
         assertTrue(old.exists());
@@ -281,13 +278,9 @@ public final class MovingTest {
     }
 
     private static boolean has(KeyboardTest k, String start) { return k.surface.reader.all().stream().anyMatch(n -> n.name().contains(start)); }
-    /** Some of it comes from other threads. */
-    private static String names(KeyboardTest k) { return k.surface.reader.all().stream().map(Reader.Node::name).toList().toString(); }
 
-    /** Frames wait for the clock, or something that keeps moving would run it on. */
     private KeyboardTest keyboard() throws Exception {
-        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
-        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(8));
+        KeyboardTest.framesWait();
         keyboard = new KeyboardTest();
         keyboard.open(null, KeyboardTest.TEXT, "");
         return keyboard;
@@ -298,7 +291,7 @@ public final class MovingTest {
         recent(old);
         KeyboardTest k = keyboard();
         k.until(() -> has(k, "Paused. Continue recording"));
-        assertTrue("the unfinished dictation waits: " + names(k), has(k, "Paused. Continue recording"));
+        assertTrue("the unfinished dictation waits: " + k.names(), has(k, "Paused. Continue recording"));
         nothingIsReadable();
         assertEquals(3, new Vault(c).all("sound").length);
     }
@@ -310,7 +303,7 @@ public final class MovingTest {
         try (var f = new RandomAccessFile(new File(inside, "dictation-recovery/audio.enc"), "rw")) { f.setLength(0); }
         KeyboardTest k = keyboard();
         k.until(() -> has(k, "Half a thought."));
-        assertTrue(names(k), has(k, "Half a thought."));
+        assertTrue(k.names().toString(), has(k, "Half a thought."));
     }
 
     /** Swedish and German were in the app before this one. Here they come by themselves, and whatever is in the way, typing goes on. */
@@ -352,16 +345,16 @@ public final class MovingTest {
         KeyboardTest k = keyboard();
         Hand.settle();
         k.type("zorbleq");
-        assertTrue("a saved word: " + names(k), has(k, "Zorblequa"));
+        assertTrue("a saved word: " + k.names(), has(k, "Zorblequa"));
         k.press("Clipboard");
         k.until(() -> has(k, "A recent copy"));
-        assertTrue(names(k), has(k, "A recent copy") && has(k, "See you in five."));
+        assertTrue(k.names().toString(), has(k, "A recent copy") && has(k, "See you in five."));
         k.press("Pinned");
-        assertTrue(names(k), has(k, "A pin") && has(k, "Another pin"));
+        assertTrue(k.names().toString(), has(k, "A pin") && has(k, "Another pin"));
         k.press("Back");
         k.press("Emoji");
         k.until(() -> has(k, "grinning face"));
-        assertTrue(names(k), has(k, "shrimp"));
+        assertTrue(k.names().toString(), has(k, "shrimp"));
     }
 
     /** What `now` lacks of `was`, by its path. The new app leaves out whatever is as it would be anyway. */

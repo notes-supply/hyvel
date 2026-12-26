@@ -1,9 +1,6 @@
 package supply.notes.hyvel;
 
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
-import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -11,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -30,8 +26,7 @@ final class Dictation {
     static final int FIRST = 100;
 
     private final Context keyboard;
-    private final Keys keys;
-    private final Handler main = new Handler(Looper.getMainLooper());
+    final Keys keys;
     /** Files, in the order they were asked for; and one model or request at a time. */
     private final ExecutorService disk = Executors.newSingleThreadExecutor(), work = Executors.newSingleThreadExecutor();
     /** What stops each wanted job. One that isn't here was given up. */
@@ -49,23 +44,16 @@ final class Dictation {
     }
 
     private String found(String name) {
-        try {
-            byte[] text = vault.read(name, "");
-            return text == null ? "" : new String(text, StandardCharsets.UTF_8);
-        } catch (IOException e) {
+        try { return vault.text(name, "", ""); }
+        catch (IOException e) {
             // Never written over: a list is set aside, a draft waits for a second tap.
             if (name.equals("transcripts")) vault.file(name).renameTo(vault.file("unreadable-" + name));
             return "?";
         }
     }
 
-    void tell(int what, long job, long n, String text) { tell(what, job, n, text.getBytes(StandardCharsets.UTF_8)); }
-
-    void tell(int what, long job, long n, byte[] bytes) {
-        main.post(() -> keys.tell(FIRST + what, job, n, bytes));
-    }
-
-    void say(String text) { main.post(() -> Toast.makeText(keyboard, text, Toast.LENGTH_LONG).show()); }
+    void tell(int what, long job, long n, String text) { tell(what, job, n, Errands.bytes(text)); }
+    void tell(int what, long job, long n, byte[] bytes) { keys.later(() -> keys.tell(FIRST + what, job, n, bytes)); }
 
     /** `went`: the edits just before this all went into the field; null when there is none. */
     void obey(int what, long job, String text, Boolean went) {
@@ -84,7 +72,9 @@ final class Dictation {
             }
             case 5 -> start(job, () -> decode(job, text.split("\0", -1)));
             case 6 -> start(job, () -> post(job, text.split("\0", -1)));
-            case 7 -> keep("draft", text, "Dictation recovery could not be saved");
+            case 7 -> disk.execute(() -> {
+                try { vault.write("draft", "", text); } catch (IOException e) { keys.sayLater("Dictation recovery could not be saved"); }
+            });
             case 8 -> {
                 close();
                 disk.execute(() -> {
@@ -92,18 +82,18 @@ final class Dictation {
                         quiet();
                         vault.drop("sound");
                         vault.drop("draft");
-                    } catch (IOException e) { say("Saved dictation could not be removed"); }
+                    } catch (IOException e) { keys.sayLater("Saved dictation could not be removed"); }
                 });
             }
             case 9 -> disk.execute(() -> {
                 try {
                     if (text.equals("[]")) vault.drop("transcripts");
-                    else save("transcripts", text);
+                    else vault.write("transcripts", "", text);
                     tell(SAVED, job, 0, "");
                 } catch (IOException e) { tell(FAILED, job, 0, "storage unavailable"); }
             });
             case 10 -> tell(went == null ? NOWHERE : went ? INSERTED : REFUSED, job, 0, "");
-            case 11 -> Clips.copy(keyboard, "Hyvel transcript", text);
+            case 11 -> Clips.copy(keyboard, "Hyvel transcript", text, Clips.OWN, true);
             default -> throw new IllegalStateException("dictation order " + what);
         }
     }
@@ -112,16 +102,7 @@ final class Dictation {
     private void close() {
         recording = 0;
         disk.execute(() -> { try { quiet(); } catch (IOException stuck) { /* Whoever needs it next is told. */ } });
-        main.post(() -> { if (wanted.isEmpty() && recording == 0) work.execute(Speech::rest); });
-    }
-
-    private void save(String name, String text) throws IOException {
-        byte[] plain = text.getBytes(StandardCharsets.UTF_8);
-        vault.write(name, "", plain, plain.length);
-    }
-
-    private void keep(String name, String text, String sorry) {
-        disk.execute(() -> { try { save(name, text); } catch (IOException e) { say(sorry); } });
+        keyboard.getMainExecutor().execute(() -> { if (wanted.isEmpty() && recording == 0) work.execute(Speech::rest); });
     }
 
     private void start(long job, Runnable task) {
@@ -218,13 +199,9 @@ final class Dictation {
                 tell(REPLY, job, 4, "");
                 return;
             }
-            c = (HttpURLConnection) new URL(f[0]).openConnection();
+            c = Errands.line(f[0], 15_000, 60_000);
             if (!stoppable(job, c::disconnect)) return;
-            byte[] head = f[4].getBytes(StandardCharsets.UTF_8), tail = f[5].getBytes(StandardCharsets.UTF_8), wav = sound == null ? new byte[0] : wav(sound.length);
-            c.setInstanceFollowRedirects(false);
-            c.setUseCaches(false);
-            c.setConnectTimeout(15_000);
-            c.setReadTimeout(60_000);
+            byte[] head = Errands.bytes(f[4]), tail = Errands.bytes(f[5]), wav = sound == null ? new byte[0] : wav(sound.length);
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(head.length + wav.length + (sound == null ? 0 : sound.length) + tail.length);
             c.setRequestProperty("Content-Type", f[2]);

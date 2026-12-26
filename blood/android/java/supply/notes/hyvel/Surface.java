@@ -24,6 +24,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 /** Shows what Blood draws, in layers that Blood says are old or have moved, and reports fingers. It decides nothing. */
 final class Surface extends ViewGroup implements Choreographer.FrameCallback {
@@ -78,7 +79,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
             var screen = getContext().getSystemService(WindowManager.class).getMaximumWindowMetrics();
             h = screen.getBounds().height() - screen.getWindowInsets().getInsetsIgnoringVisibility(BARS).top;
         }
-        float tall = keys.fit((w - bars.left - bars.right) / density, (h - bars.bottom) / density);
+        float tall = Core.fit(keys.core, (w - bars.left - bars.right) / density, (h - bars.bottom) / density);
         setMeasuredDimension(w, Math.round(tall * density) + bars.bottom);
     }
 
@@ -86,14 +87,14 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
 
     /** One part of the screen. Android keeps what was drawn here, so that moving it costs nothing, and only what changed is drawn again. */
     private final class Layer {
-        private final int number;
         private final RenderNode node = new RenderNode("layer");
         /** Where what can be seen of it is, and whether that matters. */
         private final Rect room = new Rect();
         private boolean cut;
         private float much;
+        private final ToIntFunction<ByteBuffer> made;
 
-        Layer(int number) { this.number = number; }
+        Layer(int number) { made = out -> Core.marks(keys.core, number, out); }
 
         /** Takes its place from Blood's list, and is drawn again if that says so. True if it looks different now. */
         boolean place() {
@@ -142,14 +143,10 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         }
 
         private void play(Canvas c) {
-            int n = keys.marks(number, marks);
-            if (n > marks.capacity()) {
-                marks = room(2 * n);
-                n = keys.marks(number, marks);
-            }
+            marks = Core.all(marks, made);
             c.translate(bars.left - node.getLeft(), -node.getTop());
             c.scale(density, density);
-            player.play(c, marks, n);
+            player.play(c, marks);
         }
     }
 
@@ -203,7 +200,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         keys.tick(ms);
         asked = false;
         Times.busy(Times.DRAWS);
-        keys.draw(ms, list);
+        Core.draw(keys.core, ms, list);
         Times.busy(Times.PAINTS);
         list.position(0);
         doing = list.getInt();
@@ -244,7 +241,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         if (whole) Times.touched();
         moving = action == MotionEvent.ACTION_MOVE;
         if (whole && moving) Times.moved(began);
-        if (!moving) keys.touches();
+        if (!moving) keys.read();
         if (action == MotionEvent.ACTION_CANCEL) finger(e, at, 3);
         else {
             // Every point there was, and what the other fingers did before this one lands or lifts.
@@ -281,7 +278,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
 
     /** How it touches, for the typing log and only while that wants to know: point `h` of those that came late, or the last. */
     private void feel(MotionEvent e, int i, int h) {
-        if (!keys.feels()) return;
+        if (!keys.feels) return;
         int was = Times.busy(Times.LOGS);
         InputDevice d = e.getDevice();
         how[0] = e.getDeviceId();

@@ -1,5 +1,6 @@
-/// The doors `bridge.c` opens to Java. `keyboard/wire.blood` has the numbers. Java holds a keyboard by a number, which it may
-/// still use when that keyboard has ended: every door then does nothing, or answers with nothing.
+/// The doors `bridge.c` opens to Java. `keyboard/wire.blood` has a keyboard's numbers; `settings/orders.blood` and `screen/wire.blood`
+/// have the settings app's (`Desk`), which goes through the same doors. Java holds either by a number, which it may still use when
+/// that keyboard has ended: every door then does nothing, or answers with nothing.
 namespace android
 
 /// The pen lives as long as the keyboard: it has what the screen shows, layer by layer.
@@ -7,6 +8,14 @@ priv struct Host { k: keyboard.Keyboard, pen: paint.Pen = paint.Pen.new() }
 
 /// Java's clock, as the keyboard takes it.
 priv fn time(ms: u64) -> u64 { std.num.min(ms, keyboard.LATEST) }
+
+/// What `does` answers of the `T` that has this number; nothing when that is something else, or has ended.
+priv fn with<T: std.Storable>(host: u64, does: (mut T) -> u64) -> Option<u64> {
+    let .Some(it) = std.hot.try_box_take<T>(host) else { return .None }
+    let n = does(mut it)
+    std.hot.box_put<T>(host, move it)
+    .Some(n)
+}
 
 @export("hyvel_open")
 pub fn open() -> u64 { std.hot.box_new(Host { k: keyboard.Keyboard.new() }) }
@@ -19,25 +28,37 @@ pub fn close(host: u64) { let _ = std.hot.try_box_drop<Host>(host) }
 @export("hyvel_touch")
 pub fn touch(host: u64, finger: u32, phase: u32, x: f32, y: f32, ms: u64) -> bool {
     let now: board.Phase = match phase { 0 => .Down, 1 => .Move, 2 => .Up, _ => .Cancel }
-    std.hot.try_with_box_mut<Host, bool>(host) { mut h =>
-        let key = h.k.board.has(finger)
+    let key = with<Host>(host) { mut h =>
+        let key: u64 = if h.k.board.has(finger) { 1 } else { 0 }
         h.k.touch(finger, now, x, y, time(ms))
         key
-    } ?? false
+    } ?? with<Desk>(host) { mut d =>
+        d.screen.touch(finger, now, x, y, time(ms))
+        if !d.screen.used.is_empty() { settle(mut d, time(ms)) }
+        0
+    } ?? 0
+    key == 1
 }
 
+/// Something Android says.
 @export("hyvel_tell")
 pub fn tell(host: u64, what: u32, a: i64, b: i64, ms: u64, text: [u8]) {
-    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h => h.k.told(what, a, b, time(ms), text) }
+    let _ = with<Host>(host) { mut h => h.k.told(what, a, b, time(ms), text); 0 } ?? with<Desk>(host) { mut d =>
+        if !d.screen.told(what, a.to_u64(), text) { d.app.told(what, a.to_u64(), text) }
+        settle(mut d, time(ms))
+        0
+    } ?? 0
 }
 
 /// Reads a little of a swipe, after order 60. True while there is more to read.
 @export("hyvel_ponder")
 pub fn ponder(host: u64, ms: u64) -> bool { std.hot.try_with_box_mut<Host, bool>(host) { mut h => h.k.ponder(time(ms)) } ?? false }
 
-/// How tall the keyboard is where there is this much room, in dp.
+/// How tall it is where there is this much room, in dp. The settings app takes all of it.
 @export("hyvel_fit")
-pub fn fit(host: u64, width: f32, height: f32) -> f32 { std.hot.try_with_box_mut<Host, f32>(host) { mut h => h.k.fit(width, height) } ?? 0.0 }
+pub fn fit(host: u64, width: f32, height: f32) -> f32 {
+    std.hot.try_with_box_mut<Host, f32>(host) { mut h => h.k.fit(width, height) } ?? if host == 0 { 0.0 } else { height }
+}
 
 // The typing models take too long to read before the first key, so another thread fills a box of its own with them.
 
@@ -68,7 +89,7 @@ pub fn wanted(settings: [u8], mut out: [u8]) -> u64 {
     let part = text.split("\0")
     if part.len() != 3 { return 0 }
     let files = config.stored(part[0], part[1], part[2]).files()
-    give(std.bytes.of_str(std.text.join(["${f.file()} ${f.size} ${f.digest} ${f.address()}" for f in files], "\n")), mut out)
+    give(std.text.join(["${f.file()} ${f.size} ${f.digest} ${f.address()}" for f in files], "\n"), mut out)
 }
 
 /// Unpacks the dictionary of Japanese or Chinese, and says how long it is: 0 if it is damaged. Any thread.
@@ -114,12 +135,11 @@ priv fn give(bytes: [u8], mut out: [u8]) -> u64 {
 /// how much of it there is, the box around it, how far it has moved, and the room it is seen in, whose width is below 0 if that doesn't matter.
 @export("hyvel_draw")
 pub fn draw(host: u64, ms: u64, mut out: [u8]) -> u64 {
-    let .Some(h) = std.hot.try_box_take<Host>(host) else { return 0 }
-    h.k.draw(mut h.pen, time(ms))
-    let doing: u32 = match h.k.doing() { .Typing => 0, .Swiping => 1, .Scrolling => 2, .Dictating => 3 }
-    let n = layers(h.pen, doing, mut out)
-    std.hot.box_put<Host>(host, move h)
-    n
+    with<Host>(host) { mut h =>
+        h.k.draw(mut h.pen, time(ms))
+        let doing: u32 = match h.k.doing() { .Typing => 0, .Swiping => 1, .Scrolling => 2, .Dictating => 3 }
+        layers(h.pen, doing, mut out)
+    } ?? with<Desk>(host) { mut d => d.screen.draw(mut d.pen, time(ms)); layers(d.pen, 0, mut out) } ?? 0
 }
 
 priv fn layers(pen: paint.Pen, doing: u32, mut out: [u8]) -> u64 {
@@ -141,26 +161,29 @@ priv fn layers(pen: paint.Pen, doing: u32, mut out: [u8]) -> u64 {
 /// The marks of one layer, for the view to play.
 @export("hyvel_marks")
 pub fn marks(host: u64, layer: u32, mut out: [u8]) -> u64 {
-    let .Some(h) = std.hot.try_box_take<Host>(host) else { return 0 }
-    let n = if layer.to_u64() < h.pen.layers.len() { give(h.pen.layers[layer.to_u64()].bytes(), mut out) } else { 0 }
-    std.hot.box_put<Host>(host, move h)
-    n
+    with<Host>(host) { mut h => played(h.pen, layer, mut out) } ?? with<Desk>(host) { mut d => played(d.pen, layer, mut out) } ?? 0
+}
+priv fn played(pen: paint.Pen, layer: u32, mut out: [u8]) -> u64 {
+    if layer.to_u64() < pen.layers.len() { give(pen.layers[layer.to_u64()].bytes(), mut out) } else { 0 }
 }
 
-/// Everything a screen reader can name: its number, place and flags (it can't be pressed, it is on, it is typed by lifting
-/// off it, it is in a menu), its name, and what holding it does.
+/// Everything a screen reader can name, as `Screen.reader` says it of the settings app: its place, its number, what it is, its
+/// name and one more text. That is what holding it does (1024). Only a keyboard has what is typed by lifting off it (256), also in a menu (512).
 @export("hyvel_nodes")
 pub fn nodes(host: u64, ms: u64, mut out: [u8]) -> u64 {
-    let bytes = std.bytes.Bytes.new()
-    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h =>
+    with<Host>(host) { mut h =>
+        let bytes = std.bytes.Bytes.new()
         for n in h.k.nodes(time(ms)) {
             for v in [n.at.x, n.at.y, n.at.w, n.at.h] { bytes.push_u32_le(v.to_bits()) }
-            let role: u64 = match n.role { .Button => 0, .Key => 4, .Cell => 12 }
-            say(mut bytes, n.id, (if n.held { 1 } else { 0 }) | (if n.picked { 2 } else { 0 }) | role, n.say)
-            say(mut bytes, 0, 0, if n.drags { "Move the cursor" } else { n.menu })
+            let role: u64 = match n.role { .Button => 0, .Key => 256, .Cell => 256 | 512 }
+            say(mut bytes, n.id, 1024 | 64 | role | (if n.held { 0 } else { 32 }) | if n.picked { 16 } else { 0 }, n.say)
+            words(mut bytes, if n.drags { "Move the cursor" } else { n.menu })
         }
-    }
-    give(bytes.view_of(), mut out)
+        give(bytes, mut out)
+    } ?? with<Desk>(host) { mut d =>
+        let all = d.screen.reader()
+        give(all.bytes, mut out)
+    } ?? 0
 }
 
 /// One of the strip's colours, for what isn't drawn here: a chip, its words, its quieter words, and what is behind it.
@@ -172,20 +195,30 @@ pub fn ink(host: u64, which: u32) -> u32 {
     } ?? 0
 }
 
+/// All that it wants done. What doesn't fit in `out` waits for the next call.
 @export("hyvel_orders")
 pub fn orders(host: u64, now: u64, mut out: [u8]) -> u64 {
     let bytes = std.bytes.Bytes.new()
-    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h =>
+    let _ = with<Host>(host) { mut h =>
         for o in h.k.orders { let (what, n, text) = o.sent(now); say(mut bytes, what, n, text) }
         if bytes.len() <= out.len() { h.k.orders.clear() }
-    }
-    give(bytes.view_of(), mut out)
+        0
+    } ?? with<Desk>(host) { mut d =>
+        for o in d.app.orders { let (what, n, text) = o.sent(); say(mut bytes, what, n, text) }
+        for a in d.screen.asks { match a { .Tick => say(mut bytes, screen.TICK, 0, ""), .Say(words) => say(mut bytes, screen.SAY, 0, words) } }
+        if bytes.len() <= out.len() { d.app.orders.clear(); d.screen.asks.clear() }
+        0
+    } ?? 0
+    give(bytes, mut out)
 }
 
 /// Every order is its number, one amount and some text.
 priv fn say(mut out: std.bytes.Bytes, what: u32, n: u64, text: str) {
     out.push_u32_le(what)
     out.push_u32_le(n.to_u32())
+    words(mut out, text)
+}
+priv fn words(mut out: std.bytes.Bytes, text: str) {
     out.push_u32_le(text.len().to_u32())
     out.push_str(text)
     while out.len() % 4 != 0 { out.push_byte(0) }

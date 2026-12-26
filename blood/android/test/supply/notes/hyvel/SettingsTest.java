@@ -2,10 +2,8 @@ package supply.notes.hyvel;
 
 import static org.junit.Assert.*;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Rect;
-import android.net.Uri;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -67,7 +65,7 @@ public final class SettingsTest {
     @Test public void aSwitchThatAsksStaysWhenTheAnswerIsNo() throws Exception {
         Hand h = new Hand("{\"clipboard_history\":true}");
         var pins = new Vault(RuntimeEnvironment.getApplication()).file("pins");
-        java.nio.file.Files.writeString(pins.toPath(), "sealed");
+        Files.writeString(pins.toPath(), "sealed");
         h.press("Clipboard");
         h.press("Clipboard history");
         assertNull("what is behind the question can't be used", h.find("Clipboard history"));
@@ -82,8 +80,7 @@ public final class SettingsTest {
 
     @Test public void aFieldIsWrittenInAndStoredOnceItIsLeft() throws Exception {
         Phoney.keystore(true);
-        byte[] secret = "synthetic-key".getBytes();
-        new Vault(RuntimeEnvironment.getApplication()).write("key", "https://api.openai.com/v1", secret, secret.length);
+        new Vault(RuntimeEnvironment.getApplication()).write("key", "https://api.openai.com/v1", "synthetic-key");
         Hand h = new Hand(CLOUD);
         h.press("Dictation");
         EditText field = h.write("Provider", "http://example.com");
@@ -118,7 +115,7 @@ public final class SettingsTest {
     }
 
     @Test public void newsIsSaidWhenItIsNewsAndNotWhenItOnlyMoved() throws Exception {
-        java.nio.file.Files.writeString(Lexicon.file(RuntimeEnvironment.getApplication()).toPath(), "{\"version\":2,\"accepted\":{\"github\":{\"display\":\"GitHub\",\"count\":1,\"origin\":\"saved\"}}}");
+        Files.writeString(Lexicon.file(RuntimeEnvironment.getApplication()).toPath(), "{\"version\":2,\"accepted\":{\"github\":{\"display\":\"GitHub\",\"count\":1,\"origin\":\"saved\"}}}");
         RuntimeEnvironment.setQualifiers("w411dp-h500dp");
         var ears = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.view.accessibility.AccessibilityManager.class));
         ears.setEnabled(true);
@@ -246,7 +243,7 @@ public final class SettingsTest {
             var asked = Shadows.shadowOf(h.screen.get()).getNextStartedActivityForResult();
             assertEquals(what[1], asked.intent.getType());
             File to = new File(app.getCacheDir(), asked.intent.getStringExtra(Intent.EXTRA_TITLE));
-            h.screen.get().onActivityResult(asked.requestCode, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(to)));
+            h.picks(asked.requestCode, to);
             Hand.await(() -> to.length() > 0);
             byte[] got = Files.readAllBytes(to.toPath());
             if (to.getName().endsWith(".jsonl")) {
@@ -263,7 +260,7 @@ public final class SettingsTest {
         h.press("Export typing log");
         h.press("Choose file");
         int code = Shadows.shadowOf(h.screen.get()).getNextStartedActivityForResult().requestCode;
-        h.screen.get().onActivityResult(code, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(new File("/dev/full"))));
+        h.picks(code, new File("/dev/full"));
         Hand.await(() -> h.find("OK") != null);
         h.press("OK");
         h.press("Delete the typing log");
@@ -276,7 +273,7 @@ public final class SettingsTest {
 
     @Test public void aLinkFromAnotherAppIsCopiedCleanAndItsLinesAreChosen() throws Exception {
         Hand h = new Hand("{}");
-        var share = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "See https://github.com/o/r/blob/main/a.rs?utm_source=x");
+        var share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "See https://github.com/o/r/blob/main/a.rs?utm_source=x");
         h.screen.newIntent(share);
         Hand.settle();
         h.press("Choose lines");
@@ -290,36 +287,36 @@ public final class SettingsTest {
     }
 
     @Test public void wordsAreSavedChangedImportedAndRestoredInTheirFile() throws Exception {
-        java.io.File file = Lexicon.file(RuntimeEnvironment.getApplication()), picked = java.io.File.createTempFile("words", ".json");
-        java.nio.file.Files.writeString(file.toPath(), "{\"version\":2,\"accepted\":{\"github\":{\"display\":\"GitHub\",\"count\":1,\"origin\":\"saved\"}},\"pending\":{\"newslang\":1}}");
+        File file = Lexicon.file(RuntimeEnvironment.getApplication()), picked = File.createTempFile("words", ".json");
+        Files.writeString(file.toPath(), "{\"version\":2,\"accepted\":{\"github\":{\"display\":\"GitHub\",\"count\":1,\"origin\":\"saved\"}},\"pending\":{\"newslang\":1}}");
         Hand h = new Hand("{}");
         h.press("Words");
         assertNotNull(h.names().toString(), h.find("newslang"));
         h.press("GitHub");
         h.press("Never autocorrect");
-        assertTrue(java.nio.file.Files.readString(file.toPath()).contains("\"never_correct\":[\"github\"]"));
+        assertTrue(Files.readString(file.toPath()).contains("\"never_correct\":[\"github\"]"));
         h.press("Back");
-        java.nio.file.Files.writeString(picked.toPath(), "{\"version\":2,\"suppressed\":[\"exampletypo\"]}");
-        h.screen.get().onActivityResult(2, android.app.Activity.RESULT_OK, new android.content.Intent().setData(android.net.Uri.fromFile(picked)));
+        Files.writeString(picked.toPath(), "{\"version\":2,\"suppressed\":[\"exampletypo\"]}");
+        h.picks(2, picked);
         Hand.settle();
         assertNotNull(h.names().toString(), h.find("exampletypo"));
         h.press("Replace my words");
-        assertFalse(java.nio.file.Files.readString(file.toPath()).contains("github"));
+        assertFalse(Files.readString(file.toPath()).contains("github"));
         h.press("Export and import");
         h.press("Undo the last import…");
         h.press("Bring them back");
-        assertTrue(java.nio.file.Files.readString(file.toPath()).contains("\"never_correct\":[\"github\"]"));
+        assertTrue(Files.readString(file.toPath()).contains("\"never_correct\":[\"github\"]"));
         h.press("Export my words");
-        var asked = org.robolectric.Shadows.shadowOf(h.screen.get()).getNextStartedActivityForResult();
-        assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT, asked.intent.getAction());
-        h.screen.get().onActivityResult(asked.requestCode, android.app.Activity.RESULT_OK, new android.content.Intent().setData(android.net.Uri.fromFile(picked)));
+        var asked = Shadows.shadowOf(h.screen.get()).getNextStartedActivityForResult();
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, asked.intent.getAction());
+        h.picks(asked.requestCode, picked);
         Hand.settle();
-        assertTrue(java.nio.file.Files.readString(picked.toPath()).contains("\"display\": \"GitHub\""));
+        assertTrue(Files.readString(picked.toPath()).contains("\"display\": \"GitHub\""));
     }
 
     @Test public void aFileThatIsNoModelIsCopiedLookedAtAndThrownAway() throws Exception {
-        java.io.File picked = java.io.File.createTempFile("model", ".bin"), inside = RuntimeEnvironment.getApplication().getNoBackupFilesDir();
-        java.nio.file.Files.write(picked.toPath(), new byte[3 << 20]);
+        File picked = File.createTempFile("model", ".bin"), inside = RuntimeEnvironment.getApplication().getNoBackupFilesDir();
+        Files.write(picked.toPath(), new byte[3 << 20]);
         Hand h = new Hand("{}");
         h.press("Dictation");
         h.press("Other choices");
@@ -328,15 +325,15 @@ public final class SettingsTest {
             // Until this opens, nothing is copied.
             var gate = new java.util.concurrent.CountDownLatch(1);
             Errands.MODELS.submit(() -> { gate.await(); return null; });
-            h.screen.get().onActivityResult(1, android.app.Activity.RESULT_OK, new android.content.Intent().setData(android.net.Uri.fromFile(picked)));
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            h.picks(1, picked);
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             Reader.Node cancel = h.find("Cancel");
             assertNotNull(h.names().toString(), cancel);
-            if (stops) h.page().reader.performAction(cancel.id(), AccessibilityNodeInfo.ACTION_CLICK, null);
+            if (stops) h.act(cancel);
             gate.countDown();
             Hand.settle();
             assertNotNull(h.names().toString(), h.find("Other choices"));
-            assertFalse(new java.io.File(inside, "import.part").exists());
+            assertFalse(new File(inside, "import.part").exists());
         }
     }
 
@@ -394,8 +391,7 @@ public final class SettingsTest {
                 }
                 EditText e = h.field();
                 if (e != null && r.nextInt(3) > 0) e.setText(new String[] {"", "=>", "nord", "x y"}[r.nextInt(4)]);
-                else h.page().reader.performAction(press.get(r.nextInt(press.size())).id(), AccessibilityNodeInfo.ACTION_CLICK, null);
-                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                else h.act(press.get(r.nextInt(press.size())));
                 if (r.nextInt(12) == 0) h.screen.get().onBackPressed();
                 if (h.screen.get().isFinishing()) break;
             }

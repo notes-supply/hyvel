@@ -2,6 +2,9 @@ package supply.notes.hyvel;
 
 import static org.junit.Assert.*;
 
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -31,7 +34,7 @@ final class Hand {
         // Nothing takes its time: what moves without end would keep a test from its own.
         android.provider.Settings.Global.putFloat(RuntimeEnvironment.getApplication().getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0);
         android.animation.ValueAnimator.class.getMethod("setDurationScale", float.class).invoke(null, 0f);
-        screen = Robolectric.buildActivity(SettingsActivity.class, new android.content.Intent().putExtra("page", page)).setup();
+        screen = Robolectric.buildActivity(SettingsActivity.class, new Intent().putExtra("page", page)).setup();
         settle();
     }
 
@@ -95,9 +98,19 @@ final class Hand {
     void press(String name) throws Exception {
         Reader.Node n = find(name);
         if (n == null) throw new AssertionError("nothing here is called " + name + ": " + names());
-        assertTrue(page().reader.performAction(n.id(), AccessibilityNodeInfo.ACTION_CLICK, null));
+        assertTrue(act(n));
         settle();
     }
+
+    /** Presses it, and waits for nothing that other threads do. */
+    boolean act(Reader.Node n) {
+        boolean does = page().reader.performAction(n.id(), AccessibilityNodeInfo.ACTION_CLICK, null);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        return does;
+    }
+
+    /** The file that a person picks or makes, for what the screen asked with this code. */
+    void picks(int code, File file) { screen.get().onActivityResult(code, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(file))); }
 
     /** A finger that goes from one place to another, in pixels; or taps, where they are the same. */
     void drag(float x, float y, float toX, float toY) throws Exception {

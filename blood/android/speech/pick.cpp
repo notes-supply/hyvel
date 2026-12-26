@@ -1,16 +1,9 @@
 // Two builds of ggml's kernels lie in this library, under names of their own (CMakeLists.txt). These are all that the
 // engines call them by, and here the chip decides: dot products of small numbers take a fifth of the instructions.
-#include <sys/auxv.h>
-#include <asm/hwcap.h>
 #include <cstddef>
 #include <jni.h>
+#include "dot.h"
 #include "ggml-cpu.h"
-
-static bool dot() {
-    constexpr unsigned long all = HWCAP_ASIMDDP | HWCAP_FPHP | HWCAP_ASIMDHP;
-    static const bool has = (getauxval(AT_HWCAP) & all) == all;
-    return has;
-}
 
 #define PICK(type, name, params, args) \
     extern "C" type name##_any params; \

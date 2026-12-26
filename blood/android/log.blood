@@ -30,7 +30,7 @@ pub fn clear(store: u64, epoch: u64) -> bool {
 @export("hyvel_look")
 pub fn look(store: u64, on: bool, free: u64, mut out: [u8]) -> u64 {
     let there: Option<dataset.Stored> = provide { std.sys.SystemFs } { std.hot.try_with_box_mut<dataset.Store, dataset.Stored>(store) { mut s => s.look(on, free) } }
-    give(std.bytes.of_str(std.json.encode(there ?? dataset.Stored { on })), mut out)
+    give(std.json.encode(there ?? dataset.Stored { on }), mut out)
 }
 
 /// An export on its way, and what went wrong with it.
@@ -70,9 +70,9 @@ pub fn step(trip: u64, to: i32, epoch: u64) -> u32 {
 @export("hyvel_end")
 pub fn end(trip: u64, epoch: u64, left: u32, mut out: [u8]) -> u64 {
     let t = std.hot.try_box_into_inner<Trip>(trip)
-    if left == 0 && t is .Some(t) { return give(std.bytes.of_str(t.x.says()), mut out) }
+    if left == 0 && t is .Some(t) { return give(t.x.says(), mut out) }
     let why = match t { .Some(t) => if t.x.epoch == epoch { t.why.clone() } else { "the recorded data was cleared meanwhile" }, .None => "the typing log could not be read" }
-    give(std.bytes.of_str("Not exported: $why. ${if left == 1 { "The incomplete file was removed." } else { "Delete the file you chose: it is incomplete." }}"), mut out)
+    give("Not exported: $why. ${if left == 1 { "The incomplete file was removed." } else { "Delete the file you chose: it is incomplete." }}", mut out)
 }
 
 /// How the next touch touches, for the log: which screen, with what, whether the point comes late, and the axes of

@@ -97,6 +97,18 @@ public final class VoiceTest {
         assertEquals("", here());
     }
 
+    @Test public void aModelApartThatAndroidRefusesToRunIsUnfitAndLetGoOfOnce() throws Exception {
+        File picked = new File(inside, "picked");
+        Files.writeString(picked.toPath(), "a model");
+        List<String> did = new ArrayList<>();
+        Context refuses = new android.content.ContextWrapper(app) {
+            @Override public boolean bindIsolatedService(Intent i, int flags, String name, java.util.concurrent.Executor by, android.content.ServiceConnection to) { did.add("bind"); return false; }
+            @Override public void unbindService(android.content.ServiceConnection from) { did.add("unbind"); }
+        };
+        assertFalse(Speech.works(refuses, picked, "own whisper"));
+        assertEquals(List.of("bind", "unbind"), did);
+    }
+
     /** Whisper Tiny, as large as it is and with nothing in it. */
     private void tiny() throws Exception { try (var f = new RandomAccessFile(new File(inside, "tiny-818710568da3"), "rw")) { f.setLength(32152673); } }
 
@@ -132,8 +144,7 @@ public final class VoiceTest {
         var gate = new java.util.concurrent.CountDownLatch(1);
         Errands.MODELS.submit(() -> { gate.await(); return null; });
         Phoney.server(a -> "");
-        h.page().reader.performAction(h.find("Parakeet").id(), android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null);
-        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        h.act(h.find("Parakeet"));
         SettingsActivity screen = h.screen.get();
         h.screen.pause().stop().destroy();
         var tell = SettingsActivity.class.getDeclaredMethod("tell", int.class, long.class, String.class);

@@ -10,8 +10,7 @@ cd "$(dirname "$0")"
 . ./env.sh; kind=beside people=; case ${1:-} in beside) shift ;; test) people=1; shift ;; private | public) kind=$1 people=1; shift ;; esac
 # Whoever gets one of these fetches the languages from there.
 [ $kind = beside ] || ! grep -q '"0\{40\}/' ../config/files.blood || { echo "STOP: the languages have no address yet. tools/files.sh says how they get one" >&2; exit 1; }
-./speech.sh; rm -rf out/work; mkdir -p out/work/{apk/lib/arm64-v8a,classes,gen}; ./assets.sh out/work/assets
-read -ra app < <(./app.sh out/work/gen)
+./speech.sh; rm -rf out/work; mkdir -p out/work/{apk/lib/arm64-v8a,classes}; ./assets.sh out/work/assets
 name=hyvel; cp AndroidManifest.xml out/work/
 case $kind in
     beside) sed -i 's/supply\.notes\.devkeyboard\.dev/supply.notes.hyvel.spike/g; s/Hyvel (dev)\|Hyvel settings/Hyvel (beside)/g' out/work/AndroidManifest.xml ;;
@@ -29,13 +28,11 @@ if [ -z "$people" ]; then native "$@" -o $lib; else
     mkdir out/work/plain; native "$@" -o android/out/work/plain/libhyvel.so
     ! cmp -s out/work/plain/libhyvel.so ../$lib || { echo "STOP: LTO did nothing" >&2; exit 1; }
 fi
-cp out/speech/lib/*.so out/work/apk/lib/arm64-v8a; cd out/work
-"$tools/aapt2" compile --dir ../../res -o res.zip
-"$tools/aapt2" link -o full.apk -I "$jar" --manifest AndroidManifest.xml --java gen "${app[@]}" -A assets res.zip
+./app.sh out/work out/work/AndroidManifest.xml 36; cp out/speech/lib/*.so out/work/apk/lib/arm64-v8a; cd out/work
 javac -nowarn -Xlint:-options -source 21 -target 21 --system "$(../../system.sh)" -classpath "$jar" -d classes $(find ../../java gen -name '*.java')
 "$tools/d8" --release --min-api 31 --lib "$jar" --output apk $(find classes -name '*.class')
-(cd apk && zip -q -0 ../full.apk lib/arm64-v8a/* && zip -q ../full.apk classes.dex)
-"$tools/zipalign" -f -P 16 4 full.apk "../$name.apk"; cd ../..
+(cd apk && zip -q -0 ../app.apk lib/arm64-v8a/* && zip -q ../app.apk classes.dex)
+"$tools/zipalign" -f -P 16 4 app.apk "../$name.apk"; cd ../..
 if [ $kind != public ]; then
     [ -f out/test.ks ] || keytool -genkeypair -keystore out/test.ks -storepass android -alias a -keyalg RSA -keysize 2048 -validity 10000 -dname CN=test 2>/dev/null
     key=(--ks out/test.ks --ks-pass pass:android)

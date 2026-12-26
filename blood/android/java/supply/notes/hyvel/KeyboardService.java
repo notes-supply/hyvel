@@ -33,12 +33,9 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +53,6 @@ public class KeyboardService extends InputMethodService {
     private static KeyboardService running;
 
     private EditorInfo info;
-    private Errands errands;
     private Clips clips;
     private Gifs gifs;
     private Lexicon lexicon;
@@ -82,7 +78,6 @@ public class KeyboardService extends InputMethodService {
 
     @Override public void onCreate() {
         super.onCreate();
-        errands = new Errands(this, (what, n, text) -> {});
         clips = new Clips(this, keys);
         gifs = new Gifs(this, keys);
         lexicon = new Lexicon(this, keys);
@@ -139,14 +134,14 @@ public class KeyboardService extends InputMethodService {
     private void settings() {
         keys.tell(Core.SETTINGS, 0, 0, Errands.settings(this));
         DISK.execute(() -> {
-            byte[] hints = null;
-            try { hints = new Vault(this).read("hints", ""); } catch (IOException e) { /* Then dictation goes without. */ }
-            keys.later(Core.HINTS, 0, 0, hints == null ? "" : new String(hints, StandardCharsets.UTF_8));
+            String hints = "";
+            try { hints = new Vault(this).text("hints", "", ""); } catch (IOException e) { /* Then dictation goes without. */ }
+            keys.later(Core.HINTS, 0, 0, hints);
         });
     }
 
     /** What `keyboard.Phone` wants to know. */
-    private void phone() { keys.tell(Core.PHONE, 0, 0, Phone.of(this).toString()); }
+    private void phone() { keys.tell(Core.PHONE, 0, 0, Phone.of(this, getNoBackupFilesDir()).toString()); }
 
     @Override public void onConfigurationChanged(Configuration now) {
         super.onConfigurationChanged(now);
@@ -160,7 +155,7 @@ public class KeyboardService extends InputMethodService {
     private void bars() {
         int dark = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         var bars = getWindow().getWindow().getInsetsController();
-        if (bars != null) bars.setSystemBarsAppearance(Color.luminance(Core.ink(keys.core)[3]) > 0.5f ? dark : 0, dark);
+        if (bars != null) bars.setSystemBarsAppearance(Color.luminance(Core.ink(keys.core, 3)) > 0.5f ? dark : 0, dark);
     }
 
     @Override public View onCreateInputView() {
@@ -268,8 +263,7 @@ public class KeyboardService extends InputMethodService {
     // Autofill.
 
     @Override public InlineSuggestionsRequest onCreateInlineSuggestionsRequest(Bundle extras) {
-        int[] ink = Core.ink(keys.core);
-        return info == null ? null : Fills.request(this, extras, ink[0], ink[1], ink[2]);
+        return info == null ? null : Fills.request(this, extras, Core.ink(keys.core, 0), Core.ink(keys.core, 1), Core.ink(keys.core, 2));
     }
 
     @Override public boolean onInlineSuggestionsResponse(InlineSuggestionsResponse all) { return fills != null && fills.show(all.getInlineSuggestions()); }
@@ -290,7 +284,7 @@ public class KeyboardService extends InputMethodService {
             case 33 -> gifs.give(text, n == 1);
             case 34 -> emoji();
             case 35 -> lexicon.keep(text);
-            case 36 -> errands.discarded();
+            case 36 -> Errands.discarded(this);
             case 48 -> lexicon.keepTouch(text);
             case 37 -> { String[] t = text.split("\0", -1); lexicon.share(t[0], t[1]); }
             case 38 -> load(asked = text.split("\0"));
@@ -392,14 +386,19 @@ public class KeyboardService extends InputMethodService {
             // Side by side, then in their order.
             long[] read = models.parallelStream().mapToLong(l -> { ByteBuffer file = pressed(places.get(l)); return file == null ? 0 : Core.read(file); }).toArray();
             for (int i = 0; i < read.length; i++) if (!Core.learn(box, read[i])) Log.w("Hyvel", "no words yet for " + models.get(i));
-            getMainExecutor().execute(() -> {
-                long began = Times.begin();
-                Core.equip(mine == loading ? keys.core : 0, box, SystemClock.uptimeMillis());
-                keys.obey();
-                Times.done("the typing models", began);
-            });
+            hand("the typing models", () -> Core.equip(mine == loading ? keys.core : 0, box, SystemClock.uptimeMillis()));
             words.forEach(this::unpack);
         }, "hyvel-models").start();
+    }
+
+    /** Gives Blood what another thread got ready. */
+    private void hand(String what, Runnable over) {
+        getMainExecutor().execute(() -> {
+            long began = Times.begin();
+            over.run();
+            keys.obey();
+            Times.done(what, began);
+        });
     }
 
     /** What the build made of a language: in the APK, or among the files that are fetched. Null while it isn't here. */
@@ -435,10 +434,10 @@ public class KeyboardService extends InputMethodService {
                 if (size == 0 || size > room.capacity()) throw new IOException("damaged");
                 room.limit(size);
                 d = room.slice();
-                keep(d.duplicate(), file);
+                // On a full phone it stays in memory, and the next start tries again.
+                try { Errands.replace(new File(file + ".part"), file, d.duplicate()); } catch (IOException e) { /* It is here all the same. */ }
             }
-            // On a full phone it stays in memory.
-            if (file.exists()) try (var in = new FileInputStream(file)) { d = in.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, file.length()); }
+            if (file.exists()) d = Errands.map(file);
         } catch (IOException e) { Log.w("Hyvel", "no dictionary for " + language); }
         if (d == null) return;
         ByteBuffer whole = d;
@@ -450,34 +449,18 @@ public class KeyboardService extends InputMethodService {
         });
     }
 
-    /** All of it or nothing. */
-    private static void keep(ByteBuffer all, File file) {
-        File part = new File(file + ".part");
-        try (var out = new FileOutputStream(part)) {
-            while (all.hasRemaining()) out.getChannel().write(all);
-            out.getFD().sync();
-            if (part.renameTo(file)) return;
-        } catch (IOException e) { /* The next start tries again. */ }
-        part.delete();
-    }
-
     private android.content.SharedPreferences emojis() { return getSharedPreferences("hyvel-ui", MODE_PRIVATE); }
 
     /** The emoji, which of them this phone's font has, and the ones used last. */
     private void emoji() {
         DISK.execute(() -> {
-            String table = errands.asset("emoji.tsv");
+            String table = Errands.asset(this, "emoji.tsv");
             StringBuilder drawn = new StringBuilder();
             Paint paint = new Paint();
             for (String line : table.split("\n")) if (!line.isEmpty() && !line.startsWith("#")) drawn.append(paint.hasGlyph(line.split("\t", 3)[1]) ? '1' : '0');
             long all = Core.emoji(Errands.bytes(drawn.toString()), Errands.bytes(table));
             byte[] recents = Errands.bytes(emojis().getString("recent_emoji", ""));
-            getMainExecutor().execute(() -> {
-                long began = Times.begin();
-                Core.stock(keys.core, all, recents, SystemClock.uptimeMillis());
-                keys.obey();
-                Times.done("the emoji", began);
-            });
+            hand("the emoji", () -> Core.stock(keys.core, all, recents, SystemClock.uptimeMillis()));
         });
     }
 

@@ -83,7 +83,7 @@ final class Mic extends Thread {
             if (in != null) in.release();
             audio.abandonAudioFocusRequest(focus);
             try { if (filled > 0) to.vault.write(name(files), "", second, filled); }
-            catch (IOException e) { to.say("Latest recording could not be saved"); }
+            catch (IOException e) { to.keys.sayLater("Latest recording could not be saved"); }
             Arrays.fill(second, (byte) 0);
         }
     }

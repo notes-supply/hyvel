@@ -18,9 +18,9 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.function.Consumer;
 
 /** The settings app as Blood draws it (`screen`), and the one field that a person writes in, which is Android's own. */
 final class Pages extends Drawn {
@@ -28,14 +28,19 @@ final class Pages extends Drawn {
     private static final int FIT = 60, MEASURED = 61, WROTE = 62, DONE = 63, KEY = 64, PRESS = 65, LEAF = 66, ANOTHER = 67, WHEEL = 68;
 
     /** What Blood says of the page besides what it draws: `Screen.stage`. */
-    record Stage(int due, int page, boolean dark, boolean back, boolean keys, boolean real, int words, int quiet, int control, int card, String sample, String title, Field field) {
+    record Stage(int due, int page, boolean dark, boolean back, int keys, int words, int quiet, int control, int card, String sample, String title, Field field) {
+        /** What `keys` can be: which keyboard there is to try. */
+        static final int NONE = 0, OURS = 1, REAL = 2;
+
         static Stage read(ByteBuffer from) {
-            from.position(0);
             int due = from.getInt(), page = from.getInt();
-            boolean dark = from.getInt() == 1, back = from.getInt() == 1, keys = from.getInt() == 1, real = from.getInt() == 1, sample = from.getInt() == 1;
+            boolean dark = from.getInt() == 1, back = from.getInt() == 1;
+            // Whether there is one, and whether that is the real one.
+            int keys = from.getInt() + from.getInt();
+            boolean sample = from.getInt() == 1;
             int words = from.getInt(), quiet = from.getInt(), control = from.getInt(), card = from.getInt();
             String text = Surface.text(from), title = Surface.text(from);
-            return new Stage(due, page, dark, back, keys, real, words, quiet, control, card, sample ? text : null, title, from.getInt() == 1 ? Field.read(from) : null);
+            return new Stage(due, page, dark, back, keys, words, quiet, control, card, sample ? text : null, title, from.getInt() == 1 ? Field.read(from) : null);
         }
     }
 
@@ -47,12 +52,10 @@ final class Pages extends Drawn {
         }
     }
 
-    interface Asked { void shown(Stage now); }
-
     private final Context c;
     private final FrameLayout over;
     private final Runnable obeys;
-    private final Asked asked;
+    private final Consumer<Stage> shows;
     private final Player measures = new Player(null);
     private final float density;
     private ByteBuffer room = Surface.room(1 << 14);
@@ -61,11 +64,11 @@ final class Pages extends Drawn {
     Stage stage;
 
     /** `over` holds the surface, and the field that is written in. */
-    Pages(Context c, long app, FrameLayout over, Runnable obeys, Asked asked) {
+    Pages(Context c, long app, FrameLayout over, Runnable obeys, Consumer<Stage> shows) {
         this.c = c;
         this.over = over;
         this.obeys = obeys;
-        this.asked = asked;
+        this.shows = shows;
         core = app;
         density = c.getResources().getDisplayMetrics().density;
         over.addView(new Surface(c, this, false, null), -1, -1);
@@ -77,16 +80,17 @@ final class Pages extends Drawn {
 
     private void tell(int what, long n, byte[] text) { Core.told(core, what, n, text); changed(); }
 
+    private static byte[] bytes(float... all) {
+        ByteBuffer out = ByteBuffer.allocate(4 * all.length).order(ByteOrder.LITTLE_ENDIAN);
+        out.asFloatBuffer().put(all);
+        return out.array();
+    }
+
     /** The window in dp, and what bars and keys cover of it. */
-    void fit(float... dp) {
-        ByteBuffer all = Surface.room(28);
-        for (float v : dp) all.putFloat(v);
+    void fit(float w, float h, float left, float top, float right, float bottom) {
         // How large 16 sp are here: larger text grows less, the larger it is.
-        all.putFloat(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16, c.getResources().getDisplayMetrics()) / density / 16);
-        byte[] bytes = new byte[28];
-        all.position(0);
-        all.get(bytes);
-        tell(FIT, android.animation.ValueAnimator.areAnimatorsEnabled() ? 0 : 1, bytes);
+        float large = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16, c.getResources().getDisplayMetrics()) / density / 16;
+        tell(FIT, android.animation.ValueAnimator.areAnimatorsEnabled() ? 0 : 1, bytes(w, h, left, top, right, bottom, large));
     }
 
     /** Something may be different: does what Blood asks, and has it drawn. */
@@ -100,42 +104,30 @@ final class Pages extends Drawn {
     /** Blood lays words out by what this phone's own letters take. Another round may ask for the letters of a word that is too long. */
     private void measure() {
         for (int round = 0; round < 4; round++) {
-            int n = Core.words(core, room);
-            if (n == 0) return;
-            if (n > room.capacity()) { room = Surface.room(2 * n); Core.words(core, room); }
-            byte[] text = new byte[n];
-            room.position(0);
-            room.get(text);
-            String[] all = new String(text, StandardCharsets.UTF_8).split("\n");
-            ByteBuffer wide = Surface.room(4 * all.length);
-            for (String one : all) {
-                int cut = one.indexOf(' ');
-                wide.putFloat(measures.measure(Integer.parseInt(one.substring(0, cut)), one.substring(cut + 1)));
+            room = Core.all(room, out -> Core.words(core, out));
+            if (!room.hasRemaining()) return;
+            String[] all = StandardCharsets.UTF_8.decode(room).toString().split("\n");
+            float[] wide = new float[all.length];
+            for (int i = 0; i < all.length; i++) {
+                int cut = all[i].indexOf(' ');
+                wide[i] = measures.measure(Integer.parseInt(all[i].substring(0, cut)), all[i].substring(cut + 1));
             }
-            byte[] out = new byte[4 * all.length];
-            wide.position(0);
-            wide.get(out);
-            Core.told(core, MEASURED, 0, out);
+            Core.told(core, MEASURED, 0, bytes(wide));
         }
     }
 
     /** Reads what there is to know besides the picture, and puts the field where it is now. */
     void look() {
         measure();
-        long now = SystemClock.uptimeMillis();
-        int n = Core.stage(core, trial, now, room);
-        if (n > room.capacity()) { room = Surface.room(2 * n); Core.stage(core, trial, now, room); }
+        room = Core.all(room, out -> Core.stage(core, trial, SystemClock.uptimeMillis(), out));
         stage = Stage.read(room);
         write(stage.field());
-        asked.shown(stage);
+        shows.accept(stage);
     }
 
     // What a surface wants.
 
-    @Override float fit(float width, float height) { return height; }
-    @Override int draw(long ms, ByteBuffer out) { return Core.painted(core, ms, out); }
-    @Override int marks(int layer, ByteBuffer out) { return Core.strokes(core, layer, out); }
-    @Override boolean touch(int finger, int phase, float x, float y, long ms) { Core.felt(core, finger, phase, x, y, ms); surface.ask(); return false; }
+    @Override boolean touch(int finger, int phase, float x, float y, long ms) { surface.ask(); return super.touch(finger, phase, x, y, ms); }
     @Override void tick(long ms) { due = false; }
 
     /** After a finger moved, or a frame was drawn. */
@@ -150,11 +142,7 @@ final class Pages extends Drawn {
     private final Runnable again = () -> surface.ask();
 
     @Override boolean wheel(float x, float y, float down) {
-        ByteBuffer all = Surface.room(12).putFloat(x).putFloat(y).putFloat(down);
-        byte[] bytes = new byte[12];
-        all.position(0);
-        all.get(bytes);
-        tell(WHEEL, 0, bytes);
+        tell(WHEEL, 0, bytes(x, y, down));
         return true;
     }
 
@@ -187,19 +175,6 @@ final class Pages extends Drawn {
     @Override void look(int id) { if (id >= 0) tell(PRESS, (long) id << 2 | 3, NOTHING); }
     /** A slider's step, or a screenful of the pane that the reader is in. */
     @Override void leaf(int id, boolean on) { if (id < 0) tell(LEAF, (long) Math.max(surface.reader.focused(), 0) << 1 | (on ? 1 : 0), NOTHING); else tell(PRESS, (long) id << 2 | (on ? 1 : 2), NOTHING); }
-
-    @Override List<Reader.Node> nodes(Surface on) {
-        int n = Core.names(core, room);
-        if (n > room.capacity()) { room = Surface.room(2 * n); n = Core.names(core, room); }
-        List<Reader.Node> out = new ArrayList<>();
-        for (room.position(0); room.position() < n; ) {
-            float x = room.getFloat(), y = room.getFloat(), w = room.getFloat(), h = room.getFloat();
-            int id = room.getInt(), how = room.getInt();
-            out.add(new Reader.Node(id, on.pixels(x, y, w, h), ((how & 32) == 0 ? 1 : 0) | ((how & 16) != 0 ? 2 : 0), Surface.text(room), "",
-                    Reader.Role.values()[how & 15], Surface.text(room), (how & 64) != 0, (how & 128) != 0));
-        }
-        return out;
-    }
 
     // The field.
 

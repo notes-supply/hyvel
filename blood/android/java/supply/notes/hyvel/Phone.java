@@ -16,23 +16,26 @@ import java.io.File;
 final class Phone {
     private Phone() {}
 
-    static JSONObject of(Context c) {
+    /** Whether its chip multiplies many small numbers at once. It hears several times as fast then. */
+    static boolean quick = Core.quick();
+
+    /** `dirs`: where there may be files that it has use for. */
+    static JSONObject of(Context c, File... dirs) {
         Configuration now = c.getResources().getConfiguration();
         boolean night = (now.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         JSONArray tones = new JSONArray();
         for (int tone : night ? NIGHT : DAY) tones.put(c.getColor(tone) & 0xFFFFFFFFL);
         try {
             return new JSONObject().put("night", night).put("tones", tones).put("smallest", now.smallestScreenWidthDp).put("sideways", now.orientation == Configuration.ORIENTATION_LANDSCAPE)
-                    .put("density", c.getResources().getDisplayMetrics().density).put("still", !ValueAnimator.areAnimatorsEnabled()).put("files", files(c.getNoBackupFilesDir()))
+                    .put("density", c.getResources().getDisplayMetrics().density).put("still", !ValueAnimator.areAnimatorsEnabled()).put("files", files(dirs))
                     .put("microphone", c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
-    /** What is in there, as "name=size". */
-    static JSONArray files(File dir) {
+    /** What is in these folders, as "name=size". */
+    private static JSONArray files(File... dirs) {
         JSONArray out = new JSONArray();
-        File[] all = dir.listFiles();
-        if (all != null) for (File f : all) if (f.isFile()) out.put(f.getName() + "=" + f.length());
+        for (File dir : dirs) for (File f : Errands.files(dir)) if (f.isFile()) out.put(f.getName() + "=" + f.length());
         return out;
     }
 

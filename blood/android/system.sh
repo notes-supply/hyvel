@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Android's own java.* classes, packed as `javac --system` wants them, so that using a method Android lacks doesn't compile.
+# It also has javac call a buffer's `limit` as Android declares it, which gives back a Buffer, and not as Java does since 9.
 # Prints the folder; made once.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"; core=$ANDROID_HOME/platforms/android-36/core-for-system-modules.jar
