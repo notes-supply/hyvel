@@ -188,7 +188,7 @@ test "kana are flicked, and the keys to the Latin letters and back" {
     let a = mid(b, "あ")
     for way in [(-30.0f32, 0.0f32, "い"), (0.0, -30.0, "う"), (30.0, 0.0, "え"), (0.0, 30.0, "お"), (5.0, 5.0, "あ"), (150.0, 0.0, "")] {
         let _ = b.touch(1, .Down, a.0, a.1, 0)
-        assert did(b.touch(1, .Up, a.0 + way.0, a.1 + way.1, 90)) == (if way.2 == "" { [] } else { [Does.Type(way.2)] })
+        assert did(b.touch(1, .Up, a.0 + way.0, a.1 + way.1, 90)) == (if way.2 == "" { [] } else { [Does.Type(way.2.clone())] })
     }
     // A finger that lands before the switch lifts aimed for a key that is gone.
     let to = mid(b, "to-latin")

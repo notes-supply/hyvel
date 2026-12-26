@@ -235,6 +235,7 @@ priv fn Log.commit(mut g: Log, did: Did) {
     g.ended(w, keep, put, if fix == .None { w.was.clone() } else { "$earlier$typed$after" }, ours, typed, last, match fix { .None => "typing", .Word => "correction", .Phrase => "shortcut" })
 }
 
+/// Its texts are those of `Did.Picked`, in the same order (`swappable_str_params`).
 priv fn Log.picked(mut g: Log, i: u64, typed: str, text: str, kind: str, put: str, more: str) {
     let strip = g.count.strips
     if typed == "" {

@@ -12,7 +12,7 @@
 an installed one must keep updating. So does the test key, `android/out/test.ks`, which the first build makes: keep it.
 
 Version and build are in `AndroidManifest.xml`, where the maintainer's release script reads them too. `HYVEL_GIPHY_API_KEY` goes
-into the app. Private and public builds get full LTO; the build stops if Blood dropped it. There is only arm64: Blood 0.0.23 has no Android
+into the app. Private and public builds get full LTO; the build stops if Blood dropped it. There is only arm64: Blood has no Android
 target for x86-64.
 
 The SDK, the NDK and Java are the versions of `mise run setup:android` and `mise.toml`, whatever else a shell has (`env.sh`). `test.sh`

@@ -101,7 +101,7 @@ pub struct Scope {
     calm: f32 = 0.0
 }
 
-// `std.f32.min` and `max` ask `is_nan` twice, by calls that aren't inlined (0.0.23): half of a frame's time.
+// `std.f32.min` and `max` ask `is_nan` twice, by calls that aren't inlined: half of a frame's time.
 priv fn least(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
 priv fn most(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 priv fn unit(x: f32) -> f32 { least(most(x, 0.0), 1.0) }
