@@ -290,7 +290,6 @@ priv fn Item.draw(i: Item, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
 priv fn Item.icon(i: Item, mut pen: paint.Pen, t: paint.Theme, ground: u32, much: f32, writes: bool) {
     let r: view settings.Row = i.row
     match r.kind {
-        .Heading => pen.hyvel(i.spot, t.filled)
         .Field => pen.icon(r.icon, i.spot.x + 26.0, i.spot.mid_y(), 20.0, if writes { t.control } else { t.page_hint })
         .Chip => pen.icon(r.icon, i.spot.mid_x(), i.spot.mid_y(), 18.0, t.page_text)
         .Action if r.title == "" || r.beside || !r.wide => {

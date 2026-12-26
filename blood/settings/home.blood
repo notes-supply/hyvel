@@ -3,7 +3,7 @@ namespace settings
 
 /// `top` stays above the rest.
 fn App.home(a: App, mut top: Vec<Row>, mut out: Vec<Row>) {
-    top.push(Row { icon: "hyvel", ..heading("hyvel", "Hyvel", 28) })
+    top.push(heading("hyvel", "Hyvel", 28))
     top.push(Row { id: "find", kind: .Field, icon: "search", about: "Search settings", does: .Go(.Search) })
     if !a.phone.keyboard {
         out.push(button("turn on", "Turn on Hyvel", true, .Send(settings_page("android.settings.INPUT_METHOD_SETTINGS"))))
