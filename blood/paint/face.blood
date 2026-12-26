@@ -206,27 +206,27 @@ priv fn State.corner(s: State) -> Corner { if s is .Fixed | .Locked { .Lock } el
 
 priv fn State.mark(s: State, mut pen: Pen, theme: Theme, x: f32, y: f32, size: f32, ink: u32, much: f32, behind: u32) {
     let u = size / 22.0
-    let (cut, argb) = (faint(behind, much), faint(ink, much))
+    let (cut, argb, lit) = (faint(behind, much), faint(ink, much), faint(theme.lit(ink, behind), much))
+    let (cx, cy) = (x + 8.0 * u, if s.corner() == .Dot { y - 8.0 * u } else { y + 7.0 * u })
     match s.corner() {
         .Lock => {
-            let (cx, cy) = (x + 8.0 * u, y + 7.0 * u)
             pen.fill(Rect { x: cx - 6.2 * u, y: cy - 7.4 * u, w: 12.4 * u, h: 13.4 * u }, cut, 4.0 * u)
             pen.frame(Rect { x: cx - 2.4 * u, y: cy - 5.0 * u, w: 4.8 * u, h: 7.0 * u }, argb, 2.4 * u, 1.5 * u)
             pen.fill(Rect { x: cx - 4.4 * u, y: cy - 1.2 * u, w: 8.8 * u, h: 6.0 * u }, argb, 1.5 * u)
         }
         .Dot => {
-            let (cx, cy) = (x + 8.0 * u, y - 8.0 * u)
-            pen.fill(Rect { x: cx - 5.2 * u, y: cy - 5.2 * u, w: 10.4 * u, h: 10.4 * u }, cut, 5.2 * u)
-            pen.fill(Rect { x: cx - 3.4 * u, y: cy - 3.4 * u, w: 6.8 * u, h: 6.8 * u }, faint(theme.lit(ink, behind), much), 3.4 * u)
+            pen.square(cx, cy, 5.2 * u, cut, 5.2 * u)
+            pen.square(cx, cy, 3.4 * u, lit, 3.4 * u)
         }
         .Shield => {
-            let (cx, cy) = (x + 8.0 * u, y + 7.0 * u)
-            pen.fill(Rect { x: cx - 7.0 * u, y: cy - 7.0 * u, w: 14.0 * u, h: 14.0 * u }, cut, 6.0 * u)
-            pen.icon("shield_on", cx, cy, 13.0 * u, faint(theme.lit(ink, behind), much))
+            pen.square(cx, cy, 7.0 * u, cut, 6.0 * u)
+            pen.icon("shield_on", cx, cy, 13.0 * u, lit)
         }
         .None => {}
     }
 }
+
+priv fn Pen.square(mut p: Pen, x: f32, y: f32, half: f32, argb: u32, radius: f32) { p.fill(Rect { x: x - half, y: y - half, w: 2.0 * half, h: 2.0 * half }, argb, radius) }
 
 /// `part` of a circle, clockwise from the top.
 pub fn Pen.arc(mut p: Pen, x: f32, y: f32, radius: f32, part: f32, width: f32, argb: u32) {
