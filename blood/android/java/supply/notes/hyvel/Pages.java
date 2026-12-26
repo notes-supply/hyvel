@@ -10,6 +10,7 @@ import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -227,7 +228,12 @@ final class Pages extends Drawn {
         boolean begins = editor == null;
         if (begins) {
             row = f.id();
-            EditText e = editor = new EditText(c);
+            EditText e = editor = new EditText(c) {
+                /** Where it has scrolled out of sight a finger is for what lies there, but Android only draws less of it. */
+                private boolean seen(MotionEvent at) { return getClipBounds() == null || getClipBounds().contains((int) at.getX(), (int) at.getY()); }
+                @Override public boolean dispatchTouchEvent(MotionEvent at) { return (at.getActionMasked() != MotionEvent.ACTION_DOWN || seen(at)) && super.dispatchTouchEvent(at); }
+                @Override protected boolean dispatchHoverEvent(MotionEvent at) { return seen(at) && super.dispatchHoverEvent(at); }
+            };
             // Android saves a field's text when it closes the app: never what may be a key. Blood has it.
             e.setSaveEnabled(false);
             e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);

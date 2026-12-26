@@ -141,6 +141,23 @@ public final class SettingsTest {
         return ears.getSentAccessibilityEvents().stream().filter(e -> e.getEventType() == android.view.accessibility.AccessibilityEvent.TYPE_ANNOUNCEMENT).map(e -> String.join("", e.getText())).toList();
     }
 
+    @Test public void aFieldThatScrolledBehindTheHeadLeavesItsButtonsAlone() throws Exception {
+        RuntimeEnvironment.setQualifiers("w411dp-h260dp");
+        Hand h = new Hand("{\"gif_search\":true}");
+        h.press("Toolbar");
+        h.press("API key");
+        EditText field = h.field();
+        Rect button = h.find("Try keys").at(), page = new Rect();
+        h.page().getGlobalVisibleRect(page);
+        // Until the field, which Android lays over the page, is right under the button.
+        for (int i = 0; i < 40 && field.getTranslationY() > button.centerY() - field.getHeight() / 2f; i++) h.drag(page.centerX(), page.bottom - 60, page.centerX(), page.bottom - 90);
+        float x = button.centerX(), y = button.centerY();
+        assertTrue(field.getTranslationY() + " by " + field.getHeight() + " at " + button, field.getTranslationY() < y && field.getTranslationY() + field.getHeight() > y && field.getTranslationX() + field.getWidth() > x);
+        for (int phase : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) h.root().dispatchTouchEvent(MotionEvent.obtain(0, 20, phase, x, y, 0));
+        Hand.settle();
+        assertNotNull(h.names().toString(), h.find("Hide keys"));
+    }
+
     @Test public void tabLeavesAFieldAndGoesOnFromThere() throws Exception {
         Hand h = new Hand(CLOUD);
         h.press("Dictation");
