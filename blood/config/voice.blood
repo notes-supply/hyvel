@@ -3,14 +3,16 @@ namespace config
 
 /// Why dictation can't be used like this.
 pub fn Config.trouble(c: Config) -> Option<str> {
-    if trouble_at(c.word(.Endpoint)) is .Some(why) { return .Some(why) }
+    let url = base(c.word(.Endpoint))
+    if !url.contains("://") { return .Some("endpoint must start with https://") }
+    if endpoint_problem(url, !steers(url)) is .Some(why) { return .Some(why) }
     for m in [c.word(.VoiceModel), c.word(.CleanupModel)] {
         if !model_name(m) { return .Some("a model is 1–64 characters: letters, digits, - _ . : /") }
     }
     let engine = c.word(.VoiceEngine)
     if engine != "cloud" && model(engine) is .None { return .Some("no dictation model called $engine") }
     let prompt = c.word(.CleanupPrompt)
-    if letters(prompt) > 8192 || steers(prompt.replace("\n", "").replace("\r", "").replace("\t", "")) {
+    if std.text.char_count(prompt) > 8192 || steers(prompt.replace("\n", "").replace("\r", "").replace("\t", "")) {
         return .Some("a cleanup prompt is at most 8192 characters, without control characters")
     }
     if c.on(.Voice) && engine == "cloud" && c.number(.VoiceConsent) < 1 {
@@ -21,31 +23,30 @@ pub fn Config.trouble(c: Config) -> Option<str> {
 
 /// The provider's address without a trailing slash.
 pub fn base(url: str) -> str {
-    let s = url.trim()
-    while s.ends_with("/") { s = s[..s.len() - 1].clone() }
-    s
+    let s = url.trim_view()
+    let end = s.len()
+    while end > 0 && s.byte(end - 1) == '/' { end -= 1 }
+    s[..end].clone()
 }
 
-/// HTTPS, or plain HTTP to this phone for testing; nothing that hides where it leads.
-priv fn trouble_at(url: str) -> Option<str> {
-    let s = base(url)
-    let at = s.find("://") ?? return .Some("endpoint must start with https://")
-    let rest = s[at + 3..].clone()
-    let parts = rest.split("/")
-    let host = parts[0].clone()
-    host = host[..host.rfind(":") ?? host.len()].clone()
-    let safe = s.starts_with("https://") || (s.starts_with("http://") && (host == "localhost" || host == "127.0.0.1" || host == "[::1]"))
-    if !safe { return .Some("endpoint must use https:// (plain http only for localhost testing)") }
-    if host == "" || steers(rest) || ["@", "?", "#", " ", "\\"].any({ x => rest.contains(x) }) { return .Some("endpoint must be a plain URL without credentials, query or fragment") }
-    if parts.contains("..") || parts.contains(".") { return .Some("endpoint path must not contain dot segments") }
+/// HTTPS, or plain HTTP to this phone for testing. The caller checks its own text limits on the same base URL.
+pub fn endpoint_problem(url: str, plain: bool) -> Option<str> {
+    let https = url.starts_with("https://")
+    let rest: view str = if https { url[8..] } else if url.starts_with("http://") { url[7..] } else { "" }
+    let host: view str = rest[..rest.find("/") ?? rest.len()]
+    let name: view str = host[..host.rfind(":") ?? host.len()]
+    if rest == "" || !https && !(name is "localhost" | "127.0.0.1" | "[::1]") {
+        return .Some("endpoint must use https:// (plain http only for localhost testing)")
+    }
+    if name == "" || !plain || ["@", "?", "#", " ", "\\", "\n", "\t"].any({ x => rest.contains(x) }) {
+        return .Some("endpoint must be a plain URL without credentials, query or fragment")
+    }
+    if url.split_views("/").any({ part => part is "." | ".." }) { return .Some("endpoint path must not contain dot segments") }
     .None
 }
 
 /// Letters, digits and marks a key can have: ASCII, without spaces.
-pub fn printable(s: str) -> bool {
-    for c in s.chars() { if c <= 32 || c > 126 { return false } }
-    true
-}
+pub fn printable(s: str) -> bool { std.slice.all<u8>(s, { c => c > ' ' && c < 127 }) }
 
 /// Whether there are control characters in it.
 priv fn steers(s: str) -> bool {
@@ -53,13 +54,9 @@ priv fn steers(s: str) -> bool {
     false
 }
 
-priv fn letters(s: str) -> u64 {
-    let n: u64 = 0
-    for _ in s.chars() { n += 1 }
-    n
+priv fn model_name(s: str) -> bool {
+    s != "" && s.len() <= 64 && std.slice.all<u8>(std.text.lower(s), { c => std.text.is_ascii_alnum(c) || c is '-' | '_' | '.' | ':' | '/' })
 }
-
-priv fn model_name(s: str) -> bool { s != "" && s.len() <= 64 && only(std.text.lower(s), "abcdefghijklmnopqrstuvwxyz0123456789-_.:/") }
 
 /// The names a person wrote for dictation, one per line or comma: each once, in the order written.
 pub fn hints(text: str) -> Vec<str> fails { Refused } {
@@ -92,11 +89,11 @@ pub fn Config.names(c: Config, written: str, saved: Vec<str>) -> Vec<str> {
     let room = if engine == "cloud" || runs(engine) == "parakeet" { std.u64.MAX } else { ROOM }
     let all = hints(written) ?? []
     for word in saved { all.append_move(hints(word) ?? []) }
-    for name in all {
+    for name in move all {
         if out.any({ o => std.text.eq_fold(o, name) }) { continue }
         if out.len() == NAMES || name.len() + 2 > room { break }
         room -= name.len() + 2
-        out.push(name.clone())
+        out.push(move name)
     }
     out
 }
