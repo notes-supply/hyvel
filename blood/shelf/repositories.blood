@@ -107,12 +107,10 @@ priv fn gist(p: [str], ask: Ask) -> Option<Preview> {
     if p.len() < 2 || p.len() > 3 || !owner(p[0]) || !hexes(p[1], 5, 32) || p.len() == 3 && !sha(p[2]) { return .None }
     let base = joined(p)
     let found = Preview { original: "https://gist.github.com/$base", path: "/gist/$base", edit: .Nothing }
-    if selection(ask) is .Some(s) {
-        if s.starts_with("file-") && handle(s, 256, "-_.") {
-            if cut(s, "-L") is .Some(at) { read_lines("L${at.after}")? }
-            found.original.push("#$s")
-            found.path.push("?$s")
-        }
+    if selection(ask) is .Some(s) && s.starts_with("file-") && handle(s, 256, "-_.") {
+        if cut(s, "-L") is .Some(at) { read_lines("L${at.after}")? }
+        found.original.push("#$s")
+        found.path.push("?$s")
     }
     .Some(found)
 }
@@ -175,16 +173,12 @@ priv fn hub(p: [str], ask: Ask) -> Option<Preview> {
     }
     found.original = "https://huggingface.co/$at$search"
     found.path = "/hf/$at$search"
-    let anchor = ask.fragment.clone()
-    if anchor.is_none() { for s in ask.params.split("&") { if anchor.is_none() && read_lines(s).is_some() { anchor = .Some(s.clone()) } } }
-    if anchor.is_none() { anchor = query(ask.params, "section") }
-    if anchor is .Some(a) {
-        if handle(a, 200, "_-.") {
-            let lines = read_lines(a)
-            found.original.push("#$a")
-            found.path.push("${if search == "" { "?" } else { "&" }}${if lines.is_none() { "section=" } else { "" }}$a")
-            if found.edit is .Lines(_) { found.edit = .Lines(lines) }
-        }
+    let anchor = ask.fragment.clone() ?? ask.params.split("&").find({ s => read_lines(s).is_some() }) ?? query(ask.params, "section") ?? ""
+    if handle(anchor, 200, "_-.") {
+        let lines = read_lines(anchor)
+        found.original.push("#$anchor")
+        found.path.push("${if search == "" { "?" } else { "&" }}${if lines.is_none() { "section=" } else { "" }}$anchor")
+        if found.edit is .Lines(_) { found.edit = .Lines(lines) }
     }
     .Some(found)
 }
@@ -268,7 +262,7 @@ priv fn research(alias: str, p: [str], ask: Ask) -> Option<Preview> {
 priv fn doi_path(doi: str) -> Option<str> {
     let at = cut(after(doi, "10.")?, "/")?
     if at.before.len() < 4 || at.before.len() > 9 || !digits(at.before) || !handle(at.after, 512, "-_./:;()+~") { return .None }
-    for part in at.after.split("/") { if part == "" || part == "." || part == ".." { return .None } }
+    if !safe_parts(at.after) { return .None }
     .Some(escaped(doi))
 }
 

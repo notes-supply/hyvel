@@ -33,9 +33,8 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
 /// the one chosen in the settings now.
 pub fn Dictation.told(mut d: Dictation, what: u32, job: u64, n: u64, bytes: [u8], engine: str, here: Here) {
     if what == 12 { d.hear(job, bytes, here); return }
-    let text = std.text.from_utf8_lossy(bytes)
     if what == 13 {
-        let files = std.text.split(text, NEXT)
+        let files = std.text.from_utf8_lossy(bytes).split(NEXT)
         d.load(files[0], if files.len() > 1 { files[1] } else { "" }, n, engine, here)
         return
     }
@@ -43,10 +42,10 @@ pub fn Dictation.told(mut d: Dictation, what: u32, job: u64, n: u64, bytes: [u8]
         // More than the longest there can be is a file that Android has misread.
         1 => .Open(std.num.min(n, LONGEST_MS))
         2 => .Silenced
-        3 => .Failed(text)
+        3 => .Failed(std.text.from_utf8_lossy(bytes))
         4 => .Empty
         5 => .Progress(n.to_u8())
-        6 => .Words(text)
+        6 => .Words(std.text.from_utf8_lossy(bytes))
         7 => .Reply { status: n.to_u32(), body: bytes.to_vec() }
         8 => .Saved
         9 => .Inserted

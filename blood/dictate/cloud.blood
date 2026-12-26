@@ -16,19 +16,8 @@ const BOUNDARY: str = "HyvelBoundary7MA4YWxkTrZu0gWq"
 
 /// The endpoint without its last slash. HTTPS only, except to this machine, and nothing in it but a path.
 pub fn endpoint(text: str) -> str fails { Problem } {
-    let base = text.trim()
-    while base.ends_with("/") { base = base[..base.len() - 1].clone() }
-    let rest = if base.starts_with("https://") { base[8..].clone() } else if base.starts_with("http://") { base[7..].clone() } else { "" }
-    let host = rest.split("/")[0]
-    let name = if (try host.rfind(":")).ok() is .Some(at) { host[..at].clone() } else { host.clone() }
-    let near = name == "localhost" || name == "127.0.0.1" || name == "[::1]"
-    if rest == "" || base.starts_with("http://") && !near {
-        fail Problem { why: "endpoint must use https:// (plain http only for localhost testing)" }
-    }
-    if name == "" || !plain(base, 2000) || ["@", "?", "#", " ", "\\", "\n", "\t"].any({ c => rest.contains(c) }) {
-        fail Problem { why: "endpoint must be a plain URL without credentials, query or fragment" }
-    }
-    if rest.split("/").any({ part => part == ".." || part == "." }) { fail Problem { why: "endpoint path must not contain dot segments" } }
+    let base = config.base(text)
+    if config.endpoint_problem(base, plain(base, 2000)) is .Some(why) { fail Problem { why } }
     base
 }
 

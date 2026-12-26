@@ -83,7 +83,7 @@ pub enum State {
     Loading { asked: bool }
     Idle
     /// A kept draft waits for a field that isn't private.
-    Found(str)
+    Found(Draft)
     /// A kept draft can't be read. Until this time, another tap discards it.
     Unreadable(u64)
     /// `from`: how much was kept when the microphone opened; none until it has. `db`: how loud the quarters of the last piece
@@ -190,7 +190,7 @@ pub fn Dictation.look(d: Dictation, here: Here) -> Look {
 }
 
 priv fn Dictation.offer(d: Dictation, id: u64, why: str) -> Look {
-    let text = if why != "" { why.clone() } else if d.find(id) is .Some(i) { d.recent[i].text() } else { "" }
+    let text = if why != "" { why.clone() } else if d.find(id) is .Some(i) { d.recent[i].text().to_owned() } else { "" }
     Look { shows: .Words(text), button: .Insert, tap: .Recent, back: .Dismiss }
 }
 
@@ -262,15 +262,16 @@ pub fn Dictation.hear(mut d: Dictation, job: u64, sound: [u8], here: Here) {
     if job != d.job { return }
     let opened = from ?? d.spoken ?? 0
     d.state = .Recording { from: .Some(opened), db: quarters(sound), heard: here.ms }
-    d.loudest = std.f32.max(d.loudest, loudness(sound))
+    let level = swing(sound)
+    d.loudest = std.f32.max(d.loudest, decibels(level))
     let ms = (d.spoken ?? 0) + sound.len() / 32
     d.spoken = .Some(ms)
     if ms >= LONGEST_MS { d.transcribe(here); return }
     if config.runs(d.options.engine) != "parakeet" { return }
-    d.levels.push(swing(sound))
+    d.levels.push(level)
     // Android keeps whole seconds, so a part may only be asked for at the end of one.
     if (ms - opened) % 1000 == 0 && pause(d.levels) is .Some(ago) {
-        d.levels = d.levels[d.levels.len() - ago..].to_vec()
+        d.levels.drop_front(d.levels.len() - ago)
         let part = Part { job: d.fresh(), until: ms.saturating_sub(40 * ago) }
         d.decode(part.job, d.options.engine.clone(), d.parts.len(), part.until)
         d.parts.push(move part)
@@ -295,13 +296,15 @@ priv fn Dictation.ask_again(mut d: Dictation, job: u64, text: str, n: u64, until
 
 /// Puts the words together once all are here. A part without any means it went wrong somewhere, so all is decoded again.
 priv fn Dictation.join(mut d: Dictation, here: Here) {
-    let .Some(last) = d.rest.clone() else { return }
-    if !(d.state is .Transcribing { .. }) { return }
-    let whole = ""
-    let missing = last.trim_view().is_empty()
-    for p in d.parts { let words = p.words.clone() ?? return; whole.push("$words "); if words == "" { missing = true } }
-    d.rest = .None
-    if d.parts.is_empty() || !missing { d.heard("$whole$last", here); return }
+    if d.rest.is_none() || !(d.state is .Transcribing { .. }) || d.parts.any({ p => p.words.is_none() }) { return }
+    let .Some(last) = move d.rest.take() else { return }
+    let missing = last.trim_view().is_empty() || d.parts.any({ p => p.words == .Some("") })
+    if d.parts.is_empty() || !missing {
+        let whole = ""
+        for p in d.parts { if p.words is .Some(words) { whole.push("$words ") } }
+        d.heard("$whole$last", here)
+        return
+    }
     d.parts.clear()
     d.job = d.fresh()
     d.decode(d.job, d.options.engine.clone(), 0, std.u64.MAX)
@@ -327,7 +330,7 @@ priv fn Dictation.transcribe(mut d: Dictation, here: Here) {
 /// What came of a job.
 pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) {
     // Every list is whole, so the newest one speaks for all.
-    if job == d.saving && answer == .Saved { for t in mut d.recent { t.saved = true } }
+    if job == d.saving && answer is .Saved { for t in mut d.recent { t.saved = true } }
     if d.parts.find_index({ p => p.job == job }) is .Some(i) {
         let text = if answer is .Words(t) { t.trim() } else { "" }
         let next: Option<u64> = if answer is .Words(_) { d.ask_again(job, text, i, d.parts[i].until) } else { .None }
@@ -360,7 +363,7 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
             _ => {}
         }
         .Saving(id, then) => {
-            if answer != .Saved { d.ready(id, "Couldn't save this dictation. Insert it now, or tap here to copy it.", here); return }
+            if !(answer is .Saved) { d.ready(id, "Couldn't save this dictation. Insert it now, or tap here to copy it.", here); return }
             match then {
                 .Close => d.finish()
                 .Insert => d.ready(id, "", here)
@@ -446,7 +449,7 @@ priv fn Dictation.insert(mut d: Dictation, alone: bool, here: Here) {
     let .Some(i) = d.find(id) else { return }
     d.state = .Inserting { id, alone }
     d.job = d.fresh()
-    d.orders.push(.Insert { job: d.job, text: d.recent[i].text() })
+    d.orders.push(.Insert { job: d.job, text: d.recent[i].text().to_owned() })
 }
 
 /// Ends without inserting. The transcript stays among the recent ones.
@@ -472,7 +475,7 @@ priv fn Dictation.finish(mut d: Dictation) { d.state = .Idle; d.orders.push(.Dro
 pub fn Dictation.moved(mut d: Dictation, here: Here) {
     if here.private { d.end(); return }
     if here.field.is_none() || here.field != d.aim { d.left() }
-    if d.state is .Found(draft) && here.field.is_some() { d.reopen(draft.clone()) }
+    if here.field.is_some() { d.reopen() }
 }
 
 /// The keyboard went away. Its microphone closes, and what was dictated now waits to be asked for.
@@ -506,7 +509,7 @@ pub fn Dictation.forget(mut d: Dictation) {
     let kept = d.recent.len() > 0 || d.state is .Loading { .. }
     d.recent.clear()
     d.end()
-    if d.state != .Idle { d.finish() }
+    if !(d.state is .Idle) { d.finish() }
     if kept { d.save() }
 }
 
@@ -516,23 +519,19 @@ pub fn Dictation.due(d: Dictation) -> Option<u64> {
 }
 
 pub fn Dictation.tick(mut d: Dictation, here: Here) {
-    match d.state {
-        .Transcribing { percent, seen, due, last } if here.ms >= due => {
-            if percent > seen && due < last {
-                d.state = .Transcribing { percent, seen: percent, due: std.num.min<u64>(due + REQUEST_MS, last), last }
-                return
-            }
-            d.orders.push(.Cancel(d.job))
-            d.job = d.fresh()
-            let why = if d.options.cloud() { "Couldn't transcribe: the provider did not answer in time." } else { "Transcription took too long. Your recording is saved." }
-            d.state = .Failed { why, asked: true }
-        }
-        .Cleaning { id, due } if here.ms >= due => {
-            d.orders.push(.Cancel(d.job))
-            d.job = d.fresh()
-            d.uncleaned(id, "Cleanup took too long, so this is the original", here)
-        }
-        _ => {}
+    if here.ms < (d.due() ?? return) { return }
+    if d.state is .Transcribing { percent, seen, due, last } && percent > seen && due < last {
+        d.state = .Transcribing { percent, seen: percent, due: std.num.min<u64>(due + REQUEST_MS, last), last }
+        return
+    }
+    d.orders.push(.Cancel(d.job))
+    d.job = d.fresh()
+    if d.state is .Cleaning { id, .. } {
+        d.uncleaned(id, "Cleanup took too long, so this is the original", here)
+    } else {
+        let why = if d.options.cloud() { "Couldn't transcribe: the provider did not answer in time." }
+            else { "Transcription took too long. Your recording is saved." }
+        d.state = .Failed { why, asked: true }
     }
 }
 
@@ -546,14 +545,14 @@ pub fn Dictation.pick(mut d: Dictation, id: u64, how: Pick, here: Here) {
     let own = d.spoken_as() == .Some(id)
     let waits = d.state is .Ready(_, _) | .Inserting { .. }
     match how {
-        .Insert if d.state != .Idle && (!waits || d.unsaved() && !own) => d.orders.push(.Busy)
+        .Insert if !(d.state is .Idle) && (!waits || d.unsaved() && !own) => d.orders.push(.Busy)
         .Insert => {
             d.aim = .None
             d.state = .Ready(id, "")
             d.orders.push(.Keep(d.draft()))
             d.insert(false, here)
         }
-        .Copy => { d.orders.push(.Copy(d.recent[i].text())); if own && waits { d.leave_kept() } }
+        .Copy => { d.orders.push(.Copy(d.recent[i].text().to_owned())); if own && waits { d.leave_kept() } }
         .Version => if d.recent[i].cleaned.is_some() {
             d.recent[i].tidy = !d.recent[i].tidy
             if own { d.orders.push(.Keep(d.draft())) }

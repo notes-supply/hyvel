@@ -44,7 +44,7 @@ test "slang follows your capitals, names keep theirs, and your own spelling wins
     assert shown("Kubec", "infra").contains("kubectl")
     // Both packs have it: the first one's way counts.
     assert shown("Nv", "dev chat").contains("nvm") && shown("Nv", "chat dev").contains("Nvm")
-    let words = Words.of(["tBh", "gRoK"], ["apk"])
+    let words = Words.of(["tBh", "Tbh", "gRoK"], ["apk", "Grok"])
     assert shown("Tb", "chat", words).contains("tBh") && shown("grokb", "agi", words) == "grokb|gRoK Bot|gRoK Build"
     // A word that is only known doesn't have to be spelled like that.
     assert shown("apk", "dev", words) == "apk|APK"

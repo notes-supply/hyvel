@@ -60,7 +60,9 @@ priv fn Keyboard.context(k: Keyboard) -> dataset.Context {
 /// Hands on what the field ordered, to Android and to the log.
 fn Keyboard.pass_edits(mut k: Keyboard) {
     if k.log.run != "" || k.field.watched { k.look_around() }
-    for c in std.mem.take(mut k.field.changes) { if c is .Did(did) { k.log.edit(did) } else { k.orders.push(.Edit(c.clone())) } }
+    for c in move std.mem.take(mut k.field.changes) {
+        if c is .Did(did) { k.log.edit(did) } else { k.orders.push(.Edit(move c)) }
+    }
 }
 
 /// A finger on the keys, before anything comes of it.

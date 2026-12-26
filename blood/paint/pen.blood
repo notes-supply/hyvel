@@ -13,13 +13,6 @@ pub fn Rect.mid_y(r: Rect) -> f32 { r.y + r.h / 2.0 }
 pub fn Rect.inset(r: Rect, by: f32) -> Rect { Rect { x: r.x + by, y: r.y + by, w: r.w - 2.0 * by, h: r.h - 2.0 * by } }
 pub fn Rect.holds(r: Rect, x: f32, y: f32) -> bool { x >= r.x && x < r.right() && y >= r.y && y < r.bottom() }
 
-/// Squared distance from the point to the rectangle: 0 inside.
-pub fn Rect.reach(r: Rect, x: f32, y: f32) -> f32 {
-    let dx = std.num.max<f32>(std.num.max<f32>(r.x - x, x - r.right()), 0.0)
-    let dy = std.num.max<f32>(std.num.max<f32>(r.y - y, y - r.bottom()), 0.0)
-    dx * dx + dy * dy
-}
-
 @derive(Copy, Eq, Show)
 pub enum Align { Left, Middle, Right }
 
@@ -72,7 +65,7 @@ pub struct Layer {
 
 pub fn Layer.bytes(l: Layer) -> [u8] from { l } { l.marks.view_of() }
 /// Its marks, before it moves.
-pub fn Layer.marks_of(l: Layer) -> Vec<Mark> { let all: Vec<Mark> = []; show(Layer {}, l.bytes(), mut all); all }
+pub fn Layer.marks_of(l: Layer) -> Vec<Mark> { read(l.bytes(), Shift {}, 1.0) }
 
 /// The rate of what follows a finger: as fast as screens go. `Surface.beat` asks for that in Android's own words, not as a number.
 pub const FAST: f32 = 120.0
@@ -81,7 +74,7 @@ pub const FAST: f32 = 120.0
 @derive(Copy, Eq, Show)
 pub struct Shift { x: f32 = 0.0, y: f32 = 0.0 }
 
-const NOWHERE: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+pub const NOWHERE: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 
 /// Writes each mark as it is drawn, as little-endian words led by the mark's number, so a frame allocates nothing once the
 /// buffers are large enough (`clear` keeps them). `Player.java` reads exactly this; `marks` reads it back for tests.
@@ -90,10 +83,9 @@ pub struct Pen {
     top: f32 = 0.0
     /// Those of the last frame, until `layer` or `finish` has closed them again.
     layers: Vec<Layer> = []
-    /// How many are closed in this frame, and what the open one is besides its marks, which are in `out`.
+    /// How many are closed in this frame, and the open one.
     used: u64 = 0
     priv next: Layer = Layer {}
-    priv out: std.bytes.Bytes = std.bytes.Bytes.new()
     priv ends: Ends = Ends {}
     /// Where the open line's count goes, and how far it reaches from its points.
     priv open: u64 = 0
@@ -106,45 +98,42 @@ priv struct Ends { left: f32 = 1000000.0, top: f32 = 1000000.0, right: f32 = -10
 
 pub fn Pen.new() -> Pen { Pen {} }
 /// Starts a new frame, or a new picture.
-pub fn Pen.clear(mut p: Pen) { p.used = 0; p.next = Layer {}; p.empty() }
+pub fn Pen.clear(mut p: Pen) { p.used = 0; p.empty() }
 /// A picture's marks.
-pub fn Pen.bytes(p: Pen) -> [u8] from { p } { p.out.view_of() }
+pub fn Pen.bytes(p: Pen) -> [u8] from { p } { p.next.bytes() }
 
 /// What is drawn from here on is the next layer, over the ones before. It is compared with the one that came as many-th in
 /// the last frame, so a layer that comes and goes is best kept, empty.
 pub fn Pen.layer(mut p: Pen, room: Option<Rect> = .None, by: Shift = Shift {}, rate: f32 = 0.0, much: f32 = 1.0) {
-    if p.used > 0 || !p.out.is_empty() { p.close() }
-    p.next = Layer { room: if room is .Some(r) { .Some(Rect { y: r.y + p.top, ..r }) } else { .None }, by, rate, much }
+    if p.used > 0 || !p.next.marks.is_empty() { p.close() }
+    p.next = Layer { room: if room is .Some(r) { .Some(Rect { y: r.y + p.top, ..r }) } else { .None }, by, rate, much, marks: std.mem.take(mut p.next.marks) }
 }
 
 /// Ends the frame. Layers that the last one had besides are empty now.
 pub fn Pen.finish(mut p: Pen) {
     p.close()
-    for i in p.used..p.layers.len() { p.keep(i) }
+    let used = p.used
+    while p.used < p.layers.len() { p.close() }
+    p.used = used
 }
 
 priv fn Pen.close(mut p: Pen) {
-    if p.used == p.layers.len() { p.layers.push(Layer {}) }
-    p.keep(p.used)
-    p.layers[p.used].by = p.next.by
-    p.layers[p.used].room = p.next.room
-    p.layers[p.used].rate = p.next.rate
-    p.layers[p.used].much = p.next.much
+    let (i, e) = (p.used, p.ends)
+    if i == p.layers.len() { p.layers.push(Layer {}) }
+    p.next.around = if e.left > e.right { NOWHERE } else { Rect { x: e.left, y: e.top, w: e.right - e.left, h: e.bottom - e.top } }
+    p.next.stale = !std.bytes.eq(p.next.bytes(), p.layers[i].bytes())
+    std.mem.swap(mut p.layers[i], mut p.next)
+    // Where nothing changed, each keeps the buffer that has grown to its size.
+    if !p.layers[i].stale { std.mem.swap(mut p.layers[i].marks, mut p.next.marks) }
     p.used += 1
-}
-
-priv fn Pen.keep(mut p: Pen, i: u64) {
-    let stale = !std.bytes.eq(p.layers[i].marks.view_of(), p.out.view_of())
-    p.layers[i].stale = stale
-    if stale {
-        std.mem.swap(mut p.layers[i].marks, mut p.out)
-        let e = p.ends
-        p.layers[i].around = if e.left > e.right { NOWHERE } else { Rect { x: e.left, y: e.top, w: e.right - e.left, h: e.bottom - e.top } }
-    }
     p.empty()
 }
 
-priv fn Pen.empty(mut p: Pen) { p.out.clear(); p.ends = Ends {} }
+priv fn Pen.empty(mut p: Pen) {
+    p.next = Layer { marks: std.mem.take(mut p.next.marks) }
+    p.next.marks.clear()
+    p.ends = Ends {}
+}
 
 pub fn Pen.fill(mut p: Pen, at: Rect, argb: u32, radius: f32) { p.mark(1, argb); p.rect(at); p.real(radius) }
 pub fn Pen.slab(mut p: Pen, at: Rect, argb: u32, top: f32, bottom: f32) { if top == bottom { p.fill(at, argb, top) } else { p.mark(11, argb); p.rect(at); p.real(top); p.real(bottom) } }
@@ -158,36 +147,38 @@ pub fn Pen.words(mut p: Pen, ink: Ink, x: f32, y: f32, text: str) {
     p.reach(left - 1.0, y + p.top - ink.size, left + w + 1.0, y + p.top + ink.size)
     p.mark(2, ink.argb)
     for v in [ink.size, ink.room, ink.least, x, y + p.top] { p.real(v) }
-    for v in [ink.weight, match ink.align { .Left => 0, .Middle => 1, .Right => 2 }, (if ink.label { 1 } else { 0 }) + if ink.mono { 2 } else { 0 }, text.len().to_u32()] { p.out.push_u32_le(v) }
-    p.out.push_str(text)
-    while p.out.len() % 4 != 0 { p.out.push_byte(0) }
+    for v in [ink.weight, match ink.align { .Left => 0, .Middle => 1, .Right => 2 }, (if ink.label { 1 } else { 0 }) + if ink.mono { 2 } else { 0 }, text.len().to_u32()] { p.word(v) }
+    p.next.marks.push_str(text)
+    while p.next.marks.len() % 4 != 0 { p.next.marks.push_byte(0) }
 }
 pub fn Pen.dots(mut p: Pen, argb: u32, radius: f32, at: [f32]) { p.mark(3, argb); p.real(radius); p.points(at, radius) }
 pub fn Pen.line(mut p: Pen, argb: u32, width: f32, at: [f32]) { p.mark(4, argb); p.real(width); p.points(at, width / 2.0) }
 pub fn Pen.shape(mut p: Pen, argb: u32, at: [f32]) { p.mark(8, argb); p.points(at, 0.0) }
-pub fn Pen.clip(mut p: Pen, at: Rect, radius: f32) { p.out.push_u32_le(5); p.rect(at); p.real(radius) }
-pub fn Pen.end(mut p: Pen) { p.out.push_u32_le(6) }
-pub fn Pen.strip(mut p: Pen, at: [f32], argb: [u32]) { p.out.push_u32_le(10); p.points(at, 0.0); for c in argb { p.out.push_u32_le(c) } }
+pub fn Pen.clip(mut p: Pen, at: Rect, radius: f32) { p.word(5); p.rect(at); p.real(radius) }
+pub fn Pen.end(mut p: Pen) { p.word(6) }
+pub fn Pen.strip(mut p: Pen, at: [f32], argb: [u32]) { p.word(10); p.points(at, 0.0); for c in argb { p.word(c) } }
 
 /// A line, or a shape without `width`, drawn point by point: `begin`, `to` for each, `done`.
 pub fn Pen.begin(mut p: Pen, argb: u32, width: Option<f32>) {
     p.mark(if width.is_some() { 4 } else { 8 }, argb)
     if width is .Some(w) { p.real(w) }
     p.wide = (width ?? 0.0) / 2.0
-    p.open = p.out.len()
-    p.out.push_u32_le(0)
+    p.open = p.next.marks.len()
+    p.word(0)
 }
 pub fn Pen.to(mut p: Pen, x: f32, y: f32) { p.point(x, y, p.wide) }
-pub fn Pen.done(mut p: Pen) { p.out.put_u32_le(p.open, ((p.out.len() - p.open) / 4 - 1).to_u32()) }
+pub fn Pen.done(mut p: Pen) { p.next.marks.put_u32_le(p.open, ((p.next.marks.len() - p.open) / 4 - 1).to_u32()) }
 
-priv fn Pen.mark(mut p: Pen, kind: u32, argb: u32) { p.out.push_u32_le(kind); p.out.push_u32_le(argb) }
-priv fn Pen.real(mut p: Pen, v: f32) { p.out.push_u32_le(v.to_bits()) }
+@inline(always)
+fn Pen.word(mut p: Pen, v: u32) { p.next.marks.push_u32_le(v) }
+priv fn Pen.mark(mut p: Pen, kind: u32, argb: u32) { p.word(kind); p.word(argb) }
+priv fn Pen.real(mut p: Pen, v: f32) { p.word(v.to_bits()) }
 priv fn Pen.rect(mut p: Pen, r: Rect, over: f32 = 0.0) {
     p.reach(r.x - over, r.y + p.top - over, r.right() + over, r.bottom() + p.top + over)
     for v in [r.x, r.y + p.top, r.w, r.h] { p.real(v) }
 }
 priv fn Pen.points(mut p: Pen, at: [f32], over: f32) {
-    p.out.push_u32_le(at.len().to_u32())
+    p.word(at.len().to_u32())
     for i in 0..at.len() / 2 { p.point(at[2 * i], at[2 * i + 1], over) }
 }
 fn Pen.point(mut p: Pen, x: f32, y: f32, over: f32) {
@@ -204,27 +195,36 @@ priv fn Pen.reach(mut p: Pen, left: f32, top: f32, right: f32, bottom: f32) {
     if bottom > p.ends.bottom { p.ends.bottom = bottom }
 }
 
-/// The words of a list, read in order, and how far what they draw has moved.
-priv struct Back { words: Vec<u32> = [], at: u64 = 0, by: Shift = Shift {} }
-priv fn Back.word(mut b: Back) -> u32 { b.at += 1; b.words[b.at - 1] }
-priv fn Back.real(mut b: Back) -> f32 { std.f32.from_bits(b.word()) }
+/// Marks as they are read, in order: `k` times as large, and `by` from where they were drawn.
+@derive(Copy)
+priv struct Back { from: std.bytes.Reader, by: Shift, k: f32 }
+priv fn Back.word(mut b: Back) -> u32 { b.from.u32_le() ?? 0 }
+priv fn Back.real(mut b: Back) -> f32 { std.f32.from_bits(b.word()) * b.k }
 priv fn Back.rect(mut b: Back) -> Rect { Rect { x: b.real() + b.by.x, y: b.real() + b.by.y, w: b.real(), h: b.real() } }
 priv fn Back.points(mut b: Back) -> Vec<f32> { let n = b.word(); [b.real() + (if i % 2 == 0 { b.by.x } else { b.by.y }) for i in 0..n] }
+
+priv fn read(bytes: [u8], by: Shift, k: f32) -> Vec<Mark> {
+    let b = Back { from: std.bytes.Reader.new(bytes), by, k }
+    let all: Vec<Mark> = []
+    while !b.from.is_empty() { all.push(b.mark()) }
+    all
+}
 
 /// All that is drawn, where it is seen: every layer moved and in its room.
 pub fn Pen.marks(p: Pen) -> Vec<Mark> {
     let all: Vec<Mark> = []
-    for i in 0..p.used { show(p.layers[i], p.layers[i].bytes(), mut all) }
-    show(p.next, p.bytes(), mut all)
+    for i in 0..p.used { p.layers[i].show(mut all) }
+    p.next.show(mut all)
     all
 }
 
-priv fn show(l: Layer, bytes: [u8], mut all: Vec<Mark>) {
-    if bytes.is_empty() { return }
-    let b = Back { by: l.by }
-    for i in 0..bytes.len() / 4 { b.words.push(std.bytes.load_u32_le(bytes, 4 * i)) }
+/// The same marks of a picture, `k` times as large, from this corner.
+pub fn Pen.placed(p: Pen, x: f32, y: f32, k: f32) -> Vec<Mark> { read(p.bytes(), Shift { x, y }, k) }
+
+priv fn Layer.show(l: Layer, mut all: Vec<Mark>) {
+    if l.marks.is_empty() { return }
     if l.room is .Some(at) { all.push(.Clip { at, radius: 0.0 }) }
-    while b.at < b.words.len() { all.push(b.mark()) }
+    all.append_move(read(l.bytes(), l.by, 1.0))
     if l.room.is_some() { all.push(.End) }
 }
 
@@ -242,7 +242,7 @@ pub fn Glass.show(mut g: Glass, p: Pen) {
 }
 
 /// All that can be seen on it, where it is seen.
-pub fn Glass.marks(g: Glass) -> Vec<Mark> { let all: Vec<Mark> = []; for l in g.layers { show(l, l.bytes(), mut all) }; all }
+pub fn Glass.marks(g: Glass) -> Vec<Mark> { let all: Vec<Mark> = []; for l in g.layers { l.show(mut all) }; all }
 
 /// Draws marks again.
 pub fn Pen.play(mut p: Pen, marks: Vec<Mark>) {
@@ -258,32 +258,6 @@ pub fn Pen.play(mut p: Pen, marks: Vec<Mark>) {
             .Strip { at, argb } => p.strip(at, argb)
             .Picture { number, at, radius } => p.picture(at, number, radius)
             .Clip { at, radius } => p.clip(at, radius)
-            .End => p.end()
-        }
-    }
-}
-
-/// Something in another size: `k` times as large, from this corner.
-@derive(Copy)
-priv struct Small { x: f32, y: f32, k: f32 }
-priv fn Small.rect(s: Small, r: Rect) -> Rect { Rect { x: s.x + r.x * s.k, y: s.y + r.y * s.k, w: r.w * s.k, h: r.h * s.k } }
-priv fn Small.points(s: Small, at: Vec<f32>) -> Vec<f32> { [at[i] * s.k + (if i % 2 == 0 { s.x } else { s.y }) for i in 0..at.len()] }
-
-/// The same marks, `k` times as large, from this corner.
-pub fn Pen.play_in(mut p: Pen, marks: Vec<Mark>, x: f32, y: f32, k: f32) {
-    let s = Small { x, y, k }
-    for m in marks {
-        match m {
-            .Box { argb, at, radius } => p.fill(s.rect(at), argb, radius * k)
-            .Slab { argb, at, top, bottom } => p.slab(s.rect(at), argb, top * k, bottom * k)
-            .Frame { argb, at, radius, width } => p.frame(s.rect(at), argb, radius * k, width * k)
-            .Words { ink, x: left, y: middle, text } => p.words(Ink { size: ink.size * k, room: ink.room * k, least: ink.least * k, ..ink }, x + left * k, y + middle * k, text)
-            .Dots { argb, radius, at } => p.dots(argb, radius * k, s.points(at))
-            .Line { argb, width, at } => p.line(argb, width * k, s.points(at))
-            .Shape { argb, at } => p.shape(argb, s.points(at))
-            .Strip { at, argb } => p.strip(s.points(at), argb)
-            .Picture { number, at, radius } => p.picture(s.rect(at), number, radius * k)
-            .Clip { at, radius } => p.clip(s.rect(at), radius * k)
             .End => p.end()
         }
     }
@@ -316,23 +290,7 @@ priv fn Back.words(mut b: Back) -> Mark {
     let align: Align = match b.word() { 0 => .Left, 1 => .Middle, _ => .Right }
     let how = b.word()
     let n = b.word().to_u64()
-    let text = std.bytes.Bytes.new()
-    for _ in 0..(n + 3) / 4 { text.push_u32_le(b.word()) }
-    text.truncate(n)
-    .Words { ink: Ink { argb, size, weight, align, room, least, label: how & 1 == 1, mono: how & 2 == 2 }, x, y, text: text.to_str() ?? "" }
-}
-
-const WIDTHS: [(f32, str); 13] = [
-    (0.25, "Iijl"), (0.3, " !',.:;`"), (0.35, "()/[\\]ft|"), (0.4, "1r"), (0.45, "\"-^_{}"), (0.5, "*?"), (0.55, "7JLacksvxyz")
-    (0.65, "#$&+04<=>BKPRSTZ~"), (0.7, "ADVXY"), (0.75, "CGHNOQU"), (0.8, "w"), (0.9, "Mm…"), (1.0, "%W@")
-]
-
-/// How wide text is in its own size, to a twentieth, in Inter: the view measures exactly, but too late to draw around it.
-pub fn width(text: str) -> f32 {
-    let sum: f32 = 0.0
-    for c in text.chars() {
-        let own = std.text.from_scalar(c)
-        sum += if c >= 0x2E80 { 1.0 } else if WIDTHS.find_index({ w => w.1.contains(own) }) is .Some(i) { WIDTHS[i].0 } else { 0.6 }
-    }
-    sum
+    let text = std.bytes.to_str(b.from.take(n) ?? []) ?? ""
+    let _ = b.from.skip((4 - n % 4) % 4)
+    .Words { ink: Ink { argb, size, weight, align, room, least, label: how & 1 == 1, mono: how & 2 == 2 }, x, y, text }
 }

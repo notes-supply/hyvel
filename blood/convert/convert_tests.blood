@@ -110,6 +110,10 @@ test "chinese follows the character before, reads apostrophes and abbreviations"
 
 test "a dictionary that is missing or cut short leaves the reading" {
     let whole = pack("ni\t2\t9\t你\nnihao\t23\t9\t你好\n")?
+    // A corrupt syllable mask can cover only 32 letters, and six bytes needn't be two Chinese characters.
+    let bad: Vec<u8> = b"KAN1\x01\0\0\0\0\0\0\0\0"
+    write(mut bad, [Entry { key: "a".repeat(65), cost: 1, line: 0, class: 1, text: "é𝄞" }], 8)
+    assert chinese(unfold(bad), "a", "").strip.len() == 1
     let damaged: Vec<Vec<u8>> = [[], b"KAN1", b"KAN1\x01\0\0\0\x01\0\0\0", whole.clone()]
     for d in damaged { assert [o.text.clone() for o in japanese(d, "きょう", "kyou").strip] == ["きょう", "キョウ", "kyou"] }
     assert chinese(whole, "ni", "").strip.len() == 2
@@ -121,6 +125,7 @@ test "a dictionary that is missing or cut short leaves the reading" {
 
 test "a list with a mistake isn't packed" {
     let good = "a\t1\t1\t啊\nniba\t22\t2\t你吧\n"
+    assert (try pack("${"a".repeat(33)}\t${"1".repeat(33)}\t1\t啊\n$good")).is_err()
     assert (try pack(good)).is_ok()
     for bad in ["", "a\t1\t1\t啊", "a\t0\t1\t啊\n", "a\t1\t999\t啊\n", "a\t1\t2\tabc\n", "a\t2\t1\t啊\n", "A\t1\t1\t啊\n", "ni\t2\t1\t你\na\t1\t2\t啊\n", "a\t1\t2\t啊\na\t1\t1\t阿\n"] {
         assert (try pack(bad)).is_err()
@@ -141,7 +146,7 @@ test "a dictionary with wrong bytes in it ends nothing" (seed: u64) {
         text: "用"
     }]
     entries.sort()
-    write(mut kana, entries)
+    write(mut kana, entries, 8)
     if seed == 0 { assert japanese(kana, "きょう", "kyou").strip.len() > 3 && chinese(pinyin, "ni", "").strip.len() == 2 }
     for _ in 0u64..200 {
         let (k, p) = (kana.clone(), pinyin.clone())

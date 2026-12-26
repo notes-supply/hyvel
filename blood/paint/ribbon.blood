@@ -44,18 +44,17 @@ pub fn Pen.ribbon(mut p: Pen, r: Ribbon, argb: u32) {
         aside[i] = if far > 0.001 { Shift { x: (a.y - b.y) / far, y: (b.x - a.x) / far } } else { aside[i.saturating_sub(1)] }
     }
     let corners = 6 * n - 2
-    p.out.push_u32_le(10)
-    p.out.push_u32_le((2 * corners).to_u32())
+    p.word(10)
+    p.word((2 * corners).to_u32())
     for c in 0..corners {
         let (i, side) = corner(c, n)
         let k = knots[i]
         let by = match side { 0 => k.half + SOFT, 1 => k.half, 2 => -k.half, _ => -k.half - SOFT }
         p.point(k.x + aside[i].x * by, k.y + aside[i].y * by, 0.0)
     }
-    let strong = (argb >> 24).to_f32()
     for c in 0..corners {
         let (i, side) = corner(c, n)
-        p.out.push_u32_le(argb & 0xFFFFFF | (if side is 1 | 2 { (strong * knots[i].strength + 0.5).to_u32() << 24 } else { 0 }))
+        p.word(faint(argb, if side is 1 | 2 { knots[i].strength } else { 0.0 }))
     }
 }
 

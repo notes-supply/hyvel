@@ -78,60 +78,54 @@ fn Reader.extra(r: Reader, from: u64, end: u64) -> [f64; 32] {
 
 fn Reader.first_key(r: Reader, tap: u64) -> u8 { r.model.bases[r.aims[tap].near[0].code] }
 
-/// Taps to read as one word.
-@derive(Copy)
-struct Stretch {
-    from: u64
-    end: u64
-    before: u64
-    /// Letters that may be missing, extra or swapped.
-    slips: u16 = 1
-    /// How many words are wanted, and of how many letters at least.
-    most: u64 = 3
-    least: u64 = 0
-    /// Among your own words, not the model's.
-    own: bool = false
-}
+/// A whole word, a correction (keep five instead of three), half a pair (no slip), a stem, or a personal word.
+@derive(Copy, Eq)
+enum Search { Word, Correction, Half, Stem, Own }
 
-/// The likeliest words for a stretch of the taps, by the taps alone.
-fn Reader.search(r: Reader, mut beam: Beam, taps: Stretch) -> Vec<Found> {
-    let Stretch { from, end, before, slips, most, least, own } = taps
+/// The likeliest words for the taps from `from` up to `end`, by the taps alone.
+fn Reader.search(r: Reader, from: u64, end: u64, before: u64, how: Search = .Word) -> Vec<Found> {
+    let slips: u16 = if how == .Half { 0 } else { 1 }
+    let most: u64 = if how == .Correction { 5 } else { 3 }
+    let least = if how == .Stem { STEM } else { 0 }
     let m = r.model
     let mark = m.code('\'').to_u64()
-    let list: view Lexicon = if own { m.yours.list } else { m.list }
+    let list: view Lexicon = if how == .Own { m.yours.list } else { m.list }
     let deepest = end - from + slips.to_u64() + 2
-    let extra = r.extra(from, end)
-    beam.start(deepest, from)
+    let extra = if slips == 0 { [0.0f64; 32] } else { r.extra(from, end) }
+    // A slip may stay at this depth or swap two taps. Nothing reaches further ahead than that.
+    let layers = [Layer {}, Layer {}, Layer {}]
+    layers[0].push(State { tap: from.to_u16() })
     let found: Vec<Found> = []
     for d in 0..=deepest {
+        let current = d % 3
+        let next = (d + 1) % 3
+        if layers[current].count == 0 && layers[next].count == 0 { break }
         let i: u64 = 0
-        while i < beam.layers[d].count {
-            let s = beam.layers[d].states[i]
+        while i < layers[current].count {
+            let s = layers[current].states[i]
             i += 1
             let here = list.here(s.node, d)
             let tap = s.tap.to_u64()
             if tap == end && d >= least && here.ends() {
                 let word = here.word.to_u64()
-                if own || !m.bars(before, word) { best(mut found, Found { word, cost: s.cost }, most) }
+                if how == .Own || !m.bars(before, word) { best(mut found, Found { word, cost: s.cost }, most) }
             }
             if d == deepest { continue }
-            let next = d + 1
-            if tap < end { beam.layers[next].tapped(s, here, r.aims[tap]) }
-            if d > 0 && mark != 0 && here.goes_on(mark) && s.cost < beam.layers[next].limit {
-                beam.layers[next].add(State { node: here.child(mark), ..s })
+            if tap < end { layers[next].tapped(s, here, r.aims[tap]) }
+            if d > 0 && mark != 0 && here.goes_on(mark) && s.cost < layers[next].limit {
+                layers[next].add(State { node: here.child(mark), ..s })
             }
             if s.slips >= slips { continue }
             let slipped = State { slips: s.slips + 1, cost: s.cost + SLIP, ..s }
-            beam.layers[next].missed(slipped, here, mark)
-            if tap < end { beam.layers[d].push(State { tap: s.tap + 1, cost: s.cost + extra[tap - from], ..slipped }) }
+            layers[next].missed(slipped, here, mark)
+            if tap < end { layers[current].push(State { tap: s.tap + 1, cost: s.cost + extra[tap - from], ..slipped }) }
             if tap + 1 < end && d + 2 <= deepest {
-                beam.layers[d + 2].swapped(State {
-                    tap: s.tap + 2
-                    slips: s.slips + 1
-                    ..s
-                }, here, list, next, r.aims[tap + 1], r.aims[tap])
+                let swap = State { tap: s.tap + 2, slips: s.slips + 1, ..s }
+                layers[(d + 2) % 3].swapped(swap, here, list, d + 1, r.aims[tap + 1], r.aims[tap])
             }
         }
+        layers[current].count = 0
+        layers[current].limit = std.f64.INFINITY
     }
     found
 }

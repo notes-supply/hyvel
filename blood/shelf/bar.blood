@@ -86,7 +86,7 @@ pub fn Bar.paint(b: Bar, mut pen: paint.Pen, theme: paint.Theme, mut faces: pain
         first = i + 1
     }
     for i in 0..b.buttons.len() {
-        let k = b.buttons[i]
+        let k: view Button = b.buttons[i]
         let at = b.deck.place(i)
         if b.ruled && i > 0 && k.tone != .Chip && b.buttons[i - 1].tone != .Chip { pen.fill(paint.Rect { x: at.x, y: at.mid_y() - 10.0, w: 1.0, h: 20.0 }, theme.divider, 0.0) }
         let pose = if k.face == "" { paint.Pose { state: k.state, was: k.state } } else { faces.pose(k.face, k.state, ms) }
@@ -115,7 +115,7 @@ priv fn Button.draw(k: Button, mut pen: paint.Pen, theme: paint.Theme, at: paint
     let on = if k.tone == .On { 1.0 } else { pose.on() }
     let fill = if k.tone == .Main { theme.accent } else if pressed { theme.pressed } else if worded { 0 } else { paint.faint(theme.accent, 0.2 * on) }
     if k.tone == .Chip && !pressed {
-        let w = std.f32.min(pill.w, width(k.label, size) + if k.icon == "" { 20.0 } else { 44.0 })
+        let w = std.f32.min(pill.w, paint.width(k.label, size) + if k.icon == "" { 20.0 } else { 44.0 })
         pen.fill(if k.icon == "" { paint.Rect { x: at.mid_x() - w / 2.0, w, ..pill } } else { pill }, theme.key, 15.0)
     } else if fill >> 24 != 0 {
         // What comes on grows into its place.
@@ -149,7 +149,7 @@ priv fn Button.draw(k: Button, mut pen: paint.Pen, theme: paint.Theme, at: paint
 }
 
 /// How wide a button with these words must be.
-fn worded(label: str, size: f32, iconed: bool, most: f32) -> f32 { std.f32.min(most, width(label, size) + if iconed { 52.0 } else { 24.0 }) }
+fn worded(label: str, size: f32, iconed: bool, most: f32) -> f32 { std.f32.min(most, paint.width(label, size) + if iconed { 52.0 } else { 24.0 }) }
 
 pub fn Bar.touch(mut b: Bar, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
     let press = b.deck.touch(finger, phase, x, y, ms)

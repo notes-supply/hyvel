@@ -22,78 +22,71 @@ test "English and Swedish are told apart by their small words" {
 }
 
 test "a long dictation is decoded in parts while it is spoken" {
-    let here = Here { ms: 1000, field: .Some(1) }
-    let d = Dictation {}
-    d.load("", "", 0, "cloud", here)
-    d.start(Options { engine: "parakeet", hints: "Hyvel" }, Place {}, here)
+    let d = ready()
+    d.start(Options { engine: "parakeet", hints: "Hyvel" }, Place {}, HERE)
     d.orders.clear()
     // Speech with a pause of 0.8 s in every 20.
-    for i in 0u64..50 * 25 { d.hear(d.job, tone(if i % 500 > 470 && i % 500 < 491 { 0 } else { 2000 }), here) }
-    let parts: Vec<(u64, u64, u64)> = []
-    for o in d.orders { if o is .Decode { job, from, until, .. } { parts.push((job, from, until)) } }
+    for i in 0u64..50 * 25 { d.hear(d.job, tone(if i % 500 > 470 && i % 500 < 491 { 0 } else { 2000 }), HERE) }
+    let parts = [(job, from, until) for o in d.orders if o is .Decode { job, from, until, .. }]
     assert parts.len() == 2 && parts[0].1 == 0 && parts[1].1 == parts[0].2
     for p in parts { assert p.2 % 20_000 > 18_800 && p.2 % 20_000 < 19_640 }
     d.orders.clear()
-    d.act(.Transcribe, here)
+    d.act(.Transcribe, HERE)
     assert d.orders[1] is .Decode { from, .. } && from == parts[1].2
     // They arrive in order, and the last one completes the text.
     let whole = d.clone()
-    d.answer(parts[0].0, .Words(" One. "), here)
-    d.answer(parts[1].0, .Words("Two."), here)
-    d.answer(d.job, .Words("Three."), here)
+    d.answer(parts[0].0, .Words(" One. "), HERE)
+    d.answer(parts[1].0, .Words("Two."), HERE)
+    d.answer(d.job, .Words("Three."), HERE)
     assert d.recent[0].original == "One. Two. Three."
     // One that failed means all of it is decoded again.
-    whole.answer(parts[0].0, .Words("One."), here)
-    whole.answer(parts[1].0, .Failed("broken"), here)
+    whole.answer(parts[0].0, .Words("One."), HERE)
+    whole.answer(parts[1].0, .Failed("broken"), HERE)
     whole.orders.clear()
-    whole.answer(whole.job, .Words("Three."), here)
+    whole.answer(whole.job, .Words("Three."), HERE)
     assert whole.recent.is_empty() && whole.orders.len() == 1 && whole.orders[0] is .Decode { from: 0, .. }
-    whole.answer(whole.job, .Words("One. Two. Three."), here)
+    whole.answer(whole.job, .Words("One. Two. Three."), HERE)
     assert whole.recent[0].original == "One. Two. Three."
 }
 
 test "a model for Swedish leaves the parts in English to another, and they come together in order" {
-    let here = Here { ms: 1000, field: .Some(1) }
-    let d = Dictation {}
-    d.load("", "", 0, "cloud", here)
-    d.start(Options { engine: "pianissimo" }, Place {}, here)
-    for i in 0u64..50 * 25 { d.hear(d.job, tone(if i % 500 > 470 && i % 500 < 491 { 0 } else { 2000 }), here) }
+    let d = ready()
+    d.start(Options { engine: "pianissimo" }, Place {}, HERE)
+    for i in 0u64..50 * 25 { d.hear(d.job, tone(if i % 500 > 470 && i % 500 < 491 { 0 } else { 2000 }), HERE) }
     let parts = [p.job for p in d.parts]
     let until = d.parts[0].until
-    d.act(.Transcribe, here)
+    d.act(.Transcribe, HERE)
     d.orders.clear()
-    d.answer(parts[0], .Words("so it'll come up on the skrin"), here)
+    d.answer(parts[0], .Words("so it'll come up on the skrin"), HERE)
     assert d.orders.len() == 1 && d.orders[0] is .Decode { engine, from: 0, until: to, .. } && engine == "parakeet" && to == until
     let second = d.parts[0].job
-    d.answer(parts[1], .Words("Det är kallt ute."), here)
+    d.answer(parts[1], .Words("Det är kallt ute."), HERE)
     // The end is here before the first part is heard again.
-    d.answer(d.job, .Words("Klä på dig."), here)
+    d.answer(d.job, .Words("Klä på dig."), HERE)
     assert d.state is .Transcribing { .. } && d.orders.len() == 1
-    d.answer(second, .Words("So it'll come up on the screen."), here)
+    d.answer(second, .Words("So it'll come up on the screen."), HERE)
     assert d.recent[0].original == "So it'll come up on the screen. Det är kallt ute. Klä på dig."
     // What nobody can read is asked for twice and no more.
-    let d = Dictation {}
-    d.load("", "", 0, "cloud", here)
-    d.start(Options { engine: "pianissimo" }, Place {}, here)
-    d.hear(d.job, tone(2000), here)
-    d.act(.Transcribe, here)
-    for _ in 0u64..2 { d.answer(d.job, .Words(""), here) }
+    let d = ready()
+    d.start(Options { engine: "pianissimo" }, Place {}, HERE)
+    d.hear(d.job, tone(2000), HERE)
+    d.act(.Transcribe, HERE)
+    for _ in 0u64..2 { d.answer(d.job, .Words(""), HERE) }
     assert d.state == .Unheard
 }
 
 test "Android's numbers reach the same dictation" {
-    let here = Here { ms: 1000, field: .Some(1) }
     let d = Dictation {}
-    d.told(13, 0, 0, "[{\"original\":\"kept\"}]\0", "cloud", here)
+    d.told(13, 0, 0, "[{\"original\":\"kept\"}]\0", "cloud", HERE)
     assert d.state == .Idle && d.recent.len() == 1
-    d.start(Options {}, Place {}, here)
-    d.told(12, d.job, 0, tone(2000), "cloud", here)
-    d.act(.Transcribe, here)
+    d.start(Options {}, Place {}, HERE)
+    d.told(12, d.job, 0, tone(2000), "cloud", HERE)
+    d.act(.Transcribe, HERE)
     let (what, job, text) = d.orders[d.orders.len() - 1].sent()
     let fields = std.text.split(text, "\0")
     assert (what, job, fields.len()) == (6, d.job, 6) && fields[3] == "sound" && fields[5].starts_with("\r\n--Hyvel")
-    d.told(7, job, 200, "{\"text\":\"hej då\"}", "cloud", here)
-    d.told(8, d.job, 0, "", "cloud", here)
+    d.told(7, job, 200, "{\"text\":\"hej då\"}", "cloud", HERE)
+    d.told(8, d.job, 0, "", "cloud", HERE)
     assert d.orders[d.orders.len() - 1].sent() == (10, d.job, "hej då")
 }
 

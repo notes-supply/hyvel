@@ -2,20 +2,10 @@
 /// unless there is a log.
 namespace board
 
-const PAGE_NAMES: [(Page, str); 7] = [(.Letters, "base"), (.Symbols, "sym"), (.More, "sym2"), (.Editing, "nav"), (.Numbers, "num"), (.Kana, "kana"), (.Latin, "latin")]
-
-priv fn name_of(page: Page) -> str {
-    for p in PAGE_NAMES { if p.0 == page { return p.1.clone() } }
-    ""
-}
-
 pub fn Does.name(d: Does) -> str {
     match d {
         .Type(t) => "text:$t", .Turn(page) => "layer:${name_of(page)}", .Kana => "kana-toggle", .OtherKeyboard => "switch-ime"
-        _ => {
-            for w in WORDS { if w.does == d { return w.word.clone() } }
-            ""
-        }
+        _ => if WORDS.find_index({ w => w.does == d }) is .Some(i) { WORDS[i].word.clone() } else { "" }
     }
 }
 
@@ -95,16 +85,12 @@ pub fn Board.geometry(b: Board, density: f32) -> dataset.Geometry {
     for i in 0..keys.len() {
         let k = keys[i]
         let (id, col) = number(keys, i)
-        let does = meaning(k.word).does
+        let does: view Does = k.means.does
         let digit = b.setup.numbers && k.row == 0 && page != .Numbers
         // Where the layout as it was written has it: the row of digits is put in, or left out of the number pad.
-        let from: Option<u64> = if digit || page == .Symbols && !b.setup.numbers && k.row == 0 { .None }
-            else if page == .Numbers {
-                .Some(if b.setup.numbers { k.row } else { k.row + 1 })
-            } else {
-                .Some(if b.setup.numbers { k.row - 1 } else { k.row })
-            }
-        let alone = does is .Type(_) || meaning(k.word).icon != "" || does == .Space
+        let less: u64 = if b.setup.numbers { 1 } else { 0 }
+        let from: Option<u64> = if digit || page == .Symbols && k.row == 0 { .None } else { .Some(k.row + (if page == .Numbers { 1 } else { 0 }) - less) }
+        let alone = does is .Type(_) || k.means.icon != "" || does == .Space
         all.push(dataset.Key {
             id
             row: k.row
@@ -114,7 +100,7 @@ pub fn Board.geometry(b: Board, density: f32) -> dataset.Geometry {
             action: does.name()
             shifted: if digit && !k.menu.is_empty() { .Some(k.menu[0].clone()) } else { .None }
             hold: if does == .Space && page != .Editing { .Some("cursor") } else { .None }
-            label: if alone { .None } else { .Some(meaning(k.word).label.clone()) }
+            label: if alone { .None } else { .Some(k.means.label.clone()) }
             alts: [meaning(w).does.name() for w in k.menu]
             width_units: k.units
             rect: pixels(k.at, density)

@@ -1,54 +1,70 @@
 /// The clipboard as Android stores it, sealed. The same lists that older versions wrote, so pins come along.
 namespace shelf
 
-priv fn Place.write(p: Place, mut out: std.bytes.Bytes) {
-    out.push_str("{\"locked\":${p.locked},\"password\":${p.password},\"private\":${p.private}}")
+/// An id fixes the text and source. Only recent copies also carry a timestamp on disk.
+@derive(Copy, Eq)
+priv struct Stamp { id: u64, wall: u64 = 0, time: i64 = 0, boot: i64 = 0 }
+
+priv fn Clip.stamp(clip: Clip, slot: Slot, now: Clock) -> Stamp {
+    if slot == .Pins { return Stamp { id: clip.id } }
+    // The app before Blood counted the phone's sleep in this one, and wrote it so.
+    Stamp { id: clip.id, wall: now.wall.saturating_sub(clip.age(now.ms)), time: clip.at + now.slept.to_i64(), boot: now.boot }
 }
 
-priv fn Place.ordinary(p: Place) -> bool { !p.locked && !p.password && !p.private }
+struct Stored { json: Option<str> = .None, stamps: Vec<Stamp> = [] }
 
-/// Pins hold no time and secrets never leave memory.
-fn Clips.written(c: Clips, slot: Slot) -> str {
+/// Compare what would be written before building JSON. Even a new id can repeat the exact bytes on disk.
+fn Stored.save(mut file: Stored, slot: Slot, clips: [Clip], now: Clock, mut orders: Vec<Store>) {
+    let .Some(old) = file.json else { return }
+    let count: u64 = 0
+    // A slot just opened may have no surviving copies and still need wiping.
+    let changed = file.stamps.is_empty() && old != "[]"
+    for clip in clips {
+        if clip.secret { continue }
+        let stamp = clip.stamp(slot, now)
+        if file.stamps.get_cloned(count) != .Some(stamp) {
+            file.stamps.truncate(count)
+            file.stamps.push(stamp)
+            changed = true
+        }
+        count += 1
+    }
+    if !changed && count == file.stamps.len() { return }
+    file.stamps.truncate(count)
+    let new = if count == 0 { "[]" } else { written(clips, slot, now) }
+    if new == old { return }
+    orders.push(if count == 0 { .Wipe(slot) } else { .Seal(slot, new.clone()) })
+    file.json = .Some(new)
+}
+
+priv fn written(clips: [Clip], slot: Slot, now: Clock) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("[")
-    for clip in c.list(slot) {
-        if clip.secret || slot == .Recents && !c.rules().saves() { continue }
+    for clip in clips {
+        if clip.secret { continue }
         if out.len() > 1 { out.push_str(",") }
-        if slot == .Pins && clip.from.ordinary() {
+        if slot == .Pins && clip.from == (Place {}) {
             std.json.push_str(mut out, clip.text)
             continue
         }
         out.push_str("{\"text\":")
         std.json.push_str(mut out, clip.text)
-        out.push_str(",\"source\":")
-        clip.from.write(mut out)
-        out.push_str(",\"at\":")
+        let p = clip.from
+        out.push_str(",\"source\":{\"locked\":${p.locked},\"password\":${p.password},\"private\":${p.private}},\"at\":")
         if slot == .Pins { out.push_str("null}") } else {
-            let wall = c.clock.wall.saturating_sub(clip.age(c.clock.ms))
-            // The app before Blood counted the phone's sleep in this one, and wrote it so.
-            let time = clip.at + c.clock.slept.to_i64()
-            out.push_str("{\"wall\":$wall,\"time\":$time,\"boot\":${c.clock.boot}}}")
+            let at = clip.stamp(slot, now)
+            out.push_str("{\"wall\":${at.wall},\"time\":${at.time},\"boot\":${at.boot}}}")
         }
     }
     out.push_str("]")
-    out.to_str() ?? "[]"
+    out.into_str() ?? "[]"
 }
 
-fn Clips.save(mut c: Clips, slot: Slot) {
-    let .Some(old) = (if slot == .Pins { c.pins_stored.clone() } else { c.recents_stored.clone() }) else { return }
-    let new = c.written(slot)
-    if new == old { return }
-    c.orders.push(if new == "[]" { .Wipe(slot) } else { .Seal(slot, new.clone()) })
-    if slot == .Pins { c.pins_stored = .Some(new) } else { c.recents_stored = .Some(new) }
-}
-
-/// Empties a slot now, also one that hasn't been read yet: a read still on its way then brings nothing back.
-fn Clips.forget(mut c: Clips, slot: Slot) {
-    if slot == .Pins { c.pinned.clear() } else { c.recent.clear() }
-    let known = if slot == .Pins { c.pins_stored.clone() } else { c.recents_stored.clone() }
-    if known.is_some() { return }
-    c.orders.push(.Wipe(slot))
-    if slot == .Pins { c.pins_stored = .Some("[]") } else { c.recents_stored = .Some("[]") }
+/// A read still on its way must not bring back a cleared slot.
+fn Stored.forget(mut file: Stored, slot: Slot, mut orders: Vec<Store>) {
+    if file.json.is_some() { return }
+    orders.push(.Wipe(slot))
+    file.json = .Some("[]")
 }
 
 /// No clock has run for longer (ms). One that says so is damaged, and its copy is as old as can be.
@@ -66,8 +82,8 @@ priv fn kept(list: str) -> Vec<Kept> fails { std.json.Bad } {
         }
         let from = item.field("source")?
         let at: Option<Clock> = .None
-        if item.field("at")?.kind()? != .Null {
-            let stamp = item.field("at")?
+        let stamp = item.field("at")?
+        if stamp.kind()? != .Null {
             let (time, wall) = (stamp.field("time")?.as_i64()?, stamp.field("wall")?.as_u64()?)
             at = .Some(Clock { ms: std.num.clamp(time, -AGES, AGES).to_u64(), wall, boot: stamp.field("boot")?.as_i64()? })
         }
@@ -97,8 +113,8 @@ priv fn Clock.since(now: Clock, then: Clock) -> Option<i64> {
 /// behind whatever was copied meanwhile.
 pub fn Clips.opened(mut c: Clips, pins: Option<str>, recents: str) {
     let rules = c.rules()
-    if c.pins_stored.is_none() && pins is .Some(list) {
-        c.pins_stored = .Some(list.clone())
+    if c.pins_stored.json.is_none() && pins is .Some(list) {
+        c.pins_stored.json = .Some(list.clone())
         for k in kept(list) ?? [] {
             if !rules.history || !keepable(k.text) || rules.bars(k.from).is_some() || c.pinned.len() == MOST { continue }
             if c.pinned.any({ p => p.text == k.text }) || c.recent.any({ r => r.secret && r.text == k.text }) { continue }
@@ -106,13 +122,13 @@ pub fn Clips.opened(mut c: Clips, pins: Option<str>, recents: str) {
             c.pinned.push(c.clip(k.text, 0, k.from, false))
         }
     }
-    if c.recents_stored.is_none() {
-        c.recents_stored = .Some(recents.clone())
+    if c.recents_stored.json.is_none() {
+        c.recents_stored.json = .Some(recents.clone())
         for k in kept(recents) ?? [] {
-            let at: Option<i64> = if k.at is .Some(then) { c.clock.since(then) } else { .None }
-            if at.is_none() || !rules.saves() || !keepable(k.text) || rules.bars(k.from).is_some() || c.recent.len() == MOST { continue }
+            let .Some(at) = k.at.and_then({ move then => c.clock.since(then) }) else { continue }
+            if !rules.saves() || !keepable(k.text) || rules.bars(k.from).is_some() || c.recent.len() == MOST { continue }
             if c.pinned.any({ p => p.text == k.text }) || c.recent.any({ r => r.text == k.text }) { continue }
-            c.recent.push(c.clip(k.text, at ?? 0, k.from, false))
+            c.recent.push(c.clip(k.text, at, k.from, false))
         }
     }
     c.tidy(c.clock.ms)

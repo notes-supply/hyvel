@@ -48,7 +48,7 @@ priv fn is_plain(key: str) -> bool {
 
 fn Card.shape(mut c: Card, hash: str, width: f64, orientation: str, keys: Vec<Drawn>) {
     if !is_hash(hash) { return }
-    let s = c.shapes.lookup(hash) ?? Shape { width, orientation: "" }
+    let s = c.shapes.take_or(hash, Shape { width, orientation: "" })
     if width > 0.0 { s.width = width }
     s.orientation = orientation.clone()
     for k in keys { if is_plain(k.id) { s.centres.insert(k.id.clone(), (k.frame[0] + k.frame[2] / 2.0, k.frame[1] + k.frame[3] / 2.0)) } }
@@ -69,11 +69,11 @@ fn Card.touch(mut c: Card, hash: str, key: str, x: f64, y: f64) {
         return
     }
     let place = (hash.clone(), std.f64.round(s.width).to_i64(), s.orientation.clone(), if x < s.width / 2.0 { "left" } else { "right" })
-    let all = c.spreads.take_or(place, Map.new())
-    let one = all.lookup(key) ?? Spread {}
-    one.add(x, y)
-    all.insert(key.clone(), one)
-    c.spreads.insert(place, all)
+    let group = c.spreads.ensure(place, Map.new())
+    c.spreads.with_value_mut(group) { mut all =>
+        let at = all.ensure_str(key, Spread {})
+        all.with_value_mut(at) { mut s => s.add(x, y) }
+    }
 }
 
 /// By how many letters a correction changed a word, or how far its keys were; four and more are one.
@@ -108,7 +108,7 @@ fn Card.write(c: Card) -> str {
     places.sort()
     let rows: Vec<std.json.Value> = []
     for place in places {
-        let all = c.spreads.lookup(place) ?? Map.new()
+        let .Some(all) = c.spreads.get_view(place) else { continue }
         let shape = c.shapes.get_view_str(place.0)
         let stats = std.json.object()
         let keys = all.keys()
@@ -172,7 +172,7 @@ fn Card.write(c: Card) -> str {
             w.field("decodeUs", summary(if c.times.is_empty() { c.ends } else { c.times }))
         }
         w.field_object("memory") { mut w => w.field_object("availMB") { mut w => w.field_u64("n", 0) } }
-        w.field_array("keys") { mut w => for r in rows { w.value(r) } }
+        w.field("keys", rows)
         w.field_u64("droppedKeys", dropped)
         w.field_u64("ignoredLines", 0)
         w.field_u64("unresolvedTouches", c.lost)
@@ -228,7 +228,7 @@ priv fn clean(text: str) -> Result<str, str> {
 
 /// The person's own words, those they use most first, and how many a reader would skip, by why. Each is a plain spelling,
 /// how they write it and how often.
-pub fn hex_words(words: Vec<(str, str, u64)>, version: str) -> (str, Vec<(str, u64)>) {
+pub fn hex_words(words: Vec<(str, str, u64)>, version: str) -> (str, Vec<(str, u64)>, u64) {
     let all = words.clone()
     all.sort_by { a, b => match b.2.cmp(a.2) { .Equal => a.0.cmp(b.0), o => o } }
     let terms: Vec<str> = []
@@ -254,5 +254,5 @@ pub fn hex_words(words: Vec<(str, str, u64)>, version: str) -> (str, Vec<(str, u
         w.field_array("vocabulary") { mut w => for t in terms { w.object { mut w => w.field_str("term", t) } } }
         w.field_array("replacements") { mut _w => {} }
     }
-    (w.finish(), skipped)
+    (w.finish(), skipped, terms.len())
 }

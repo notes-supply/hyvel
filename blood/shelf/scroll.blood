@@ -49,39 +49,32 @@ pub fn Scroll.touch(mut s: Scroll, finger: u32, phase: board.Phase, along: f32, 
         s.motion = .Undecided { finger, along, across, ms, caught: s.motion is .Coast { .. } }
         return .Nothing
     }
-    match s.motion {
-        .Undecided { finger: mine, along: x, across: y, ms: since, caught } => if mine == finger {
-            match phase {
-                .Move => {
-                    if s.slides && std.f32.abs(across - y) > SLOP && std.f32.abs(across - y) > std.f32.abs(along - x) {
-                        s.motion = .Slide { finger, from: y, by: across - y }
-                    } else if std.f32.abs(along - x) > SLOP { s.motion = .Drag { finger, along, ms, speed: 0.0 } }
-                }
-                .Up => { s.motion = .Rest; if !caught && (!s.holds || ms.saturating_sub(since) < HOLD) { return .Tap } }
-                _ => s.motion = .Rest
-            }
+    let mine = match s.motion {
+        .Undecided { finger: id, .. } | .Drag { finger: id, .. } | .Slide { finger: id, .. } => id
+        _ => return .Nothing
+    }
+    if mine != finger { return .Nothing }
+    let was = s.motion
+    if phase != .Move { s.motion = .Rest }
+    match (phase, was) {
+        (.Move, .Undecided { along: x, across: y, .. }) => {
+            let distance = std.f32.abs(along - x)
+            if s.slides && std.f32.abs(across - y) > std.f32.max(SLOP, distance) {
+                s.motion = .Slide { finger, from: y, by: across - y }
+            } else if distance > SLOP { s.motion = .Drag { finger, along, ms, speed: 0.0 } }
         }
-        .Drag { finger: mine, along: x, ms: since, speed } => if mine == finger {
-            match phase {
-                .Move => {
-                    let now = if ms > since { (x - along) / (ms - since).to_f32() } else { speed }
-                    s.motion = .Drag { finger, along, ms, speed: std.f32.lerp(speed, now, 0.6) }
-                    s.move_to(s.at + x - along)
-                }
-                .Up => {
-                    let left = if ms.saturating_sub(since) > RESTED { 0.0 } else { std.f32.clamp(speed, -FASTEST, FASTEST) }
-                    s.motion = .Coast { from: s.at, speed: left, ms }
-                    s.step(ms)
-                }
-                _ => s.motion = .Rest
-            }
+        (.Move, .Drag { along: x, ms: since, speed, .. }) => {
+            let now = if ms > since { (x - along) / (ms - since).to_f32() } else { speed }
+            s.motion = .Drag { finger, along, ms, speed: std.f32.lerp(speed, now, 0.6) }
+            s.move_to(s.at + x - along)
         }
-        .Slide { finger: mine, from, by } => if mine == finger {
-            match phase {
-                .Move => s.motion = .Slide { finger, from, by: across - from }
-                .Up => { s.motion = .Rest; return .Slid(by) }
-                _ => s.motion = .Rest
-            }
+        (.Move, .Slide { from, .. }) => s.motion = .Slide { finger, from, by: across - from }
+        (.Up, .Undecided { ms: since, caught, .. }) => if !caught && (!s.holds || ms.saturating_sub(since) < HOLD) { return .Tap }
+        (.Up, .Slide { by, .. }) => return .Slid(by)
+        (.Up, .Drag { ms: since, speed, .. }) => {
+            let left = if ms.saturating_sub(since) > RESTED { 0.0 } else { std.f32.clamp(speed, -FASTEST, FASTEST) }
+            s.motion = .Coast { from: s.at, speed: left, ms }
+            s.step(ms)
         }
         _ => {}
     }

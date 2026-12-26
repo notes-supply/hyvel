@@ -160,25 +160,14 @@ pub fn Bar.draw(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, he
 /// One mark per brightness: its dots grow and move from the ink toward the lit core.
 priv fn Bar.dots(b: Bar, mut pen: paint.Pen, theme: paint.Theme) {
     let cool = b.scope.cooled()
-    let inks = [(mix(theme.scope, theme.scope_cool, cool), mix(theme.scope_core, theme.scope_cool, cool)), (theme.paused, theme.paused_core)]
+    let inks = [(paint.mix(theme.scope, theme.scope_cool, cool), paint.mix(theme.scope_core, theme.scope_cool, cool)), (theme.paused, theme.paused_core)]
     for n in 0..b.scope.lit.len() {
         let part = (n % LEVELS).to_f32() / (LEVELS - 1).to_f32()
         let (ink, core) = inks[n / LEVELS]
         let points: view Vec<f32> = b.scope.lit[n]
         if part == 0.0 || points.is_empty() { continue }
-        let argb = mix(ink, core, least(0.9, part * part)) & 0xFFFFFF | (part * 255.0 + 0.5).to_u32() << 24
-        pen.dots(argb, PITCH * (0.25 + 0.17 * std.f32.pow(part, 0.75)), points.view_of())
+        pen.dots(paint.faint(paint.mix(ink, core, least(0.9, part * part)), part), PITCH * (0.25 + 0.17 * std.f32.pow(part, 0.75)), points.view_of())
     }
-}
-
-/// `a` toward `b`, channel by channel.
-priv fn mix(a: u32, b: u32, t: f32) -> u32 {
-    let out: u32 = 0
-    for shift in [0u32, 8, 16, 24] {
-        let (x, y) = ((a >> shift & 255).to_f32(), (b >> shift & 255).to_f32())
-        out |= (x + (y - x) * t + 0.5).to_u32() << shift
-    }
-    out
 }
 
 priv fn disc(mut pen: paint.Pen, at: paint.Rect, r: f32, argb: u32) {
@@ -188,15 +177,11 @@ priv fn disc(mut pen: paint.Pen, at: paint.Rect, r: f32, argb: u32) {
 /// `part` of the ring around the button, from the top.
 priv fn arc(mut pen: paint.Pen, at: paint.Rect, part: f32, argb: u32) { pen.arc(at.mid_x(), at.mid_y(), 19.25, part, 2.25, argb) }
 
-/// How wide a character is in Inter, roughly, for its height. The view shrinks or ends a line that is wider after all.
-priv fn wide_as(c: std.text.Char) -> f32 {
-    if c >= 0x2E80 { 1.0 } else if is(c, "ijl.,:;'’|!I ") { 0.28 } else if is(c, "mwMW") { 0.86 } else if upper(c) || c >= '0' && c <= '9' { 0.66 } else { 0.56 }
-}
-
-/// Up to two lines, as large as fits.
+/// Up to two lines, as large as fits, and none of them empty.
 priv fn read(mut pen: paint.Pen, at: paint.Rect, text: str, argb: u32) {
+    let said = std.text.join([p.clone() for p in std.text.lines(text) if !p.trim_view().is_empty()], "\n")
     for size in [14.0f32, 13.0, 12.0, 11.0] {
-        let lines = wrap(text, at.w / size)
+        let lines = paint.wrap(said, size, at.w, 3)
         if lines.len() > 2 && size > 11.0 { continue }
         let y = at.mid_y() - (std.num.min<u64>(lines.len(), 2) - 1).to_f32() * size * 0.605
         for i in 0..std.num.min<u64>(lines.len(), 2) {
@@ -206,33 +191,4 @@ priv fn read(mut pen: paint.Pen, at: paint.Rect, text: str, argb: u32) {
         }
         return
     }
-}
-
-/// The text in lines of at most `room` heights, broken at spaces, or anywhere in writing without them. Stops at three.
-priv fn wrap(text: str, room: f32) -> Vec<str> {
-    let out: Vec<str> = []
-    for paragraph in std.text.lines(text) {
-        let line = ""
-        let used: f32 = 0.0
-        for word in std.text.split_whitespace(paragraph) {
-            let w: f32 = 0.0
-            for c in word.chars() { w += wide_as(c) }
-            if line != "" && used + 0.28 + w > room {
-                out.push(line)
-                if out.len() == 3 { return out }
-                line = ""
-                used = 0.0
-            }
-            if line != "" { line.push(" "); used += 0.28 }
-            for c in word.chars() {
-                let more = wide_as(c)
-                if used + more > room { out.push(line); if out.len() == 3 { return out }; line = ""; used = 0.0 }
-                std.text.push_char(mut line, c)
-                used += more
-            }
-        }
-        if line != "" { out.push(line) }
-        if out.len() >= 3 { return out }
-    }
-    out
 }

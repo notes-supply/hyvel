@@ -2,8 +2,7 @@
 namespace settings
 
 pub enum Sheet {
-    Text { title: str, words: str, mono: bool, more: Vec<(str, Msg)> }
-    Ask { title: str, words: str, buttons: Vec<(str, Msg)> }
+    Text { title: str, words: str, mono: bool = false, buttons: Vec<(str, Msg)> = [] }
     Choose(config.Key)
     /// What hears a person.
     Hears
@@ -22,7 +21,7 @@ pub enum Sheet {
 }
 
 fn asks(title: str, words: str, yes: str, move then: Msg) -> Sheet {
-    .Ask { title: title.clone(), words: words.clone(), buttons: [("Cancel", .Shut), (yes.clone(), .Then([move then]))] }
+    .Text { title: title.clone(), words: words.clone(), buttons: [("Cancel", .Shut), (yes.clone(), .Then([move then]))] }
 }
 
 /// Its field, if it has one, starts with what is there now.
@@ -30,7 +29,6 @@ fn App.open(mut a: App, sheet: Sheet) {
     let text = match sheet {
         .Shortcut { id, original } => config.find(a.config.map(.Shortcuts), id) ?? original.clone()
         .Colour(name) => a.colour(name)
-        .Hints => a.hints.clone()
         _ => ""
     }
     a.drafts.insert("sheet", text)
@@ -38,18 +36,22 @@ fn App.open(mut a: App, sheet: Sheet) {
     a.sheet = .Some(sheet.clone())
 }
 
-priv fn write(label: str, hint: str, a: App, as_: Writes = .Plain) -> Row {
+/// Fields keep what was typed, including a refused value, until the person leaves.
+fn App.field(a: App, id: str, title: str, writes: Writes = .Plain, initial: str = "", move does: Msg = .Write) -> Row {
     Row {
-        id: "sheet"
+        id: id.clone()
         kind: .Field
-        title: label.clone()
-        about: hint.clone()
-        value: a.drafts.get_cloned_str("sheet") ?? ""
-        now: as_.number()
-        // A list to find something in is there to be seen first.
-        on: hint != FIND
-        does: .Write
+        title: title.clone()
+        value: a.drafts.get_cloned_str(id) ?? initial.clone()
+        wrong: if a.refused is .Some(r) && r.0 == id { r.1.clone() } else { "" }
+        now: writes.number()
+        does: move does
     }
+}
+
+priv fn write(label: str, hint: str, a: App, as_: Writes = .Plain) -> Row {
+    // A list to find something in is there to be seen first.
+    Row { about: hint.clone(), on: hint != FIND, ..a.field("sheet", label, as_) }
 }
 
 /// The choices that match what is being looked for.
@@ -60,21 +62,19 @@ fn App.found(a: App, choices: Vec<(str, str)>) -> Vec<(str, str)> {
 
 const FIND: str = "Find a language"
 
+fn radio(id: str, title: str, on: bool, move does: Msg) -> Row {
+    Row { id: id.clone(), kind: .Radio, title: title.clone(), on, does: move does }
+}
+
 fn App.front(a: App, sheet: Sheet) -> Front {
     let cancel: (str, Msg) = ("Cancel", .Shut)
     let f = Front { title: "" }
-    let buttons: Vec<(str, Msg)> = []
+    let buttons: Vec<(str, Msg)> = [cancel.clone()]
     match sheet {
-        .Text { title, words, mono, more } => {
+        .Text { title, words, mono, buttons: own } => {
             f.title = title.clone()
             f.rows.push(Row { mono, ..note("words", words) })
-            for m in more { buttons.push(m.clone()) }
-            buttons.push(("OK", .Shut))
-        }
-        .Ask { title, words, buttons: own } => {
-            f.title = title.clone()
-            f.rows.push(note("words", words))
-            buttons = own.clone()
+            buttons = if own.is_empty() { [("OK", .Shut)] } else { own.clone() }
         }
         .Choose(key) => {
             f.title = config.ROWS[config.row(key)].title.clone()
@@ -83,33 +83,17 @@ fn App.front(a: App, sheet: Sheet) -> Front {
                 f.rows.push(write("", FIND, a))
                 all = a.found(all)
             }
+            let now = a.config.word(key)
             for c in all {
-                f.rows.push(Row {
-                    id: "= ${c.0}"
-                    kind: .Radio
-                    title: c.1.clone()
-                    on: c.0 == a.config.word(key)
-                    does: .Pick(key, c.0.clone())
-                })
+                f.rows.push(radio("= ${c.0}", c.1, c.0 == now, .Pick(key, c.0.clone())))
             }
-            buttons.push(cancel)
         }
-        .Hears => {
-            a.choices(mut f)
-            buttons.push(cancel)
-        }
+        .Hears => a.choices(mut f)
         .List { title, choices, now } => {
             f.title = title.clone()
             for i in 0..choices.len() {
-                f.rows.push(Row {
-                    id: "= $i"
-                    kind: .Radio
-                    title: choices[i].0.clone()
-                    on: i == now
-                    does: .Then([choices[i].1.clone()])
-                })
+                f.rows.push(radio("= $i", choices[i].0, i == now, .Then([choices[i].1.clone()])))
             }
-            buttons.push(cancel)
         }
         .Languages(picked) => {
             f.title = "Typing languages"
@@ -119,17 +103,13 @@ fn App.front(a: App, sheet: Sheet) -> Front {
             }
             buttons = [cancel, ("Save (${picked.len()})", .Then([.Set(.Languages, .List(a.in_order(picked)))]))]
         }
-        .Shortcut { id, original } => {
+        .Shortcut { id, .. } => {
             f.title = "${if a.layer == .Letters { "Hold" } else { "Replace" }} ${id[(id.find(":") ?? 0) + 1..]}"
             f.rows.push(write("One to three punctuation marks", "", a))
             for op in "=> -> :: != && ||".split(" ") {
-                f.rows.push(Row { beside: op != "=>", ..button(op, op, false, .Example(op.clone())) })
+                f.rows.push(Row { beside: op != "=>", ..button(op, op, false, .Example) })
             }
-            buttons = [cancel, ("Reset", .Shortcut {
-                id: id.clone()
-                original: original.clone()
-                save: false
-            }), ("Save", .Shortcut { id: id.clone(), original: original.clone(), save: true })]
+            buttons = [cancel, ("Reset", .Shortcut { save: false }), ("Save", .Shortcut { save: true })]
         }
         .Colour(name) => {
             f.title = "${colour_name(name)}: six hex digits"
@@ -155,7 +135,7 @@ fn App.front(a: App, sheet: Sheet) -> Front {
             f.rows.push(Row { news: true, ..note("count", a.hints_say()) })
             buttons = [cancel, ("Save", .Hints)]
         }
-        .Lines(from, to) => buttons = a.share_lines(from, to, mut f)
+        .Lines(_, _) => buttons = a.share_lines(mut f)
         .Preview(codes) => buttons = a.share_languages(codes, mut f)
     }
     if f.rows.len() > 1 && f.rows[f.rows.len() - 1].id == "sheet" { f.rows.push(note("none", "No matching languages")) }

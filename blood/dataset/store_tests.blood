@@ -231,3 +231,19 @@ test "an export into something that takes no more says so" {
         }
     }
 }
+
+test "an older commit still opens, an unknown record is counted and a broken line stays broken" {
+    let a = read(r#"{"type":"edit","run":"v1","op":"commit","separator":" ","autocorrected":false,"untouched":false,"protected":false}"#)
+    assert a is .Record(r) && r.op is .Some(.Commit { finalized: false, revised: .None, decoded: .None, .. })
+    for line in [r#"{"type":"pause","run":"x","extra":"\ud800"}"#, r#"{"type":"pause","run":"\ud800"}"#,
+        r#"{"type":"pause","run":"x","extra":}"#, r#"{"type":"pause","run":"x"} true"#, r#"{"type":"pause","run":"x""#] {
+        assert read(line) is .Broken
+    }
+    let bytes = std.bytes.of_str(r#"{"type":"pause","run":"x","extra":"a"}"#)
+    bytes[bytes.len() - 3] = 255
+    assert read(bytes) is .Broken
+    assert read(r#"{"type":"edit","run":"x","op":"later"}"#) is .Strange { run: true }
+    assert read(r#"{"type":"segment","run":null}"#) is .Strange { run: true }
+    assert read(r#"{"type":"seg\u006dent"}"#) is .Segment(_)
+    assert read("42") is .Strange { run: false }
+}

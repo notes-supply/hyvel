@@ -28,7 +28,7 @@ fn Reading.gesture(mut r: Reading, run: u64, e: Record, g: Gesture) {
         let seen = r.evidence(g)
         r.runs[run].fingers.insert(g.gesture, seen)
     } else {
-        r.full = true
+        r.summary.truncated = true
     }
     let _ = if g.outcome == .Swipe { r.runs[run].swipes.insert(g.gesture) } else { r.runs[run].swipes.remove(g.gesture) }
     if r.runs[run].named.contains(g.gesture) { return }

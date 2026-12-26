@@ -17,7 +17,7 @@ pub enum Ask { Tick, Say(str) }
 pub struct Pane {
     on: bool = false
     /// What it takes of the window. Its head and foot stay where they are while what is between them scrolls.
-    room: paint.Rect = NOWHERE
+    room: paint.Rect = paint.NOWHERE
     head: Laid = Laid {}
     body: Laid = Laid {}
     foot: Laid = Laid {}
@@ -32,18 +32,22 @@ pub fn Pane.view(p: Pane) -> paint.Rect {
     paint.Rect { x: p.room.x, y: p.room.y + above, w: p.room.w, h: std.f32.max(0.0, p.room.h - above - p.foot.high) }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Hash, Show)
 pub enum Which { Menu, Main, Front }
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Hash, Show)
 pub enum Section { Head, Body, Foot }
+
+/// An item: its pane, the part of that, and which it is there.
+@derive(Copy, Eq, Show)
+pub struct Place { pane: Which, of: Section, n: u64 }
 
 /// The page before, on its way out: to the left when a person went on, to the right when they went back.
 priv struct Turn { old: Pane, back: bool, since: u64 }
 
-/// A line in a hand: where on the page it was taken, how far it is from its place, the first and last line of its card, the
-/// line whose place it would get, and which that is of those with a grip.
+/// A line in a hand: where on the page it was taken, how far it is from its place, the first and last line of its card, and
+/// the line whose place it would get.
 @derive(Copy)
-priv struct Carry { band: u64, from: f32, by: f32 = 0.0, first: u64, last: u64, slot: u64, to: u64 }
+priv struct Carry { band: u64, from: f32, by: f32 = 0.0, first: u64, last: u64, slot: u64 }
 
 pub struct Screen {
     room: Room = Room {}
@@ -51,21 +55,19 @@ pub struct Screen {
     letters: Letters = Letters {}
     moves: Moves = Moves {}
     page: settings.Page = settings.Page { key: "", title: "" }
-    menu: Pane = Pane {}
-    main: Pane = Pane {}
-    /// What stands in front, also while it goes away.
-    front: Pane = Pane {}
+    /// By `Which`. What stands in front is here also while it goes away.
+    panes: [Pane; 3] = [Pane {}, Pane {}, Pane {}]
     turn: Option<Turn> = .None
     /// The pages behind this one, and how far each was scrolled.
     trail: Vec<str> = []
     places: Map<str, f32> = Map.new()
-    /// The one finger that counts, what it is on, where it went down, and what it holds of that.
+    /// The one finger that counts, and what it is on: the item, and the name of its row.
     finger: Option<u32> = .None
-    under: Option<(Which, Section, u64)> = .None
+    under: Option<Place> = .None
     held: str = ""
     /// The pane that scrolls with it, if it went down where one does.
     over: Option<Which> = .None
-    x: f32 = 0.0
+    /// How far down it is, and whether it began beside what stands in front.
     y: f32 = 0.0
     outside: bool = false
     /// Where a slider was when it was taken, and is now.
@@ -82,8 +84,6 @@ pub struct Screen {
     lit: Option<(str, u64)> = .None
     used: Vec<Used> = []
     asks: Vec<Ask> = []
-    /// When it was last asked for something.
-    ms: u64 = 0
 }
 
 const MARGIN: f32 = 16.0
@@ -98,7 +98,7 @@ pub fn Screen.fit(mut s: Screen, room: Room) -> bool {
     let turned = room.w != s.room.w || room.text != s.room.text
     s.room = room
     s.moves.still = room.still
-    if turned { s.moves.forget(""); s.turn = .None }
+    if turned { s.moves = Moves { still: room.still }; s.turn = .None }
     s.arrange()
     if s.writing != "" { s.reveal(s.writing) }
     true
@@ -106,26 +106,25 @@ pub fn Screen.fit(mut s: Screen, room: Room) -> bool {
 
 /// Shows this page, as it is now.
 pub fn Screen.show(mut s: Screen, move page: settings.Page, theme: paint.Theme, ms: u64) {
-    s.ms = ms
     let (first, turned) = (s.page.key == "", s.page.place != page.place)
     let (another, opened) = (s.page.key != page.key, title_of(page) != title_of(s.page))
     let at: f32 = 0.0
     if turned && !first {
-        // On a narrow screen the first page is a pane of its own.
-        s.places.insert(s.page.place.clone(), if s.main.on { s.main.scroll.at } else { s.menu.scroll.at })
+        let page_at = s.facing().n()
+        s.places.insert(s.page.place.clone(), s.panes[page_at].scroll.at)
         let back = s.trail.find_index { p => p == page.place }
         if back is .Some(i) {
             s.trail.truncate(i)
             at = s.places.get_cloned_str(page.place) ?? 0.0
         } else { s.trail.push(s.page.place.clone()) }
-        let old = if s.main.on { std.mem.replace(mut s.main, Pane {}) } else { std.mem.replace(mut s.menu, Pane {}) }
+        let old = std.mem.replace(mut s.panes[page_at], Pane {})
         s.turn = if s.room.still { .None } else { .Some(Turn { old, back: back.is_some(), since: ms }) }
-        s.moves.forget("m")
+        s.moves.forget(.Main)
         s.carry = .None
         s.under = .None
         s.focus = ""
     }
-    if opened { s.moves.forget("f"); s.front.scroll = shelf.Scroll { holds: false } }
+    if opened { s.moves.forget(.Front); s.panes[Which.Front.n()].scroll = shelf.Scroll { holds: false } }
     let lit = page.lit.clone()
     let led = lit != "" && (turned || first || s.page.lit != lit)
     s.page = move page
@@ -133,9 +132,7 @@ pub fn Screen.show(mut s: Screen, move page: settings.Page, theme: paint.Theme, 
     s.arrange()
     // Other rows may have come before the one in a hand.
     if s.under is .Some(_) { s.under = s.find(s.held) }
-    if another {
-        if s.main.on { s.main.scroll.motion = .Rest; s.main.scroll.move_to(at) } else { s.menu.scroll.motion = .Rest; s.menu.scroll.move_to(at) }
-    }
+    if another { s.panes[s.facing().n()].scroll.settle(at) }
     if led { s.reveal(lit); s.lit = .Some((lit, ms)) }
     if s.writing != "" && s.find(s.writing) is .None { s.writing = "" }
     // A field that is there to be written in at once.
@@ -153,76 +150,71 @@ priv fn Screen.arrange(mut s: Screen) {
     let whole = r.w - r.left - r.right
     let two = !s.page.index.is_empty() && !s.page.bar.is_empty()
     let split = if two { std.f32.clamp(whole * 0.4, 290.0, 380.0) } else if s.page.bar.is_empty() { whole } else { 0.0 }
-    s.menu.on = split > 0.0
-    if s.menu.on {
-        // Between two panes there is one margin, not two.
-        let way = Way { x: r.left + MARGIN, w: split - MARGIN * if two { 1.5 } else { 2.0 }, k: r.text }
-        s.menu.room = paint.Rect { x: r.left, y: 0.0, w: split, h: r.h }
-        s.menu.head = lay(mut s.letters, s.page.top, way)
-        s.menu.head.high += 6.0
-        s.menu.body = lay(mut s.letters, s.page.index, way)
-        s.menu.settle(r)
-    }
-    s.main.on = split < whole
-    if s.main.on {
-        let way = Way { x: r.left + split + MARGIN * if two { 0.5 } else { 1.0 }, w: whole - split - MARGIN * if two { 1.5 } else { 2.0 }, k: r.text }
-        s.main.room = paint.Rect { x: r.left + split, y: 0.0, w: whole - split, h: r.h }
-        s.main.head = lay(mut s.letters, s.page.bar, way)
-        s.main.body = lay(mut s.letters, s.page.rows, way)
-        s.main.settle(r)
+    // Between two panes there is one margin, not two.
+    let between = if two { MARGIN / 2.0 } else { MARGIN }
+    for (w, x, wide, left, right) in [(Which.Menu, r.left, split, MARGIN, between), (.Main, r.left + split, whole - split, between, MARGIN)] {
+        s.panes[w.n()].on = wide > 0.0
+        if wide <= 0.0 { continue }
+        let way = Way { x: x + left, w: wide - left - right, k: r.text }
+        let (top, rows): (view Vec<settings.Row>, view Vec<settings.Row>) = if w == .Menu { (s.page.top, s.page.index) } else { (s.page.bar, s.page.rows) }
+        let p = Pane { on: true, room: paint.Rect { x, y: 0.0, w: wide, h: r.h }, top: r.top, scroll: s.pane(w).scroll }
+        p.head = lay(mut s.letters, top, way)
+        p.body = lay(mut s.letters, rows, way)
+        if w == .Menu { p.head.high += 6.0 }
+        // What scrolls may end below the phone's own bar, and a little above it when all of it is seen.
+        p.ends(r.bottom + 24.0)
+        s.panes[w.n()] = move p
     }
     s.stand(whole)
 }
 
-/// What scrolls may end below the phone's own bar, and a little above it when all of it is seen.
-priv fn Pane.settle(mut p: Pane, r: Room) {
-    p.top = r.top
-    p.scroll.reach = std.f32.max(0.0, p.body.high + r.bottom + 24.0 - p.view().h)
+/// It scrolls so far that there is this much room after its last row.
+priv fn Pane.ends(mut p: Pane, after: f32) {
+    p.scroll.reach = std.f32.max(0.0, p.body.high + after - p.view().h)
     p.scroll.move_to(p.scroll.at)
 }
 
 /// What stands in front of the page: at the bottom of a phone, in the middle of what is wide.
 priv fn Screen.stand(mut s: Screen, whole: f32) {
     let r = s.room
-    let .Some(f) = std.mem.take(mut s.page.sheet) else { s.front.on = false; return }
+    let .Some(f) = s.page.sheet.clone() else { s.panes[Which.Front.n()].on = false; return }
     let w = std.f32.min(whole - 20.0, 460.0)
     let x = r.left + (whole - w) / 2.0
     let way = Way { x: x + 10.0, w: w - 20.0, k: r.text, front: true }
-    s.front.on = true
-    s.front.head = lay(mut s.letters, [settings.heading("title of it", f.title, 20)], way)
-    s.front.body = lay(mut s.letters, f.rows, way)
-    let buttons = f.buttons.clone()
-    let n = buttons.len()
+    let p = Pane { on: true, top: 8.0, scroll: s.pane(.Front).scroll }
+    p.head = lay(mut s.letters, [settings.heading("title of it", f.title, 20)], way)
+    p.body = lay(mut s.letters, f.rows, way)
+    let n = f.buttons.len()
     // Beside each other if their words fit.
     let share = (way.w - 8.0 * n.to_f32()) / std.num.max<u64>(n, 1).to_f32() - 24.0
     let fits = true
-    for b in buttons { if s.letters.lines(b.title, 600, 15.5 * r.text, 10000.0)[0].width > share { fits = false } }
-    for i in 0..n { buttons[i].beside = fits && i > 0; buttons[i].on = n > 1 && i == n - 1 }
-    s.front.foot = lay(mut s.letters, buttons, way)
-    s.front.foot.high += 8.0
-    s.front.top = 8.0
+    for b in f.buttons { if s.letters.lines(b.title, 600, 15.5 * r.text, 10000.0)[0].width > share { fits = false } }
+    for i in 0..n { f.buttons[i].beside = fits && i > 0; f.buttons[i].on = n > 1 && i == n - 1 }
+    p.foot = lay(mut s.letters, f.buttons, way)
+    p.foot.high += 8.0
     let most = r.h - r.top - r.bottom - 32.0
-    let around = s.front.top + s.front.head.high + s.front.foot.high
+    let around = p.top + p.head.high + p.foot.high
     // Large words and a keyboard can leave no room between the title and the buttons. Then those scroll too.
-    if most - around < std.f32.min(s.front.body.high, 120.0) {
-        around -= s.front.foot.high
-        s.front.foot = Laid {}
-        let all = f.rows.clone()
-        all.append_move(buttons)
-        s.front.body = lay(mut s.letters, all, way)
+    if most - around < std.f32.min(p.body.high, 120.0) {
+        around -= p.foot.high
+        p.foot = Laid {}
+        f.rows.append_move(f.buttons)
+        p.body = lay(mut s.letters, f.rows, way)
     }
-    let high = std.f32.min(around + s.front.body.high, most)
+    let high = std.f32.min(around + p.body.high, most)
     let y = if whole > 600.0 { r.top + (r.h - r.top - r.bottom - high) / 2.0 } else { r.h - r.bottom - 10.0 - high }
-    s.front.room = paint.Rect { x, y, w, h: high }
-    s.front.scroll.reach = std.f32.max(0.0, s.front.body.high - s.front.view().h)
-    s.front.scroll.move_to(s.front.scroll.at)
-    s.page.sheet = .Some(move f)
+    p.room = paint.Rect { x, y, w, h: high }
+    p.ends(0.0)
+    s.panes[Which.Front.n()] = move p
 }
 
 /// Words that nobody had measured before are measured now.
 pub fn Screen.learn(mut s: Screen, widths: [f32]) { s.letters.learn(widths); s.arrange() }
 
-pub fn Screen.pane(s: Screen, w: Which) -> view Pane { match w { .Menu => s.menu, .Main => s.main, .Front => s.front } }
+fn Which.n(w: Which) -> u64 { match w { .Menu => 0, .Main => 1, .Front => 2 } }
+pub fn Screen.pane(s: Screen, w: Which) -> view Pane { s.panes[w.n()] }
+/// The pane that the page is in: on a narrow screen the first page is one of its own.
+fn Screen.facing(s: Screen) -> Which { if s.pane(.Main).on { .Main } else { .Menu } }
 pub fn Pane.part(p: Pane, of: Section) -> view Laid { match of { .Head => p.head, .Body => p.body, .Foot => p.foot } }
 
 /// Where this begins on the screen, scrolled as it is.
@@ -231,47 +223,46 @@ pub fn Pane.origin(p: Pane, of: Section) -> f32 {
 }
 
 /// The panes that can be used now: what stands in front keeps a person from the rest.
-pub fn Screen.live(s: Screen) -> Vec<Which> {
-    if s.front.on { return [.Front] }
-    [w for w in [Which.Menu, .Main] if s.pane(w).on]
-}
+pub fn Screen.live(s: Screen) -> Vec<Which> { [w for w in [Which.Menu, .Main, .Front] if s.pane(w).on && (w == .Front || !s.pane(.Front).on)] }
 
 const SECTIONS: [Section; 3] = [.Head, .Body, .Foot]
 
-/// The item of this row.
-pub fn Screen.find(s: Screen, id: str) -> Option<(Which, Section, u64)> {
-    for w in s.live() {
-        for of in SECTIONS {
-            let all: view Laid = s.pane(w).part(of)
-            for i in 0..all.items.len() { if all.items[i].row.id == id && all.items[i].part == .All { return .Some((w, of, i)) } }
-        }
-    }
-    .None
+/// Everything in those, in reading order.
+fn Screen.all(s: Screen) -> Vec<Place> {
+    let out: Vec<Place> = []
+    for pane in s.live() { for of in SECTIONS { for n in 0..s.pane(pane).part(of).items.len() { out.push(Place { pane, of, n }) } } }
+    out
 }
 
+fn Screen.item(s: Screen, at: Place) -> Option<view Item> { s.pane(at.pane).part(at.of).items.get_view(at.n) }
+
+/// The item of this row.
+pub fn Screen.find(s: Screen, id: str) -> Option<Place> { s.all().find { at => s.item(at) is .Some(i) && i.row.id == id && i.part == .All } }
+
 /// Where it is on the screen now.
-pub fn Screen.place(s: Screen, at: (Which, Section, u64)) -> paint.Rect {
-    let p: view Pane = s.pane(at.0)
-    let r = p.part(at.1).items[at.2].at
-    paint.Rect { y: r.y + p.origin(at.1), ..r }
+pub fn Screen.place(s: Screen, at: Place) -> paint.Rect {
+    let p: view Pane = s.pane(at.pane)
+    let r = p.part(at.of).items[at.n].at
+    paint.Rect { y: r.y + p.origin(at.of), ..r }
 }
 
 /// Scrolls until it is in sight.
 pub fn Screen.reveal(mut s: Screen, id: str) {
     let .Some(at) = s.find(id) else { return }
-    if at.1 != .Body { return }
-    let r = s.pane(at.0).body.items[at.2].at
-    let bottom = if at.0 == .Front { 0.0 } else { s.room.bottom }
-    match at.0 { .Menu => s.menu.uncover(r, bottom), .Main => s.main.uncover(r, bottom), .Front => s.front.uncover(r, bottom) }
+    if at.of != .Body { return }
+    let r = s.pane(at.pane).body.items[at.n].at
+    s.panes[at.pane.n()].uncover(r, if at.pane == .Front { 0.0 } else { s.room.bottom })
 }
 
 priv fn Pane.uncover(mut p: Pane, r: paint.Rect, bottom: f32) {
     let high = p.view().h - bottom
     if r.y >= p.scroll.at && r.bottom() <= p.scroll.at + high { return }
-    p.scroll.motion = .Rest
     // Not at the very edge, so that a person sees what it belongs to.
-    p.scroll.move_to(std.f32.max(0.0, r.y - std.f32.min(high / 4.0, std.f32.max(0.0, high - r.h))))
+    p.scroll.settle(std.f32.max(0.0, r.y - std.f32.min(high / 4.0, std.f32.max(0.0, high - r.h))))
 }
+
+/// It is there at once, and rests.
+priv fn shelf.Scroll.settle(mut c: shelf.Scroll, at: f32) { c.motion = .Rest; c.move_to(at) }
 
 /// Words at the bottom for a moment.
 pub fn Screen.say(mut s: Screen, words: str, ms: u64) {
@@ -289,7 +280,7 @@ fn Screen.write(mut s: Screen, id: str) {
     if s.writing == id { return }
     s.done()
     let .Some(at) = s.find(id) else { return }
-    s.written = s.pane(at.0).part(at.1).items[at.2].row.value.clone()
+    s.written = s.pane(at.pane).part(at.of).items[at.n].row.value.clone()
     s.writing = id.clone()
     s.focus = ""
     s.reveal(id)
@@ -313,11 +304,10 @@ pub fn Screen.done(mut s: Screen) {
 pub fn Screen.field(s: Screen) -> Option<(settings.Row, paint.Rect, f32, f32)> {
     if s.writing == "" { return .None }
     let at = s.find(s.writing)?
-    let p: view Pane = s.pane(at.0)
-    let i: view Item = p.part(at.1).items[at.2]
+    let p: view Pane = s.pane(at.pane)
+    let i: view Item = p.part(at.of).items[at.n]
     let n = i.texts.find_index({ t => t.value })?
     let t: view Text = i.texts[n]
-    let room = p.view()
-    let scrolls = at.1 == .Body
-    .Some((i.row.clone(), paint.Rect { x: t.x, y: i.spot.y + p.origin(at.1), w: i.spot.right() - 14.0 - t.x, h: i.spot.h }, if scrolls { room.y } else { 0.0 }, if scrolls { room.bottom() } else { s.room.h }))
+    let room = if at.of == .Body { p.view() } else { paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: s.room.h } }
+    .Some((i.row.clone(), paint.Rect { x: t.x, y: i.spot.y + p.origin(at.of), w: i.spot.right() - 14.0 - t.x, h: i.spot.h }, room.y, room.bottom()))
 }

@@ -23,7 +23,17 @@ test "roman keys become kana, and half a syllable stays as it is" {
         ("xtsuxyoxyu", "っょゅ"), ("ToukYou", "とうきょう"), ("ttatte", "ったって"), ("たべru", "たべる"), ("ko-hi-", "こーひー"), ("は゛゛", "ぱ"), ("gawkwa", "がwくぁ")
     ]
     for (keys, text) in pairs { assert Script.Kana.render(keys) == text }
+    assert Script.Kana.render("ci syu tya zyo qa le") == "き しゅ ちゃ じょ くぁ ぇ"
+    assert Script.Kana.render("kは゛a") == "kばあ"
     assert katakana("ゔぁいお") == "ヴァイオ"
     let breaks: Vec<(u64, u64)> = []
     assert kana("kanjikyo", mut breaks) == "かんじきょ" && breaks == [(3, 2), (6, 3), (9, 5), (15, 8)]
+}
+
+test "rendering a short reading allocates nothing for the keys or their tables" {
+    for (script, keys) in [(Script.Kana, "konnichiha"), (.Kana, "は゛゛"), (.Hangul, "ㄷㅏㄹㄱㅏ"), (.Pinyin, "nihao"), (.Greek, "κο´σμοσ")] {
+        let start = std.perf.heap_allocs()
+        let shown = script.render(keys)
+        assert std.perf.heap_allocs() == start && shown != ""
+    }
 }

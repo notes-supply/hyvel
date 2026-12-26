@@ -68,8 +68,23 @@ fn Keyboard.listen(mut k: Keyboard, ms: u64) {
             _ => k.order(.Dictate(o.clone()))
         }
     }
-    let spoken = [shelf.Spoken { id: t.id, text: t.text(), at: t.at, version: if t.cleaned.is_none() { .Only } else if t.tidy { .Cleaned } else { .Original } } for t in k.dictation.recent]
-    if spoken != k.shelf.spoken { k.shelf.spoken = spoken; k.shelf.stale = true; k.stale = true }
+    if !shows(k.shelf.spoken, k.dictation.recent) {
+        k.shelf.spoken = [shelf.Spoken { id: t.id, text: t.text().to_owned(), at: t.at, version: version(t) } for t in k.dictation.recent]
+        k.shelf.stale = true
+        k.stale = true
+    }
     let covered = k.shelf.open == .Keys && k.dictation.look(k.around(ms)).shows != .Nothing
     if covered != k.shelf.covered { k.shelf.covered = covered; k.stale = true }
+}
+
+priv fn version(t: dictate.Transcript) -> shelf.Version { if t.cleaned.is_none() { .Only } else if t.tidy { .Cleaned } else { .Original } }
+
+/// Asked after every event, so it copies nothing.
+priv fn shows(spoken: Vec<shelf.Spoken>, recent: Vec<dictate.Transcript>) -> bool {
+    if spoken.len() != recent.len() { return false }
+    for i in 0..recent.len() {
+        let (s, t): (view shelf.Spoken, view dictate.Transcript) = (spoken[i], recent[i])
+        if s.id != t.id || s.at != t.at || s.version != version(t) || s.text != t.text() { return false }
+    }
+    true
 }

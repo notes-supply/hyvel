@@ -47,7 +47,7 @@ test "each state offers one way on and one way back, and takes nothing else" {
     let silenced = recording(clean)
     silenced.answer(silenced.job, .Silenced, HERE)
     let rows: [(Dictation, Look)] = [
-        (recording(clean), Look { shows: .Listening { open: true, db: loudness(LOUD) }, button: .Transcribe, tap: .Pause, back: .Discard, ring: 0.0 })
+        (recording(clean), Look { shows: .Listening { open: true, db: decibels(swing(LOUD)) }, button: .Transcribe, tap: .Pause, back: .Discard, ring: 0.0 })
         (paused, Look { shows: .Paused, button: .Transcribe, tap: .Resume, back: .Discard, ring: 0.0 })
         (transcribing(clean), Look { shows: .Working, back: .Stop, ring: 0.0 })
         (answered(clean, words(" \n ")), Look { shows: .Unheard, button: .Resume, tap: .Resume, back: .Discard, ring: 0.0 })
@@ -281,8 +281,7 @@ test "a tap before the kept files are read shows work, and becomes a dictation o
 }
 
 test "nothing recorded is a question that can be tried again, and is over once the field is left" {
-    let d = Dictation {}
-    d.load("", "", 0, "cloud", HERE)
+    let d = ready()
     d.start(Options {}, Place {}, HERE)
     d.act(.Transcribe, HERE)
     assert d.look(HERE).shows == .Unheard && d.look(HERE).button == .Resume

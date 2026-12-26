@@ -11,6 +11,7 @@
 namespace typing
 
 /// A language's files as bytes. A list it doesn't ship stays empty.
+@derive(Eq)
 pub struct Files {
     language: str
     model: Vec<u8>
@@ -82,6 +83,17 @@ const BESIDE: u8 = 4
 
 struct Pair { first: str, second: str, before: u64, word: u64 }
 
+/// Byte offsets in HXTM, shared with the writer: word starts, costs, pair rows, second words, pair costs and letters.
+pub fn layout(alphabet: u64, words: u64, count: u64) -> (u64, u64, u64, u64, u64, u64) {
+    let starts = 28 + 8 * alphabet
+    let costs = starts + 4 * (words + 1)
+    let rows = (costs + words + 3) / 4 * 4
+    let seconds = rows + 4 * (words + 1)
+    let pairs = seconds + 4 * count
+    let letters = pairs + count
+    (starts, costs, rows, seconds, pairs, letters)
+}
+
 /// Opens a language's files, checking every number a reader follows. `never` is `never-suggest.tsv`.
 pub fn Model.open(move files: Files, never: str) -> Model fails { BadModel } {
     let .Some(tongue) = TONGUES[..].find_index({ t => t.code == files.language }) else { fail .UnknownLanguage }
@@ -89,18 +101,10 @@ pub fn Model.open(move files: Files, never: str) -> Model fails { BadModel } {
     if d.len() < 36 { fail .NotAModel }
     let field = [0u64; 6]
     for i in 0..6 { field[i] = std.bytes.load_u32_le(d, 4 * i).to_u64() }
-    let words = field[2]
-    let count = field[3]
-    let size = field[4]
-    let alphabet = field[5]
+    let (words, count, size, alphabet) = (field[2], field[3], field[4], field[5])
     if field[0] != 0x4d54_5848 || field[1] != 3 { fail .NotAModel }
     if words == 0 || words > 250_000 || count > 2_000_000 || size == 0 || alphabet == 0 || alphabet > 62 { fail .Sizes }
-    let starts = 28 + 8 * alphabet
-    let costs = starts + 4 * (words + 1)
-    let rows = (costs + words + 3) / 4 * 4
-    let seconds = rows + 4 * (words + 1)
-    let pairs = seconds + 4 * count
-    let letters = pairs + count
+    let (starts, costs, rows, seconds, pairs, letters) = layout(alphabet, words, count)
     if letters + size != d.len() { fail .Sizes }
     if std.text.from_utf8_lossy(d[24..28]).replace("\0", "") != files.language { fail .AnotherLanguage }
     if !rises(d, starts, words, size) || !rises(d, rows, words, count) { fail .Offsets }
@@ -149,18 +153,20 @@ priv fn rises(d: [u8], at: u64, n: u64, last: u64) -> bool {
 fn Model.bar(mut m: Model, never: str) {
     m.never.words = Vec.filled(m.list.words, 0)
     for line in never.lines() {
+        if line.starts_with("#") { continue }
         let f = line.split("\t")
-        if line.starts_with("#") || f.len() < 3 || (f[0] != "*" && f[0] != m.tongue.code) { continue }
-        let words = f[2].split(" ")
+        if f.len() < 3 || (f[0] != "*" && f[0] != m.tongue.code) { continue }
+        let words = f[2].split_views(" ")
         if words.len() == 1 {
-            m.never.spellings.insert(words[0].clone())
+            m.never.spellings.insert(words[0].to_owned())
             if m.word(words[0]) is .Some(w) { m.never.words[w] = m.never.words[w] | BARRED }
             continue
         }
         // A word the model lacks still counts as the word before: a number past the model's own.
-        let before = m.word(words[0]) ?? m.list.words + m.never.pairs.len()
+        let before = m.before(words[0])
+        if before == NONE { before = m.list.words + m.never.pairs.len() }
         if before < m.list.words { m.never.words[before] = m.never.words[before] | STARTS }
-        m.never.pairs.push(Pair { first: words[0].clone(), second: words[1].clone(), before, word: m.word(words[1]) ?? NONE })
+        m.never.pairs.push(Pair { first: words[0].to_owned(), second: words[1].to_owned(), before, word: m.word(words[1]) ?? NONE })
     }
 }
 
@@ -256,7 +262,7 @@ fn Model.alone(m: Model, word: u64) -> f64 { 0.92 + m.rarity(word).to_f64() * 0.
 /// -ln P(word | before) in nats.
 pub fn Model.cost(m: Model, before: u64, word: u64) -> f64 {
     let alone = m.alone(word)
-    if m.pair(before, word) is .Some(c) { std.f64.min(alone, c.to_f64() * 0.125) } else { alone }
+    if m.pair(before, word) is .Some(c) { less(alone, c.to_f64() * 0.125) } else { alone }
 }
 
 /// Whether the books have `second` right after `first`.
@@ -282,12 +288,12 @@ pub fn Model.listed_cost(m: Model, word: str) -> Option<f64> {
 
 /// Whether the books nearly always give this word a capital; `None` when they do so less than half the time.
 pub fn Model.is_name(m: Model, word: str) -> Option<bool> {
-    if entry(m.capitals, word) is .Some(v) { .Some(number(v) >= 95) } else { .None }
+    .Some(number(entry(m.capitals, word)?) >= 95)
 }
 
 /// The word's own spelling: "chatgpt" is "ChatGPT".
 pub fn Model.spelling(m: Model, word: str) -> Option<str> {
-    if entry(m.spellings, word) is .Some(v) { .Some(std.text.from_utf8_lossy(v)) } else { .None }
+    .Some(std.text.from_utf8_lossy(entry(m.spellings, word)?))
 }
 
 /// `word`, a small one, as this language writes it inside a sentence.
@@ -296,10 +302,15 @@ fn Model.written(m: Model, word: str) -> str {
     m.spelling(word) ?? (if m.is_name(word) ?? false { capital(word) } else { word.clone() })
 }
 
+/// Only the first words of banned pairs need a search, including those outside the model.
+@inline
+fn Model.starts_pair(m: Model, before: u64) -> bool {
+    before != NONE && (before >= m.list.words || m.never.words[before] & STARTS != 0)
+}
+
 /// Whether `word` right after `before` makes a pair that is never offered.
 pub fn Model.bars_after(m: Model, before: u64, word: u64) -> bool {
-    if before == NONE || (before < m.list.words && m.never.words[before] & STARTS == 0) { return false }
-    m.never.pairs.any { p => p.before == before && p.word == word }
+    m.starts_pair(before) && m.never.pairs.any({ p => p.before == before && p.word == word })
 }
 
 @inline
@@ -307,5 +318,5 @@ pub fn Model.bars(m: Model, before: u64, word: u64) -> bool { m.never.words[word
 
 pub fn Model.bars_text(m: Model, before: u64, word: str) -> bool {
     if m.never.spellings.contains_str(word) { return true }
-    before != NONE && m.never.pairs.any({ p => p.before == before && p.second == word })
+    m.starts_pair(before) && m.never.pairs.any({ p => p.before == before && p.second == word })
 }

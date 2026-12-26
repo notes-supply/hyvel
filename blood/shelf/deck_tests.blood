@@ -73,14 +73,6 @@ test "tools share the row, or leave half of one showing" {
     assert w >= 40.0 && 360.0 / w - std.f32.floor(360.0 / w) == 0.5
 }
 
-test "text breaks at words, then inside a word too long, and says what it left out" {
-    assert wrap("one two\nthree", 15.0, 1000.0, 3) == ["one two", "three"]
-    let long = wrap("supercalifragilisticexpialidocious and more words after it to fill", 15.0, 100.0, 3)
-    assert long.len() == 3 && long[2].ends_with("…")
-    for line in long { assert width(line, 15.0) <= 116.0 }
-    assert width("é", 10.0) == width("e", 10.0)
-}
-
 test "every cell in sight is drawn by one layer, wherever the content was scrolled to" {
     let room = paint.Rect { x: 0.0, y: 100.0, w: 400.0, h: 230.0 }
     let decks: [Deck; 5] = [list(), Deck {}, Deck { sideways: true }, Deck { sideways: true }, Deck {}]
@@ -98,7 +90,10 @@ test "every cell in sight is drawn by one layer, wherever the content was scroll
             d.scroll.move_to(d.scroll.reach * step.to_f32() / steps.to_f32())
             let (from, to) = d.visible()
             let drawn = [0u64 for _ in d.cells]
-            for n in 0..d.rows() { let (a, b) = d.row_of(n); for i in a..b { drawn[i] += 1 } }
+            for n in 0..d.rows() {
+                let (a, b) = d.row_of(n, (from, to))
+                for i in a..b { drawn[i] += 1 }
+            }
             for i in 0..drawn.len() { assert drawn[i] == (if i >= from && i < to { 1u64 } else { 0 }) }
         }
     }

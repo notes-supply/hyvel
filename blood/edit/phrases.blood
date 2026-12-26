@@ -15,11 +15,12 @@ pub struct Phrases {
 pub fn Phrases.from_rows(rows: Vec<(str, str, str)>) -> Phrases {
     let out = Phrases {}
     for (text, short, locale) in rows {
-        let row = Phrase { short: typing.plain(short.trim()), text: text.trim(), language: family(locale) }
+        let row = Phrase { short: typing.plain(short.trim_view()), text: text.trim(), language: family(locale) }
         let bad = row.text == "" || row.text.len() > 1024 || ends_in(row.text, { c => c < 0x20 }) || row.text.contains("\n")
         if bad { continue }
-        if row.short == "" || row.short == typing.plain(row.text) {
-            row.short = typing.plain(row.text)
+        let plain = typing.plain(row.text)
+        if row.short == "" || row.short == plain {
+            row.short = plain
             if is_wordlike(row.text) { out.words.push(row) }
         } else if utf16(row.short) <= 48 && is_short(row.short) {
             out.phrases.push(row)
@@ -29,7 +30,7 @@ pub fn Phrases.from_rows(rows: Vec<(str, str, str)>) -> Phrases {
 }
 
 priv fn family(locale: str) -> str {
-    let code = std.text.lower(locale.trim()).replace("-", "_").split("_")[0].clone()
+    let code = std.text.lower(locale.trim_view()).replace("-", "_").split("_")[0].clone()
     if code == "no" { "nb" } else { code }
 }
 
@@ -45,14 +46,15 @@ priv fn speaks(r: Phrase, language: str) -> bool {
 }
 
 /// The first row that `wanted` takes: those of `languages` in their order, then those of any language.
-priv fn find(rows: Vec<Phrase>, languages: Vec<str>, wanted: Phrase -> bool) -> Option<str> {
-    for language in languages { for r in rows { if speaks(r, language) && wanted(r) { return .Some(r.text.clone()) } } }
-    for r in rows { if r.language == "" && wanted(r) { return .Some(r.text.clone()) } }
+priv fn find(rows: Vec<Phrase>, languages: Vec<str>, wanted: Phrase -> bool) -> Option<view str> from { rows } {
+    for language in languages { for r in rows { if speaks(r, language) && wanted(r) { return .Some(r.text) } } }
+    for r in rows { if r.language == "" && wanted(r) { return .Some(r.text) } }
     .None
 }
 
 /// Whether Android has the word already, so that we needn't learn it.
 pub fn Phrases.has(p: Phrases, word: str, languages: Vec<str>) -> bool {
+    if p.words.is_empty() { return false }
     let key = typing.plain(word)
     find(p.words, languages, { r => r.short == key }) is .Some(_)
 }
@@ -64,12 +66,13 @@ pub fn Phrases.spellings(p: Phrases, languages: Vec<str>) -> Vec<str> {
 
 /// What to say about an abbreviation. None if it isn't one.
 pub fn Phrases.answer(p: Phrases, word: str, languages: Vec<str>) -> Option<typing.Answer> {
+    if p.phrases.is_empty() { return .None }
     let short = typing.plain(word)
     let .Some(text) = find(p.phrases, languages, { r => r.short == short }) else { return .None }
     let c = std.text.decode_char(word, 0)
     // A capital at the start carries over. All capitals are how the person writes the abbreviation.
     let capital = std.text.lower_char(c.c) != c.c && (c.len == word.len() || std.text.upper(word) != word)
-    let to = if capital { typing.capital(text) } else { text }
+    let to = if capital { typing.capital(text) } else { text.to_owned() }
     .Some(typing.Answer {
         strip: [typing.Choice { text: word.clone(), kind: .Typed }, typing.Choice { text: to.clone(), kind: .Phrase }]
         fix: .Some(typing.Fix { gone: word.clone(), put: to }), known: true
@@ -78,6 +81,7 @@ pub fn Phrases.answer(p: Phrases, word: str, languages: Vec<str>) -> Option<typi
 
 /// Whether a longer abbreviation starts with `start`, as "s.o" does with "s.".
 pub fn Phrases.goes_on(p: Phrases, start: str, languages: Vec<str>) -> bool {
+    if p.phrases.is_empty() { return false }
     let key = typing.plain(start)
     find(p.phrases, languages, { r => r.short.starts_with(key) }) is .Some(_)
 }

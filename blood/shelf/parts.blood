@@ -7,21 +7,22 @@ priv fn either<T>(move a: Option<T>, move b: Option<T>) -> Option<T> { if a.is_s
 priv fn cut(s: str, sep: str) -> Option<std.text.Pair> { (try s.split_once(sep)).ok() }
 
 /// The text before the first `sep`, or all of it.
-priv fn upto(s: str, sep: str) -> str { if cut(s, sep) is .Some(at) { at.before.clone() } else { s.clone() } }
+priv fn upto(s: str, sep: str) -> str { s[..s.find(sep) ?? s.len()].clone() }
 /// The text after the first `sep`, or none of it.
-priv fn past(s: str, sep: str) -> str { if cut(s, sep) is .Some(at) { at.after.clone() } else { "" } }
+priv fn past(s: str, sep: str) -> str { if (try s.find(sep)) is .Ok(i) { s[i + sep.len()..].clone() } else { "" } }
 
 /// Whether `word` is one of the words in `list`.
-priv fn among(word: str, list: str) -> bool { word != "" && list.split(" ").contains(word) }
+priv fn among(word: str, list: str) -> bool { word != "" && list.split_views(" ").any { part => part == word } }
 
 /// Matches a path against `a/*/b|c/**`: a word is itself, `*` any part, `**` whatever is left.
 /// Gives what stood at each star and each choice.
 priv fn fits(parts: [str], pattern: str) -> Option<Vec<str>> {
     let found: Vec<str> = []
-    let i: u64 = 0
-    for want in pattern.split("/") {
+    let wants = pattern.split("/")
+    for i in 0..wants.len() {
+        let want = wants[i]
         if want == "**" {
-            found.push(joined(parts[std.num.min<u64>(i, parts.len())..]))
+            found.push(joined(parts[i..]))
             return .Some(found)
         }
         if i >= parts.len() { return .None }
@@ -30,9 +31,8 @@ priv fn fits(parts: [str], pattern: str) -> Option<Vec<str>> {
         } else if want != parts[i] {
             return .None
         }
-        i += 1
     }
-    if i == parts.len() { .Some(found) } else { .None }
+    if wants.len() == parts.len() { .Some(found) } else { .None }
 }
 
 priv fn joined(parts: [str]) -> str {
@@ -65,16 +65,18 @@ priv fn count(s: str, most: u64) -> Option<u64> {
 /// ... that is written the one way: from 1, with no sign or leading zero.
 priv fn ordinal(s: str, most: u64) -> Option<u64> { if s.starts_with("0") || s.starts_with("+") { .None } else { count(s, most) } }
 
-/// The first value of `key` in a query, decoded.
+priv fn form(raw: str) -> str {
+    let decoded = ""
+    std.enc.push_percent_decode_form_lossy(mut decoded, raw)
+    decoded
+}
+
+priv fn parameter(pair: str) -> str { std.text.ascii_lower_str(form(upto(pair, "="))) }
+
+/// The first value of `key` in a query, decoded. Unlike tracker names, keys here are case sensitive.
 priv fn query(params: str, key: str) -> Option<str> {
     for pair in params.split("&") {
-        let name = ""
-        std.enc.push_percent_decode_form_lossy(mut name, upto(pair, "="))
-        if pair != "" && name == key {
-            let value = ""
-            std.enc.push_percent_decode_form_lossy(mut value, past(pair, "="))
-            return .Some(value)
-        }
+        if pair != "" && form(upto(pair, "=")) == key { return .Some(form(past(pair, "="))) }
     }
     .None
 }
@@ -87,9 +89,9 @@ priv fn decoded(s: str) -> Option<str> {
 }
 
 /// Everything but letters, digits and `-_.~/@` escaped.
-priv fn escaped(s: str) -> str {
+priv fn escaped(s: [u8]) -> str {
     let out = ""
-    for b in std.bytes.of_str(s) {
+    for b in s {
         if b < 128 && (std.text.is_ascii_alnum(b) || std.bytes.find_byte_opt("-_.~/@", b).is_some()) {
             out.push_byte(b)
         } else {
@@ -102,11 +104,13 @@ priv fn escaped(s: str) -> str {
 
 priv fn is_control(c: u32) -> bool { c < 0x20 || c >= 0x7F && c < 0xA0 }
 
+priv fn safe_parts(path: str) -> bool { path.split_views("/").all { part => !(part is "" | "." | "..") } }
+
 /// A file picker may encode the slashes of a nested name, so the decoded path is what must be safe.
 priv fn repository_path(raw: str) -> Option<str> {
     let path = decoded(raw)?
     for c in path.chars() { if c == '\\' || is_control(c) { return .None } }
-    for part in path.split("/") { if part == "" || part == "." || part == ".." { return .None } }
+    if !safe_parts(path) { return .None }
     let safe = escaped(path)
     if safe.len() <= 1500 { .Some(safe) } else { .None }
 }

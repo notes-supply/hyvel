@@ -92,7 +92,7 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Save(text) => (2, 0, text.clone())
         .Write { copy, text } => (3, yes(copy), text.clone())
         .Feel => (4, 0, "")
-        .Open { action, data, sorry } => (5, 0, std.text.join([action.clone(), data.clone(), sorry.clone()], NEXT))
+        .Open { action, data, sorry } => (5, 0, "$action$NEXT$data$NEXT$sorry")
         .Keyboards => (6, 0, "")
         .Copy { text, secret, say } => (7, yes(secret), "$say$NEXT$text")
         .Paste => (8, 0, "")
@@ -101,12 +101,12 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .PickModel => (11, 0, "")
         .PickWords => (11, 1, "")
         .Read(name) => (12, 0, name.clone())
-        .Seal { name, with, text } => (13, 0, std.text.join([name.clone(), with.clone(), text.clone()], NEXT))
+        .Seal { name, with, text } => (13, 0, "$name$NEXT$with$NEXT$text")
         .Unseal { name, with, tell } => (14, yes(tell), "$name$NEXT$with")
         .Forget(name) => (15, 0, name.clone())
         .Releases(url) => (16, 0, url.clone())
         .Prove { text, signature } => (17, 0, "$signature$NEXT$text")
-        .Fetch { url, name, size, digest } => (18, 0, std.text.join([url.clone(), name.clone(), "$size", digest.clone()], NEXT))
+        .Fetch { url, name, size, digest } => (18, 0, "$url$NEXT$name$NEXT$size$NEXT$digest")
         .Stop => (19, 0, "")
         .Keep(name) => (20, 0, name.clone())
         .Remove(name) => (21, 0, name.clone())
@@ -120,17 +120,11 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Found { saved, notes } => (28, 0, "$saved$NEXT$notes")
         .Seen => (29, 0, "")
         .ForgetTouch => (30, 0, "")
-        .Get {
-            url
-            name
-            size
-            digest
-            runs
-        } => (31, 0, std.text.join([url.clone(), name.clone(), "$size", digest.clone(), runs.clone()], NEXT))
+        .Get { url, name, size, digest, runs } => (31, 0, "$url$NEXT$name$NEXT$size$NEXT$digest$NEXT$runs")
         .Quit => (32, 0, "")
         .Again => (34, 0, "")
         .Record(on) => (40, yes(on), "")
-        .Export { hex, type, name, ending } => (41, yes(hex), std.text.join([type.clone(), name.clone(), ending.clone()], NEXT))
+        .Export { hex, type, name, ending } => (41, yes(hex), "$type$NEXT$name$NEXT$ending")
         .ClearLog => (42, 0, "")
     }
 }

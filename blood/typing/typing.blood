@@ -58,26 +58,30 @@ const DOUBT: f64 = 1.3862943611198906
 
 /// Notes which language `word` was in, once it is written. Only a word of one language says anything.
 pub fn Languages.hear(l: Languages, mut in_use: Vec<InUse>, word: str) {
-    let spoken = l.speaking(in_use, word)
-    if spoken.len() != 1 { return }
+    let lower = plain(word)
+    let (least, second) = (std.f64.INFINITY, std.f64.INFINITY)
+    let best: u64 = 0
+    for i in 0..l.models.len() {
+        let m: view Model = l.models[i]
+        if !in_use.any({ u => u.language == m.tongue.code }) { continue }
+        let cost = m.cost_alone(lower)
+        if cost < least {
+            second = least
+            least = cost
+            best = i
+        } else if cost < second { second = cost }
+    }
+    // Within 1.3 nats of another language, the word tells us nothing.
+    if second <= least + 1.3 { return }
     for u in mut in_use {
         u.sure *= 0.8
-        if u.language == spoken[0] { u.sure = std.num.min(u.sure + 0.2, 1.0) }
+        if u.language == l.models[best].tongue.code { u.sure = std.num.min(u.sure + 0.2, 1.0) }
     }
-}
-
-/// The languages in use that `word` is about equally common in: within 1.3 nats of the one where it is commonest.
-fn Languages.speaking(l: Languages, in_use: Vec<InUse>, word: str) -> Vec<str> {
-    let lower = plain(word)
-    let costs = [if in_use.any({ u => u.language == m.tongue.code }) { m.cost_alone(lower) } else { std.f64.INFINITY } for m in l.models]
-    let least = std.f64.INFINITY
-    for cost in costs { least = std.f64.min(least, cost) }
-    [l.models[i].tongue.code.clone() for i in 0..costs.len() if costs[i] < std.f64.INFINITY && costs[i] <= least + 1.3]
 }
 
 /// What a word costs with nothing before it, in nats. Infinite for one the language doesn't have.
 priv fn Model.cost_alone(m: Model, lower: str) -> f64 {
-    if m.word(lower) is .Some(w) { return m.cost(NONE, w) }
+    if m.word(lower) is .Some(w) { return m.alone(w) }
     m.listed_cost(lower) ?? if entry(m.valid, lower).is_some() { UNCOUNTED } else { std.f64.INFINITY }
 }
 
@@ -137,113 +141,87 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
     let typed = plain(m.typed)
     let previous = if typed == "" { "" } else { word_before(m.before) }
     let tapped = is_tapped(keys, typed, m.taps)
-    let taps: Vec<Option<Tap>> = if tapped { m.taps.clone() } else { [] }
-    let readers = l.readers(keys, m.in_use, typed, taps, previous)
+    let taps: [Option<Tap>] = if tapped { m.taps.view_of() } else { [] }
+    let (tongues, missing) = l.tongues(m.in_use, previous)
+    let readers = l.readers(keys, tongues, typed, taps)
     let hits = l.hits(m.typed, m.before)
     let named = hits.named != .No
     let decision = Decision {}
     if tapped && keys.learned {
         // Learned centres rank the readings, but they never make a correction that the drawn ones wouldn't.
-        decision = decide(typed, l.readers(keys, m.in_use, typed, taps, previous, true), l.words, keys.gap, named)
+        decision = decide(typed, l.readers(keys, tongues, typed, taps, true), l.words, keys.gap, named)
         if decision.replace is .Some(own) { decision.replace = decide(typed, readers, l.words, keys.gap, named, own).replace }
     } else if tapped { decision = decide(typed, readers, l.words, keys.gap, named) }
-    let w = Word {
-        typed: m.typed.clone()
-        plain: typed
-        before: m.before.clone()
-        previous
-        readers
-        words: l.words
-        named: hits.named
-        tapped
-        decision
-    }
+    let w = Word { at: m, plain: typed, previous, readers, words: l.words, named: hits.named, tapped, decision }
+    let a = Answer { strip: [], known: m.typed != "" && w.knows(w.plain) }
+    let path = m.typed != "" && !starts_word(m.before)
     if m.typed == "" {
-        let next = w.next(m.capital)
-        next.retain { c => !l.words.hides(c.text) }
-        let a = Answer { strip: next }
-        if m.english is .Some(e) { w.respell(e, mut a) }
-        return a
-    }
-    let known = w.knows(w.plain) || w.is_barred(w.typed)
-    // A path or a handle stays as it is.
-    if !starts_word(m.before) {
-        let a = Answer { strip: [Choice { text: m.typed.clone(), kind: .Typed }], known: w.knows(w.plain) }
-        if hits.all.len() > 0 {
-            w.name(hits, m.caps, mut a)
-            w.rank(mut a)
-        }
-        return a
-    }
-    let corrects = m.corrects && !w.readers.is_empty() && !l.lacks_surest(m.in_use)
-    let meant = w.replacement()
-    let strip = w.strip(meant, corrects)
-    let fix: Option<Fix> = .None
-    if corrects && w.fix(meant, keys, previous_of(m)) is .Some(f) && l.words.allows(f, m) { fix = .Some(f) }
-    strip.retain { c => c.kind == .Typed || !l.words.hides(c.text) }
-    // Only a fix of this word alone is marked, not one that takes the word before along.
-    for c in mut strip {
-        if c.kind == .Fix && fix != .Some(Fix { gone: m.typed.clone(), put: c.text.clone() }) { c.kind = .Word }
-    }
-    let read: Option<Read> = if m.tells {
-        .Some(Read { readings: w.decision.readings.clone(), typed: w.decision.typed, known: w.knows(w.plain), known_in: w.known_in() })
+        a.strip = w.next()
+    } else if path {
+        // A path or a handle stays as it is, though it may complete a term.
+        a.strip.push(Choice { text: m.typed.clone(), kind: .Typed })
+        if hits.all.is_empty() { return a }
     } else {
-        .None
+        if m.tells {
+            a.read = .Some(Read { readings: w.decision.readings.clone(), typed: w.decision.typed, known: a.known, known_in: w.known_in() })
+        }
+        let corrects = m.corrects && !w.readers.is_empty() && !missing
+        let barred = w.is_barred(m.typed)
+        a.known = a.known || barred
+        let meant = w.meant(barred)
+        if meant is .Some(s) && s == m.typed { meant = .None }
+        a.strip = w.strip(meant, corrects, if meant.is_some() || a.known { 3 } else { 4 })
+        if corrects && w.fix(meant, keys) is .Some(f) && l.words.allows(f, m) { a.fix = .Some(f) }
+        // Only a fix of this word alone is marked, not one that takes the word before along.
+        for c in mut a.strip {
+            if c.kind == .Fix && !(a.fix is .Some(f) && f.gone == m.typed && f.put == c.text) { c.kind = .Word }
+        }
     }
-    let a = Answer { strip, fix, known, read }
-    if m.english is .Some(e) { w.respell(e, mut a) }
-    if hits.all.len() > 0 { w.name(hits, m.caps, mut a) }
-    w.rank(mut a)
+    a.strip.retain { c => c.kind == .Typed || !l.words.hides(c.text) }
+    if !path && m.english is .Some(e) { w.respell(e, mut a) }
+    if !hits.all.is_empty() { w.name(move hits, mut a) }
+    if m.typed != "" { w.rank(mut a) }
     a
 }
 
-/// Whether a language that isn't loaded is surer than all that are: then the word is probably its.
-fn Languages.lacks_surest(l: Languages, in_use: Vec<InUse>) -> bool {
-    let loaded: f32 = -1.0
-    let missing: f32 = -1.0
+/// The languages in use, likeliest first, for both taps and swipes. A language still loading may be surer
+/// than any that is ready: leave the word alone until it can be read in that one too.
+fn Languages.tongues(l: Languages, in_use: Vec<InUse>, previous: str) -> (Vec<Spoken>, bool) {
+    let use: Vec<Spoken> = []
+    let (loaded, missing): (f32, f32) = (-1.0, -1.0)
     for u in in_use {
-        if l.models.any({ m => m.tongue.code == u.language }) { loaded = std.num.max(loaded, u.sure) }
-        else { missing = std.num.max(missing, u.sure) }
+        if l.models.find_index({ m => m.tongue.code == u.language }) is .Some(i) {
+            loaded = std.num.max(loaded, u.sure)
+            if !use.any({ o => o.model == i }) { use.push(Spoken { model: i, sure: u.sure, before: l.models[i].before(previous) }) }
+        } else { missing = std.num.max(missing, u.sure) }
     }
-    missing > loaded
+    use.sort_by { a, b => b.sure.cmp(a.sure) }
+    (use, missing > loaded)
 }
 
-/// The languages in use, likeliest first, each with the word's taps.
-fn Languages.readers(
-    l: Languages, keys: Keys, in_use: Vec<InUse>, word: str, taps: Vec<Option<Tap>>, previous: str, own: bool = false,
-) -> Vec<Reader> {
-    let use: Vec<(u64, f32)> = []
-    for u in in_use {
-        let .Some(i) = l.models.find_index({ m => m.tongue.code == u.language }) else { continue }
-        if !use.any({ o => o.0 == i }) { use.push((i, u.sure)) }
-    }
-    use.sort_by { a, b => b.1.cmp(a.1) }
-    let out: Vec<Reader> = []
-    for (i, sure) in use {
-        out.push(Reader {
-            model: l.models[i], penalty: DOUBT * (use[0].1 - sure).to_f64(), typed: l.models[i].encode(word)
-            aims: if taps.is_empty() { [] } else { keys.aims(l.models[i], word, taps, own) }, before: l.models[i].before(previous)
-        })
-    }
-    out
+fn Languages.readers(l: Languages, keys: Keys, tongues: Vec<Spoken>, word: str, taps: [Option<Tap>], own: bool = false) -> Vec<Reader> {
+    [Reader {
+        model: l.models[t.model], penalty: t.penalty(tongues[0]), typed: l.models[t.model].encode(word), before: t.before
+        aims: if taps.is_empty() { [] } else { keys.aims(l.models[t.model], word, taps, own) }
+    } for t in tongues]
 }
 
 /// Whether the taps can be read: a letter without one was picked from a hold menu, unless none has one.
-fn is_tapped(keys: Keys, word: str, taps: Vec<Option<Tap>>) -> bool {
+fn is_tapped(keys: Keys, word: str, taps: [Option<Tap>]) -> bool {
     if keys.centres.is_empty() || !taps.any({ t => t.is_some() }) { return false }
     let i: u64 = 0
     for c in word.chars() {
-        if !(taps.get_cloned(i) ?? .None).is_some() && !std.text.is_alphabetic(c) { return false }
+        if (i >= taps.len() || taps[i].is_none()) && !std.text.is_alphabetic(c) { return false }
         i += 1
     }
     i <= LONGEST
 }
 
 /// A tap for each letter.
-fn Keys.aims(k: Keys, m: Model, word: str, taps: Vec<Option<Tap>>, own: bool) -> Vec<Aim> {
-    let out = Vec.with_capacity<Aim>(taps.len())
+fn Keys.aims(k: Keys, m: Model, word: str, taps: [Option<Tap>], own: bool, more: u64 = 0) -> Vec<Aim> {
+    let out = Vec.with_capacity<Aim>(std.text.char_count(word) + more)
     for c in word.chars() {
-        let tap = taps.get_cloned(out.len()) ?? .None
+        let tap = if out.len() < taps.len() { taps[out.len()] } else { Option<Tap>.None }
         out.push(if tap is .Some(t) { k.aim(m, t, own) } else { picked(m.code(c)) })
     }
     out
@@ -252,21 +230,19 @@ fn Keys.aims(k: Keys, m: Model, word: str, taps: Vec<Option<Tap>>, own: bool) ->
 /// The word the last space ended, if the text it left still stands and its fix wasn't turned down.
 fn previous_of(m: Moment) -> Option<Previous> {
     let .Some(e) = m.last else { return .None }
-    if m.before == "" || window(e.left) != window(m.before) || m.refused.contains(std.text.lower(e.typed)) { return .None }
+    if m.before == "" || window(e.left) != window(m.before) || !m.refused.is_empty() && m.refused.contains(std.text.lower(e.typed)) { return .None }
     let body: view str = without(m.before, 1)
-    let text = tail(body).to_owned()
+    let text = tail(body)
     if text == "" { return .None }
     // After a split or a join it reads other letters than were tapped.
-    let same = std.text.char_count(text.replace("’", "").replace("'", "")) == std.text.char_count(e.typed)
+    let same = std.text.char_count(text) - text.count("’") - text.count("'") == std.text.char_count(e.typed)
     .Some(Previous {
-        before: body[..body.len() - text.len()].clone(), typed: if same { e.typed.clone() } else { text.clone() }, text
-        taps: if same { e.taps.clone() } else { [] }, space: e.space
+        before: body[..body.len() - text.len()], typed: if same { e.typed } else { text }, text: text.to_owned()
+        taps: if same { e.taps.view_of() } else { e.taps.view_of()[..0] }, space: e.space
     })
 }
 
 /// As much of the text as a host surely gives twice.
 fn window(text: str) -> view str {
-    let from = text.len()
-    for _ in 0..64 { if from > 0 { from = std.text.char_start_before(text, from) } }
-    text[from..]
+    text[without(text, 64).len()..]
 }

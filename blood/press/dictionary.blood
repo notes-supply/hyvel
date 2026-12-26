@@ -29,7 +29,7 @@ struct Signs {
 }
 
 /// A word: its class of grammar and its characters by their place among all there are.
-struct Said { class: u64, cost: u64, text: Vec<u64> }
+struct Said { class: u64 = 0, cost: u64 = 0, text: Vec<u64> = [] }
 
 /// Writes or reads `file`, and returns it either way.
 fn Coder.dictionary(mut c: Coder, file: [u8], mut t: Signs) -> Vec<u8> {
@@ -50,7 +50,7 @@ fn Coder.dictionary(mut c: Coder, file: [u8], mut t: Signs) -> Vec<u8> {
     c.tree(mut t.classes)
     c.tree(mut t.costs)
     c.tree(mut t.texts)
-    let m = Mixer.of(16384, 21)
+    let m = c.mixer(16384, 21)
     let out = Vec.with_capacity<u8>(size)
     out.push_bytes(b"KAN1")
     out.push_u32_le(grammar.to_u32())
@@ -68,10 +68,10 @@ fn Coder.dictionary(mut c: Coder, file: [u8], mut t: Signs) -> Vec<u8> {
         at += 1 + key.len()
         out.push((s.letters.len() - 8).to_u8())
         out.push_bytes(s.word())
-        let before = Said { class: 0, cost: 0, text: [] }
+        let before = Said { text: move ahead }
         let n: u64 = 0
         loop {
-            let w = Said { class: 0, cost: 0, text: [] }
+            let w = Said {}
             if !reads && at < end {
                 let (class, cost, text, next) = word(file, at)
                 w = Said { class: place(classes, class), cost, text: [place(letters, l.to_u64()) for l in text.chars()] }
@@ -81,16 +81,17 @@ fn Coder.dictionary(mut c: Coder, file: [u8], mut t: Signs) -> Vec<u8> {
             w.class = c.mixed(mut m, mut t.classes, [1 << 56 | before.class, 2 << 56 | s.last(2), 3 << 56 | s.last(1) << 8 | s.word().len()], w.class)
             if w.class == 0 { break }
             w.cost = c.mixed(mut m, mut t.costs, [4 << 56 | before.cost << 1 | std.num.min(n, 1), 5 << 56 | w.class, 6 << 56 | s.word().len() << 2 | std.num.min(n, 3)], w.cost)
-            c.sounds(mut m, mut t.texts, s.word(), if grammar > 1 { 0 } else { classes[w.class - 1] }, ahead, n, letters, mut w)
+            c.sounds(mut m, mut t.texts, s.word(), if grammar > 1 { 0 } else { classes[w.class - 1] }, before.text, n, letters, mut w)
             out.push_u32_le(classes[w.class - 1].to_u32())
             out.push(w.cost.to_u8())
-            let text = std.text.join([std.text.from_scalar(letters[l - 1].to_u32()) for l in w.text], "")
-            out.push(text.len().to_u8())
-            out.push_str(text)
-            ahead = w.text.clone()
+            let size_at = out.len()
+            out.push(0)
+            for l in w.text { out.push_str(std.text.from_scalar(letters[l - 1].to_u32())) }
+            out[size_at] = (out.len() - size_at - 1).to_u8()
             before = move w
             n += 1
         }
+        ahead = move before.text
     }
     out.put_u32_le(rows - 4, (out.len() - rows).to_u32())
     out
@@ -173,7 +174,7 @@ priv fn commonest(row: [u8]) -> u64 {
 fn Coder.list(mut c: Coder, mut t: Tree, mut all: Vec<u64>) {
     let n = c.flat(32, all.len())
     if c.way is .Reads { all = Vec.filled(n, 0) }
-    let chances = Vec.filled<u32>(2 * NUMBER, EVEN)
+    let chances = c.chances(2 * NUMBER)
     let last: u64 = 0
     for i in 0..n {
         let high = (last >> 16) + c.number(mut t, mut chances, 0, if c.way is .Reads { 0 } else { (all[i] >> 16) - (last >> 16) })

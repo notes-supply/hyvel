@@ -9,8 +9,13 @@ struct Mixer {
     weights: Vec<i32>
 }
 
-/// Room to mix symbols of trees with up to so many of them.
-fn Mixer.of(symbols: u64, size: u64) -> Mixer { Mixer { chances: Vec.filled((3 << size) + symbols, EVEN), size, weights: Vec.filled(4 * symbols, 32768) } }
+/// Counting symbols needs no chances or weights.
+fn Coder.chances(c: Coder, size: u64) -> Vec<u32> { if c.way is .Counts { [] } else { Vec.filled(size, EVEN) } }
+
+fn Coder.mixer(c: Coder, symbols: u64, size: u64) -> Mixer {
+    let weights = if c.way is .Counts { [] } else { Vec.filled<i32>(4 * symbols, 32768) }
+    Mixer { chances: c.chances((3 << size) + symbols), size, weights }
+}
 
 /// 65536 / (1 + e^-x) for x from -8 to 8, by halves.
 priv const CURVE: [u32; 33] = [

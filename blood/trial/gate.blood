@@ -45,12 +45,16 @@ fn sentences(language: str) -> Vec<Sentence> needs { std.sys.Fs } fails { std.sy
 
 /// A word as it is compared: neither capitals nor the marks after it count.
 fn plain(word: str) -> str {
-    let w = std.text.lower(word).replace("’", "'")
+    let w = typing.plain(word)
     while w != "" && ".,!?;:".contains(w[std.text.char_start_before(w, w.len())..]) { w = w[..w.len() - 1].clone() }
     w
 }
 
-fn words(text: str) -> Vec<str> { [plain(w) for w in std.text.split_whitespace(text) if plain(w) != ""] }
+fn words(text: str) -> Vec<str> {
+    let out = [plain(w) for w in std.text.words_views(text)]
+    out.retain { w => !w.is_empty() }
+    out
+}
 
 @derive(Copy)
 struct Step { edits: u64 = 0, same: u64 = 0, way: Way = .Pair }
@@ -61,8 +65,8 @@ enum Way { Pair, Gone, New }
 /// Fewer edits are better, then more words that stay as they are.
 priv fn Step.beats(a: Step, b: Step) -> bool { a.edits < b.edits || a.edits == b.edits && a.same > b.same }
 
-/// How many words must change to make `meant` of `got`, and which word of `got` stands for each of `meant`.
-fn align(meant: Vec<str>, got: Vec<str>) -> (u64, Vec<Option<u64>>) {
+/// How many words must change to make `meant` of `got`, and which word stands for each of them, or "" if none does.
+fn align(meant: Vec<str>, got: Vec<str>) -> (u64, Vec<str>) {
     let (n, m) = (meant.len(), got.len())
     let grid: Vec<Vec<Step>> = [[Step { edits: j, way: .New } for j in 0..=m]]
     for i in 0..n {
@@ -78,21 +82,15 @@ fn align(meant: Vec<str>, got: Vec<str>) -> (u64, Vec<Option<u64>>) {
         }
         grid.push(row)
     }
-    let pairs = [Option<u64>.None for _ in 0..n]
+    let pairs = Vec.filled(n, "")
     let (i, j) = (n, m)
     while i > 0 || j > 0 {
         let way = grid[i][j].way
-        if way == .Pair { pairs[i - 1] = .Some(j - 1) }
+        if way == .Pair { pairs[i - 1] = got[j - 1].clone() }
         if way != .New { i -= 1 }
         if way != .Gone { j -= 1 }
     }
     (grid[n][m].edits, pairs)
-}
-
-/// What stands in the text for each word that was meant; "" if nothing does.
-priv fn ended(meant: Vec<str>, text: str) -> Vec<str> {
-    let got = words(text)
-    [if p is .Some(j) { got[j].clone() } else { "" } for p in align(meant, got).1]
 }
 
 // How the sentences are typed.
@@ -163,10 +161,9 @@ pub struct Score {
 
 /// Types these sentences with noise and without, and, if it is asked, without their accents.
 fn Typist.score(mut t: Typist, language: str, all: [Sentence], seed: u64, hand: Hand, accents: bool, mut wrong: Vec<str>) -> Score {
-    let s = Score {}
+    let s = Score { sentences: all.len() }
     let n = trial.Noise.of(seed)
     for sentence in all {
-        s.sentences += 1
         let meant = [plain(w) for w in sentence.words]
         let plan: Vec<Planned> = []
         for w in sentence.words {
@@ -179,9 +176,9 @@ fn Typist.score(mut t: Typist, language: str, all: [Sentence], seed: u64, hand: 
             plan.push(Planned { word, aims })
         }
         let typed = [plain(w.taps) for w in t.types(plan)]
-        let got = ended(meant, t.text())
+        let (edits, got) = align(meant, words(t.text()))
         s.raw += align(meant, typed).0
-        s.left += align(meant, words(t.text())).0
+        s.left += edits
         for i in 0..meant.len() {
             let (hit, right) = (typed[i] == meant[i], got[i] == meant[i])
             s.right.count(right)
@@ -189,14 +186,14 @@ fn Typist.score(mut t: Typist, language: str, all: [Sentence], seed: u64, hand: 
             if !hit || !right { wrong.push("$language\tnoisy\t${sentence.id}\t${meant[i]}\t${typed[i]}\t${got[i]}") }
         }
         let _ = t.types([Planned { word: w.clone(), aims: [hand.off(c) for c in letters(w)] } for w in sentence.words])
-        let got = ended(meant, t.text())
+        let (_, got) = align(meant, words(t.text()))
         for i in 0..meant.len() {
             s.changed.count(got[i] != meant[i])
             if got[i] != meant[i] { wrong.push("$language\tclean\t${sentence.id}\t${meant[i]}\t${meant[i]}\t${got[i]}") }
         }
         if !accents || !sentence.words.any({ w => bare(w) != w }) { continue }
         let _ = t.types([Planned { word: bare(w) } for w in sentence.words])
-        let got = ended(meant, t.text())
+        let (_, got) = align(meant, words(t.text()))
         for i in 0..meant.len() {
             if bare(meant[i]) == meant[i] { continue }
             s.accents.count(got[i] == meant[i])
@@ -226,25 +223,22 @@ fn Typist.miss(mut t: Typist, language: str, all: [Sentence], seed: u64, mut wro
         let meant = [plain(w) for w in sentence.words]
         let plan: Vec<Planned> = []
         for w in sentence.words {
-            let p = Planned { word: w.clone() }
-            for _ in letters(w) { p.aims.push(Aim.of(n.stray() * STRAY, n.stray() * STRAY)) }
+            let p = Planned { word: w.clone(), aims: [Aim.of(n.stray() * STRAY, n.stray() * STRAY) for _ in w.chars()] }
             if plan.len() + 1 < meant.len() && n.next() < MISSED {
                 p.gap = if n.next() < UNTAPPED { .Nothing } else { .Letter { along: n.next(), down: 0.3 + 0.18 * n.next() } }
             }
             plan.push(p)
         }
         let typed = t.types(plan)
-        let got = ended(meant, t.text())
+        let (_, got) = align(meant, words(t.text()))
         let from: u64 = 0
         for i in 0..meant.len() {
             if plan[i].gap != .Space { continue }
             let first = from
             from = i + 1
-            let hit = true
-            let right = true
-            let tapped = false
-            for j in first..i + 1 { hit = hit && typed[j].right; right = right && got[j] == meant[j]; tapped = tapped || plan[j].gap is .Letter { .. } }
-            if !hit { continue }
+            if !typed.view_of()[first..i + 1].all({ w => w.right }) { continue }
+            let right = got.view_of()[first..i + 1] == meant.view_of()[first..i + 1]
+            let tapped = plan.view_of()[first..i + 1].any { p => p.gap is .Letter { .. } }
             let alone = first == i
             if alone { s.beside.count(!right) } else if tapped { s.letter.count(right) } else { s.untapped.count(right) }
             if right { continue }
@@ -336,7 +330,7 @@ priv fn Report.learning(mut r: Report, move languages: typing.Languages, all: [(
     let ignored: Vec<str> = []
     for i in 0..TAUGHT {
         for l in all { let _ = t.score(l.0, l.1.view_of()[i..i + 1], l.2 + 2 * i, .Reaching, false, mut ignored) }
-        if since.is_none() && t.k.touch.keys(t.k.keys, typing.Learns { places: true, haste: false }).learned { since = .Some(2 * (i + 1)) }
+        if since.is_none() && t.k.touch.standing(t.k.keys).0 { since = .Some(2 * (i + 1)) }
     }
     for i in 0..all.len() {
         let after = t.score("${all[i].0}_after", all[i].1.view_of()[all[i].1.len() - ASKED..], all[i].2, .Reaching, false, mut r.wrong)

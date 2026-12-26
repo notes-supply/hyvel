@@ -67,6 +67,10 @@ test "dictation never sends sound anywhere a person has not agreed to" {
     }
     c.set(.Endpoint, .Word("http://localhost:8080/v1"))?
     assert base("https://example.com/v1/") == "https://example.com/v1"
+    c.set(.CleanupPrompt, .Word("話".repeat(8192)))?
+    assert (try c.set(.CleanupPrompt, .Word("話".repeat(8193)))).is_err()
+    c.set(.VoiceModel, .Word("A0-_.:/"))?
+    for bad in ["", "a b", "a@", "ä", "x".repeat(65)] { assert (try c.set(.VoiceModel, .Word(bad.clone()))).is_err() }
 }
 
 test "a language the next model can't hear goes back to detection" {
@@ -191,7 +195,7 @@ test "what is fetched follows the choices, and English needs nothing" {
     for l in LANGUAGES { if l.model != "" { assert (pressed(l.model) == "typing/en.pressed") == (l.model == "en") } }
     let seen: Set<str> = Set.new()
     for f in FILES {
-        assert f.digest.len() == 64 && only(f.digest, "0123456789abcdef") && f.size > 0 && seen.insert(f.file())
+        assert f.digest.len() == 64 && std.enc.is_lower_hex(f.digest) && f.size > 0 && seen.insert(f.file())
         assert f.address().starts_with("https://raw.githubusercontent.com/notes-supply/hyvel/") && f.file().ends_with(f.name[f.name.find(".")?..])
         assert f.is_in(["${f.file()}=${f.size}"]) && !f.is_in(["${f.file()}=${f.size - 1}", "${f.name}=${f.size}", "${f.file()}.part=${f.size}"])
     }

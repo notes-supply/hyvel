@@ -32,30 +32,31 @@ pub fn Keyboard.meet(mut k: Keyboard, move phone: Phone, ms: u64) {
 /// A keyboard to try has these settings, and this look also while a slider is still in a hand.
 pub fn Keyboard.wear(mut k: Keyboard, move to: config.Config, move setup: board.Setup, move theme: paint.Theme, ms: u64) {
     k.config = move to
-    k.space = k.config.space()
-    k.field.follow(edit.Rules.of(k.config, false))
-    k.board.set(move setup)
-    k.place_keys()
     k.theme = move theme
-    k.shelf.compact = k.config.on(.CompactToolbar)
-    k.shelf.want(k.config.tools())
-    k.stale = true
+    k.apply(move setup, true)
     k.finish(ms)
 }
 
 /// The parts take on the settings, the phone's colours and the language.
 fn Keyboard.dress(mut k: Keyboard) {
-    let c = k.config.clone()
-    k.theme = config.theme(c.look(), k.phone.night, k.phone.tones)
-    k.space = c.space()
+    k.theme = config.theme(k.config.look(), k.phone.night, k.phone.tones)
     k.voice = k.find_voice()
-    k.shelf.compact = c.on(.CompactToolbar)
-    k.shelf.want(c.tools())
-    k.field.follow(edit.Rules.of(c, k.reads()))
-    k.board.set(c.setup())
+    k.apply(k.config.setup(), false)
+    let selected = k.config.list(.WordPacks)
+    k.languages.pack([(config.PACKS[p].id.clone(), config.PACKS[p].words.clone()) for p in k.config.packs() if selected.contains(config.PACKS[p].id)])
+    let all = k.config.all_models()
+    if all != k.asked { k.asked = all; k.order(.Load(k.asked.clone())) }
+}
+
+/// The preview has its own layout and no typing models.
+priv fn Keyboard.apply(mut k: Keyboard, move setup: board.Setup, preview: bool) {
+    k.space = k.config.space()
+    k.models = k.config.models()
+    k.shelf.compact = k.config.on(.CompactToolbar)
+    k.shelf.want(k.config.tools())
+    k.field.follow(edit.Rules.of(k.config, !preview && k.reads()))
+    k.board.set(move setup)
     k.place_keys()
-    k.languages.pack([(config.PACKS[p].id.clone(), config.PACKS[p].words.clone()) for p in c.packs() if c.list(.WordPacks).contains(config.PACKS[p].id)])
-    if c.all_models() != k.asked { k.asked = c.all_models(); k.order(.Load(k.asked.clone())) }
     k.stale = true
 }
 

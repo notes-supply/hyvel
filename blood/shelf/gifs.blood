@@ -96,7 +96,7 @@ priv fn leads_to(url: str, host: str) -> bool {
     let .Some(rest) = after(url, "https://") else { return false }
     let .Some(at) = cut(rest, "/") else { return false }
     let named = at.before == host || host == "media" && digits("0${before(after(at.before, "media") ?? "x", ".giphy.com") ?? "x"}")
-    named && upto(at.after, "?") != "" && is_address(url)
+    named && upto(at.after, "?") != "" && address(url).is_some()
 }
 
 /// Whether a field that takes these kinds of content takes a GIF.

@@ -76,15 +76,8 @@ fn App.share_did(mut a: App, m: ShareMsg) {
         .Only(url) => a.take(url, false)
         .Whole => a.share.sure = true
         .Mark(code) => if a.sheet is .Some(.Preview(chosen)) {
-            let next = chosen.clone()
-            if next.contains(code) {
-                next.retain { c => c != code }
-            } else if next.len() < 2 {
-                next.push(code.clone())
-            } else {
-                a.say("Deselect a language first")
-            }
-            a.sheet = .Some(.Preview(move next))
+            if chosen.len() >= 2 && !chosen.contains(code) { return a.say("Deselect a language first") }
+            a.sheet = .Some(.Preview(toggled(chosen.clone(), code)))
         }
         .Codes(codes) => {
             a.share.codes = .Some(codes.clone())
@@ -109,26 +102,11 @@ fn App.share_did(mut a: App, m: ShareMsg) {
 }
 
 /// The sheets of this page: their title, rows and buttons.
-fn App.share_lines(a: App, from: str, to: str, mut f: Front) -> Vec<(str, Msg)> {
+fn App.share_lines(a: App, mut f: Front) -> Vec<(str, Msg)> {
     f.title = "Choose lines"
     f.rows.push(note("how", "Leave the end blank for one line."))
-    f.rows.push(Row {
-        id: "from"
-        kind: .Field
-        title: "From line"
-        value: a.drafts.get_cloned_str("from") ?? from.clone()
-        now: Writes.Digits.number()
-        does: .Write
-    })
-    f.rows.push(Row {
-        id: "to"
-        kind: .Field
-        title: "To line"
-        value: a.drafts.get_cloned_str("to") ?? to.clone()
-        now: Writes.Digits.number()
-        wrong: if a.refused is .Some(r) && r.0 == "to" { r.1.clone() } else { "" }
-        does: .Write
-    })
+    f.rows.push(a.field("from", "From line", .Digits))
+    f.rows.push(a.field("to", "To line", .Digits))
     [("Cancel", .Shut), ("Whole file", .Share(.File)), ("Apply", .Share(.Lines))]
 }
 

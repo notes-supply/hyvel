@@ -137,6 +137,16 @@ test "sliding from the page switch types one sign and comes back" {
     assert tap(mut b, "to-symbols", 500) == [] && b.shown() == .Symbols
 }
 
+test "a key types what it is, also when its page is gone before the finger is" {
+    let b = phone(Setup {})
+    let _ = tap(mut b, "shift", 0)
+    b.turn(.Numbers)
+    let at = mid(b, "(")
+    let _ = b.touch(1, .Down, at.0, at.1, 500)
+    b.turn(.Numbers)
+    assert b.shown() == .Letters && did(b.touch(1, .Up, at.0, at.1, 600)) == [Does.Type("(")]
+}
+
 test "the arrows act at once and again while held" {
     let b = phone(Setup { hold_ms: 300 })
     b.turn(.Editing)
@@ -264,6 +274,18 @@ test "a person's shortcuts, and what may be one" {
     b.turn(.Symbols)
     let k = b.keys()[b.keys().find_index({ k => k.word == "::" }) ?? 0]
     assert k.menu[0] == "@"
+    // Every key that the editor offers takes one, down to those beside the space bar.
+    for page in [Page.Letters, .Symbols, .More] {
+        for row in editable(Setup {}, page) { for (name, was) in row {
+            let one: Map<str, str> = Map.new()
+            one.insert(name.clone(), "=>")
+            let c = phone(Setup { shortcuts: move one })
+            if page != .Letters { c.turn(page) }
+            // On a letter it comes first when held, on a sign it is what a tap types.
+            let there = if page == .Letters { "=>|$was" } else { was.clone() }
+            assert c.keys().any { k => (page == .Letters || k.word == "=>") && std.text.join(k.menu, "|").starts_with(there) }
+        } }
+    }
     assert may_bind("=>") && !may_bind("") && !may_bind("abc") && !may_bind("&&&&") && !may_bind(" ")
     assert editable(Setup {}, .Letters).len() == 3 && editable(Setup {}, .Letters)[0][0] == ("base:q", "%")
 }

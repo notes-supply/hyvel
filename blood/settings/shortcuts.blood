@@ -37,7 +37,8 @@ fn App.shortcuts(a: App, mut out: Vec<Row>) {
     out.push(action("reset", "undo", "Reset all shortcuts", .Ask(asks("Reset all three layers?", "Your letter layout stays the same.", "Reset", .Set(.Shortcuts, .Map([]))))))
 }
 
-fn App.shortcut(mut a: App, id: str, original: str, save: bool) {
+fn App.shortcut(mut a: App, save: bool) {
+    let .Some(.Shortcut { id, original }) = a.sheet else { return }
     let text = a.draft("sheet")
     let all = [s.clone() for s in a.config.map(.Shortcuts) if s.0 != id]
     if save && text != original {

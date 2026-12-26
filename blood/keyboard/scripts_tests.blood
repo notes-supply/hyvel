@@ -13,6 +13,14 @@ test "japanese is converted on the strip and in its panel, a part of it too" {
         assert s.k.shelf.open == .Conversions
         s.press("Convert first part to 漢字")
         assert s.text() == "日本語漢字きょ" && s.k.field.word == "きょ"
+        // Undo reopens all the keys, including the ones the conversion used.
+        s.press("Undo")
+        assert s.text() == "日本語かんじきょ" && s.k.field.draft.keys == "kanjikyo" && s.refusals == 0
+        s.types("<")
+        assert s.text() == "日本語かんじky"
+        s.types("o")
+        s.press("Show all")
+        s.press("Convert first part to 漢字")
         s.types("u")
         s.press("Space accepts 今日")
         assert s.text() == "日本語漢字今日"

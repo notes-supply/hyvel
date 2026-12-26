@@ -185,7 +185,7 @@ pub struct Popup {
 pub struct Selection { ms: Option<u64>, index: Option<u64> }
 
 /// Where a finger was, a column for each thing. Null: this screen doesn't tell.
-@derive(Eq, Show, std.Json)
+@derive(Default, Eq, Show, std.Json)
 pub struct Samples {
     t_ms: Vec<f32>
     x: Vec<f32>
@@ -309,14 +309,22 @@ pub enum Line { Blank, Segment(Segment), Record(Record), Strange { run: bool }, 
 pub fn read(bytes: [u8]) -> Line {
     let line = std.bytes.trim_ascii(bytes)
     if line.len() == 0 { return .Blank }
-    let doc = std.json.Doc.parse_bytes_with(line, std.json.ParseOptions { surrogates: .Reject }) catch { std.json.Bad { .. } => return .Broken }
-    let all = doc.root()
-    let run = all.get("run").is_some()
-    if !run && all.get("type") is .Some(t) && t.as_str() == .Some("segment") { return .Segment(segment(all.to_value())) }
-    let head = std.json.decode_bytes<Head>(line) catch { std.json.Bad { .. } => return .Strange { run } }
-    let body = std.json.decode_bytes<Body>(line) catch { std.json.Bad { .. } => return .Strange { run } }
+    // Pull validates even skipped strings. Plain decode would replace lone surrogates in a broken record.
+    let p = std.json.Pull.with_surrogates(line, .Reject)
+    let .Ok(head) = move try p.decode<Head>() else {
+        // A failed decode leaves the parser at the start. Only a non-record needs classification.
+        let all = p.decode<std.json.Value>() catch { std.json.Bad { .. } => return .Broken }
+        if !p.at_end() { return .Broken }
+        let run = all.get_view("run").is_some()
+        if !run && of(all, "type").as_str() == .Some("segment") { return .Segment(segment(all)) }
+        return .Strange { run }
+    }
+    if !p.at_end() { return .Broken }
+    let body = std.json.decode_bytes<Body>(line) catch { std.json.Bad { .. } => return .Strange { run: true } }
     let op: Option<Op> = .None
-    if body is .Edit { .. } { op = .Some(std.json.decode_bytes<Op>(line) catch { std.json.Bad { .. } => return .Strange { run } }) }
+    if body is .Edit { .. } {
+        op = .Some(std.json.decode_bytes<Op>(line) catch { std.json.Bad { .. } => return .Strange { run: true } })
+    }
     .Record(Record { run: head.run, seq: head.seq, ms: head.ms, body: move body, op: move op })
 }
 

@@ -34,8 +34,8 @@ const CLOSERS: str = "\"'’”»」』)）]}"
 
 /// The transcript in the style of `o`: with or without a capital at each sentence, and a final full stop.
 pub fn shaped(raw: str, o: Options) -> str {
-    let c: Vec<std.text.Char> = []
-    for x in raw.trim_view().chars() { c.push(x) }
+    if o.capitals && o.period { return raw.trim() }
+    let c = [x for x in raw.trim_view().chars()]
     if !o.capitals {
         let (at, joined): (u64, bool) = (0, false)
         while at < c.len() {
@@ -103,7 +103,10 @@ priv fn uncapital(mut c: Vec<std.text.Char>, from: u64, end: u64, turkic: bool) 
     c[i] = if turkic && c[i] == 'I' { 0x131 } else { std.text.lower_char(c[i]) }
 }
 
-const TITLES: [str; 25] = ["vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol", "mr", "mrs", "ms", "mx", "dr", "prof", "rev", "hon", "sgt", "capt", "lt", "col", "gen", "st", "mt"]
+const TITLES: [str; 23] = [
+    "vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol",
+    "mr", "mrs", "ms", "mx", "dr", "prof", "rev", "hon", "sgt", "capt", "lt", "col", "gen"
+]
 
 /// A full stop that doesn't end the sentence: "Dr. Lee", "J. R.", but not "250 ms."
 priv fn continues(whole: [std.text.Char]) -> bool {
@@ -172,14 +175,13 @@ priv fn apart(before: str, after: str) -> bool {
 
 /// The line has a quote that closes one, not an apostrophe inside a word.
 priv fn closes(rest: str) -> bool {
-    let c: Vec<std.text.Char> = []
-    for x in rest.chars() {
-        if ends_line(x) { break }
-        c.push(x)
-    }
-    for i in 0..c.len() {
-        let inside = i > 0 && i + 1 < c.len() && letter(c[i - 1]) && letter(c[i + 1])
-        if c[i] == '\'' && !inside { return i > 0 && !blank(c[i - 1]) }
+    let prior: std.text.Char = ' '
+    for (i, c) in rest.char_indices() {
+        if ends_line(c) { break }
+        if c == '\'' && !(letter(prior) && i + 1 < rest.len() && letter(std.text.decode_char(rest, i + 1).c)) {
+            return !blank(prior)
+        }
+        prior = c
     }
     false
 }

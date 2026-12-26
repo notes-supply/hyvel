@@ -11,23 +11,10 @@ struct State { cost: f64 = 0.0, node: u32 = 0, tap: u16 = 0, slips: u16 = 0 }
 /// of their cost.
 struct Layer {
     /// Each of them may also leave out a tap without a new letter, hence twice the room.
-    states: [State; 96]
+    states: [State; 96] = [State {}; 96]
     count: u64 = 0
     /// What a prefix must stay under to be followed. Until a layer overflows it must be told of every one.
     limit: f64 = std.f64.INFINITY
-}
-
-/// Room for every search of one word, a layer for each length: the taps, a slip, and two free apostrophes.
-struct Beam { layers: Vec<Layer> }
-
-fn Beam.new(taps: u64) -> Beam { Beam { layers: Vec.filled(taps + 4, Layer { states: [State {}; 96] }) } }
-
-fn Beam.start(mut b: Beam, deepest: u64, tap: u64) {
-    for d in 0..=deepest {
-        b.layers[d].count = 0
-        b.layers[d].limit = std.f64.INFINITY
-    }
-    b.layers[0].push(State { tap: tap.to_u16() })
 }
 
 /// Adds a prefix without asking for room.

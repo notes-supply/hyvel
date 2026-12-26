@@ -94,15 +94,15 @@ fn Words.respelled(w: Words, e: English, text: str) -> str {
 
 /// Spells an answer about the word this way.
 fn Word.respell(w: Word, e: English, mut a: Answer) {
-    let local = e.spells(w.typed)
+    let local = e.spells(w.at.typed)
     if local.is_some() {
         a.known = true
         // Either spelling of the word itself is right, and only the word before may still change.
-        if a.fix is .Some(f) && !" ${f.put}".ends_with(" ${w.typed}") { a.fix = .None }
+        if a.fix is .Some(f) && !" ${f.put}".ends_with(" ${w.at.typed}") { a.fix = .None }
     }
-    if a.fix is .Some(f) && f.gone == w.typed && w.local(e, f.put) is .Some(put) { a.fix = .Some(Fix { gone: f.gone.clone(), put }) }
+    if a.fix is .Some(f) && f.gone == w.at.typed && w.local(e, f.put) is .Some(put) { a.fix = .Some(Fix { gone: f.gone.clone(), put }) }
     for c in mut a.strip { if c.kind != .Typed && w.local(e, c.text) is .Some(text) { c.text = text } }
-    if local != .Some(w.typed.clone()) && !w.words.hides(w.typed) && w.local(e, w.typed) is .Some(text) {
+    if local != .Some(w.at.typed.clone()) && !w.words.hides(w.at.typed) && w.local(e, w.at.typed) is .Some(text) {
         a.strip.insert(1, Choice { text, kind: .Word }) ?? ()
     }
     let all = std.mem.take(mut a.strip)

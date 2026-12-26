@@ -39,9 +39,10 @@ fn tail(text: str) -> view str {
 
 /// The last word of `before`, as the models spell it.
 pub fn word_before(before: str) -> str {
-    let word = plain(tail(trimmed(before)))
-    while word.ends_with("'") { word = word[..word.len() - 1].clone() }
-    word
+    let word = tail(trimmed(before))
+    let end = word.len()
+    while end > 0 && !is_letter(word, last(word[..end])) { end = last(word[..end]) }
+    plain(word[..end])
 }
 
 /// A small letter without its accent, for the languages we read.
@@ -63,18 +64,14 @@ fn starts_upper(text: str) -> bool { !text.is_empty() && is_upper(char_at(text, 
 
 /// A capital past the first letter: "iPhone" keeps its own.
 fn inner_capital(text: str) -> bool {
-    let first = true
-    for c in text.chars() {
-        if !first && is_upper(c) { return true }
-        first = false
-    }
+    for (i, c) in text.char_indices() { if i > 0 && is_upper(c) { return true } }
     false
 }
 
 /// Two letters or more, all capitals.
 fn is_shouted(text: str) -> bool {
     for c in text.chars() { if !is_upper(c) { return false } }
-    std.text.char_count(text) >= 2
+    last(text) > 0
 }
 
 /// With a capital first letter.
@@ -93,7 +90,10 @@ fn cased_as(typed: str, word: str) -> str {
 /// `text` without its last `n` characters.
 fn without(text: str, n: u64) -> view str {
     let end = text.len()
-    for _ in 0..n { if end > 0 { end = std.text.char_start_before(text, end) } }
+    for _ in 0..n {
+        if end == 0 { break }
+        end = std.text.char_start_before(text, end)
+    }
     text[..end]
 }
 
@@ -149,7 +149,7 @@ fn starts_word(before: str) -> bool {
 }
 
 /// The word right before the cursor; `None` inside a handle, a path, an address or a number.
-fn word_at(before: str) -> Option<str> {
+fn word_at(before: str) -> Option<view str> {
     let from = before.len()
     while from > 0 {
         let at = std.text.char_start_before(before, from)
@@ -163,5 +163,5 @@ fn word_at(before: str) -> Option<str> {
         let at = std.text.char_start_before(before, from)
         if "@/.#_-:".contains(before[at..from]) || std.text.is_alphanumeric(std.text.Char(char_at(before, at))) { return .None }
     }
-    .Some(before[from..].clone())
+    .Some(before[from..])
 }

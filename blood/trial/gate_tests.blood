@@ -37,8 +37,8 @@ test "common words come through their slips, and real words that we lack stay" {
 
 test "a word that was split or joined is counted once, and its neighbours still find theirs" {
     let (edits, pairs) = align(words("see you later"), words("see you lat er"))
-    assert edits == 2 && pairs[0] == .Some(0) && pairs[1] == .Some(1) && pairs[2].is_some()
+    assert edits == 2 && pairs == ["see", "you", "er"]
     let (edits, pairs) = align(words("of the day"), words("ofthe day"))
-    assert edits == 2 && pairs[2] == .Some(1)
+    assert edits == 2 && pairs == ["", "ofthe", "day"]
     assert words("It’s fine. ") == ["it's", "fine"]
 }

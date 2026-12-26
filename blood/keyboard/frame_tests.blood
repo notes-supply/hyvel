@@ -2,71 +2,68 @@
 namespace keyboard
 
 /// Times and allocations by the name of what was done, and for a frame its marks and bytes.
-struct Costs { names: Vec<str> = [], times: Vec<Vec<u64>> = [], made: Vec<u64> = [], marks: Vec<u64> = [], bytes: Vec<u64> = [] }
+struct Cost { name: str, times: Vec<u64> = [], made: u64 = 0, marks: u64 = 0, bytes: u64 = 0 }
 
-fn Costs.add(mut c: Costs, name: str, ns: u64, made: u64, marks: u64 = 0, bytes: u64 = 0) {
-    let i = c.names.find_index({ n => n == name }) ?? c.names.len()
-    if i == c.names.len() { c.names.push(name.clone()); c.times.push([]); c.made.push(0); c.marks.push(0); c.bytes.push(0) }
-    c.times[i].push(ns)
-    c.made[i] += made
-    c.marks[i] += marks
-    c.bytes[i] += bytes
+struct Film { s: Stage, pen: paint.Pen = paint.Pen.new(), costs: Vec<Cost> = [] }
+
+fn Film.add(mut m: Film, name: str, cost: std.perf.SpanDelta, marks: u64 = 0, bytes: u64 = 0) {
+    let i = m.costs.find_index({ c => c.name == name }) ?? m.costs.len()
+    if i == m.costs.len() { m.costs.push(Cost { name: name.clone() }) }
+    m.costs[i].times.push(cost.elapsed_ns)
+    m.costs[i].made += cost.allocs
+    m.costs[i].marks += marks
+    m.costs[i].bytes += bytes
 }
 
 priv fn us(ns: u64) -> str { "${ns / 1000}.${ns / 100 % 10}" }
 
-fn Costs.say(mut c: Costs) needs { std.sys.Stdio } {
-    for i in 0..c.names.len() {
-        c.times[i].sort()
-        let n = c.times[i].len()
-        let drawn = if c.bytes[i] > 0 { ", ${c.marks[i] / n} marks, ${c.bytes[i] / n} bytes" } else { "" }
-        std.sys.Stdio.eprintln("${c.names[i]}: ${us(c.times[i][n / 2])} / ${us(c.times[i][n * 95 / 100])} / ${us(c.times[i][n * 99 / 100])} us, ${c.made[i] * 10 / n} allocations in ten$drawn, of $n")
-    }
+fn Cost.say(mut c: Cost) needs { std.sys.Stdio } {
+    c.times.sort()
+    let n = c.times.len()
+    let drawn = if c.bytes > 0 { ", ${c.marks / n} marks, ${c.bytes / n} bytes" } else { "" }
+    let times = "${us(c.times[n / 2])} / ${us(c.times[n * 95 / 100])} / ${us(c.times[n * 99 / 100])} us"
+    std.sys.Stdio.eprintln("${c.name}: $times, ${c.made * 10 / n} allocations in ten$drawn, of $n")
 }
-
-struct Film { s: Stage, pen: paint.Pen = paint.Pen.new(), costs: Costs = Costs {} }
 
 /// Draws a frame as Android would, once something moved.
 fn Film.frame(mut m: Film, name: str) {
-    let made = std.perf.heap_allocs()
-    let from = std.perf.now_ns()
+    let span = std.perf.Span.begin()
     m.s.k.draw(mut m.pen, m.s.ms)
-    let ns = std.perf.now_ns() - from
-    let made = std.perf.heap_allocs() - made
+    let cost = span.end()
     let (marks, bytes): (u64, u64) = (0, 0)
     // Only what is stale crosses over and is played.
     for l in m.pen.layers { if l.stale { marks += l.marks_of().len(); bytes += l.bytes().len() } }
-    m.costs.add("frame, $name", ns, made, marks, bytes)
+    m.add("frame, $name", cost, marks, bytes)
     m.s.obey()
 }
 
 fn Film.finger(mut m: Film, name: str, phase: board.Phase, x: f32, y: f32) {
-    let made = std.perf.heap_allocs()
-    let from = std.perf.now_ns()
+    let span = std.perf.Span.begin()
     m.s.k.touch(1, phase, x, y, m.s.ms)
-    let ns = std.perf.now_ns() - from
-    m.costs.add("touch, $name", ns, std.perf.heap_allocs() - made)
+    let cost = span.end()
+    m.add("touch, $name", cost)
     m.s.obey()
     if !m.s.ponders { return }
     m.s.ponders = false
-    let guess = std.perf.now_ns()
+    let guess = std.perf.Span.begin()
+    let made: u64 = 0
     loop {
-        let from = std.perf.now_ns()
-        let made = std.perf.heap_allocs()
+        let span = std.perf.Span.begin()
         let more = m.s.k.ponder(m.s.ms)
-        m.costs.add("a slice of a guess", std.perf.now_ns() - from, std.perf.heap_allocs() - made)
+        let cost = span.end()
+        made += cost.allocs
+        m.add("a slice of a guess", cost)
         if !more { break }
-        continue
     }
-    m.costs.add("a guess, all slices", std.perf.now_ns() - guess, 0)
+    // Count only the engine's allocations, leaving out the samples we kept.
+    let all = guess.end()
+    all.allocs = made
+    m.add("a guess, all slices", all)
     m.s.obey()
 }
 
 /// Something moves by itself, and wants its next frame.
 fn Film.moves(m: Film) -> bool { m.s.alarm is .Some(at) && at <= m.s.ms + FRAME }
-
-/// A frame of time on a screen of 120 Hz, with whatever is due in it.
-fn Film.wait(mut m: Film, ms: u64 = 8) { m.s.pass(ms) }
 
 /// Keys down and up, a frame after each.
 fn Film.types(mut m: Film, text: str) {
@@ -74,10 +71,10 @@ fn Film.types(mut m: Film, text: str) {
         let (x, y) = m.s.key(if c == ' ' { "space" } else { std.text.from_scalar(c) })
         m.finger("key down", .Down, x, y)
         m.frame("key down")
-        m.wait(48)
+        m.s.pass(48)
         m.finger("key up", .Up, x, y)
         m.frame("key up")
-        m.wait(48)
+        m.s.pass(48)
     }
 }
 
@@ -89,7 +86,7 @@ fn Film.swipes(mut m: Film, word: str) {
         if last is .Some(from) {
             for i in 1..=10u64 {
                 let share = i.to_f32() / 10.0
-                m.wait()
+                m.s.pass(FRAME)
                 m.finger("swiping", .Move, from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share)
                 m.frame("swiping")
             }
@@ -97,11 +94,11 @@ fn Film.swipes(mut m: Film, word: str) {
         last = .Some(to)
     }
     let end = last ?? (0.0, 0.0)
-    m.wait()
+    m.s.pass(FRAME)
     m.finger("swipe lifted", .Up, end.0, end.1)
     m.frame("swipe lifted")
-    for _ in 0..30 { if m.moves() { m.wait(); m.frame("trail fading") } }
-    m.wait(200)
+    for _ in 0..30 { if m.moves() { m.s.pass(FRAME); m.frame("trail fading") } }
+    m.s.pass(200)
 }
 
 /// Drags, flings and coasts to rest, up and down again.
@@ -110,14 +107,14 @@ fn Film.scrolls(mut m: Film, name: str, x: f32, y: f32, dx: f32, dy: f32) {
         let way: f32 = if round % 2 == 0 { -1.0 } else { 1.0 }
         m.finger("$name down", .Down, x, y)
         for i in 1..=6u64 {
-            m.wait()
+            m.s.pass(FRAME)
             m.finger("scrolling", .Move, x + way * dx * i.to_f32(), y + way * dy * i.to_f32())
             m.frame("scrolling $name")
         }
-        m.wait()
+        m.s.pass(FRAME)
         m.finger("scroll lifted", .Up, x + way * dx * 6.0, y + way * dy * 6.0)
-        for _ in 0..200 { if m.moves() { m.wait(); m.frame("coasting $name") } }
-        m.wait(100)
+        for _ in 0..200 { if m.moves() { m.s.pass(FRAME); m.frame("coasting $name") } }
+        m.s.pass(100)
     }
 }
 
@@ -130,13 +127,12 @@ fn Film.speaks(mut m: Film, frames: u64) {
         if i % 5 == 0 {
             let loud: Vec<u8> = []
             for n in 0u64..SOUND { loud.push(if n % 4 == 1 { (0x10 + i % 0x30).to_u8() } else if n % 4 == 3 { 0xE0 } else { 0 }) }
-            let from = std.perf.now_ns()
-            let made = std.perf.heap_allocs()
+            let span = std.perf.Span.begin()
             m.s.k.dictated(12, job, 0, loud, m.s.ms)
-            m.costs.add("a piece of sound", std.perf.now_ns() - from, std.perf.heap_allocs() - made)
+            m.add("a piece of sound", span.end())
             m.s.obey()
         }
-        m.wait()
+        m.s.pass(FRAME)
         m.frame("listening")
     }
 }
@@ -151,11 +147,11 @@ test "every kind of frame and touch is cheap" {
         m.s.busy = true
         // Everything once, for the buffers.
         for round in 0u64..2 {
-            if round == 1 { m.costs = Costs {} }
+            if round == 1 { m.costs.clear() }
             m.types(SAID)
             for word in SAID.trim().split(" ") { m.swipes(word) }
             m.s.press("Redo")
-            while m.moves() { m.wait(); m.frame("a button shakes") }
+            while m.moves() { m.s.pass(FRAME); m.frame("a button shakes") }
             m.s.k.show(.Emoji)
             m.s.k.finish(m.s.ms)
             m.s.obey()
@@ -174,15 +170,14 @@ test "every kind of frame and touch is cheap" {
             m.s.obey()
             m.speaks(240)
             m.s.tap_at((205.0, m.s.k.shelf.row.mid_y()))
-            for _ in 0..240 { m.wait(); m.frame("paused") }
+            for _ in 0..240 { m.s.pass(FRAME); m.frame("paused") }
             m.s.tap_at((20.0, m.s.k.shelf.row.mid_y()))
             m.s.pass(500)
         }
-        m.costs.say()
+        for c in mut m.costs { c.say() }
         // One in five may be the first of something, such as more dots of one brightness than ever before.
         for name in ["swiping", "trail fading", "scrolling emoji", "coasting emoji", "scrolling copies", "coasting copies", "listening", "paused"] {
-            let i = m.costs.names.find_index({ n => n == "frame, $name" }) ?? 0
-            assert m.costs.made[i] * 5 <= m.costs.times[i].len()
+            assert m.costs.any { c => c.name == "frame, $name" && c.made * 5 <= c.times.len() }
         }
     }
 }

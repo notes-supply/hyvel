@@ -22,8 +22,7 @@ priv fn reals(bytes: [u8]) -> Vec<f32> {
 priv fn real(v: f32) -> f32 { if v >= -100000.0 && v <= 100000.0 { v } else { 0.0 } }
 
 /// Something Java says of the screen itself. False if it says it of something else.
-pub fn Screen.told(mut s: Screen, what: u32, n: u64, bytes: [u8], ms: u64) -> bool {
-    s.ms = ms
+pub fn Screen.told(mut s: Screen, what: u32, n: u64, bytes: [u8]) -> bool {
     match what {
         FIT => {
             let v = reals(bytes)
@@ -74,7 +73,7 @@ pub fn Screen.stage(s: Screen, ms: u64) -> Out {
     for v in [at.x, at.y, at.w, at.h, top, bottom, 16.0 * s.room.text] { o.real(v) }
     o.number(row.now)
     // A short text in front of a page is there to be replaced.
-    o.flag(s.front.on && row.now != settings.Writes.Lines.number())
+    o.flag(s.pane(.Front).on && row.now != settings.Writes.Lines.number())
     o.text(row.value)
     o.text(row.about)
     o.text(row.name())

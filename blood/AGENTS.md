@@ -7,7 +7,7 @@ has besides code, such as typing models and dictionaries, is in `../data`. Hyvel
 
 | Package | Owns |
 |---|---|
-| `paint` | The draw list and its layers, colours, icons, and how a button shows its state (`face.blood`). Knows nothing about keyboards. |
+| `paint` | The draw list and its layers, colours, icons, how wide words are and where they break, and how a button shows its state (`face.blood`). Knows nothing about keyboards. |
 | `dataset` | The typing log a person can turn on: what of their typing may be kept, where it lies, the reading view and hex's files. |
 | `board` | Layouts, where keys are, what each finger is doing, hold menus. |
 | `config` | Every setting and page as one table; reading, writing and what follows from them. |
@@ -107,6 +107,7 @@ What those don't tell:
   Clang leaves small `@inline` functions as calls. A `@budget` keeps a function from being inlined, and a refined type doesn't prove an index.
 - `(if a { x.list } else { y.list }).len()` copies the list, and so does `for x in if a { .. } else { .. }`. Bind it first: `let list: view List = if ..`.
 - `"$kind"` on an enum prints its type too: `Kind.Switch`.
+- A constant can be what a function returns, worked out while Hyvel is built: `PATHS` in `paint/icons.blood`. The lengths of its arrays are written out.
 
 And of Hyvel:
 

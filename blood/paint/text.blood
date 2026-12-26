@@ -1,5 +1,6 @@
-/// Letters without their accents, and how wide text is. Blood has no font, so widths are Inter's own advances.
-namespace shelf
+/// Letters without their accents, and how wide text is. Blood has no font, so widths are Inter's own advances: Android
+/// measures exactly, but too late to draw around it.
+namespace paint
 
 /// The plain letter under U+00C0..U+024F, then U+1E00..U+1EFF; a dot where there is none.
 const LATIN: str = "AAAAAA.CEEEEIIII.NOOOOO..UUUUY..aaaaaa.ceeeeiiii.nooooo..uuuuy.yAaAaAaCcCcCcCcDd..EeEeEeEeEeGgGgGgGgHh..IiIiIiIiI...JjKk.LlLlLl....NnNnNn...OoOoOo..RrRrRrSsSsSsSsTtTt..UuUuUuUuUuUuWwYyYZzZzZz.................................Oo.............Uu............................AaIiOoUuUuUuUuUu.AaAa....GgKkOoOo..j...Gg..NnAa....AaAaEeEeIiIiOoOoRrRrUuUuSsTt..Hh......AaEeOoOoOoOoYy............................"
@@ -50,30 +51,23 @@ pub fn width(text: str, size: f32) -> f32 {
 /// `text` broken at spaces and its own line ends to fit `room`. What is past `most` lines is left out, marked with "…".
 pub fn wrap(text: str, size: f32, room: f32, most: u64) -> Vec<str> {
     let lines: Vec<str> = []
-    let paragraphs = text.split("\n")
-    for paragraph in paragraphs {
-        let line = ""
-        for word in paragraph.split(" ") {
-            let longer = if line == "" { word.clone() } else { "$line $word" }
-            if line != "" && width(longer, size) > room {
-                lines.push(line)
-                line = word.clone()
-            } else {
-                line = longer
-            }
+    for paragraph in text.split_views("\n") {
+        let rest: view str = paragraph
+        loop {
+            // A line begins with a word.
+            rest = rest[rest.find_byte_from(0, { b => b != ' ' }) ?? rest.len()..]
+            let end = fitting(rest, size, room)
             // A word too long for a line of its own breaks where the room ends.
-            while width(line, size) > room && lines.len() <= most {
-                let end = fitting(line, size, room)
-                lines.push(line[..end].clone())
-                line = line[end..].clone()
-            }
+            if end < rest.len() && rest.byte(end) != ' ' { end = rest[..end].rfind(" ") ?? end }
+            lines.push(rest[..end].clone())
+            rest = rest[end..]
+            if rest.is_empty() || lines.len() > most { break }
         }
-        lines.push(line)
-    }
-    if lines.len() > most {
-        lines.truncate(most)
-        let last = "${lines[most - 1]}…"
-        lines[most - 1] = last
+        if lines.len() > most {
+            lines.truncate(most)
+            lines[most - 1].push("…")
+            break
+        }
     }
     lines
 }
@@ -87,11 +81,10 @@ pub fn ending(text: str, size: f32, room: f32) -> str {
 
 /// How many bytes of `text` fit `room`: at least one character.
 priv fn fitting(text: str, size: f32, room: f32) -> u64 {
-    let end = std.text.decode_char(text, 0).len
-    while end < text.len() {
-        let next = end + std.text.decode_char(text, end).len
-        if width(text[..next], size) > room { break }
-        end = next
+    let sum: u32 = 0
+    for (at, c) in text.char_indices() {
+        sum += advance(c)
+        if at > 0 && sum.to_f32() * size / 1000.0 > room { return at }
     }
-    end
+    text.len()
 }

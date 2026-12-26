@@ -153,7 +153,7 @@ priv fn Board.arrange(mut b: Board) {
     b.layers.clear()
     for p in build(b.setup, b.halves) {
         let keys: Vec<Key> = []
-        for r in 0..p.1.len() { for k in p.1[r] { keys.push(Key { row: r, ..k.clone() }) } }
+        for r in 0..p.1.len() { for k in p.1[r] { keys.push(Key { row: r, means: meaning(k.word), ..k.clone() }) } }
         b.layers.push(Layer { page: p.0, keys })
     }
     b.address()
@@ -179,7 +179,7 @@ pub fn Board.is_split(b: Board) -> bool { b.halves }
 
 /// The page in view: on a kana keyboard, the letters are kana or Latin.
 pub fn Board.shown(b: Board) -> Page {
-    if b.page != .Letters || !b.setup.kana || b.setup.language != "ja" { return b.page }
+    if b.page != .Letters || !b.setup.flicked() { return b.page }
     if b.latin { .Latin } else if b.field.converts { .Kana } else { .Letters }
 }
 
@@ -238,9 +238,9 @@ fn Board.tap_mod(mut b: Board, m: Mod, ms: u64) {
     let quick = b.tapped[i] > 0 && ms <= b.tapped[i] + 300
     let due = m == .Shift && b.due()
     b.latches[i] = match b.latches[i] {
-        .Locked => .Off
-        .Once => if quick { .Locked } else { .Off }
-        .Off => if due { .Off } else if quick { .Locked } else { .Once }
+        .Once if quick => .Locked
+        .Off if !due => if quick { .Locked } else { .Once }
+        _ => .Off
     }
     if due && b.latches[i] == .Off { b.field.capital = false; b.did.push(.Lower) }
     b.tapped[i] = ms
@@ -261,7 +261,8 @@ fn Board.spend(mut b: Board) {
 fn Board.does(b: Board, k: Key) -> Does {
     let page = b.shown()
     let m = b.mods()
-    let digit = page is .Letters | .Latin && b.setup.numbers && k.row == 0
+    // The key may be of a page that is gone, where the first row has other keys than digits.
+    let digit = page is .Letters | .Latin && b.setup.numbers && k.row == 0 && !k.menu.is_empty()
     if digit && m.shift && !b.locked(.Shift) && !m.ctrl && !m.alt { return .Type(k.menu[0].clone()) }
     if page == .Letters && b.field.comma != "" && k.menu.any({ w => w == "settings" }) { return .Type(b.field.comma.clone()) }
     if b.field.converts && !b.latin && page is .Letters | .Symbols | .More {
@@ -274,7 +275,7 @@ fn Board.does(b: Board, k: Key) -> Does {
         }
         if wide != "" { return .Type(wide) }
     }
-    meaning(k.word).does
+    k.means.does.clone()
 }
 
 /// Do it, with whatever Shift, Ctrl and Alt add.

@@ -25,16 +25,21 @@ pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
     match s.open {
         .Clips => { s.cards(mut out); if s.clip_panel.message != "" { out.push(board.Node { id: 901, at: s.body, say: s.clip_panel.message.clone(), held: true }) } }
         .Emoji => {
-            for i in shown(s.emoji.deck) {
-                let e = s.catalogue.all[s.emoji.cells[i]]
+            let (from, to) = s.emoji.deck.visible()
+            for i in from..to {
+                let e: view Emoji = s.catalogue.all[s.emoji.cells[i]]
                 out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.emoji.deck, i), say: e.name.clone(), menu: if e.variants > 0 { "Skin tones" } else { "" } })
             }
             if !s.typing { s.bar(mut out, s.emoji.tabs, 6) }
         }
         .Gifs => {
             if s.gifs.chosen is .Some(i) { out.push(board.Node { id: 902, at: s.gifs.deck.room, say: "${s.gifs.gifs[i].title}. Tap to go back" }) }
-            else { for i in shown(s.gifs.deck) { out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.gifs.deck, i), say: "Preview ${s.gifs.gifs[i].title}" }) } }
-            if s.gifs.words() != "" { out.push(board.Node { id: 903, at: s.gifs.deck.room, say: s.gifs.words() }) }
+            else {
+                let (from, to) = s.gifs.deck.visible()
+                for i in from..to { out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.gifs.deck, i), say: "Preview ${s.gifs.gifs[i].title}" }) }
+            }
+            let words = s.gifs.words()
+            if words != "" { out.push(board.Node { id: 903, at: s.gifs.deck.room, say: words }) }
             if !s.typing && s.gifs.lacks() { out.push(board.Node { id: 904, at: s.gifs.under(), say: s.gifs.more(), held: true }) }
             if !s.typing { s.bar(mut out, s.gifs.foot, 7) }
         }
@@ -50,8 +55,6 @@ pub fn Shelf.place_of(s: Shelf, did: Did) -> paint.Rect {
     s.row
 }
 
-priv fn shown(d: Deck) -> Vec<u64> { let (from, to) = d.visible(); [i for i in from..to] }
-
 /// The part of a cell that is in sight.
 priv fn within(d: Deck, i: u64) -> paint.Rect {
     let (r, c) = (d.room, d.at(i))
@@ -60,8 +63,9 @@ priv fn within(d: Deck, i: u64) -> paint.Rect {
 }
 
 priv fn Shelf.bar(s: Shelf, mut out: Vec<board.Node>, b: Bar, n: u32) {
-    for i in shown(b.deck) {
-        let k = b.buttons[i]
+    let (from, to) = b.deck.visible()
+    for i in from..to {
+        let k: view Button = b.buttons[i]
         let say = s.says(k)
         if say == "" { continue }
         out.push(board.Node { id: n * PER_BAR + i.to_u32(), at: within(b.deck, i), say, menu: held(k.held), picked: k.tone == .On || k.state.on(), held: k.does == .Nothing })
@@ -78,7 +82,7 @@ priv fn Shelf.says(s: Shelf, k: Button) -> str {
     match k.does {
         .Tool(t) => s.name(t)
         .Pick(i) => {
-            let w = s.strip.words[i]
+            let w: view typing.Choice = s.strip.words[i]
             let of = if s.strip.words.len() > 3 { ", ${i + 1} of ${s.strip.words.len()}" } else { "" }
             let kind = match w.kind {
                 .Typed => "Keep as typed ", .Reading(n) if n > 0 => "Convert first part to ", .Next => "Next word ", .Fix | .Phrase => "Auto-correction "
@@ -121,9 +125,10 @@ priv fn Shelf.says(s: Shelf, k: Button) -> str {
 
 /// A card is one thing, and so is each button at its end. A card with its choices open is only those.
 priv fn Shelf.cards(s: Shelf, mut out: Vec<board.Node>) {
-    let p = s.clip_panel
-    for i in shown(p.deck) {
-        let k = p.cards[i]
+    let p: view ClipPanel = s.clip_panel
+    let (from, to) = p.deck.visible()
+    for i in from..to {
+        let k: view Card = p.cards[i]
         let at = within(p.deck, i)
         if p.opened == .Some(k.id) { s.bar(mut out, p.choices, 9); continue }
         let id = IN_PANEL + 10 * i.to_u32()

@@ -14,8 +14,6 @@ pub struct App {
     mute: bool = false
     reports: Vec<Told> = []
     told: Told = Told { a: 0, b: 0, word: .None }
-    /// The app changed its text after the keyboard last read it, and nothing told the keyboard.
-    unseen: bool = false
 }
 
 /// How much text around the cursor the keyboard asks for.
@@ -140,7 +138,7 @@ priv fn moved(at: u64, from: u64, to: u64, n: u64) -> u64 {
 pub fn App.around(app: App) -> edit.Report {
     let (from, to) = (std.num.min<u64>(app.a, app.b), std.num.max<u64>(app.a, app.b))
     if app.mute { return edit.Report { start: from, end: to } }
-    let start = if from > CONTEXT { from - CONTEXT } else { 0 }
+    let start = from.saturating_sub(CONTEXT)
     let end = std.num.min<u64>(to + CONTEXT, app.text.len())
     if start > 0 && std.utf16.is_low_surrogate(app.text[start]) { start += 1 }
     if end < app.text.len() && std.utf16.is_low_surrogate(app.text[end]) { end -= 1 }

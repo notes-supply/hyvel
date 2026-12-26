@@ -107,16 +107,16 @@ pub struct Shelf {
     erases: u64 = 0
     /// The clipboard panel must take its cards again.
     stale: bool = false
-    top: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    row: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    body: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    top: paint.Rect = paint.NOWHERE
+    row: paint.Rect = paint.NOWHERE
+    body: paint.Rect = paint.NOWHERE
     orders: Vec<Order> = []
     /// The fingers that went down here.
     fingers: Vec<u32> = []
 }
 
 pub const ROW: f32 = 48.0
-const UNFOLD: f32 = 190.0
+const UNFOLD: u64 = 190
 /// Unfolded tools stay this long after a tap, to show what came of it or to be used again.
 const LINGER: u64 = 1200
 /// Between two that a held Backspace takes.
@@ -134,12 +134,12 @@ pub fn Shelf.takes_typing(s: Shelf) -> bool { s.typing && !s.found }
 /// The emoji have the tools' room too, so that there is one thing above them, to search with, and one below.
 pub fn Shelf.tooled(s: Shelf) -> bool { !s.compact && !s.typing && s.open != .Emoji }
 
-fn Shelf.private(s: Shelf) -> bool { s.clips.here.private }
-
 /// What the field offers now. False if that is what the strip has already.
 pub fn Shelf.suggest(mut s: Shelf, move words: Vec<typing.Choice>) -> bool {
     if words == s.strip.words { return false }
-    s.strip.suggest(words)
+    s.strip.words = words
+    // A finger still on an old suggestion picks nothing.
+    s.strip.slots.deck.renew()
     if s.open == .Conversions { if s.strip.converts() { s.fill_conversions() } else { s.show(.Keys) } }
     true
 }
@@ -204,7 +204,7 @@ priv fn Shelf.fill_conversions(mut s: Shelf) {
     s.conversions.clear()
     for i in 0..s.strip.words.len() {
         let label = worded_as(s.strip.words[i])
-        s.conversions.add(Button { does: .Pick(i), w: std.f32.max(48.0, width(label, 19.0) + 32.0), label, tone: if i == 0 { .Chip } else { .Plain } })
+        s.conversions.add(Button { does: .Pick(i), w: std.f32.max(48.0, paint.width(label, 19.0) + 32.0), label, tone: if i == 0 { .Chip } else { .Plain } })
     }
 }
 
@@ -299,7 +299,7 @@ priv fn Shelf.fill_header(mut s: Shelf, room: f32) {
     // What was typed last must be in sight, so a long query loses its start.
     let left = room - BESIDE - if back { 48.0 } else { 0.0 } - if clears { 40.0 } else { 0.0 } - if asks { 48.0 } else { 0.0 } - if picks { 128.0 } else { 0.0 }
     let hint = if !gifs { "Search emoji" } else if s.gifs.online { "Search GIPHY" } else { "Find a GIF" }
-    s.header.add(Button { does: .Here(.Query), icon: "search", label: if s.query == "" { hint.clone() } else { ending(s.query, 14.0, left) }, tone: if s.query == "" { .Soft } else { .Plain }, w: 0.0, group: 1 })
+    s.header.add(Button { does: .Here(.Query), icon: "search", label: if s.query == "" { hint.clone() } else { paint.ending(s.query, 14.0, left) }, tone: if s.query == "" { .Soft } else { .Plain }, w: 0.0, group: 1 })
     if clears { s.header.add(Button { does: .Here(.ClearQuery), icon: "close", tone: .Soft, w: 40.0, group: 1 }) }
     if asks { s.header.add(Button { does: .Here(.Results), icon: "arrow_right", tone: .Main }) }
     if picks {
@@ -314,20 +314,16 @@ const BESIDE: f32 = 60.0
 /// Where the next letter of a query goes.
 priv fn Shelf.draw_caret(s: Shelf, mut pen: paint.Pen, theme: paint.Theme) {
     if !s.takes_typing() { return }
-    for i in 0..s.header.buttons.len() {
-        let k = s.header.buttons[i]
-        if k.does != .Here(.Query) { continue }
-        let at = s.header.deck.place(i)
-        pen.fill(paint.Rect { x: at.x + 42.5 + if s.query == "" { 0.0 } else { width(k.label, 14.0) }, y: at.mid_y() - 9.0, w: 1.5, h: 18.0 }, theme.accent, 0.75)
-    }
+    let .Some(i) = s.header.buttons.find_index({ k => k.does == .Here(.Query) }) else { return }
+    let at = s.header.deck.place(i)
+    let x = at.x + 42.5 + if s.query == "" { 0.0 } else { paint.width(s.header.buttons[i].label, 14.0) }
+    pen.fill(paint.Rect { x, y: at.mid_y() - 9.0, w: 1.5, h: 18.0 }, theme.accent, 0.75)
 }
 
 /// How far the tools have unfolded over the suggestions, 0 to 1.
 fn Shelf.unfolded(s: Shelf, ms: u64) -> f32 {
-    if !s.compact { return 0.0 }
-    let t = if s.faces.still { 1.0 } else { std.f32.min(ms.saturating_sub(s.revealed_at).to_f32() / UNFOLD, 1.0) }
-    let eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
-    if s.revealed_at == 0 { return 0.0 }
+    if !s.compact || s.revealed_at == 0 { return 0.0 }
+    let eased = if s.faces.still { 1.0 } else { paint.settled(paint.part(ms, s.revealed_at, UNFOLD)) }
     if s.revealed { eased } else { 1.0 - eased }
 }
 
@@ -395,7 +391,9 @@ priv fn Shelf.feel(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32
     let did = if s.open == .Emoji && s.emoji.tones.is_some() { Did.Nothing } else { s.header.touch(finger, phase, x, y, ms) }
     if did != .Nothing { return did }
     match s.open {
-        .Clips => s.clip_panel.touch(finger, phase, x, y, ms), .Emoji => s.emoji.touch(s.catalogue, finger, phase, x, y, ms), .Gifs => s.gifs.touch(finger, phase, x, y, ms)
+        .Clips => s.clip_panel.touch(finger, phase, x, y, ms)
+        .Emoji => s.emoji.touch(finger, phase, x, y, ms)
+        .Gifs => s.gifs.touch(finger, phase, x, y, ms)
         _ => s.conversions.touch(finger, phase, x, y, ms)
     }
 }
@@ -432,7 +430,7 @@ pub fn Shelf.wake(s: Shelf, ms: u64) -> Option<u64> {
         s.faces.wake(ms), if s.folds > 0 { .Some(s.folds) } else { .None }, if s.erases > 0 { .Some(s.erases) } else { .None }
     ]
     for at in parts { if at is .Some(t) { first = std.num.min<u64>(first, t) } }
-    if s.compact && !s.faces.still && s.revealed_at > 0 && ms < s.revealed_at + UNFOLD.to_u64() { first = ms }
+    if s.compact && !s.faces.still && s.revealed_at > 0 && ms < s.revealed_at + UNFOLD { first = ms }
     if first == std.u64.MAX { .None } else { .Some(first) }
 }
 
@@ -443,12 +441,12 @@ pub fn Shelf.moves(s: Shelf) -> bool {
 
 /// Does what is the shelf's own, and hands on the rest.
 priv fn Shelf.act(mut s: Shelf, move did: Did, ms: u64) -> Did {
+    if did is .Paste { from, id, what } {
+        s.stale = true
+        did = s.clips.paste(from, id, what, ms)
+    }
     match did {
         .Here(inner) => return s.mind(inner, ms)
-        .Paste { from, id, what } => {
-            let pasted = s.clips.paste(from, id, what, ms)
-            return s.pasted(pasted, "paste", ms)
-        }
         .Tool(tool) => {
             let idle = s.state(tool).refuses()
             if !idle { s.faces.tap(tool.face(), ms) }
@@ -468,21 +466,17 @@ priv fn Shelf.act(mut s: Shelf, move did: Did, ms: u64) -> Did {
     did
 }
 
-/// `face` is the button that asked for it.
-priv fn Shelf.pasted(mut s: Shelf, move pasted: Pasted, face: str, ms: u64) -> Did {
-    s.stale = true
-    match pasted {
-        .Type { text, secret } => { s.show(.Keys); .Type { text: text.clone(), secret } }
-        .Preview(url) => .Preview(url.clone())
-        .No(why) => { s.answer(face, .No, why, ms); .Nothing }
-        .Nothing => .Nothing
-    }
-}
-
-/// What Android just read from the clipboard goes in as a sharing.sh link, or opens its `choices`.
+/// What Android just read from the clipboard goes in as a sharing.sh link, or opens its choices.
 pub fn Shelf.share(mut s: Shelf, text: str, choices: bool, ms: u64) -> Did {
-    let pasted = s.clips.share(text, choices)
-    s.pasted(pasted, if s.open != .Clips || !s.clip_panel.options { "paste" } else if choices { "preview" } else { "share" }, ms)
+    s.stale = true
+    match move s.clips.share(text, choices) {
+        .Ok(did) => s.act(move did, ms)
+        .Err(why) => {
+            let face = if s.open != .Clips || !s.clip_panel.options { "paste" } else if choices { "preview" } else { "share" }
+            s.answer(face, .No, why, ms)
+            .Nothing
+        }
+    }
 }
 
 priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
@@ -510,7 +504,7 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
         .Insert(i) => {
             let text = s.catalogue.all[i].text.clone()
             s.found = s.typing
-            if !s.private() { s.recents.add(text); s.orders.push(.Recents(s.recents.saved())) }
+            if !s.clips.here.private { s.recents.add(text); s.orders.push(.Recents(s.recents.saved())) }
             return .Emoji(text)
         }
         .Query => if !s.search() { return .Settings("gifs") }
@@ -541,9 +535,7 @@ pub fn Shelf.stock(mut s: Shelf, move all: Catalogue, move recents: Recents) {
 
 /// What Android must do since the last time.
 pub fn Shelf.take_orders(mut s: Shelf) -> Vec<Order> {
-    for o in s.clips.orders { s.orders.push(.Store(o.clone())) }
-    s.clips.orders.clear()
-    for f in s.gifs.fetches { s.orders.push(.Fetch(f.clone())) }
-    s.gifs.fetches.clear()
-    std.mem.replace(mut s.orders, [])
+    for o in move std.mem.take(mut s.clips.orders) { s.orders.push(.Store(move o)) }
+    for f in move std.mem.take(mut s.gifs.fetches) { s.orders.push(.Fetch(move f)) }
+    std.mem.take(mut s.orders)
 }

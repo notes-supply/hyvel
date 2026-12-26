@@ -90,8 +90,9 @@ priv fn Hex.correction(mut h: Hex, i: u64, op: Op) -> Change {
     if typed is .Some(t) { c.from = .Some("$earlier$t") }
     if text is .Some(t) { c.to = .Some(if t.ends_with(separator) { t[..t.len() - separator.len()].clone() } else { t.clone() }) }
     if c.from is .Some(from) && c.to is .Some(to) {
-        c.edit_dist = .Some(distance(from, to))
-        count(mut h.card.edits, distance(from, to))
+        let n = distance(from, to)
+        c.edit_dist = .Some(n)
+        count(mut h.card.edits, n)
     }
     if typed is .Some(t) && committed is .Some(b) && h.far(i, t, b) is .Some(n) {
         c.key_dist = .Some(n)
@@ -112,7 +113,7 @@ priv fn Hex.end_swipe(mut h: Hex, i: u64, ms: Option<u64>, d: Decoded) {
     h.card.read += 1
     let .Some(at) = move h.at(i, ms) else { return }
     if d.decode_us is .Some(us) { h.card.ends.push(us.to_f64()) }
-    let all = d.readings
+    let all: view Vec<Scored> = d.readings
     h.write(.Ui { at, it: Swiping {
         action: "swipe_end"
         chosen_rank: .Some(std.json.Value.from_u64(1))
@@ -127,7 +128,7 @@ priv fn Hex.end_swipe(mut h: Hex, i: u64, ms: Option<u64>, d: Decoded) {
 /// or letters without a key.
 priv fn Hex.far(h: Hex, i: u64, typed: str, meant: str) -> Option<u64> {
     let .Some(s) = h.runs[i].session else { return .None }
-    let all = h.runs[i].keys.keys()
+    let all = h.runs[i].keys.keys_view()
     let id = all.find_index({ id => s.layout != "" && id.starts_with(s.layout) })?
     let g = h.runs[i].keys.get_view_str(all[id])?
     let a: Vec<std.text.Char> = [c for c in std.text.lower(typed).chars()]

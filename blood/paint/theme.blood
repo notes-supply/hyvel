@@ -56,7 +56,8 @@ pub fn Theme.of(look: Look, night: bool) -> Theme {
     let halves = line.split(" | ")
     let words = halves[0].split(" ")
     let roles = [colour(w) for w in words.view_of()[1..]]
-    complete(mut roles)
+    // What a palette leaves out follows from the rest.
+    if roles.len() == SHIFTED { roles.append_move([mix(roles[KEY], roles[ACCENT], 0.3), roles[KEY], roles[PRESSED]]) }
     let more = if halves.len() > 1 { halves[1].clone() } else { ACCENTS.clone() }
     Theme.mixed(move name, move roles, more, look)
 }
@@ -78,14 +79,6 @@ priv fn palette(name: str) -> Option<str> {
     .None
 }
 
-/// What a palette leaves out follows from the rest.
-priv fn complete(mut r: Vec<u32>) {
-    if r.len() > SHIFTED { return }
-    r.push(mix(r[KEY], r[ACCENT], 0.3))
-    r.push(r[KEY])
-    r.push(r[PRESSED])
-}
-
 priv fn Theme.mixed(move name: str, move own: Vec<u32>, more: str, look: Look) -> Theme {
     let offers: Vec<u32> = []
     for c in own { if c >> 24 == 0xFF && !offers.contains(c) { offers.push(c) } }
@@ -98,8 +91,7 @@ priv fn Theme.mixed(move name: str, move own: Vec<u32>, more: str, look: Look) -
         if i < 2 { r[SHIFTED] = mix(r[KEY], r[ACCENT], 0.3) }
         if i == 1 { r[POPUP] = r[KEY] }
     }
-    let n = [(look.change(NUMBERS[i]) ?? "").clone() for i in 0..NUMBERS.len()]
-    let number = [(std.num.parse_u64(n[i]) ?? RANGES[i].2).to_f32() for i in 0..n.len()]
+    let number = [(std.num.parse_u64(look.change(NUMBERS[i]) ?? "") ?? RANGES[i].2).to_f32() for i in 0..NUMBERS.len()]
     let edge = if number[1] == 1.0 { Edge.Border } else if number[1] == 2.0 { Edge.Shadow } else { Edge.None }
 
     // No choice of colours hides a label. Under 3:1 it goes back to the palette's, then to black or white; and special
@@ -161,17 +153,15 @@ priv fn ink(c: u32, other: u32, on: [u32]) -> u32 {
     if worst(WHITE, on) >= worst(BLACK, on) { WHITE } else { BLACK }
 }
 
-/// `c`, moved toward `text` only as far as it takes to read on `on`.
-priv fn legible(c: u32, text: u32, on: u32) -> u32 {
-    let t: f32 = 0.0
-    while t < 1.0 && contrast(mix(c, text, t), on) < 3.0 { t += 0.125 }
-    mix(c, text, t)
-}
+/// `c`, moved toward `text` step by step, only as far as it takes to read on `on`.
+priv fn legible(c: u32, text: u32, on: u32) -> u32 { toward(c, text, [on], 3.0, 0.125) }
 
-/// The same for small words, on all of `on`: 4.5:1.
-priv fn reads(c: u32, text: u32, on: [u32]) -> u32 {
+/// The same for small words, on all of `on`.
+priv fn reads(c: u32, text: u32, on: [u32]) -> u32 { toward(c, text, on, 4.5, 0.0625) }
+
+priv fn toward(c: u32, text: u32, on: [u32], least: f64, step: f32) -> u32 {
     let t: f32 = 0.0
-    while t < 1.0 && worst(mix(c, text, t), on) < 4.5 { t += 0.0625 }
+    while t < 1.0 && worst(mix(c, text, t), on) < least { t += step }
     mix(c, text, t)
 }
 

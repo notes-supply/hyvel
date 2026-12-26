@@ -96,7 +96,10 @@ pub fn Faces.letters(f: Faces, name: str) -> str { if f.all.find_index({ k => k.
 /// What this button answered last, and when.
 pub fn Faces.answered(f: Faces, name: str) -> Option<(Answer, u64)> { if f.all.find_index({ k => k.name == name }) is .Some(i) { f.all[i].answer } else { .None } }
 
-priv fn part(ms: u64, since: u64, of: u64) -> f32 { (ms.saturating_sub(since).to_f32() / of.to_f32()).min(1.0) }
+/// How much of what began at `since` and takes `of` is over.
+pub fn part(ms: u64, since: u64, of: u64) -> f32 { (ms.saturating_sub(since).to_f32() / of.to_f32()).min(1.0) }
+/// Quick at first, then ever slower.
+pub fn settled(t: f32) -> f32 { 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t) }
 
 /// How the button looks now, when its state is this. Another state than the last time starts to show from here.
 pub fn Faces.pose(mut f: Faces, name: str, state: State, ms: u64) -> Pose {
@@ -184,9 +187,9 @@ priv fn Pose.picture(k: Pose, mut pen: Pen, theme: Theme, name: str, at: f32, y:
     let argb = if new == old { k.ink(theme, ink, behind) } else { k.state.ink(theme, ink, behind) }
     k.state.icon(mut pen, theme, new, at, y, size, argb, if new == old { shown } else { shown * k.turned }, behind, k.turn)
     // A corner that comes or goes, or stays.
-    if k.state.corner() == .None && (k.turned == 1.0 || k.was.corner() == .None) { return }
-    for (s, much) in [(k.was, if k.state.corner() == k.was.corner() { 0.0 } else { 1.0 - k.turned }), (k.state, if k.state.corner() == k.was.corner() { 1.0 } else { k.turned })] {
-        if much * shown > 0.0 { s.mark(mut pen, theme, at, y, size, ink, much * shown, behind) }
+    let stays = k.state.corner() == k.was.corner()
+    for (s, much) in [(k.was, if stays { 0.0 } else { 1.0 - k.turned }), (k.state, if stays { 1.0 } else { k.turned })] {
+        if s.corner() != .None && much * shown > 0.0 { s.mark(mut pen, theme, at, y, size, ink, much * shown, behind) }
     }
 }
 
@@ -206,26 +209,28 @@ priv fn State.corner(s: State) -> Corner { if s is .Fixed | .Locked { .Lock } el
 
 priv fn State.mark(s: State, mut pen: Pen, theme: Theme, x: f32, y: f32, size: f32, ink: u32, much: f32, behind: u32) {
     let u = size / 22.0
-    let (cut, argb) = (faint(behind, much), faint(ink, much))
+    let (cut, argb, lit) = (faint(behind, much), faint(ink, much), faint(theme.lit(ink, behind), much))
+    let (cx, cy) = (x + 8.0 * u, if s.corner() == .Dot { y - 8.0 * u } else { y + 7.0 * u })
     match s.corner() {
         .Lock => {
-            let (cx, cy) = (x + 8.0 * u, y + 7.0 * u)
             pen.fill(Rect { x: cx - 6.2 * u, y: cy - 7.4 * u, w: 12.4 * u, h: 13.4 * u }, cut, 4.0 * u)
             pen.frame(Rect { x: cx - 2.4 * u, y: cy - 5.0 * u, w: 4.8 * u, h: 7.0 * u }, argb, 2.4 * u, 1.5 * u)
             pen.fill(Rect { x: cx - 4.4 * u, y: cy - 1.2 * u, w: 8.8 * u, h: 6.0 * u }, argb, 1.5 * u)
         }
         .Dot => {
-            let (cx, cy) = (x + 8.0 * u, y - 8.0 * u)
-            pen.fill(Rect { x: cx - 5.2 * u, y: cy - 5.2 * u, w: 10.4 * u, h: 10.4 * u }, cut, 5.2 * u)
-            pen.fill(Rect { x: cx - 3.4 * u, y: cy - 3.4 * u, w: 6.8 * u, h: 6.8 * u }, faint(theme.lit(ink, behind), much), 3.4 * u)
+            pen.square(cx, cy, 5.2 * u, cut, 5.2 * u)
+            pen.square(cx, cy, 3.4 * u, lit, 3.4 * u)
         }
         .Shield => {
-            let (cx, cy) = (x + 8.0 * u, y + 7.0 * u)
-            pen.fill(Rect { x: cx - 7.0 * u, y: cy - 7.0 * u, w: 14.0 * u, h: 14.0 * u }, cut, 6.0 * u)
-            pen.icon("shield_on", cx, cy, 13.0 * u, faint(theme.lit(ink, behind), much))
+            pen.square(cx, cy, 7.0 * u, cut, 6.0 * u)
+            pen.icon("shield_on", cx, cy, 13.0 * u, lit)
         }
         .None => {}
     }
+}
+
+priv fn Pen.square(mut p: Pen, x: f32, y: f32, half: f32, argb: u32, radius: f32) {
+    p.fill(Rect { x: x - half, y: y - half, w: 2.0 * half, h: 2.0 * half }, argb, radius)
 }
 
 /// `part` of a circle, clockwise from the top.

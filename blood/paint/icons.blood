@@ -4,7 +4,7 @@ namespace paint
 /// On a 24 by 24 grid. Capitals draw a line 1.8 wide: M starts one at x y, L goes on to each x y, Q bends by way of
 /// x y to x y, O is a circle (x y radius), R a rounded box (x y width height radius). Small letters fill instead. H cuts what
 /// follows out of what is there, up to the next H, and what is between two T is a hint of the colour. NAME_on is NAME switched on.
-const ICONS: [(str, str); 65] = [
+const ICONS: [(str, str); 60] = [
     ("clipboard", "T r 5 4 14 17 2.6 T R 5 4 14 17 2.6 r 8.4 1.9 7.2 4.3 1.6 M 8.8 11.2 L 15.2 11.2 M 8.8 15.2 L 13 15.2"),
     ("clipboard_on", "r 4.1 3.1 15.8 18.8 3.5 H r 6.9 0.4 10.2 7.3 2.8 H r 8.4 1.9 7.2 4.3 1.6 H M 8.8 11.7 L 15.2 11.7 M 8.8 15.7 L 13 15.7 H"),
     ("copy", "T r 9 9 11.5 11.5 2.6 T R 9 9 11.5 11.5 2.6 M 5.6 15 L 5.4 15 Q 3 15 3 12.6 L 3 5.4 Q 3 3 5.4 3 L 12.6 3 Q 15 3 15 5.4 L 15 5.6"),
@@ -45,7 +45,6 @@ const ICONS: [(str, str); 65] = [
     ("arrow_down", "M 12 5 L 12 19 M 6 13 L 12 19 18 13"),
     ("close", "M 6 6 L 18 18 M 18 6 L 6 18"),
     ("more", "o 12 5 1.8 o 12 12 1.8 o 12 19 1.8"),
-    ("chevron_down", "M 6 9 L 12 15 18 9"),
     ("chevron_left", "M 15 6 L 9 12 15 18"),
     ("chevron_right", "M 9 6 L 15 12 9 18"),
     ("back", "M 19 12 L 5 12 M 11 18 L 5 12 11 6"),
@@ -56,21 +55,37 @@ const ICONS: [(str, str); 65] = [
     ("clock", "O 12 12 9 M 12 7 L 12 12 15.5 14"),
     ("search", "O 10.5 10.5 6.5 M 15.2 15.2 L 21 21"),
     ("grid", "R 4 4 7 7 1.5 R 13 4 7 7 1.5 R 4 13 7 7 1.5 R 13 13 7 7 1.5"),
-    ("document", "M 7 3 L 14 3 19 8 19 19 Q 19 21 17 21 L 7 21 Q 5 21 5 19 L 5 5 Q 5 3 7 3 M 14 3 L 14 8 19 8 M 8.5 12.5 L 15.5 12.5 M 8.5 16 L 13.5 16"),
-    ("backup", "M 7 3 L 14 3 19 8 19 19 Q 19 21 17 21 L 7 21 Q 5 21 5 19 L 5 5 Q 5 3 7 3 M 14 3 L 14 8 19 8 M 12 17.5 L 12 11 M 9 14 L 12 11 15 14"),
     ("list", "M 9 6 L 20 6 M 9 12 L 20 12 M 9 18 L 20 18 o 4.8 6 1.2 o 4.8 12 1.2 o 4.8 18 1.2"),
     ("info", "T o 12 12 9 T O 12 12 9 M 12 11 L 12 16.5 o 12 7.8 1.1"),
     ("book", "T m 5 4.5 Q 5 3 6.5 3 L 19 3 19 18 6.5 18 Q 5 18 5 19.5 L 5 4.5 T M 5 4.5 Q 5 3 6.5 3 L 19 3 19 18 6.5 18 Q 5 18 5 19.5 L 5 4.5 M 5 19.5 Q 5 21 6.5 21 L 19 21 19 18"),
     ("trash", "M 4 7 L 20 7 M 9 7 L 9 4.5 15 4.5 15 7 M 6.5 7 L 7.5 20 16.5 20 17.5 7"),
-    ("height", "R 4 8 16 12 2 M 12 2.5 L 12 6 M 9.5 4.5 L 12 2 14.5 4.5"),
     ("pause", "r 7 5 3.5 14 1.2 r 13.5 5 3.5 14 1.2"),
     ("record", "O 12 12 8.5 o 12 12 4"),
-    ("sliders", "T o 15 7.5 2.8 o 9 16.5 2.8 T M 3.5 7.5 L 12.2 7.5 M 17.8 7.5 L 20.5 7.5 M 3.5 16.5 L 6.2 16.5 M 11.8 16.5 L 20.5 16.5 O 15 7.5 2.8 O 9 16.5 2.8"),
     ("settings", "M 12 4.8 L 13.85 2.68 15.63 3.22 16 6.01 17.09 6.91 19.9 6.72 20.78 8.37 19.06 10.6 19.2 12 21.32 13.85 20.78 15.63 17.99 16 17.09 17.09 17.28 19.9 15.63 20.78 13.4 19.06 12 19.2 10.15 21.32 8.37 20.78 8 17.99 6.91 17.09 4.1 17.28 3.22 15.63 4.94 13.4 4.8 12 2.68 10.15 3.22 8.37 6.01 8 6.91 6.91 6.72 4.1 8.37 3.22 10.6 4.94 12 4.8 O 12 12 3"),
     ("palette", "T m 12 3 Q 7.8 3 5.4 5.6 3 8.2 3 12 3 15.8 5.4 18.4 7.8 21 11.6 21 14 21 14 18.9 14 17.9 13.5 17.1 12.9 16 13.6 15.2 14.1 14.6 15.4 14.6 L 17.2 14.6 Q 21 14.6 21 10.9 21 7.5 18.4 5.2 15.9 3 12 3 T M 12 3 Q 7.8 3 5.4 5.6 3 8.2 3 12 3 15.8 5.4 18.4 7.8 21 11.6 21 14 21 14 18.9 14 17.9 13.5 17.1 12.9 16 13.6 15.2 14.1 14.6 15.4 14.6 L 17.2 14.6 Q 21 14.6 21 10.9 21 7.5 18.4 5.2 15.9 3 12 3 o 7.4 11.4 1.3 o 10.4 7.4 1.3 o 15.3 7.6 1.3"),
     ("touch", "T r 8 3.5 8 17 2.6 T R 8 3.5 8 17 2.6 M 4.6 8 L 4.6 16 M 19.4 8 L 19.4 16 M 1.6 10.3 L 1.6 13.7 M 22.4 10.3 L 22.4 13.7"),
     ("toolbar", "T r 2 6.5 20 11 4 T R 2 6.5 20 11 4 o 7 12 1.4 o 12 12 1.4 o 17 12 1.4"),
 ]
+
+/// The same, read while Hyvel is built, so that no frame has to: names as their hashes, a number in hundredths, a letter with
+/// the highest bit set. An icon's words begin at `starts`, and end where the next one's do. A new icon needs these lengths raised:
+/// with too little room for its words nothing builds.
+priv struct Paths { names: [u64; 60], starts: [u64; 61], words: [u16; 1987] }
+priv const PATHS: Paths = read_paths()
+
+priv fn read_paths() -> Paths {
+    let out = Paths { names: [0; 60], starts: [0; 61], words: [0; 1987] }
+    for i in 0..ICONS.len() {
+        out.names[i] = std.hash.fnv1a(ICONS[i].0)
+        let words = ICONS[i].1.split(" ")
+        out.starts[i + 1] = out.starts[i] + words.len()
+        for n in 0..words.len() {
+            let b = words[n].byte(0)
+            out.words[out.starts[i] + n] = if b >= 'A' { 0x8000 | b.to_u16() } else { ((std.num.parse_f64(words[n]) ?? 0.0) * 100.0).round().to_u16() }
+        }
+    }
+    out
+}
 
 priv const LINE: f32 = 1.8
 priv const TINT: f32 = 0.16
@@ -78,7 +93,8 @@ priv const TINT: f32 = 0.16
 /// Centred on x, y. Curves are short straight lines, fine at the size of an icon. `behind` is what shows where it is cut out,
 /// `tint` the colour that it has a hint of, else its own. `turn` is in radians and leaves boxes upright.
 pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, behind: u32 = 0, tint: u32 = 0, turn: f32 = 0.0) {
-    let .Some(which) = ICONS.find_index { icon => icon.0 == name } else { return }
+    let called = std.hash.fnv1a(name)
+    let .Some(which) = PATHS.names.find_index { n => n == called } else { return }
     let s = size / 24.0
     let (left, top) = (x - size / 2.0, y - size / 2.0)
     let (sin, cos) = std.f32.sin_cos(turn)
@@ -87,13 +103,11 @@ pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, beh
     let drawing = false
     let ink = argb
     let last = (0.0f32, 0.0f32)
-    let args: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
-    let n: u64 = 0
-    let at: u64 = 0
-    while at < ICONS[which].1.len() {
-        let b = ICONS[which].1.byte(at)
-        if b >= 'A' {
-            at += 2
+    let at = PATHS.starts[which]
+    while at < PATHS.starts[which + 1] {
+        if PATHS.words[at] >= 0x8000 {
+            let b = PATHS.words[at].to_u8()
+            at += 1
             draws = std.text.ascii_upper(b)
             if draws == 'L' || draws == 'Q' { continue }
             if drawing { p.done() }
@@ -104,12 +118,10 @@ pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, beh
             if drawing { p.begin(ink, if filled { .None } else { .Some(LINE * s) }) }
             continue
         }
-        let (number, next) = number(ICONS[which].1, at)
-        at = next
-        args[n] = number * s
-        n += 1
-        if n < (match draws { 'O' => 3, 'R' => 5, 'Q' => 4, _ => 2 }) { continue }
-        n = 0
+        let takes: u64 = match draws { 'O' => 3, 'R' => 5, 'Q' => 4, _ => 2 }
+        let args = [0.0f32; 5]
+        for n in 0..takes { args[n] = PATHS.words[at + n].to_f32() / 100.0 * s }
+        at += takes
         let (ax, ay) = (left + args[0], top + args[1])
         match draws {
             'O' => { let (cx, cy) = turned(ax - x, ay - y, sin, cos); p.outline(Rect { x: x + cx - args[2], y: y + cy - args[2], w: 2.0 * args[2], h: 2.0 * args[2] }, ink, args[2], LINE * s, filled) }
@@ -132,19 +144,6 @@ pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, beh
 
 @inline
 priv fn turned(x: f32, y: f32, sin: f32, cos: f32) -> (f32, f32) { (x * cos - y * sin, x * sin + y * cos) }
-
-/// The number at `at`, and where the next word starts.
-priv fn number(path: str, at: u64) -> (f32, u64) {
-    let i = at
-    let value: f32 = 0.0
-    let part: f32 = 0.0
-    while i < path.len() && path.byte(i) != ' ' {
-        let b = path.byte(i)
-        if b == '.' { part = 1.0 } else { value = value * 10.0 + (b - '0').to_f32(); part *= 10.0 }
-        i += 1
-    }
-    (if part > 0.0 { value / part } else { value }, i + 1)
-}
 
 priv fn Pen.outline(mut p: Pen, at: Rect, argb: u32, radius: f32, width: f32, filled: bool) {
     if filled { p.fill(at, argb, radius) } else { p.frame(at, argb, radius, width) }

@@ -8,7 +8,7 @@ pub struct Typist { k: keyboard.Keyboard, app: rig.App = rig.App {}, ms: u64 = 1
 struct Aim { x: f32 = 0.0, y: f32 = 0.0 }
 
 /// Nobody misses a key by more than this.
-fn Aim.of(x: f32, y: f32) -> Aim { Aim { x: x.max(-1.5).min(1.5), y: y.max(-1.2).min(1.2) } }
+fn Aim.of(x: f32, y: f32) -> Aim { Aim { x: std.f32.clamp(x, -1.5, 1.5), y: std.f32.clamp(y, -1.2, 1.2) } }
 
 pub fn Typist.new(move languages: typing.Languages, settings: str) -> Typist {
     let t = Typist { k: keyboard.Keyboard.new() }
@@ -58,8 +58,8 @@ fn Typist.text(t: Typist) -> str { t.app.string() }
 /// The word being typed, as the app shows it.
 fn Typist.current(t: Typist) -> str {
     if t.app.word is .Some(w) { return t.app.part(w.0, w.1) }
-    let words = t.app.part(0, t.app.a).replace("\n", " ").split(" ")
-    words[words.len() - 1].clone()
+    let text = t.app.part(0, t.app.a).replace("\n", " ")
+    if (try text.rfind(" ")).ok() is .Some(i) { text[i + 1..].clone() } else { text }
 }
 
 priv fn Typist.finger(mut t: Typist, phase: board.Phase, x: f32, y: f32) {
@@ -154,13 +154,15 @@ fn Typist.types(mut t: Typist, words: Vec<Planned>) -> Vec<Typed> {
     let typed: Vec<Typed> = []
     for w in words {
         let right = true
+        let taps = t.current()
         let own = letters(w.word)
         for i in 0..own.len() {
-            let before = t.current()
             t.letter(own[i], w.aims.get_cloned(i) ?? Aim {})
-            right = right && std.text.lower(t.current()) == std.text.lower("$before${own[i]}")
+            let now = t.current()
+            right = right && std.text.lower(now) == std.text.lower("$taps${own[i]}")
+            taps = move now
         }
-        typed.push(Typed { taps: t.current(), right })
+        typed.push(Typed { taps, right })
         match w.gap {
             .Space => t.tap("space")
             .Nothing => {}

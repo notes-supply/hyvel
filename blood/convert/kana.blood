@@ -7,7 +7,8 @@
 /// each; 0 stands for the ends of a sentence.
 namespace convert
 
-struct Kana { d: [u8], classes: u64, table: Table }
+@derive(Copy)
+struct Kana { classes: u64, table: Table }
 
 /// The kana up to some place as words, the last of which `ends` in this grammar.
 struct Way { cost: u64 = 0, ends: u64 = 0, text: str = "" }
@@ -24,30 +25,28 @@ fn Kana.open(d: [u8]) -> Option<Kana> {
     if d.len() < 12 || d[..4] != b"KAN1" { return .None }
     let classes = std.bytes.load_u32_le(d, 4).to_u64()
     if classes == 0 || classes > 1024 { return .None }
-    .Some(Kana { d, classes, table: Table.open(d, 12 + classes * classes, std.bytes.load_u32_le(d, 8).to_u64())? })
+    .Some(Kana { classes, table: Table.open(d, 12 + classes * classes, std.bytes.load_u32_le(d, 8).to_u64())? })
 }
 
 /// What a word of grammar `next` costs right after one that ends in `ends`.
-fn Kana.joins(k: Kana, ends: u64, next: u64) -> u64 { k.d[12 + ends * k.classes + next].to_u64() }
+fn Kana.joins(k: Kana, ends: u64, next: u64) -> u64 { k.table.d[12 + ends * k.classes + next].to_u64() }
 
 /// A kana as the dictionary's keys have it; 0 for anything else.
 priv fn code(c: u32) -> u8 { if (c >= 0x3041 && c <= 0x3096) || c == 0x30FC { (c - 0x3040).to_u8() } else { 0 } }
 
 /// Choices for all of `kana`, then for its parts up to a split, the longest first. A split is how much of the kana it
 /// takes, and how many keys.
-fn Kana.read(k: Kana, kana: str, splits: Vec<(u64, u64)>, most: u64) -> Vec<Choice> {
+fn Kana.read(k: Kana, kana: str, splits: Vec<(u64, u64)>, most: u64) -> Vec<typing.Choice> {
     let codes: Vec<u8> = []
     let places: Vec<u64> = []
-    for i in 0..kana.len() {
-        if kana.is_char_boundary(i) {
-            places.push(i)
-            codes.push(code(std.text.scalar_at(kana, i)))
-        }
+    for (i, c) in kana.char_indices() {
+        places.push(i)
+        codes.push(code(c))
     }
     let n = codes.len()
     if n == 0 || n > LONGEST { return [] }
     places.push(kana.len())
-    let ways: Vec<Vec<Way>> = Vec.from_fn<Vec<Way>>(n + 1) { _ => Vec.new<Way>() }
+    let ways = Vec.filled<Vec<Way>>(n + 1, [])
     ways[0].push(Way {})
     for i in 0..n {
         let here = std.mem.take(mut ways[i])
@@ -60,16 +59,16 @@ fn Kana.read(k: Kana, kana: str, splits: Vec<(u64, u64)>, most: u64) -> Vec<Choi
             row = k.table.seek(key, row)
             if row == k.table.count || !std.bytes.starts_with(k.table.key(row), key) { break }
             if k.table.key(row).len() > key.len() { continue }
-            for w in k.table.words(row) { k.go_on(here, mut ways[end], w, k.d) }
+            for w in k.table.words(row) { k.go_on(here, mut ways[end], w, k.table.d) }
         }
         ways[i] = here
     }
-    let out: Vec<Choice> = []
+    let out: Vec<typing.Choice> = []
     for text in k.best(ways[n], most) { offer(mut out, text, 0, most) }
     for i in 1..n {
         let at = n - i
-        let split = splits.find_index({ s => s.0 == places[at] }) ?? splits.len()
-        if split == splits.len() || codes[at - 1] == 0 { continue }
+        if codes[at - 1] == 0 { continue }
+        let .Some(split) = splits.find_index({ s => s.0 == places[at] }) else { continue }
         for text in k.best(ways[at], FEW) { offer(mut out, text, splits[split].1, most) }
     }
     out

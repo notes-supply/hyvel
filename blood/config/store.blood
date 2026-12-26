@@ -26,7 +26,7 @@ priv fn at(all: std.json.Value, path: str) -> Option<view std.json.Value> {
     all.get_view(path[..dot])?.get_view(path[dot + 1..])
 }
 
-priv fn word_at(all: std.json.Value, path: str) -> Option<str> { if at(all, path) is .Some(v) { v.as_str() } else { .None } }
+priv fn word_at(all: std.json.Value, path: str) -> Option<str> { at(all, path)?.as_str() }
 
 /// A stored value, if it is one this setting could have.
 priv fn Kind.take(k: Kind, v: std.json.Value) -> Option<Value> {
@@ -66,7 +66,7 @@ priv fn Kind.take(k: Kind, v: std.json.Value) -> Option<Value> {
 priv fn Config.catch_up(mut c: Config, all: std.json.Value) {
     let first = word_at(all, "primary")
     let second = word_at(all, "secondary")
-    let listed = if at(all, "languages") is .Some(v) { v.len() > 0 } else { false }
+    let listed = at(all, "languages") is .Some(v) && v.len() > 0
     if !listed && (first is .Some(_) || second is .Some(_)) {
         c.put(.Languages, .List([if language(first ?? "") is .Some(_) { first ?? "" } else { "en" }, second ?? "sv"]))
     }

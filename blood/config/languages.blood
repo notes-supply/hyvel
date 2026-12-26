@@ -151,17 +151,11 @@ pub fn Model.file(m: Model) -> str { if m.path == "" { m.id.clone() } else { "${
 
 /// It, and the one that comes with it.
 pub fn Model.all(m: Model) -> Vec<Model> {
-    let out: Vec<Model> = [m.clone()]
-    if model(m.other) is .Some(o) { out.push(o.clone()) }
-    out
+    if model(m.other) is .Some(o) { [m.clone(), o.clone()] } else { [m.clone()] }
 }
 /// Whether all of it is among `files`, each "name=size".
 pub fn Model.is_in(m: Model, files: Vec<str>) -> bool { m.all().all { o => files.contains("${o.file()}=${o.size}") } }
-pub fn Model.bytes(m: Model) -> u64 {
-    let n: u64 = 0
-    for o in m.all() { n += o.size }
-    n
-}
+pub fn Model.bytes(m: Model) -> u64 { m.size + (if model(m.other) is .Some(o) { o.size } else { 0 }) }
 
 const CLOUD: str = "en|sv|en_sv|de|fr|it|es|pt|no|da|fi|nl|pl|ja|zh|ko|hi|ar|ru|uk|tr"
 
@@ -191,7 +185,7 @@ pub fn imported(id: str) -> Option<Model> {
     if parts.len() != 4 || parts[0] != "local" { return .None }
     let size = std.num.parse_u64(parts[2]) ?? 0
     if size == 0 || size > 512 * 1024 * 1024 || "$size" != parts[2] { return .None }
-    if parts[3].len() != 64 || !only(parts[3], "0123456789abcdef") { return .None }
+    if parts[3].len() != 64 || !std.enc.is_lower_hex(parts[3]) { return .None }
     let english = parts[1].ends_with(".en")
     let name = match parts[1].replace(".en", "") {
         "tiny" => "Whisper Tiny", "base" => "Whisper Base", "small" => "Whisper Small", _ => return .None
@@ -212,7 +206,7 @@ pub fn imported(id: str) -> Option<Model> {
 
 pub fn model(id: str) -> Option<Model> {
     for m in MODELS { if m.id == id { return .Some(m.clone()) } }
-    imported(id)
+    if id.starts_with("local-") { imported(id) } else { .None }
 }
 
 /// The model that an engine leaves English to, if there is one.
@@ -236,8 +230,8 @@ pub fn tongues(engine: str) -> Vec<(str, str)> {
     out
 }
 
-pub fn hears(engine: str, code: str) -> bool { tongues(engine).any { p => p.0 == code } }
-pub fn Model.hears(m: Model, tongue: str) -> bool { m.tongues == "" || m.tongues.split("|").contains(tongue) }
+pub fn hears(engine: str, code: str) -> bool { code is "typed" | "auto" || tongues(engine).any { p => p.0 == code } }
+pub fn Model.hears(m: Model, tongue: str) -> bool { m.tongues == "" || m.tongues.split_views("|").any({ t => t == tongue }) }
 
 /// "Swedish"
 pub fn tongue_name(tongue: str) -> str {
@@ -247,19 +241,14 @@ pub fn tongue_name(tongue: str) -> str {
 
 /// The languages it hears, those that someone types first: "English, Swedish and 23 more".
 pub fn Model.languages(m: Model, typed: Vec<str>) -> str {
-    let all: u64 = if m.tongues == "" { 99 } else { m.tongues.split("|").len() }
+    let all: u64 = if m.tongues == "" { 99 } else { 1 + m.tongues.count("|") }
     if all == 1 { return "${tongue_name(m.tongues)} only" }
     let mine = [tongue_name(t) for t in typed if m.hears(t)]
     if all == 2 { for t in m.tongues.split("|") { if !mine.contains(tongue_name(t)) { mine.push(tongue_name(t)) } } }
     mine.truncate(2)
     let more = all - mine.len()
-    if mine.is_empty() {
-        "$all languages"
-    } else if more == 0 {
-        std.text.join(mine, " and ")
-    } else {
-        "${std.text.join(mine, ", ")} and $more more"
-    }
+    if mine.is_empty() { return "$all languages" }
+    if more == 0 { std.text.join(mine, " and ") } else { "${std.text.join(mine, ", ")} and $more more" }
 }
 
 /// What of a phone matters to a model: its memory in MB, whether its chip is quick at this, and the free room in bytes.

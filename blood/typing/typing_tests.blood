@@ -178,6 +178,13 @@ test "the strip has the word as typed, what a space puts in, and completions" {
     assert t.shows("teh") == ["teh"]
 }
 
+test "one word outside the model can start several pairs that are never offered" {
+    let m = Model.open(english(), "en\tslur\tzork cat\nen\tslur\tzork mat\nen\tslur\tzork blorp")?
+    let before = m.before("zork")
+    for word in ["cat", "mat", "blorp"] { assert m.bars_text(before, word) && !m.bars_text(m.before("other"), word) }
+    assert m.bars_after(before, m.word("mat") ?? NONE)
+}
+
 test "between words" {
     let t = Typist.new([english()])?
     assert t.shows("") == ["I", "the", "I'm"]

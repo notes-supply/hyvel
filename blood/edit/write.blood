@@ -72,20 +72,19 @@ pub fn Field.settle(mut f: Field) { if f.word != "" { end_word(mut f, "", false,
 /// Ends the word and adds `after`. If it `may_fix`, the engine's correction goes in instead, together with any words
 /// before it that this word gave a new meaning. All of it is one step to undo.
 priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap>) {
-    let typed = f.word.clone()
     let code = in_code(f)
     // A slash or an @ goes on with a path or an address.
     let ends = without(after, { c => is_space(c) || is_in(c, ",.;:!?)]}\"'”’»›…") }) == 0
     let prose = ends && !code
     let fix = if may_fix && ends { fix_for(f, after, code) } else { Option<typing.Fix>.None }
+    let untouched = untouched(f)
+    let typed = std.mem.take(mut f.word)
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
     let draft = std.mem.replace(mut f.draft, Draft {})
-    let untouched = draft.was == Option<str>.Some(typed.clone())
     let from = if fix is .Some(x) { x.gone.clone() } else { typed.clone() }
     let put = if fix is .Some(x) { "${x.put}$after" } else { "$typed$after" }
     let earlier = from.len() - typed.len()
     keep_word(mut f)
-    f.word = ""
     if f.watched {
         let fixes: dataset.Fix = if fix is .None { .None } else if is_phrase(answer) { .Phrase } else { .Word }
         f.changes.push(.Did(.Ended { typed: typed.clone(), earlier: from[..earlier].clone(), put: put.clone(), after: after.clone(), fix: fixes, code, read: read_as(answer.read) }))
@@ -98,19 +97,18 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     } else {
         f.changes.push(if put == typed { .Settle } else { .Commit(put.clone()) })
     }
-    let before = f.before.clone()
-    append(mut f, put)
-    changed(mut f)
-    let phrase = fix is .Some(_) && is_phrase(answer)
-    let fixed = fix is .Some(_)
+    let fixed = fix.is_some()
+    let phrase = fixed && is_phrase(answer)
     let said = prose && !untouched && !phrase && is_open(f)
-    let new = said && !fixed && draft.was is .None && draft.swiped == .No && is_new(f, typed, before, answer) && !ends_in(typed, { c => is_quote(c) })
+    let new = said && !fixed && draft.was is .None && draft.swiped == .No && is_new(f, typed, answer) && !ends_in(typed, { c => is_quote(c) })
     if new { teach(mut f, .Seen(typed.clone())) }
     if said && fixed { teach(mut f, .Wrong(typed.clone())) }
     if said {
         let end: typing.End = if fixed { .Fixed } else if answer.known { .Stood } else { .Unknown }
-        teach(mut f, .Word { typed: typed.clone(), before, taps: draft.taps.clone(), end })
+        teach(mut f, .Touch(.Word { typed: typed.clone(), before: f.before.clone(), taps: draft.taps.clone(), end }))
     }
+    append(mut f, put)
+    changed(mut f)
     if untouched && after == "" { return }
     draft.taps.push(tap)
     record(mut f, Step {
@@ -122,8 +120,8 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
 }
 
 /// Nobody knows this word yet, and it is a whole one: letters right before it belong to it.
-priv fn is_new(f: Field, typed: str, before: str, a: typing.Answer) -> bool {
-    !a.known && is_wordlike(typed) && !f.phrases.has(typed, f.rules.languages) && !ends_in(before, { c => std.text.is_alphabetic(c) })
+priv fn is_new(f: Field, typed: str, a: typing.Answer) -> bool {
+    !a.known && is_wordlike(typed) && !f.phrases.has(typed, f.rules.languages) && !ends_in(f.before, { c => std.text.is_alphabetic(c) })
 }
 
 priv fn is_phrase(a: typing.Answer) -> bool { a.strip.any { c => c.kind == .Phrase } }
@@ -134,8 +132,8 @@ priv fn fix_for(f: Field, after: str, code: bool) -> Option<typing.Fix> {
     let phrase = is_phrase(f.answer)
     if !may_correct(f) || !phrase && (code || !f.rules.corrects) { return .None }
     // A period may belong to the word ("etc.").
-    if f.draft.was == Option<str>.Some(f.word.clone()) || !phrase && f.rules.english && after.starts_with(".") && typing.is_abbreviation(f.word) { return .None }
-    if !fix.gone.ends_with(f.word) || !"${f.before}${f.word}".ends_with(fix.gone) { return .None }
+    if untouched(f) || !phrase && f.rules.english && after.starts_with(".") && typing.is_abbreviation(f.word) { return .None }
+    if !fix.gone.ends_with(f.word) || !f.before.ends_with(fix.gone[..fix.gone.len() - f.word.len()]) { return .None }
     .Some(fix.clone())
 }
 
@@ -181,8 +179,8 @@ pub fn Field.pick(mut f: Field, i: u64) {
     }
     let kind = f.name(offer)
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
-    let typed = f.word.clone()
     let code = in_code(f)
+    let typed = std.mem.take(mut f.word)
     let draft = std.mem.replace(mut f.draft, Draft {})
     let as_typed = offer.kind is .Typed
     // A reading may use up only the first of the keys. The rest stay as the word being written.
@@ -190,23 +188,21 @@ pub fn Field.pick(mut f: Field, i: u64) {
     let tail = f.rules.script.render(rest)
     let teaches = !code && is_open(f) && !is_phrase(answer)
     let said = teaches && draft.was is .None
-    let before = f.before.clone()
-    let new = said && as_typed && is_new(f, typed, before, answer)
+    let new = said && as_typed && is_new(f, typed, answer)
     keep_word(mut f)
-    f.word = ""
     f.changes.push(.Commit(put.clone()))
     if f.watched { f.changes.push(.Did(.Picked { i, typed: typed.clone(), text: offer.text.clone(), kind, put: put.clone(), more: tail.clone() })) }
-    append(mut f, put)
     if as_typed { f.kept.push(typing.plain(typed)) }
     if new { teach(mut f, if answer.fix is .Some(_) { .Chosen(typed.clone()) } else { .Seen(typed.clone()) }) }
     if !as_typed && teaches && typing.plain(offer.text) != typing.plain(typed) { teach(mut f, .Wrong(typed.clone())) }
     if said {
         let end: typing.End = if as_typed && answer.fix is .Some(_) { .Kept } else { .Picked(offer.text.clone()) }
-        teach(mut f, .Word { typed: typed.clone(), before, taps: draft.taps.clone(), end })
+        teach(mut f, .Touch(.Word { typed: typed.clone(), before: f.before.clone(), taps: draft.taps, end }))
     }
+    append(mut f, put)
     record(mut f, Step {
         at: f.at + utf16(tail), put: "$put$tail", gone: if as_typed { draft.was ?? "" } else { typed.clone() }
-        typed: typed.clone(), why: .Picked, seen: new, keys: if as_typed { "" } else { draft.keys.clone() }, rest: rest.clone()
+        typed, why: .Picked, seen: new, keys: if as_typed { "" } else { draft.keys }, rest: rest.clone()
     })
     if rest != "" {
         f.word = tail.clone()
@@ -236,7 +232,7 @@ pub fn Field.swipe(mut f: Field, read: [typing.Reading], capital: bool = false) 
     f.changes.push(.Compose(f.word.clone()))
     if f.watched { f.changes.push(.Did(.Wrote { added: f.word.clone(), word: f.word.clone(), first: true, read: .Some(dataset.Decoded { readings: scored(read), typed_cost: .None, typed_known: .None, decode_us: .None }) })) }
     changed(mut f)
-    for w in words { f.answer.strip.push(typing.Choice { text: w.clone(), kind: if f.answer.strip.is_empty() { .Typed } else { .Word } }) }
+    for w in move words { f.answer.strip.push(typing.Choice { text: w, kind: if f.answer.strip.is_empty() { .Typed } else { .Word } }) }
 }
 
 /// Enter never corrects: the word may be on its way to someone.

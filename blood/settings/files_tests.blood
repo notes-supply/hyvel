@@ -60,9 +60,9 @@ priv fn Sky.act(mut s: Sky) {
         6 => { s.online = s.rng.below(2) == 0; s.tell() }
         7 | 8 => {
             let l = config.LANGUAGES[if s.rng.below(2) == 0 { s.rng.below(26) } else { [23u64, 9, 13, 4][s.rng.below(4)] }]
-            if s.a.config.list(.Languages) != [l.code.clone()] { s.a.does(.Speak(l.code.clone()), "", "", false) }
+            if s.a.config.list(.Languages) != [l.code.clone()] { s.a.does(.Toggle(.Languages, l.code.clone()), "", "", false) }
         }
-        _ => s.a.does(.Tool("gif"), "", "", false)
+        _ => s.a.does(.Toggle(.Tools, "gif"), "", "", false)
     }
 }
 

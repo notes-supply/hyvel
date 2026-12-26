@@ -102,8 +102,7 @@ priv fn fixed(p: paint.Pen) -> Vec<paint.Mark> {
 }
 
 test "no state moves the button, and every state draws inside the bar" {
-    let d = Dictation {}
-    d.load("", "", 0, "cloud", HERE)
+    let d = ready()
     d.start(Options {}, Place {}, HERE)
     let bar = Bar {}
     let first: Vec<paint.Mark> = []
@@ -133,15 +132,16 @@ test "a finger does what its place meant when it came down" {
     assert bar.lift(1, 20.0, 120.0, AT) == .Discard
 }
 
-test "words break where they can" {
-    assert wrap("one two three", 100.0) == ["one two three"]
-    assert wrap("one\n\ntwo", 100.0) == ["one", "two"]
-    assert wrap("今天天气很好", 4.0) == ["今天天气", "很好"]
+test "a finished text stands in up to two lines, none of them empty" {
+    for (text, lines) in [("one two three", "one two three"), ("one\n\ntwo\n", "one|two")] {
+        let pen = paint.Pen.new()
+        read(mut pen, AT, text, 0xFFFFFFFF)
+        assert std.text.join([if m is .Words { text: line, .. } { line.clone() } else { "" } for m in pen.marks()], "|") == lines
+    }
 }
 
 test "a paused bar comes to rest, and asks for no more frames until it goes on" {
-    let d = Dictation {}
-    d.load("", "", 0, "cloud", HERE)
+    let d = ready()
     d.start(Options {}, Place {}, HERE)
     let bar = Bar {}
     let pen = paint.Pen.new()
