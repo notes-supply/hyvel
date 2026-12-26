@@ -92,7 +92,8 @@ blood run --release trial.worst.main -- en,sv 20000 1          # looks for the w
 A change to what is corrected, offered or read from a tap shows in the typing gate. Look at the words behind each number in
 `tools/out/gate/words.tsv`. When they are better, or as good, copy `summary.tsv` over `trial/gate/baseline.tsv` in the same commit.
 
-Fix what `blood lint` finds. What `blood-lint.json` allows says why where it is.
+Fix what `blood lint` finds. If something has to stay, allow its rule in `blood-lint.json`, and say why in a comment at the code, with the
+rule's name: that file takes no keys of our own.
 
 ## Before your first edit
 

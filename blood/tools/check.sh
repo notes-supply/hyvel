@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 blood check
-# Lint: fix what it finds, or allow it in blood-lint.json and say why there.
+# Lint finds nothing but what blood-lint.json allows; AGENTS.md says how to allow something.
 found=$( (blood --json lint 2>/dev/null || [ $? = 1 ]) | python3 -I -c 'import json, sys
 for f in json.load(sys.stdin)["findings"]: print(f["rule"], f["def_name"])')
 [ -z "$found" ] || { blood lint 2>&1 | grep -F "$(cut -d" " -f2- <<<"$found")" | tail -20; echo "STOP: blood lint has something new" >&2; exit 1; }
