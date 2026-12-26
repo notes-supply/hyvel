@@ -112,7 +112,8 @@ priv fn Laid.line(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (
     let fixed = [if rows[n].wide { 0.0 } else { natural(mut l, rows[n], way.k) } for n in i..end]
     for n in 0..fixed.len() { if rows[i + n].wide { wide += 1.0 } else { left -= fixed[n] } }
     // Something at the end keeps a little away from it. Where other lines have a grip there, this one leaves its place free.
-    let tail: f32 = if end - i == 1 && !way.open && way.grips && rows[i].kind is .Switch | .Words { LEAST + 6.0 } else if !rows[end - 1].wide && end - i > 1 { 6.0 } else { 0.0 }
+    let free = end - i == 1 && !way.open && way.grips && rows[i].kind is .Switch | .Words
+    let tail: f32 = if free { LEAST + 6.0 } else if !rows[end - 1].wide && end - i > 1 { 6.0 } else { 0.0 }
     let share = if wide > 0.0 { std.f32.max(0.0, (left - tail) / wide) } else { 0.0 }
     let x = way.x + side
     let from = d.items.len()
@@ -180,14 +181,16 @@ priv fn Laid.cell(mut d: Laid, mut l: Letters, r: settings.Row, x: f32, w: f32, 
             // A title after Back stands where words beside an icon do.
             let left = if r.now == 22 && r.beside { x + 10.0 } else { left }
             let lines = l.lines(r.title, weight, size * k, x + w - left - 8.0)
-            high = i.write(move lines, left, y + if way.joins { 6.0 } else { above }, size * k, size * 1.28 * k, if r.now == 14 { .Accent } else { own }) - y + below
+            let from = y + if way.joins { 6.0 } else { above }
+            high = i.write(move lines, left, from, size * k, size * 1.28 * k, if r.now == 14 { .Accent } else { own }) - y + below
         }
         .Note => {
             let size: f32 = if r.mono { 11.5 } else { 14.0 }
             let runs: Vec<settings.Run> = if r.rich { settings.styled(r.title) } else { [settings.Run { text: r.title.clone(), voice: if r.mono { .Code } else { .Plain } }] }
             let lines = l.wrap(runs, 400, size * k, w - 2.0 * inset)
             let shade: Shade = if r.ink != 0 { own } else if way.front || r.rich { .Words } else { .Quiet }
-            high = i.write(move lines, left, y + if way.joins { 0.0 } else if way.open { 8.0 } else { PAD }, size * k, size * 1.42 * k, shade) - y + if way.open { 6.0 } else { PAD }
+            let from = y + if way.joins { 0.0 } else if way.open { 8.0 } else { PAD }
+            high = i.write(move lines, left, from, size * k, size * 1.42 * k, shade) - y + if way.open { 6.0 } else { PAD }
         }
         .Sample => {
             let lines = l.lines(r.title, 450, 16.0 * k, w * 0.7)
@@ -260,7 +263,8 @@ priv fn Laid.slider(mut d: Laid, mut l: Letters, move i: Item, k: f32, inset: f3
     i.spot = paint.Rect { x: x + inset, y: end + 4.0, w: w - 2.0 * inset, h: 44.0 }
     let high = end + 4.0 + 44.0 + 6.0 - y
     i.at.h = high
-    let reset = Item { row: i.row.clone(), id: number("${r.id} reset"), part: .Reset, at: paint.Rect { x: x + w - inset - wide - back - 4.0, y, w: back, h: LEAST } }
+    let there = paint.Rect { x: x + w - inset - wide - back - 4.0, y, w: back, h: LEAST }
+    let reset = Item { row: i.row.clone(), id: number("${r.id} reset"), part: .Reset, at: there }
     d.items.push(move i)
     if back > 0.0 {
         reset.word("Reset", 600, reset.at.mid_x(), y + above, 21.0 * k, 14.5 * k, .Quiet, .Middle, 0.0)
@@ -305,7 +309,10 @@ priv fn Laid.flow(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (
     let n = which.1 - which.0
     let kind = rows[which.0].kind
     let (side, high, below): (f32, f32, f32) = match kind {
-        .Tile => (10.0, 66.0 + 18.0 * k, 4.0), .Chip => (13.0, LEAST, 10.0), .Cap => (5.0, 58.0, 0.0), _ => (INSET - 4.0, std.f32.max(44.0, 24.0 + 20.0 * k), 10.0)
+        .Tile => (10.0, 66.0 + 18.0 * k, 4.0)
+        .Chip => (13.0, LEAST, 10.0)
+        .Cap => (5.0, 58.0, 0.0)
+        _ => (INSET - 4.0, std.f32.max(44.0, 24.0 + 20.0 * k), 10.0)
     }
     let room = way.w - 2.0 * side
     // Pills are as wide as their words, all others alike.

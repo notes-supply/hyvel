@@ -46,7 +46,9 @@ fn Moves.to(mut m: Moves, id: Moving, goal: f32, ms: u64, takes: u64 = EASY, fro
 }
 
 /// The same for what is or isn't: 1 or 0.
-fn Moves.turn(mut m: Moves, id: Moving, on: bool, ms: u64, takes: u64 = EASY, from: Option<f32> = .None) -> f32 { m.to(id, if on { 1.0 } else { 0.0 }, ms, takes, from) }
+fn Moves.turn(mut m: Moves, id: Moving, on: bool, ms: u64, takes: u64 = EASY, from: Option<f32> = .None) -> f32 {
+    m.to(id, if on { 1.0 } else { 0.0 }, ms, takes, from)
+}
 
 /// It is here now, wherever it was going: a finger has it.
 fn Moves.put(mut m: Moves, id: Moving, at: f32) { m.all.insert(id, Move { from: at, to: at }) }

@@ -157,7 +157,9 @@ priv fn Screen.arrange(mut s: Screen) {
         if wide <= 0.0 { continue }
         let way = Way { x: x + left, w: wide - left - right, k: r.text }
         let (top, rows): (view Vec<settings.Row>, view Vec<settings.Row>) = if w == .Menu { (s.page.top, s.page.index) } else { (s.page.bar, s.page.rows) }
-        let p = Pane { on: true, room: paint.Rect { x, y: 0.0, w: wide, h: r.h }, top: r.top, head: lay(mut s.letters, top, way), body: lay(mut s.letters, rows, way), scroll: s.pane(w).scroll }
+        let p = Pane { on: true, room: paint.Rect { x, y: 0.0, w: wide, h: r.h }, top: r.top, scroll: s.pane(w).scroll }
+        p.head = lay(mut s.letters, top, way)
+        p.body = lay(mut s.letters, rows, way)
         if w == .Menu { p.head.high += 6.0 }
         // What scrolls may end below the phone's own bar, and a little above it when all of it is seen.
         p.ends(r.bottom + 24.0)
@@ -179,7 +181,9 @@ priv fn Screen.stand(mut s: Screen, whole: f32) {
     let w = std.f32.min(whole - 20.0, 460.0)
     let x = r.left + (whole - w) / 2.0
     let way = Way { x: x + 10.0, w: w - 20.0, k: r.text, front: true }
-    let p = Pane { on: true, top: 8.0, scroll: s.panes[Which.Front.n()].scroll, head: lay(mut s.letters, [settings.heading("title of it", f.title, 20)], way), body: lay(mut s.letters, f.rows, way) }
+    let p = Pane { on: true, top: 8.0, scroll: s.pane(.Front).scroll }
+    p.head = lay(mut s.letters, [settings.heading("title of it", f.title, 20)], way)
+    p.body = lay(mut s.letters, f.rows, way)
     let n = f.buttons.len()
     // Beside each other if their words fit.
     let share = (way.w - 8.0 * n.to_f32()) / std.num.max<u64>(n, 1).to_f32() - 24.0

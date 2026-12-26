@@ -281,7 +281,9 @@ test "a person's shortcuts, and what may be one" {
             one.insert(name.clone(), "=>")
             let c = phone(Setup { shortcuts: move one })
             if page != .Letters { c.turn(page) }
-            assert c.keys().any { k => if page == .Letters { k.menu.len() > 1 && k.menu[0] == "=>" && k.menu[1] == was } else { k.word == "=>" && k.menu[0] == was } }
+            // On a letter it comes first when held, on a sign it is what a tap types.
+            let there = if page == .Letters { "=>|$was" } else { was.clone() }
+            assert c.keys().any { k => (page == .Letters || k.word == "=>") && std.text.join(k.menu, "|").starts_with(there) }
         } }
     }
     assert may_bind("=>") && !may_bind("") && !may_bind("abc") && !may_bind("&&&&") && !may_bind(" ")

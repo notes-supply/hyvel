@@ -35,7 +35,10 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     // A new page comes from the side one went to, once the old one has mostly gone: two texts over each other are none.
     let come = settled(std.f32.max(0.0, (turned - 0.2) / 0.8))
     let fast = s.turn is .Some(_) || s.moves.moving(ms)
-    if s.turn is .Some(k) { k.old.draw(mut pen, mut s.moves, t, How { ms, pane: .None, by: paint.Shift { x: -24.0 * settled(turned) * side }, much: std.f32.max(0.0, 1.0 - 3.6 * turned), fast: true, ground: t.page }) }
+    if s.turn is .Some(k) {
+        let gone = How { ms, pane: .None, by: paint.Shift { x: -24.0 * settled(turned) * side }, much: std.f32.max(0.0, 1.0 - 3.6 * turned), fast: true, ground: t.page }
+        k.old.draw(mut pen, mut s.moves, t, gone)
+    }
     let how = How {
         ms
         pane: .Some(.Menu)
@@ -46,7 +49,8 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
         focus: number(s.focus)
         lit: if s.lit is .Some(l) && ms < l.1 + GLOWS { .Some((number(l.0), l.1)) } else { .None }
     }
-    let away = How { pane: .Some(.Main), carry: if s.under is .Some(u) && u.pane == .Main { s.carry } else { .None }, by: paint.Shift { x: 40.0 * (1.0 - come) * side }, much: come, ..how }
+    let carry = if s.under is .Some(u) && u.pane == .Main { s.carry } else { Option<Carry>.None }
+    let away = How { pane: .Some(.Main), carry, by: paint.Shift { x: 40.0 * (1.0 - come) * side }, much: come, ..how }
     // Beside another pane only the page turns; the first page stays.
     let two = s.pane(.Menu).on && s.pane(.Main).on
     s.panes[Which.Menu.n()].draw(mut pen, mut s.moves, t, if two { how } else { How { pane: .Some(.Menu), ..away } })

@@ -68,7 +68,8 @@ const ICONS: [(str, str); 60] = [
 ]
 
 /// The same, read while Hyvel is built, so that no frame has to: names as their hashes, a number in hundredths, a letter with
-/// the highest bit set. An icon's words begin at `starts`, and end where the next one's do.
+/// the highest bit set. An icon's words begin at `starts`, and end where the next one's do. A new icon needs these lengths raised:
+/// with too little room for its words nothing builds.
 priv struct Paths { names: [u64; 60], starts: [u64; 61], words: [u16; 1987] }
 priv const PATHS: Paths = read_paths()
 

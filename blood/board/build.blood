@@ -90,7 +90,8 @@ priv fn letters(mut rows: Vec<Vec<Key>>, s: Setup, split: bool) {
         for r in rows { for k in r { have.push(k.clone()) } }
         let lines = LETTERS[i].1.split(" ")
         for r in 0..lines.len() {
-            let keys = [have.find({ k => k.word == word }) ?? Key { word: word.clone(), menu: [] } for word in [std.text.from_scalar(c) for c in lines[r].chars()]]
+            let words = [std.text.from_scalar(c) for c in lines[r].chars()]
+            let keys = [have.find({ k => k.word == word }) ?? Key { word: word.clone(), menu: [] } for word in words]
             // Between Shift and Backspace.
             if r == 2 { keys.insert(0, rows[2][0].clone()) ?? (); keys.push(rows[2][rows[2].len() - 1].clone()) }
             rows[r] = move keys

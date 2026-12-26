@@ -138,7 +138,9 @@ priv fn keycap(k: Key, gap: (f32, f32)) -> paint.Rect {
 priv fn Face.letter(f: Face) -> bool { f.tone == .Text && std.text.char_count(f.label) <= 2 }
 
 /// What stands small in the corner of a key: the first that holding it gives.
-priv fn Board.hint(b: Board, k: Key, theme: paint.Theme) -> str { if k.menu.is_empty() || theme.hints == 0.0 || b.flicks(k) { "" } else { meaning(k.menu[0]).label } }
+priv fn Board.hint(b: Board, k: Key, theme: paint.Theme) -> str {
+    if k.menu.is_empty() || theme.hints == 0.0 || b.flicks(k) { "" } else { meaning(k.menu[0]).label }
+}
 
 /// How much smaller than usual this keycap's writing is.
 priv fn scale(at: paint.Rect) -> f32 { (at.w / CAP_W).min(1.0).min(STRETCH * at.h / CAP_H) }

@@ -227,7 +227,9 @@ priv fn State.mark(s: State, mut pen: Pen, theme: Theme, x: f32, y: f32, size: f
     }
 }
 
-priv fn Pen.square(mut p: Pen, x: f32, y: f32, half: f32, argb: u32, radius: f32) { p.fill(Rect { x: x - half, y: y - half, w: 2.0 * half, h: 2.0 * half }, argb, radius) }
+priv fn Pen.square(mut p: Pen, x: f32, y: f32, half: f32, argb: u32, radius: f32) {
+    p.fill(Rect { x: x - half, y: y - half, w: 2.0 * half, h: 2.0 * half }, argb, radius)
+}
 
 /// `part` of a circle, clockwise from the top.
 pub fn Pen.arc(mut p: Pen, x: f32, y: f32, radius: f32, part: f32, width: f32, argb: u32) {

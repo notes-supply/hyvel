@@ -237,7 +237,8 @@ pub fn Screen.nodes(s: Screen) -> Vec<Node> {
             // It can't be dragged by name, so its halves move it one place each.
             for down in [false, true] {
                 let way = if down { "down" } else { "up" }
-                out.push(Node { id: number("${i.row.id} $way"), at: paint.Rect { y: at.y + if down { at.h / 2.0 } else { 0.0 }, h: at.h / 2.0, ..at }, name: "$name $way", live: i.movable(down), seen })
+                let half = paint.Rect { y: if down { at.mid_y() } else { at.y }, h: at.h / 2.0, ..at }
+                out.push(Node { id: number("${i.row.id} $way"), at: half, name: "$name $way", live: i.movable(down), seen })
             }
             continue
         }
@@ -287,7 +288,8 @@ priv fn Screen.roll(mut s: Screen, w: Which, by: f32) { s.panes[w.n()].scroll.mo
 
 /// Goes on by a screenful, or back: the pane with the node `near`, or the page. False if that was all.
 pub fn Screen.leaf(mut s: Screen, on: bool, near: u32 = 0) -> bool {
-    let w = if s.pane(.Front).on { Which.Front } else if s.all().any({ at => at.pane == .Menu && s.item(at) is .Some(i) && i.id == near }) { Which.Menu } else { s.facing() }
+    let beside = s.all().any { at => at.pane == .Menu && s.item(at) is .Some(i) && i.id == near }
+    let w = if s.pane(.Front).on { Which.Front } else if beside { Which.Menu } else { s.facing() }
     let was = s.pane(w).scroll.at
     s.roll(w, s.pane(w).view().h * if on { 0.8 } else { -0.8 })
     s.pane(w).scroll.at != was

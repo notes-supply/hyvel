@@ -107,6 +107,7 @@ What those don't tell:
   Clang leaves small `@inline` functions as calls. A `@budget` keeps a function from being inlined, and a refined type doesn't prove an index.
 - `(if a { x.list } else { y.list }).len()` copies the list, and so does `for x in if a { .. } else { .. }`. Bind it first: `let list: view List = if ..`.
 - `"$kind"` on an enum prints its type too: `Kind.Switch`.
+- A constant can be what a function returns, worked out while Hyvel is built: `PATHS` in `paint/icons.blood`. The lengths of its arrays are written out.
 
 And of Hyvel:
 
