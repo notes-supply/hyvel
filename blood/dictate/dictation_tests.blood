@@ -219,6 +219,13 @@ test "what was kept comes back, waiting to be asked for" {
         d.load("[{\"original\":\"kept\"}]", kept, age, "cloud", Here { voice, ..HERE })
         assert d.state == .Idle && d.orders.contains(.Drop) && d.recent.is_empty() == (voice == .Off)
     }
+    // What it was to spell right goes to a provider only if that is allowed when it is sent, whatever was so when it was recorded.
+    for shares in [false, true] {
+        let d = Dictation {}
+        d.load("", recording(Options { hints: "Quivora" }).draft(), 1000, "cloud", HERE)
+        d.act(.Transcribe, Here { shares, ..HERE })
+        assert d.orders.any({ o => o is .Send { post, .. } && post.sound && post.head.contains("Quivora") == shares })
+    }
     // A model on the phone takes over what was recorded for another engine, but a provider never gets it.
     let d = Dictation {}
     d.load("", kept, 1000, "tiny", HERE)

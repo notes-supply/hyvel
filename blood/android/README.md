@@ -88,7 +88,7 @@ adb shell ime set supply.notes.devkeyboard.dev/supply.notes.devkeyboard.Keyboard
 ```
 
 Then fill it by hand: change settings, save a word, turn on clipboard history, copy and pin, save a made-up API key and GIPHY key,
-write an offline vocabulary, use some emoji, turn on Notify about updates, get Whisper Tiny, dictate once, begin another and pause it.
+write names for dictation, use some emoji, turn on Notify about updates, get Whisper Tiny, dictate once, begin another and pause it.
 Note `adb shell dumpsys jobscheduler | grep -A3 UpdateJob`. Then update without touching anything else:
 
 ```sh

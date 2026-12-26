@@ -230,10 +230,14 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
         }
         s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
         s.k.told(33, 0, 0, s.ms, [])
+        s.k.told(22, 0, 0, s.ms, b"Hyvel")
+        let _ = s.k.field.words.save("Quivora")
         s.reopen()
         s.k.told(34, 0, 0, s.ms, [])
         s.obey()
         assert s.k.shelf.covered && s.work.len() == 1
+        // It is told what to spell right: what they wrote for it, and the words they saved.
+        assert s.k.dictation.options.hints == "Hyvel, Quivora"
         let job = s.work[0].0
         s.k.dictated(1, job, 0, [], s.ms)
         for _ in 0u64..50 { s.pass(40); s.k.dictated(12, job, 0, sound(true), s.ms); s.obey() }
@@ -261,6 +265,29 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
         assert s.text() == "I said hello there to you"
     }
 }
+
+test "a provider gets a person's names only while they allow it, also once the recording has begun" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        for (then, now) in [(true, true), (true, false), (false, true), (false, false)] {
+            let s = Stage.new(move languages, cloud(then))
+            s.open(edit.Place {})
+            s.k.told(22, 0, 0, s.ms, b"Quivora")
+            s.press("Dictate")
+            let job = s.work[0].0
+            s.k.dictated(1, job, 0, [], s.ms)
+            for _ in 0u64..50 { s.pass(40); s.k.dictated(12, job, 0, sound(true), s.ms); s.obey() }
+            s.k.reload(config.read(cloud(now)), s.ms)
+            s.obey()
+            s.frame()
+            s.tap_at((400.0, s.k.shelf.row.mid_y()))
+            assert s.sent.contains("recording.wav") && s.sent.contains("Quivora") == now
+            languages = s.close()
+        }
+    }
+}
+
+priv fn cloud(shares: bool) -> str { "{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"send_names\":$shares}}" }
 
 test "an emoji is searched for with the keys, which then write in the app again" {
     provide { std.sys.Host } {

@@ -3,7 +3,7 @@ namespace keyboard
 
 /// What dictation knows of the moment.
 fn Keyboard.around(k: Keyboard, ms: u64) -> dictate.Here {
-    dictate.Here { ms, field: if k.here { .Some(k.visits) } else { .None }, private: k.field.is_private(), locked: k.shelf.clips.here.locked, voice: k.voice }
+    dictate.Here { ms, field: if k.here { .Some(k.visits) } else { .None }, private: k.field.is_private(), locked: k.shelf.clips.here.locked, voice: k.voice, shares: k.config.on(.SendNames) }
 }
 
 fn Keyboard.find_voice(k: Keyboard) -> dictate.Voice {
@@ -15,7 +15,7 @@ fn Keyboard.find_voice(k: Keyboard) -> dictate.Voice {
 /// The microphone key.
 fn Keyboard.speak(mut k: Keyboard, ms: u64) {
     k.field.settle()
-    k.dictation.start(dictate.Options.of(k.config, k.hints), dictate.Place { app: k.app.clone(), field: name(k.field.place), profile: if name(k.field.place) is "code" | "url" | "email" { "code" } else { "prose" } }, k.around(ms))
+    k.dictation.start(dictate.Options.of(k.config, k.hints, k.field.words.saved()), dictate.Place { app: k.app.clone(), field: name(k.field.place), profile: if name(k.field.place) is "code" | "url" | "email" { "code" } else { "prose" } }, k.around(ms))
 }
 
 /// The setup that the microphone key led to is done.
