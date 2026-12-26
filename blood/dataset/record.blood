@@ -1,0 +1,375 @@
+/// The log's lines: one JSON object each, version 6. `guide.md` tells whoever gets an export what every field means.
+/// Versions 1 to 5 lack some fields; what those have by default here is all it takes to read them.
+namespace dataset
+
+pub const SCHEMA: str = "hyvel.personal-dataset"
+pub const VERSION: u32 = 6
+
+@derive(Eq, Show)
+pub struct Record {
+    /// One recording by one keyboard. Every other number means something only within it.
+    run: str
+    /// In the order they left the keyboard, so a gap was lost on the way to storage.
+    seq: Option<u64>
+    ms: Option<u64>
+    body: Body
+    /// What an `Edit` did. Nothing else has one.
+    op: Option<Op> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "type", rename_all: "snake_case")
+pub enum Body {
+    Run { schema: str, schema_version: u32, reason: str, config_id: str }
+    Context { @std.Json(flatten) it: Context }
+    /// Why isn't said, nor how much was left out.
+    Pause
+    Geometry { @std.Json(flatten) it: Geometry }
+    Gesture { @std.Json(flatten) it: Gesture }
+    Edit { cause: Option<u64>, field: Option<u64>, word: Option<u64> }
+    Candidates { strip: u64, field: Option<u64>, word: Option<u64>, items: Option<Vec<Offer>>, autocorrect: Option<u64>, redacted: bool }
+    Invalidate { field: Option<u64>, words: Vec<u64>, reason: str }
+    Loss { @std.Json(flatten) it: Loss }
+    Stop { discarded: bool, unfinished: Option<u64> }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Context {
+    field: u64
+    editor_kind: str
+    multiline: bool
+    enter_action: bool
+    language: str
+    content_profile: str
+    window_profile: str
+    config_id: str
+    /// JSON as it is. It has no text that a person wrote.
+    @std.Json(raw) settings: str = "null"
+    adaptive: Option<Adaptive>
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Adaptive { on: bool, in_use: bool, labelled: u32, fields: u32 }
+
+/// Pixels, from the top left corner of the keys.
+@derive(Copy, Eq, Show)
+pub struct Rect { x: f32, y: f32, w: f32, h: f32 }
+
+pub fn Rect.holds(r: Rect, x: f32, y: f32) -> bool { x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h }
+
+/// As [x, y, w, h].
+impl std.Json for Rect {
+    fn to_json(r: Rect, mut out: [u8], mut at: u64) {
+        let all: Vec<f32> = [r.x, r.y, r.w, r.h]
+        all.to_json(mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Rect fails { std.json.Bad } { Rect.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Rect fails { std.json.Bad } {
+        let all: Vec<f32> = std.Json.from_json_at(bytes, mut at, depth)?
+        if all.len() != 4 { fail std.json.Bad { at, expected: "four numbers", found: .Other } }
+        Rect { x: all[0], y: all[1], w: all[2], h: all[3] }
+    }
+    fn absent() -> Rect fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "four numbers", found: .Missing } }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Geometry {
+    geometry_id: str
+    bounds_gen: u32
+    width_px: u32
+    height_px: u32
+    density: f32
+    mode: str
+    layer_index: u64
+    layer_id: str
+    overlay_above_px: u32
+    key_gap_x_px: f32
+    key_gap_y_px: f32
+    hit_y_max_px: f32
+    config_id: str
+    keys: Vec<Key>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Key {
+    id: u32
+    row: u64
+    col: u64
+    src_row: Option<u64>
+    src_col: u64
+    action: str
+    shifted: Option<str>
+    hold: Option<str>
+    label: Option<str>
+    alts: Vec<str>
+    width_units: f32
+    rect: Rect
+    hit: Rect
+}
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Source { Touch, Accessibility, Toolbar }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Outcome {
+    Tap
+    RolloverTap
+    Hold
+    Repeat
+    Modifier
+    PopupPick
+    PopupDismissed
+    PopupClosed
+    Scrub
+    Cancelled
+    NoKey
+    StaleGeometry
+    Activated
+    Swipe
+    DeleteSlide
+}
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Via { Tap, Hold, Rollover, Repeat, Popup, Scrub, Accessibility, Toolbar, Swipe, Slide, WordRepeat }
+
+@derive(Eq, Show, std.Json)
+pub struct Gesture {
+    gesture: u64
+    source: Source
+    kind: str
+    field: Option<u64>
+    pointer: Option<i32>
+    device: Option<i32>
+    geometry_id: Option<str>
+    layer: Option<str>
+    key: Option<Hit>
+    down: Option<Point>
+    up: Option<Release>
+    concurrent: u32
+    outcome: Outcome
+    phases: Vec<Phase>
+    actions: Vec<Act>
+    actions_truncated: u32 = 0
+    repeats: u32
+    popup: Option<Popup>
+    samples: Samples
+    samples_truncated: u32
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Hit { id: u32, row: u64, col: u64, action: str }
+@derive(Copy, Eq, Show, std.Json)
+pub struct Point { ms: Option<u64>, x: f32, y: f32 }
+@derive(Copy, Eq, Show, std.Json)
+pub struct Release { ms: Option<u64>, x: f32, y: f32, key: Option<u32> }
+@derive(Eq, Show, std.Json)
+pub struct Phase { ms: Option<u64>, phase: str }
+@derive(Eq, Show, std.Json)
+pub struct Act { ms: Option<u64>, action: str, via: Via }
+
+@derive(Eq, Show, std.Json)
+pub struct Popup {
+    popup: u64
+    opened_ms: Option<u64>
+    cells: Vec<Rect>
+    items: Vec<str>
+    r#default: Option<u64>
+    selections: Vec<Selection>
+    committed: Option<u64>
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Selection { ms: Option<u64>, index: Option<u64> }
+
+/// Where a finger was, a column for each thing. Null: this screen doesn't tell.
+@derive(Eq, Show, std.Json)
+pub struct Samples {
+    t_ms: Vec<f32>
+    x: Vec<f32>
+    y: Vec<f32>
+    pressure: Vec<Option<f32>>
+    size: Vec<Option<f32>>
+    touch_major: Vec<Option<f32>>
+    touch_minor: Vec<Option<f32>>
+    tool_major: Vec<Option<f32>>
+    tool_minor: Vec<Option<f32>>
+    orientation: Vec<Option<f32>>
+    tool_type: Vec<Option<u8>>
+    historical: Vec<bool>
+    event: Vec<str>
+}
+
+/// Null texts came from the app, or from somewhere that is never recorded.
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "op", rename_all: "snake_case")
+pub enum Op {
+    Compose {
+        appended: Option<str>
+        composing: Option<str>
+        len: u64
+        engine_touch: Option<Vec<i32>>
+        @std.Json(omit_empty) decoded: Option<Decoded>
+    }
+    ComposeDelete { removed: Option<str>, composing: Option<str>, len: u64 }
+    Adopt { len: u64, resumes: Option<u64>, text: Option<str> }
+    Commit {
+        typed: Option<str>
+        committed: Option<str>
+        text: Option<str>
+        separator: str
+        autocorrected: bool
+        untouched: bool
+        protected: bool
+        finalized: bool = false
+        @std.Json(omit_empty) revised: Option<Revised>, @std.Json(omit_empty) decoded: Option<Decoded>
+    }
+    Pick { typed: Option<str>, picked: Option<str>, kind: str, index: u64, strip: u64, text: Option<str> }
+    PredictionPick { picked: str, index: u64, strip: u64, text: str }
+    Insert { origin: str, text: Option<str>, redacted: bool }
+    Delete { utf16: u32, removed: Option<str> }
+    DeleteSelection
+    RevertAutocorrect { target_word: Option<u64>, restored: Option<str>, removed: Option<str>, inserted: Option<str> }
+    Undo { origin: str, target_word: Option<u64>, removed: Option<str>, inserted: Option<str> }
+    Redo { origin: str, target_word: Option<u64>, removed: Option<str>, inserted: Option<str> }
+    Key { key: str, meta: u32, removed: Option<str> }
+    Context { action: str }
+    SelectWord
+    EditorAction
+}
+
+/// A correction also changed the word before.
+@derive(Eq, Show, std.Json)
+pub struct Revised { word: Option<u64>, removed: Option<str>, result: Option<str> }
+
+/// What the typing engine made of a word: its likeliest readings, and what the word as typed costs in nats.
+@derive(Eq, Show, std.Json)
+pub struct Decoded {
+    readings: Vec<Scored>
+    typed_cost: Option<f32>
+    typed_known: Option<bool>
+    known_in: Vec<str> = []
+    decode_us: Option<u64>
+}
+@derive(Eq, Show, std.Json)
+pub struct Scored { text: str, cost: f32 }
+
+@derive(Eq, Show, std.Json)
+pub struct Offer { text: Option<str>, kind: str }
+
+@derive(Eq, Show, std.Json)
+pub struct Loss { stage: str, records: u64, gestures: u64, edits: u64, other: u64, first_seq: Option<u64>, last_seq: Option<u64> }
+
+fn Loss.of(stage: str) -> Loss {
+    Loss { stage: stage.clone(), records: 0, gestures: 0, edits: 0, other: 0, first_seq: .None, last_seq: .None }
+}
+
+fn Loss.count(mut l: Loss, r: Record) {
+    l.records += 1
+    match r.body { .Gesture { .. } => l.gestures += 1, .Edit { .. } => l.edits += 1, _ => l.other += 1 }
+    if r.seq is .Some(n) {
+        if l.first_seq.is_none() { l.first_seq = r.seq }
+        l.last_seq = .Some(n)
+    }
+}
+
+// Lines. What an edit did and what every record has stand in one object, which is read and written a part at a time.
+
+@derive(std.Json)
+priv struct Head { run: str, seq: Option<u64>, ms: Option<u64> }
+
+pub fn Record.write(r: Record, mut out: std.bytes.Bytes) {
+    let head = std.json.encode(Head { run: r.run.clone(), seq: r.seq, ms: r.ms })
+    let body = std.json.encode(r.body)
+    out.push_str(head[..head.len() - 1])
+    out.push_byte(',')
+    if r.op is .Some(op) {
+        out.push_str(body[1..body.len() - 1])
+        out.push_byte(',')
+        out.push_str(std.json.encode(op)[1..])
+    } else { out.push_str(body[1..]) }
+    out.push_byte('\n')
+}
+
+/// When and on what the records after it were made.
+pub struct Segment {
+    /// One moment on two clocks: a record's own is the second.
+    wall: Option<i64>, elapsed: Option<i64>
+    version: std.json.Value, build: std.json.Value
+    device: str, system: str
+    /// The screen's shorter side, in pixels.
+    short: f64
+}
+
+/// What a stored line is. `Broken` isn't JSON: a crash cut it. `Strange` is, but no record that this version knows.
+pub enum Line { Blank, Segment(Segment), Record(Record), Strange { run: bool }, Broken }
+
+pub fn read(bytes: [u8]) -> Line {
+    let line = std.bytes.trim_ascii(bytes)
+    if line.len() == 0 { return .Blank }
+    let doc = std.json.Doc.parse_bytes_with(line, std.json.ParseOptions { surrogates: .Reject }) catch { std.json.Bad { .. } => return .Broken }
+    let all = doc.root()
+    let run = all.get("run").is_some()
+    if !run && all.get("type") is .Some(t) && t.as_str() == .Some("segment") { return .Segment(segment(all.to_value())) }
+    let head = std.json.decode_bytes<Head>(line) catch { std.json.Bad { .. } => return .Strange { run } }
+    let body = std.json.decode_bytes<Body>(line) catch { std.json.Bad { .. } => return .Strange { run } }
+    let op: Option<Op> = .None
+    if body is .Edit { .. } { op = .Some(std.json.decode_bytes<Op>(line) catch { std.json.Bad { .. } => return .Strange { run } }) }
+    .Record(Record { run: head.run, seq: head.seq, ms: head.ms, body: move body, op: move op })
+}
+
+/// The value of a field, or null.
+priv fn of(v: std.json.Value, name: str) -> std.json.Value { v.get(name) ?? .Null }
+
+priv fn segment(all: std.json.Value) -> Segment {
+    let (app, device, display) = (of(all, "app"), of(all, "device"), of(all, "display"))
+    let sides = [of(display, name).as_f64() ?? std.f64.INFINITY for name in ["width_px", "height_px"]]
+    Segment {
+        wall: of(all, "created_wall_ms").as_i64()
+        elapsed: of(all, "created_elapsed_ms").as_i64()
+        version: of(app, "version")
+        build: of(app, "version_code")
+        device: "${of(device, "manufacturer").as_str() ?? ""} ${of(device, "model").as_str() ?? ""}".trim()
+        system: if of(device, "android_api").as_u64() is .Some(n) { "Android API $n" } else { "" }, short: std.f64.min(sides[0], sides[1])
+    }
+}
+
+/// No record is longer.
+const LINE: u64 = 4 << 20
+
+/// Cuts files into lines, wherever a read of them ended. A line too long for any record is given as nothing but a "{".
+pub struct Lines { priv rest: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+pub fn Lines.new() -> Lines { Lines {} }
+
+pub fn Lines.feed(mut l: Lines, bytes: [u8], each: [u8] -> ()) {
+    let from: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(bytes, from, bytes.len(), '\n')
+        if end == bytes.len() { break }
+        if l.rest.is_empty() {
+            each(bytes[from..end])
+        } else {
+            l.rest.push_bytes(bytes[from..end])
+            each(l.rest.view_of())
+            l.rest.clear()
+        }
+        from = end + 1
+    }
+    if l.rest.len() + bytes.len() - from > LINE {
+        l.rest.clear()
+        l.rest.push_byte('{')
+    } else {
+        l.rest.push_bytes(bytes[from..])
+    }
+}
+
+/// The file ends here. A crash may have cut its last line.
+pub fn Lines.end(mut l: Lines, each: [u8] -> ()) {
+    if !l.rest.is_empty() {
+        each(l.rest.view_of())
+        l.rest.clear()
+    }
+}

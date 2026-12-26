@@ -1,0 +1,2 @@
+/// Dictation, from the first tap to text in the field, with the bar that shows it.
+Package { name: "dictate", caps: [], deps: [Dep { name: "paint", caps: [] }, Dep { name: "config", caps: [] }] }

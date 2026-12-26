@@ -1,0 +1,337 @@
+/// GitHub, Hugging Face and research sites, for `previews.blood`.
+namespace shelf
+
+@derive(Copy, Eq, Show)
+priv enum Leaf { Other, File, Folder, Talk, Changes, Diff }
+
+const RESERVED: str = "login logout settings notifications sessions search new"
+
+priv fn owner(s: str) -> bool { handle(s, 39, "-") && !s.starts_with("-") && !s.ends_with("-") }
+priv fn sha(s: str) -> bool { hexes(s, 7, 40) }
+priv fn starts(s: str, any: str) -> Option<str> {
+    for p in any.split(" ") { if s.starts_with(p) { return .Some(p.clone()) } }
+    .None
+}
+
+/// What part of the page is meant. A shared path carries it as `?L5-L9`, since fragments never reach a server.
+priv fn selection(ask: Ask) -> Option<str> {
+    if ask.fragment is .Some(f) { if f != "" { return .Some(f.clone()) } }
+    for s in ask.params.split("&") {
+        if !s.contains("=") && starts(s, "L issuecomment- discussion_r pullrequestreview- diff- file-").is_some() {
+            return .Some(s.clone())
+        }
+    }
+    .None
+}
+
+/// The page, then its name on GitHub, its name on sharing.sh, and what follows both.
+priv fn route(p: [str], short: bool) -> Option<(Leaf, str, str, str)> {
+    if p.len() == 0 { return .Some((.Other, "", "", "")) }
+    let kind = p[0]
+    let rest = joined(p[1..])
+    if among(kind, "blob b tree raw") {
+        let tail = repository_path(rest)?
+        if kind == "tree" { return .Some((.Folder, "tree", "tree", tail)) }
+        return if kind == "b" && !short || !tail.contains("/") { .None } else { .Some((.File, "blob", "b", tail)) }
+    }
+    if among(kind, "issues i discussions pull pr") && p.len() > 1 {
+        ordinal(p[1], SECONDS)?
+        if !short && among(kind, "i pr") { return .None }
+        let tab = joined(p[2..])
+        if p.len() == 2 && among(kind, "issues i") { return .Some((.Talk, "issues", "i", rest)) }
+        if p.len() == 2 && kind == "discussions" { return .Some((.Other, "discussions", "discussions", rest)) }
+        if !among(kind, "pull pr") { return .None }
+        if p.len() == 2 || among(tab, "commits checks") { return .Some((.Talk, "pull", "pr", rest)) }
+        if among(tab, "files changes") { return .Some((.Changes, "pull", "pr", rest)) }
+        return if p[2] == "commits" && sha(joined(p[3..])) { .Some((.Diff, "pull", "pr", rest)) } else { .None }
+    }
+    if p.len() == 2 && sha(p[1]) && (kind == "commit" || kind == "c" && short) { return .Some((.Diff, "commit", "c", rest)) }
+    if kind == "compare" {
+        let range = repository_path(rest)?
+        let at = cut(range, "...")?
+        return if at.before == "" || at.after == "" { .None } else { .Some((.Diff, "compare", "compare", range)) }
+    }
+    if kind == "releases" && p.len() > 1 {
+        if p[1] == "tag" { return .Some((.Other, "releases/tag", "releases/tag", repository_path(joined(p[2..]))?)) }
+        if rest == "latest" { return .Some((.Other, "releases", "releases", rest)) }
+    }
+    .None
+}
+
+priv fn github(p: [str], ask: Ask, short: bool) -> Option<Preview> {
+    if p.len() == 0 || !owner(p[0]) || among(p[0], RESERVED) { return .None }
+    let repo = p[0].clone()
+    if p.len() > 1 {
+        if !handle(p[1], 100, "-_.") || p[1] == "." || p[1] == ".." { return .None }
+        repo.push("/${p[1]}")
+    }
+    let (kind, long, small, suffix) = route(p[std.num.min<u64>(p.len(), 2)..], short)?
+    let tail = if suffix == "" { "" } else { "/$suffix" }
+    let found = Preview {
+        original: "https://github.com/$repo${if long == "" { "" } else { "/$long" }}$tail"
+        path: "/gh/$repo${if small == "" { "" } else { "/$small" }}$tail"
+        edit: .Nothing, stored: kind == .File || kind == .Folder, file: kind == .File
+    }
+    let selected = selection(ask)
+    let lines: Option<Lines> = .None
+    if kind == .File && selected is .Some(s) {
+        if s.starts_with("L") && s.len() > 1 && std.text.is_ascii_digit(s.byte(1)) { lines = .Some(read_lines(s)?) }
+    }
+    if kind == .File {
+        found.edit = .Lines(lines)
+        // GitHub renders Markdown unless told not to, and then has no lines to show.
+        let markdown = lines.is_some() && std.text.ascii_lower_str(suffix).ends_with(".md")
+        let plain = ask.params.split("&").contains("plain=1")
+        if markdown || plain {
+            found.original.push("?plain=1")
+            if !markdown { found.path.push("?plain=1") }
+        }
+    }
+    let .Some(s) = selected else { return .Some(found) }
+    let comment = (kind == .Talk || kind == .Changes) && starts(s, "issuecomment- discussion_r pullrequestreview-").map_or(false) { move prefix =>
+        let id = s[prefix.len()..]
+        !id.starts_with("+") && count(id, std.u64.MAX).map_or(false) { move n => n > 0 }
+    }
+    let diff = (kind == .Changes || kind == .Diff) && s.starts_with("diff-") && handle(s, 100, "-")
+    if comment || diff || lines.is_some() {
+        found.path.push("${if found.path.contains("?") { "&" } else { "?" }}$s")
+        found.original.push("#$s")
+    } else if ask.fragment.is_some() && handle(s, 256, "._-") {
+        found.path.push("#$s")
+        found.original.push("#$s")
+    }
+    .Some(found)
+}
+
+priv fn gist(p: [str], ask: Ask) -> Option<Preview> {
+    if p.len() < 2 || p.len() > 3 || !owner(p[0]) || !hexes(p[1], 5, 32) || p.len() == 3 && !sha(p[2]) { return .None }
+    let base = joined(p)
+    let found = Preview { original: "https://gist.github.com/$base", path: "/gist/$base", edit: .Nothing }
+    if selection(ask) is .Some(s) {
+        if s.starts_with("file-") && handle(s, 256, "-_.") {
+            if cut(s, "-L") is .Some(at) { read_lines("L${at.after}")? }
+            found.original.push("#$s")
+            found.path.push("?$s")
+        }
+    }
+    .Some(found)
+}
+
+const HUB_ROUTES: str = "api oauth login logout join settings new notifications organizations orgs users search docs models datasets spaces papers collections posts blog pricing chat inference assets tasks"
+
+priv fn hub_name(s: str) -> bool {
+    handle(s, 96, "-_.") && !s.starts_with("-") && !s.starts_with(".") && !s.ends_with("-") && !s.ends_with(".") && !s.contains("..") && !s.contains("--")
+}
+
+priv fn hub(p: [str], ask: Ask) -> Option<Preview> {
+    if p.len() == 0 { return .None }
+    let named: u64 = 0
+    while named < p.len() && hub_name(p[named]) { named += 1 }
+    let kind = p[0]
+    let data = kind == "datasets" || kind == "spaces"
+    // How many parts name the thing itself; the rest is a place in it.
+    let own: u64 = if data && p.len() >= 3 && named >= 3 { 3 }
+        else if kind == "datasets" && p.len() == 2 && named == 2 { 2 }
+        else if kind == "papers" && p.len() == 2 && paper(p[1]) { 2 }
+        else if kind == "collections" && p.len() == 3 && named == 3 { 3 }
+        else if kind == "posts" && p.len() == 3 && named >= 2 && !p[2].starts_with("+") && count(p[2], std.u64.MAX).is_some() { 3 }
+        else if kind == "blog" && (p.len() == 2 || p.len() == 3) && named == p.len() { p.len() }
+        else if among(kind, HUB_ROUTES) { return .None }
+        else if p.len() == 1 && named == 1 { 1 }
+        else if named >= 2 { 2 }
+        else { return .None }
+    let repository = data || !among(kind, HUB_ROUTES)
+    let tail = p[own..]
+    let found = Preview {
+        original: ""
+        path: ""
+        edit: if kind == "posts" || kind == "blog" { .Languages([]) } else { .Nothing }
+        stored: true
+    }
+    let at = joined(p[..own])
+    let search = ""
+    if tail.len() > 0 {
+        if !repository { return .None }
+        if fits(tail, "discussions/*") is .Some(m) {
+            ordinal_or_zeroed(m[0])?
+            at.push("/discussions/${m[0]}")
+        }
+        else if fits(tail, "discussions") is .Some(_) { at.push("/discussions") }
+        else if tail[0] == "viewer" && kind == "datasets" && own == 3 {
+            at.push("/viewer")
+            if tail.len() > 1 { at.push("/${repository_path(joined(tail[1..]))?}") }
+            if count(query(ask.params, "row") ?? "", std.u64.MAX) is .Some(row) { search = "?row=$row" }
+        } else {
+            let m = fits(tail, "blob|raw|resolve|tree|commit/*/**")?
+            if !hub_name(m[1]) || m[0] == "commit" && (tail.len() > 2 || !hexes(m[1], 7, 64)) || tail.len() == 2 && !among(m[0], "tree commit") {
+                return .None
+            }
+            at.push("/${m[0]}/${m[1]}")
+            if tail.len() > 2 { at.push("/${repository_path(m[2])?}") }
+            found.file = among(m[0], "blob raw resolve")
+            if m[0] == "blob" { found.edit = .Lines(.None) }
+            if m[0] == "resolve" && query(ask.params, "download") == .Some("true") { search = "?download=true" }
+        }
+    }
+    found.original = "https://huggingface.co/$at$search"
+    found.path = "/hf/$at$search"
+    let anchor = ask.fragment.clone()
+    if anchor.is_none() { for s in ask.params.split("&") { if anchor.is_none() && read_lines(s).is_some() { anchor = .Some(s.clone()) } } }
+    if anchor.is_none() { anchor = query(ask.params, "section") }
+    if anchor is .Some(a) {
+        if handle(a, 200, "_-.") {
+            let lines = read_lines(a)
+            found.original.push("#$a")
+            found.path.push("${if search == "" { "?" } else { "&" }}${if lines.is_none() { "section=" } else { "" }}$a")
+            if found.edit is .Lines(_) { found.edit = .Lines(lines) }
+        }
+    }
+    .Some(found)
+}
+
+priv fn ordinal_or_zeroed(s: str) -> Option<u64> { if s.starts_with("+") { .None } else { count(s, SECONDS).filter { n => n > 0 } } }
+
+priv fn paper(id: str) -> bool {
+    cut(id, ".").map_or(false) { move at =>
+        at.before.len() == 4 && digits(at.before) && digits(at.after) && (at.after.len() == 4 || at.after.len() == 5)
+    }
+}
+
+priv fn positive(s: str, most: u64) -> bool { s.len() <= most && !s.starts_with("0") && digits(s) }
+
+/// `name` without a `v2` at its end; nothing where what follows the `v` is no version.
+priv fn unversioned(name: str) -> Option<str> {
+    let .Ok(at) = try name.rsplit_once("v") else { return .Some(name.clone()) }
+    if positive(at.after, 5) { .Some(at.before.clone()) } else { .None }
+}
+
+priv fn date_part(s: str, most: u64) -> bool { s.len() == 2 && count(s, most).map_or(false) { move n => n > 0 } && digits(s) }
+
+priv fn research(alias: str, p: [str], ask: Ask) -> Option<Preview> {
+    let (target, path) = match alias {
+        "arxiv" | "alpha" => arxiv(alias, p)?
+        "pubmed" => {
+            let m = fits(p, "*")?
+            if !positive(m[0], 10) { return .None }
+            ("pubmed.ncbi.nlm.nih.gov/${m[0]}/", m[0].clone())
+        }
+        "pmc" => {
+            let m = fits(p, "*")?
+            let n = either(after(m[0], "PMC"), after(m[0], "pmc")) ?? m[0].clone()
+            if !positive(n, 10) { return .None }
+            ("pmc.ncbi.nlm.nih.gov/articles/PMC$n/", "PMC$n")
+        }
+        "doi" => {
+            let doi = doi_path(decoded(joined(p))?)?
+            ("doi.org/$doi", doi)
+        }
+        "biorxiv" | "medrxiv" => {
+            let id = preprint(p)?
+            ("www.$alias.org/content/$id", id)
+        }
+        "archive" => {
+            if p.len() == 0 || !handle(p[0], 100, "-_.") || p[0].starts_with(".") { return .None }
+            let tail = p[1..]
+            let paged = either(fits(tail, "page/*"), fits(tail, "page/*/mode/1up|2up"))
+            if tail.len() > 0 && fits(tail, "mode/1up|2up").is_none() && !paged.map_or(false, { move m => handle(m[0], 24, "-_") }) { return .None }
+            ("archive.org/details/${joined(p)}", joined(p))
+        }
+        "openreview" => {
+            let id = if fits(p, "pdf|forum/*") is .Some(m) { m[1].clone() } else { fits(p, "*")?[0].clone() }
+            if !handle(id, 64, "_-") { return .None }
+            if p.len() == 2 && p[0] == "pdf" { ("openreview.net/pdf?id=$id", "pdf/$id") } else {
+                let note = query(ask.params, "noteId") ?? ""
+                if handle(note, 64, "_-") {
+                    ("openreview.net/forum?id=$id&noteId=$note", "$id?noteId=$note")
+                } else {
+                    ("openreview.net/forum?id=$id", id)
+                }
+            }
+        }
+        _ => return .None
+    }
+    let found = Preview { original: "https://$target", path: "/$alias/$path" }
+    let sep = if path.contains("?") { "&" } else { "?" }
+    let numbered = either(after(ask.fragment ?? "", "page="), query(ask.params, "page")) ?? ""
+    let section = either(ask.fragment.clone(), query(ask.params, "section")) ?? ""
+    if positive(numbered, 6) {
+        found.original.push("#page=$numbered")
+        found.path.push("${sep}page=$numbered")
+    }
+    else if handle(section, 128, "-_.:") {
+        found.original.push("#$section")
+        found.path.push("${sep}section=$section")
+    }
+    .Some(found)
+}
+
+priv fn doi_path(doi: str) -> Option<str> {
+    let at = cut(after(doi, "10.")?, "/")?
+    if at.before.len() < 4 || at.before.len() > 9 || !digits(at.before) || !handle(at.after, 512, "-_./:;()+~") { return .None }
+    for part in at.after.split("/") { if part == "" || part == "." || part == ".." { return .None } }
+    .Some(escaped(doi))
+}
+
+/// bioRxiv and medRxiv: `10.1101/2023.03.03.23286483v1.full`.
+priv fn preprint(p: [str]) -> Option<str> {
+    let m = fits(p, "10.1101|10.64898/*")?
+    let name = m[1].clone()
+    for view in ".full.pdf .full .abstract .article-info .figures-only .full-text .supplementary-material .article-metrics".split(" ") {
+        if before(name, view) is .Some(short) {
+            name = short
+            break
+        }
+    }
+    let fields = unversioned(name)?.split(".")
+    let serial = fields[fields.len() - 1]
+    if !digits(serial) || serial.len() != 6 && serial.len() != 8 { return .None }
+    let dated = fields.len() == 4 && fields[0].len() == 4 && digits(fields[0]) && date_part(fields[1], 12) && date_part(fields[2], 31)
+    if fields.len() == 1 || dated { .Some("${m[0]}/${m[1]}") } else { .None }
+}
+
+/// The page on the site and the short path, both without their own site.
+priv fn arxiv(alias: str, p: [str]) -> Option<(str, str)> {
+    let alpha = alias == "alpha"
+    let rest = p
+    let locale = ""
+    if alpha && rest.len() > 0 && among(rest[0], "de es fr hi ja ko ru zh") {
+        locale = "${rest[0]}/"
+        rest = rest[1..]
+    }
+    let view = "abs"
+    if rest.len() > 0 && (among(rest[0], "abs html pdf") || alpha && rest[0] == "overview") {
+        view = rest[0].clone()
+        rest = rest[1..]
+    }
+    if rest.len() == 0 { return .None }
+    let raw = rest[rest.len() - 1].clone()
+    let ext = if view == "abs" && alpha && raw.ends_with(".md") { ".md" } else { "" }
+    let name = if view == "pdf" { before(raw, ".pdf") ?? raw.clone() } else { before(raw, ".md").filter({ _ => ext != "" }) ?? raw.clone() }
+    let base = unversioned(name)?
+    let id = name.clone()
+    let month = ""
+    let serial = ""
+    if rest.len() == 1 {
+        let at = cut(base, ".")?
+        let old = at.before.cmp("0704") != .Less && at.before.cmp("1412") != .Greater
+        if at.after.len() != (if old { 4u64 } else { 5 }) { return .None }
+        month = at.before.clone()
+        serial = at.after.clone()
+    } else {
+        let shelf = rest[0].clone()
+        if rest.len() != 2 || !handle(shelf, 24, "-.") || !std.text.is_ascii_alpha(shelf.byte(0)) || base.len() != 7 || !digits(base) {
+            return .None
+        }
+        if cut(shelf, ".") is .Some(at) {
+            if at.after.len() != 2 || at.after.find_byte_from(0, { b => !std.text.is_ascii_upper(b) }).is_some() { return .None }
+            shelf = at.before.clone()
+        }
+        month = base[..4].clone()
+        serial = base[4..].clone()
+        id = "$shelf/$name"
+    }
+    if month.len() != 4 || !digits(month) || !date_part(month[2..], 12) || !digits(serial) || count(serial, std.u64.MAX) == .Some(0) {
+        return .None
+    }
+    .Some(("${if alpha { "www.alphaxiv.org" } else { "arxiv.org" }}/$locale$view/$id$ext", "$locale${if view == "abs" { "" } else { "$view/" }}$id$ext"))
+}

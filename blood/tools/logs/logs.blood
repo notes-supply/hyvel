@@ -1,0 +1,66 @@
+/// What `old/src/main.rs` does with the old core. A file has many logs, each led by a line "%".
+namespace logs
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 2 { std.sys.Stdio.eprintln("logs reading|hex|lines FILE [WORDS]"); return 2 }
+    let out = std.bytes.Bytes.new()
+    let file = std.sys.Fs.read(args[1])?
+    let words = if args.len() > 2 { (edit.Words.from_json(std.text.from_utf8_lossy(std.sys.Fs.read(args[2])?)) ?? edit.Words {}).own() } else { [] }
+    let start = std.perf.now_ns()
+    if args[0] == "lines" {
+        for line in std.text.from_utf8_lossy(file).split("\n") {
+            let r = dataset.Reading.new()
+            r.read(std.bytes.of_str(line))
+            let one = std.bytes.Bytes.new()
+            r.write(mut one)
+            let all = std.text.from_utf8_lossy(one.view_of())
+            let at = all.find("segments_read") ?? 0
+            out.push_str("${all[at..all.find_from(",\"truncated", at) ?? all.len()]}\n")
+        }
+        std.sys.Stdio.write_out(out.view_of())?
+        return 0
+    }
+    let from: u64 = 2
+    while from <= file.len() {
+        let end = std.bytes.find(file, from - 1, file.len(), b"\n%\n")
+        out.push_str("%\n")
+        read(args[0], file.view_of()[from..std.num.max(end, from)], words, mut out)
+        from = end + 3
+    }
+    std.sys.Stdio.eprintln("${args[0]}: ${(std.perf.now_ns() - start) / 1_000_000} ms")
+    std.sys.Stdio.write_out(out.view_of())?
+    0
+}
+
+/// An export reads so much at a time.
+const READ: u64 = 10_000
+
+/// A segment ends where the next one starts.
+priv fn read(what: str, log: [u8], words: Vec<(str, str, u64)>, mut out: std.bytes.Bytes) {
+    let lines = dataset.Lines.new()
+    if what == "reading" {
+        let r = dataset.Reading.new()
+        lines.feed(log) { line => r.read(line) }
+        lines.end { line => r.read(line) }
+        return r.write(mut out)
+    }
+    let h = dataset.Hex.new(60)
+    let ready: Vec<(str, std.bytes.Bytes)> = []
+    for from in 0..log.len() / READ + 1 {
+        lines.feed(log[from * READ..std.num.min((from + 1) * READ, log.len())]) { line => h.read(line) }
+        ready.append_move(h.take())
+    }
+    lines.end { line => h.read(line) }
+    h.end(words, "0.7.1")
+    ready.append_move(h.take())
+    let count: u64 = 0
+    let last = ""
+    for (name, text) in ready {
+        if name != last { out.push_str("#$name\n"); last = name.clone() }
+        out.push_bytes(text.view_of())
+        if name.starts_with("typing-logs/") { for b in text.view_of() { if b == '\n' { count += 1 } } }
+    }
+    let left: Vec<str> = ["\"${s.0}\":${s.1}" for s in h.skipped]
+    out.push_str("#!summary\n{\"days\":[${std.text.join(["\"$d\"" for d in h.days], ",")}],\"lines\":$count,\"unreadable\":${h.unreadable},\"terms\":${h.terms},\"left_out\":{${std.text.join(left, ",")}}}\n")
+}

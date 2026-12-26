@@ -1,0 +1,99 @@
+/// What a key can do. The layouts name each thing with a word; any other word is text to type.
+namespace board
+
+@derive(Copy, Eq, Show)
+pub enum Page { Letters, Symbols, More, Editing, Numbers, Kana, Latin }
+
+@derive(Copy, Eq, Show)
+pub enum Mod { Shift, Ctrl, Alt }
+
+@derive(Copy, Eq, Show)
+pub enum Way { Left, Right, Up, Down, Home, End, PageUp, PageDown, WordLeft, WordRight }
+
+@derive(Eq, Show)
+pub enum Does {
+    Type(str), Space, Backspace, Delete, Enter, Tab, Escape, Go(Way)
+    SelectWord, SelectAll, Cut, Copy, Paste, Undo, Redo
+    Settings, Emoji, Clipboard, OtherKeyboard
+    /// The board does these itself.
+    Turn(Page), Kana, Hold(Mod)
+}
+
+/// `icon` is one of `paint`'s; a key without one shows `label`. `say` is for a screen reader.
+struct Word { word: str, does: Does, label: str, say: str, icon: str = "" }
+
+const WORDS: [Word; 41] = [
+    Word { word: "backspace", does: .Backspace, label: "⌫", say: "Backspace", icon: "backspace" },
+    Word { word: "delete", does: .Delete, label: "del", say: "Forward delete" },
+    Word { word: "enter", does: .Enter, label: "⏎", say: "Enter", icon: "enter" },
+    Word { word: "space", does: .Space, label: "", say: "Space" },
+    Word { word: "tab", does: .Tab, label: "tab", say: "Tab" },
+    Word { word: "esc", does: .Escape, label: "esc", say: "Escape" },
+    Word { word: "left", does: .Go(.Left), label: "←", say: "Left arrow", icon: "arrow_left" },
+    Word { word: "right", does: .Go(.Right), label: "→", say: "Right arrow", icon: "arrow_right" },
+    Word { word: "up", does: .Go(.Up), label: "↑", say: "Up arrow", icon: "arrow_up" },
+    Word { word: "down", does: .Go(.Down), label: "↓", say: "Down arrow", icon: "arrow_down" },
+    Word { word: "home", does: .Go(.Home), label: "home", say: "Home" },
+    Word { word: "end", does: .Go(.End), label: "end", say: "End" },
+    Word { word: "page-up", does: .Go(.PageUp), label: "pgup", say: "Page up" },
+    Word { word: "page-down", does: .Go(.PageDown), label: "pgdn", say: "Page down" },
+    Word { word: "word-left", does: .Go(.WordLeft), label: "⇤w", say: "Previous word" },
+    Word { word: "word-right", does: .Go(.WordRight), label: "w⇥", say: "Next word" },
+    Word { word: "select-word", does: .SelectWord, label: "sel w", say: "Select word" },
+    Word { word: "select-all", does: .SelectAll, label: "all", say: "Select all", icon: "select_all" },
+    Word { word: "cut", does: .Cut, label: "cut", say: "Cut", icon: "cut" },
+    Word { word: "copy", does: .Copy, label: "copy", say: "Copy", icon: "copy" },
+    Word { word: "paste", does: .Paste, label: "paste", say: "Paste", icon: "paste" },
+    Word { word: "undo", does: .Undo, label: "undo", say: "Undo", icon: "undo" },
+    Word { word: "redo", does: .Redo, label: "redo", say: "Redo", icon: "redo" },
+    Word { word: "shift", does: .Hold(.Shift), label: "⇧", say: "Shift", icon: "shift" },
+    Word { word: "ctrl", does: .Hold(.Ctrl), label: "ctrl", say: "Control" },
+    Word { word: "alt", does: .Hold(.Alt), label: "alt", say: "Alt" },
+    Word { word: "emoji", does: .Emoji, label: "☺", say: "Emoji", icon: "emoji" },
+    Word { word: "clipboard", does: .Clipboard, label: "📋", say: "Clipboard", icon: "clipboard" },
+    Word { word: "settings", does: .Settings, label: "⚙", say: "Keyboard settings", icon: "settings" },
+    Word { word: "keyboards", does: .OtherKeyboard, label: "🌐", say: "Switch keyboard", icon: "keyboard" },
+    // The same thing can have two words, to look different on two pages.
+    Word { word: "to-symbols", does: .Turn(.Symbols), label: "?123", say: "Symbols and numbers" },
+    Word { word: "to-signs", does: .Turn(.Symbols), label: "!?#", say: "Symbols and numbers" },
+    Word { word: "to-more", does: .Turn(.More), label: "=\\<", say: "More symbols" },
+    Word { word: "to-numbers", does: .Turn(.Numbers), label: "123", say: "Number pad" },
+    Word { word: "to-letters", does: .Turn(.Letters), label: "ABC", say: "Letters" },
+    Word { word: "to-abc", does: .Turn(.Letters), label: "abc", say: "Letters" },
+    Word { word: "to-kana", does: .Kana, label: "かな", say: "Japanese kana" },
+    Word { word: "to-latin", does: .Kana, label: "ABC", say: "Latin letters" },
+    Word { word: "kana-space", does: .Space, label: "空白", say: "Space" },
+    Word { word: "latin-space", does: .Space, label: "ABC", say: "Space" },
+    Word { word: "small-kana", does: .Type("゛"), label: "小゛゜", say: "Small kana, dakuten, handakuten" },
+]
+
+pub fn meaning(word: str) -> Word {
+    if word.len() > 1 { for w in WORDS { if w.word == word { return w.clone() } } }
+    Word { word: "", does: .Type(word.clone()), label: word.clone(), say: word.clone() }
+}
+
+/// Keys that act when touched and again while held.
+fn Does.repeats(d: Does) -> bool {
+    match d { .Delete => true, .Go(w) => !(w is .Home | .End | .PageUp | .PageDown), _ => false }
+}
+
+/// Leaves the field as it is, so a one-time Shift stays on for the next key.
+fn Does.elsewhere(d: Does) -> bool { d is .Settings | .Emoji | .Clipboard | .OtherKeyboard | .Turn(_) }
+
+/// Capitals that aren't one letter for one, or differ in one language.
+const CAPITALS: [(str, str); 13] = [
+    // Two of them are signs that also are letters.
+    ("ß", "SS"), ("µ", "µ"), ("ƒ", "ƒ"), ("ΰ", "Ϋ́"), ("ΐ", "Ϊ́"), ("tr i", "İ")
+    ("ko ㅂ", "ㅃ"), ("ko ㅈ", "ㅉ"), ("ko ㄷ", "ㄸ"), ("ko ㄱ", "ㄲ"), ("ko ㅅ", "ㅆ"), ("ko ㅐ", "ㅒ"), ("ko ㅔ", "ㅖ")
+]
+
+fn upper(language: str, text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let own = std.text.from_scalar(c)
+        let there = "$language $own"
+        let odd = CAPITALS.find_index { p => p.0 == own || p.0 == there }
+        if odd is .Some(i) { out.push(CAPITALS[i].1) } else { out.push_char(std.text.upper_char(c)) }
+    }
+    out
+}

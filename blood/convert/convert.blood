@@ -1,0 +1,63 @@
+/// Japanese and Chinese, which are typed as they sound: the words a reading may stand for. Each function reads its
+/// dictionary's bytes where they lie and keeps nothing. Without a dictionary the reading itself is left.
+namespace convert
+
+/// Words for a reading, and how many of its keys they use up: 0 is all of them.
+struct Choice { text: str, keys: u64 }
+
+/// The strip and the panel together never offer more.
+const MOST: u64 = 128
+
+fn offer(mut out: Vec<Choice>, text: str, keys: u64, most: u64) {
+    if out.len() < most && !out.any({ c => c.text == text }) { out.push(Choice { text: text.clone(), keys }) }
+}
+
+/// `dictionary` is `ja.kana`, and `keys` are those behind what is typed.
+pub fn japanese(dictionary: [u8], typed: str, keys: str) -> typing.Answer {
+    let splits: Vec<(u64, u64)> = []
+    let _ = edit.kana(keys, mut splits)
+    // A small kana that the modifier key made stays with the one before it.
+    let modified = keys.contains("゛")
+    if modified {
+        splits.retain { s => s.0 == typed.len() || !"ぁぃぅぇぉゃゅょゎ".contains(typed[s.0..s.0 + std.text.decode_char(typed, s.0).len]) }
+    }
+    let read = if Kana.open(dictionary) is .Some(k) { k.read(typed, splits, MOST - 2) } else { [] }
+    let strip = around(typed, read, 2)
+    let at = strip.find_index { c => c.kind is .Typed } ?? return typing.Answer { strip: [] }
+    let katakana = edit.katakana(typed)
+    if !has(strip, katakana) { strip.insert(at + 1, whole(katakana)) ?? () }
+    // However many words sound like this, the strip also shows two for its first part.
+    let part = strip.find_index { c => c.kind is .Reading(n) && n > 0 } ?? 0
+    if part > 4 {
+        for i in part..std.num.min(part + 2, strip.len()) {
+            if strip.try_remove(i) is .Some(c) { strip.insert(4 + i - part, c.clone()) ?? () }
+        }
+    }
+    if keys != "" && !modified && !has(strip, keys) { strip.push(whole(keys)) }
+    answer(move strip)
+}
+
+/// `dictionary` is `zh.pinyin` as `pack` lays it out, and `before` the text the reading follows.
+pub fn chinese(dictionary: [u8], typed: str, before: str) -> typing.Answer {
+    let last: view str = if before == "" { "" } else { before[std.text.char_start_before(before, before.len())..] }
+    let read = if Pinyin.open(dictionary) is .Some(p) { p.read(typed, last, MOST) } else { [] }
+    answer(around(typed, read, 5))
+}
+
+/// The choices with the reading itself among them: first if that is likeliest, or else after `most` others.
+priv fn around(typed: str, read: Vec<Choice>, most: u64) -> Vec<typing.Choice> {
+    if typed == "" { return [] }
+    let out = [typing.Choice { text: c.text.clone(), kind: .Reading(c.keys) } for c in read if c.text != typed]
+    let first = read.len() > 0 && read[0].text == typed
+    out.insert(if first { 0 } else { std.num.min(most, out.len()) }, typing.Choice { text: typed.clone(), kind: .Typed }) ?? ()
+    out
+}
+
+priv fn whole(text: str) -> typing.Choice { typing.Choice { text: text.clone(), kind: .Reading(0) } }
+priv fn has(strip: Vec<typing.Choice>, text: str) -> bool { strip.any { c => c.text == text } }
+
+/// Each has a rank of its own, for words that sound alike never trade places, and there is nothing to learn from a reading.
+priv fn answer(move strip: Vec<typing.Choice>) -> typing.Answer {
+    for i in 0..strip.len() { strip[i].rank = i }
+    typing.Answer { strip, known: true }
+}

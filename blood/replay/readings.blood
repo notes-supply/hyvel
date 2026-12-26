@@ -1,0 +1,70 @@
+/// The same for Japanese and Chinese: `readings FILE DICTIONARY`. Each `C` line is a reading as Rust was asked it: how long
+/// that took, warm and cold, the language, the keys, the character before, the text in the field, and the choices.
+namespace replay.readings
+
+struct Asked { keys: str, before: str, typed: str, japanese: bool, warm: u64, cold: u64, want: str }
+
+priv fn asked(line: str) -> Asked fails { std.Malformed, std.Overflow } {
+    let f = line.split("\t")
+    Asked { keys: f[4].clone(), before: f[5].clone(), typed: f[6].clone(), japanese: f[3] == "ja", warm: std.num.parse_u64(f[1])?, cold: std.num.parse_u64(f[2])?, want: f[7].clone() }
+}
+
+/// A choice as the recorder writes it: how many keys it uses up, or "t" for the reading itself.
+priv fn written(a: typing.Answer) -> str {
+    let out: Vec<str> = []
+    for o in a.strip { out.push("${match o.kind { .Typed => "t", .Reading(n) => "$n", _ => "?" }}:${o.text}") }
+    std.text.join(out, replay.UNIT)
+}
+
+priv fn answer(d: [u8], a: Asked) -> typing.Answer { if a.japanese { convert.japanese(d, a.typed, a.keys) } else { convert.chinese(d, a.typed, a.before) } }
+
+/// What of this process is in memory: its own, and pages of files, which Android can drop and read again.
+priv fn memory() -> str needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for line in (std.sys.Fs.read_text("/proc/self/status") ?? "").lines() { if line.starts_with("RssAnon") || line.starts_with("RssFile") { out.push(line.replace("\t", "").replace("  ", "")) } }
+    std.text.join(out, ", ")
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.os.Errno } {
+    let args = std.os.args()
+    if args.len() != 2 { std.sys.Stdio.eprintln("readings FILE DICTIONARY"); return 2 }
+    let all = [asked(line)? for line in std.sys.Fs.read_text(args[0])?.lines()]
+    if all.is_empty() { std.sys.Stdio.eprintln("nothing was asked"); return 1 }
+    let out = "before the dictionary: ${memory()}\n"
+    let start = std.perf.now_ns()
+    let whole = std.sys.Fs.read(args[1])?
+    out.push("read into memory instead, ${whole.len() / 1024} kB in ${(std.perf.now_ns() - start) / 1000} µs\n")
+    start = std.perf.now_ns()
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(args[1]))?
+    let first = answer(map.view_of(), all[0]).strip.len()
+    out.push("opened, and the first $first choices made, in ${(std.perf.now_ns() - start) / 1000} µs: ${memory()}\n")
+    let wrong: u64 = 0
+    for a in all {
+        // The field must show these keys the same way, or the rest compares nothing.
+        let shown = if a.japanese { edit.Script.Kana.render(a.keys) } else { a.keys.clone() }
+        let got = written(answer(map.view_of(), a))
+        if got == a.want && shown == a.typed { continue }
+        wrong += 1
+        if wrong <= replay.SHOWN { out.push("  for  ${a.keys} | ${a.before} | ${a.typed}, shown as $shown\n  want ${a.want}\n  got  $got\n") }
+    }
+    out.push("${args[0]}: ${all.len()} asked, $wrong differ; ${memory()}\n")
+    let warm = Vec.filled<u64>(all.len(), std.u64.MAX)
+    let cold: Vec<u64> = []
+    let cold_rust: Vec<u64> = []
+    let junk = Vec.filled<u64>(12_000_000, 0)
+    let every = (all.len() + 999) / 1000
+    for pass in 0..4u64 {
+        for i in 0..all.len() {
+            if pass == 3 { if i % every != 0 { continue }; replay.chill(mut junk) }
+            let start = std.perf.now_ns()
+            let made = answer(map.view_of(), all[i])
+            let took = std.perf.now_ns() - start
+            if made.strip.len().black_box() > 1000 { out.push("?") }
+            if pass == 3 { cold.push(took); cold_rust.push(all[i].cold) } else { warm[i] = std.num.min(warm[i], took) }
+        }
+    }
+    out.push("${replay.spread("rust       ", [a.warm for a in all])}${replay.spread("blood      ", warm)}${replay.spread("rust, cold ", cold_rust)}${replay.spread("blood, cold", cold)}")
+    map.close()?
+    std.sys.Stdio.write_out(out)?
+    if wrong == 0 { 0 } else { 1 }
+}

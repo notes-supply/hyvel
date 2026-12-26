@@ -1,0 +1,3 @@
+/// Japanese and Chinese: a reading in, the words it may be out. A dictionary is bytes read where they lie, so it can stay
+/// mapped from its file: nothing is parsed, copied or kept.
+Package { name: "convert", caps: [], test_caps: [.Fs], deps: [Dep { name: "edit", caps: [] }, Dep { name: "typing", caps: [] }] }

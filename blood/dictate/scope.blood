@@ -1,0 +1,394 @@
+/// The dots of the dictation bar, after hex's iPhone scope (ios/HEXShared/DotScope.swift and DotScopeShader.metal at
+/// b174c41f; MIT). Two braided traces light the dots they cross, and the light fades like phosphor. How high they swing is how
+/// loud someone is beside their usual voice, each syllable is a swell that travels out from the middle, and the faster they
+/// come, the faster all of it flows. Held is Hyvel's own: the braid
+/// winds to a halt around a mark and the held colour spreads from there. Lengths are dp, times seconds.
+namespace dictate
+
+@derive(Copy, Eq, Show)
+pub enum Stage { Starting, Recording, Working, Paused, Unheard }
+
+priv fn Stage.held(s: Stage) -> bool { s is .Paused | .Unheard }
+
+/// Brightness steps. A frame has this many for the voice's colour, then as many for the held one.
+pub const LEVELS: u64 = 16
+pub const PITCH: f32 = 3.25
+const STEP: f32 = 0.004_166_666_8
+const TAU: f32 = std.f32.TAU
+const BREATH: f32 = 5.5
+const PAST: u64 = 512
+/// Distances from a trace are looked up in 1/32 rows.
+const FINE: f32 = 32.0
+const TABLE: u64 = 256
+const SPEEDS: [f32; 4] = [0.8, 1.25, 1.85, 2.6]
+const WEIGHTS: [f32; 4] = [0.55, 0.42, 0.30, 0.20]
+const WAVES: [f32; 4] = [1.4, 2.4, 3.8, 5.6]
+const PHASES: [f32; 8] = [0.1, 1.7, 3.3, 4.6, 2.4, 0.6, 5.1, 1.9]
+const QUESTION: [str; 7] = [" #### ", "##  ##", "    ##", "   ## ", "  ##  ", "      ", "  ##  "]
+
+/// Critically damped, so it never passes its target.
+@derive(Copy)
+priv struct Spring { at: f32 = 0.0, speed: f32 = 0.0 }
+
+priv fn Spring.pull(mut s: Spring, target: f32, period: f32) {
+    let omega = TAU / period
+    let from = s.at - target
+    let c = s.speed + omega * from
+    let e = std.f32.exp(-omega * STEP)
+    s.at = target + (from + c * STEP) * e
+    s.speed = (s.speed - omega * c * STEP) * e
+}
+
+/// Half a dot column: what of it never changes, then both traces' height (rows) and light now.
+priv struct Slice {
+    out: f32
+    delay: f32
+    ends: f32
+    reach: f32
+    helix: (f32, f32)
+    waves: [(f32, f32); 4]
+    y: [f32; 2]
+    light: [f32; 2]
+}
+
+@derive(Copy)
+priv struct Dot { x: f32, y: f32, out: f32, dark: f32, fade: f32, glow: [f32; 2] }
+
+pub struct Scope {
+    /// How loud the room is, and someone's usual voice in it.
+    room: f32 = -55.0
+    usual: f32 = -26.0
+    /// Syllables a second, lately, and how long ago the last one began. Before the next can, it has to get quieter: `crest` is
+    /// how loud it got since then, and once it `fell`, how quiet.
+    pace: f32 = 0.0
+    since: f32 = 0.0
+    crest: f32 = 0.0
+    fell: bool = true
+    envelope: f32 = 0.0
+    live: f32 = 0.0
+    dim: f32 = 0.0
+    turn: f32 = 0.0
+    time: f32 = 0.0
+    age: f32 = 0.0
+    flow: f32 = 0.0
+    asked: f32 = 0.0
+    due: f32 = 0.0
+    /// How fast the traces run.
+    go: f32 = 0.6
+    loud: Spring = Spring {}
+    cool: Spring = Spring {}
+    pause: Spring = Spring {}
+    hush: Spring = Spring {}
+    phases: [f32; 8] = PHASES
+    past: Vec<f32> = []
+    head: u64 = 0
+    width: f32 = 0.0
+    height: f32 = 0.0
+    cols: u64 = 0
+    rows: u64 = 0
+    half: f32 = 1.0
+    gap: f32 = 1.0
+    crossing: f32 = 0.0
+    slices: Vec<Slice> = []
+    dots: Vec<Dot> = []
+    core: Vec<f32> = []
+    halo: Vec<f32> = []
+    curve: Vec<f32> = []
+    /// What `frame` lit: x, y pairs by brightness, the held colour's after the voice's.
+    lit: Vec<Vec<f32>> = []
+    /// How long the held stage has lasted, and how far its breath has calmed down since.
+    held: f32 = 0.0
+    calm: f32 = 0.0
+}
+
+// `std.f32.min` and `max` ask `is_nan` twice, by calls that aren't inlined (0.0.23): half of a frame's time.
+priv fn least(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+priv fn most(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+priv fn unit(x: f32) -> f32 { least(most(x, 0.0), 1.0) }
+
+/// Moves `x` toward `to`, with one time constant up and another down.
+priv fn ease(mut x: f32, to: f32, rise: f32, fall: f32) {
+    x += (to - x) * (1.0 - std.f32.exp(-STEP / (if to > x { rise } else { fall })))
+}
+
+/// A new dictation opens from the middle and remembers only how loud the room and the voice are.
+pub fn Scope.reset(mut s: Scope) {
+    let (width, height) = (s.width, s.height)
+    s = Scope { room: s.room, usual: s.usual, lit: std.mem.replace(mut s.lit, []) }
+    if width > 0.0 { s.lay(width, height) }
+}
+
+pub fn Scope.lay(mut s: Scope, width: f32, height: f32) {
+    if s.width == width && s.height == height { return }
+    s.width = width
+    s.height = height
+    let fit = std.num.min<i64>(9, (height / PITCH).to_i64() - 1)
+    s.rows = std.num.max<i64>(1, if fit % 2 == 0 { fit - 1 } else { fit }).to_u64()
+    s.cols = std.num.clamp<i64>((width / PITCH).to_i64() - 1, 0, 192).to_u64()
+    if s.past.len() == 0 { s.past = Vec.filled<f32>(PAST, 0.0) }
+    let (mid_x, mid_y) = ((s.cols.to_f32() - 1.0) / 2.0, (s.rows.to_f32() - 1.0) / 2.0)
+    s.half = most(1.0, mid_x * PITCH)
+    s.gap = 0.7 * most(96.0, 2.0 * mid_x * PITCH * 0.45)
+    let cycles = most(1.6, 2.0 * mid_x * PITCH / 110.0)
+    s.crossing = TAU * cycles / 2.0
+    s.dots.clear()
+    for i in 0..s.cols {
+        let side = i.to_f32() - mid_x
+        for j in 0..s.rows {
+            let up = j.to_f32() - mid_y
+            s.dots.push(Dot {
+                x: width / 2.0 + side * PITCH
+                y: height / 2.0 + up * PITCH
+                out: PITCH * std.f32.hypot(side, up)
+                dark: 0.08 * (1.0 - 0.7 * std.f32.smoothstep(0.35, 0.95, up.abs() / (mid_y + 0.5)))
+                fade: std.f32.smoothstep(0.0, 18.0, (mid_x - side.abs() + 1.0) * PITCH)
+                glow: [0.0, 0.0]
+            })
+        }
+    }
+    s.slices.clear()
+    for n in 0..(if s.cols > 0 { 2 * s.cols - 1 } else { 0 }) {
+        let x = (n.to_f32() / 2.0 - mid_x) * PITCH
+        let along = (x + s.half) / (2.0 * s.half)
+        s.slices.push(Slice {
+            out: x.abs()
+            delay: least(x.abs() / 150.0 / STEP, 510.0)
+            ends: std.f32.smoothstep(2.5 - s.half, 18.0 - s.half, -x.abs())
+            reach: 1.0 - 0.48 * std.f32.smoothstep(26.0, most(27.0, s.half), x.abs())
+            helix: std.f32.sin_cos(TAU * cycles * along)
+            waves: [wave(0, along), wave(1, along), wave(2, along), wave(3, along)]
+            y: [0.0, 0.0]
+            light: [0.0, 0.0]
+        })
+    }
+    s.core.clear()
+    s.halo.clear()
+    s.curve.clear()
+    for i in 0..TABLE {
+        let d = i.to_f32() / FINE
+        let core = std.f32.exp(-d * d / 0.25)
+        s.core.push(core)
+        s.halo.push(least(1.2, core + 0.5 * std.f32.exp(-d / 0.8)))
+        s.curve.push(std.f32.pow(i.to_f32() / TABLE.to_f32(), 0.8))
+    }
+    s.curve.push(1.0)
+}
+
+priv fn wave(k: u64, along: f32) -> (f32, f32) { std.f32.sin_cos(TAU * WAVES[k] * along) }
+
+/// How far the held colour has spread: 0 nowhere, 1 everywhere.
+pub fn Scope.spread(s: Scope) -> f32 { unit(s.pause.at) }
+pub fn Scope.cooled(s: Scope) -> f32 { unit(s.cool.at) }
+
+/// Held, with only its slow breath left to draw.
+pub fn Scope.settled(s: Scope, stage: Stage) -> bool {
+    stage.held() && s.spread() > 0.99 && (stage == .Paused || s.asked > 1.0)
+}
+
+/// Held for two breaths, it has come to rest, and there is nothing left to draw.
+pub fn Scope.rests(s: Scope, stage: Stage) -> bool { s.settled(stage) && s.calm > 0.995 }
+
+/// Where the usual voice stands between silence and the top, so that there is room above it for a loud one. So many dB
+/// more reach the top, and so many less the bottom.
+const USUAL: f32 = 0.5
+const ABOVE: f32 = 14.0
+const BELOW: f32 = 22.0
+
+/// `db` as 0..1. What is usual follows the voice over seconds, so a whisper after speech is small, and someone who always
+/// speaks softly, or far from the phone, isn't.
+priv fn Scope.level(mut s: Scope, db: f32) -> f32 {
+    ease(mut s.room, db, 6.0, 0.3)
+    let floor = most(s.room, -60.0)
+    let over = db - floor - 5.0
+    if over <= 0.0 { return 0.0 }
+    if over > 7.0 { ease(mut s.usual, least(most(db, -42.0), -12.0), 12.0, 9.0) }
+    let by = db - s.usual
+    unit(USUAL + (if by > 0.0 { by / ABOVE * (1.0 - USUAL) } else { by / BELOW * USUAL })) * unit(over / 7.0)
+}
+
+/// Counts a syllable where it gets clearly louder after a dip, and learns from the time between two how fast they come.
+priv fn Scope.count(mut s: Scope, level: f32) {
+    s.since += STEP
+    if s.since > 0.6 { ease(mut s.pace, 0.0, 0.5, 0.5) }
+    if !s.fell {
+        s.crest = most(s.crest, level)
+        if level < 0.8 * s.crest - 0.03 { s.fell = true; s.crest = level }
+        return
+    }
+    s.crest = least(s.crest, level)
+    if level < 1.25 * s.crest + 0.06 || level < 0.1 || s.since < 0.09 { return }
+    if s.since < 1.0 { s.pace += (1.0 / s.since - s.pace) * 0.35 } else { s.pace = most(s.pace, 2.5) }
+    s.since = 0.0
+    s.fell = false
+    s.crest = level
+}
+
+priv fn Scope.step(mut s: Scope, stage: Stage, db: f32, still: bool) {
+    let level = if stage == .Recording { s.level(db) } else { 0.0 }
+    s.count(level)
+    ease(mut s.envelope, level, 0.016, 0.07)
+    s.loud.pull(s.envelope, 0.1)
+    ease(mut s.live, match stage { .Working => 0.0, .Starting => 0.18, _ => 1.0 }, 0.22, 0.36)
+    ease(mut s.dim, if stage == .Starting { 1.0 } else { 0.0 }, 0.16, 0.16)
+    s.cool.pull(if stage == .Working { 1.0 } else { 0.0 }, 0.28)
+    s.pause.pull(if stage.held() { 1.0 } else { 0.0 }, 0.55)
+    s.hush.pull(if stage == .Unheard { 1.0 } else { 0.0 }, 0.55)
+    if !stage.held() {
+        s.past[s.head] = most(0.0, s.loud.at) * s.live
+        s.head = (s.head + 1) % PAST
+    }
+    if still { return }
+    s.held = if stage.held() { s.held + STEP } else { 0.0 }
+    ease(mut s.calm, if s.held > 2.0 * BREATH { 1.0 } else { 0.0 }, 0.8, 0.2)
+    s.age += STEP
+    s.asked = if stage == .Unheard { s.asked + STEP } else { 0.0 }
+    s.time = (s.time + STEP) % (BREATH * 64.0)
+    let pace = STEP * TAU * (1.0 - s.spread())
+    let quick = least(s.pace, 8.0)
+    s.go += (0.3 + 0.045 * quick * quick + 0.15 * s.envelope - s.go) * STEP / 0.25
+    let go = s.go * pace
+    for k in 0u64..8 { s.phases[k] = (s.phases[k] + SPEEDS[k % 4] * go) % TAU }
+    s.turn = (s.turn + (if stage == .Working { 0.9 } else { 0.1 + 0.15 * s.go }) * pace) % TAU
+    // The braid rests crossing in the middle, so both sides of the mark match.
+    if stage.held() {
+        let off = s.crossing - s.turn
+        ease(mut s.turn, s.turn + off - std.f32.PI * std.f32.round_ties_even(off / std.f32.PI), 0.2, 0.2)
+    }
+    if stage == .Working { s.flow = (s.flow + STEP * s.gap / 1.1) % s.gap }
+}
+
+/// Moves on by `dt` and lights the dots. `still` is for people who turned animations off: nothing travels or breathes.
+pub fn Scope.frame(mut s: Scope, dt: f32, stage: Stage, db: f32, still: bool) {
+    if still {
+        // This may be the only frame of the new stage.
+        s.age = 1.0
+        s.cool = Spring { at: if stage == .Working { 1.0 } else { 0.0 } }
+        s.pause = Spring { at: if stage.held() { 1.0 } else { 0.0 } }
+        s.hush = Spring { at: if stage == .Unheard { 1.0 } else { 0.0 } }
+        for d in mut s.dots { d.glow = [0.0, 0.0] }
+    }
+    s.due += least(most(dt, 0.0), 0.25)
+    let moved: f32 = 0.0
+    while s.due >= STEP {
+        s.due -= STEP
+        s.step(stage, db, still)
+        moved += STEP
+    }
+    for _ in s.lit.len()..2 * LEVELS { s.lit.push([]) }
+    for points in mut s.lit { points.clear() }
+    if s.cols > 0 {
+        s.trace(still)
+        s.light(std.f32.exp(-moved / 0.6))
+    }
+}
+
+/// How loud it was `steps` ago.
+priv fn Scope.ago(s: Scope, steps: f32) -> f32 {
+    let i = steps.to_u64()
+    let part = steps - i.to_f32()
+    let a = (s.head + 2 * PAST - 1 - i) % PAST
+    s.past[a] * (1.0 - part) + s.past[(a + PAST - 1) % PAST] * part
+}
+
+priv fn bell(x: f32) -> f32 { std.f32.exp(-x * x) }
+
+priv fn Scope.breath(s: Scope, still: bool) -> f32 {
+    if still { 0.5 } else { 0.5 + 0.5 * (1.0 - s.calm) * std.f32.sin(s.time * TAU / BREATH) }
+}
+
+/// The held colour's edge, from the middle.
+priv fn Scope.edge(s: Scope) -> f32 { s.spread() * (s.half + 24.0) - 4.0 }
+
+priv fn Scope.trace(mut s: Scope, still: bool) {
+    let mid = (s.rows.to_f32() - 1.0) / 2.0
+    let high = most(0.01, mid - 0.55)
+    let (cool, held, hush, breath, edge) = (s.cooled(), s.spread(), unit(s.hush.at), s.breath(still), s.edge())
+    let rest = ((0.55 + 0.35 * breath) * (0.35 + 0.65 * s.live) * (1.0 - 0.72 * s.dim) * (1.0 + 1.6 * cool)
+        + held * high * (0.4 + 0.15 * breath)) * (1.0 - hush)
+    let open_to = (s.half + 14.0) * (0.5 - 0.5 * std.f32.cos(std.f32.PI * least(1.0, s.age / 0.42)))
+    let (turn_sin, turn_cos) = std.f32.sin_cos(s.turn)
+    for t in 0u64..2 {
+        let lane: [(f32, f32); 4] = [(0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]
+        for k in 0u64..4 {
+            let (sin, cos) = std.f32.sin_cos(s.phases[t * 4 + k])
+            lane[k] = (sin * WEIGHTS[k], cos * WEIGHTS[k])
+        }
+        let (sign, gain): (f32, f32) = if t == 0 { (1.0, 1.0) } else { (-1.0, 0.85) }
+        for n in 0..s.slices.len() {
+            let a = s.ago(s.slices[n].delay) * gain * (1.0 - hush)
+            let c = s.slices[n]
+            let open = 1.0 - std.f32.smoothstep(most(0.0, open_to - 14.0), most(0.001, open_to), c.out)
+            let voice: f32 = 0.0
+            for k in 0u64..4 { voice += c.waves[k].0 * lane[k].1 - c.waves[k].1 * lane[k].0 }
+            let helix = (rest + high * 0.8 * a * c.reach) * (c.helix.0 * turn_cos - c.helix.1 * turn_sin)
+            let y = std.f32.tanh((helix + high * 1.05 * a * voice * c.reach) / high) * high * c.ends * open
+            let light: f32 = held * (0.32 + 0.2 * breath) + 4.4 * held * (1.0 - held) * bell((c.out - edge) / 7.0)
+            if cool > 0.001 {
+                let x = (n.to_f32() - s.cols.to_f32() + 1.0) / 2.0 * PITCH
+                let d = std.f32.rem_euclid(x - s.flow + s.gap / 2.0, s.gap) - s.gap / 2.0
+                light += 0.9 * cool * bell(d / 8.5)
+            }
+            let mark = 1.0 - held * (1.0 - std.f32.smoothstep(13.0, 24.0, c.out))
+            let own = (0.3 + 0.7 * least(1.0, a * 1.8)) * (0.45 + 0.55 * c.ends) * (1.0 - 0.55 * s.dim)
+            s.slices[n].y[t] = mid - sign * y
+            s.slices[n].light[t] = (own + light) * open * mark
+        }
+    }
+}
+
+/// Where a trace crosses a dot column (rows), and how brightly.
+@derive(Copy)
+priv struct Pass { top: f32, bottom: f32, light: f32 }
+
+priv fn pass(slices: [Slice], t: u64, i: u64) -> Pass {
+    let a = slices[if i == 0 { 0 } else { 2 * i - 1 }].y[t]
+    let here = slices[2 * i]
+    let b = here.y[t]
+    let c = slices[std.num.min<u64>(slices.len() - 1, 2 * i + 1)].y[t]
+    Pass {
+        top: least(a, least(b, c))
+        bottom: most(a, most(b, c))
+        light: here.light[t] * (0.45 + 0.55 / (1.0 + 0.22 * (c - a) * (c - a)).sqrt())
+    }
+}
+
+priv fn Scope.light(mut s: Scope, keep: f32) {
+    let mid = (s.rows.to_f32() - 1.0) / 2.0
+    let (held, hush, edge) = (s.spread(), unit(s.hush.at), s.edge())
+    let presence = 0.5 + 0.5 * most(s.live, s.cooled())
+    let bar = (mid - 0.5) * std.f32.smoothstep(0.0, 0.6, held)
+    // The question shakes its head: three swings within a second.
+    let swing = std.f32.sin(s.asked * TAU * 3.2) * std.f32.exp(-s.asked / 0.3) * std.f32.smoothstep(0.0, 0.12, s.asked)
+    let left = (s.cols.to_i64() - 5) / 2 + std.f32.floor(4.0 * swing + 0.5).to_i64()
+    let top = (s.rows.to_i64() - 7) / 2
+    let traces = [pass(s.slices, 0, 0), pass(s.slices, 1, 0)]
+    let n: u64 = 0
+    for d in mut s.dots {
+        let (i, j) = (n / s.rows, n % s.rows)
+        n += 1
+        if j == 0 { traces = [pass(s.slices, 0, i), pass(s.slices, 1, i)] }
+        let row = j.to_f32()
+        let missed: f32 = 1.0
+        for t in 0u64..2 {
+            let by = traces[t]
+            let off = most(0.0, most(by.top - row, row - by.bottom))
+            let at = std.num.min<u64>(TABLE - 1, (off * FINE).to_u64())
+            d.glow[t] = most(d.glow[t] * keep, s.core[at] * by.light)
+            missed *= 1.0 - least(1.0, most(s.halo[at] * by.light, 0.55 * d.glow[t]))
+        }
+        let power = 1.0 - missed
+        let beside = (i.to_f32() - (s.cols.to_f32() - 1.0) / 2.0).abs()
+        if beside > 1.4 && beside < 3.1 { power = most(power, unit(bar - (row - mid).abs() + 0.5) * (held - hush)) }
+        if hush > 0.0 && asks(i.to_i64() - left, j.to_i64() - top) { power = most(power, hush) }
+        let dark = d.dark * presence
+        let shown = (dark + (0.98 - dark) * s.curve[(power * TABLE.to_f32()).to_u64()]) * d.fade
+        let level = (shown * (LEVELS - 1).to_f32() + 0.5).to_u64()
+        let at = if d.out < edge { level + LEVELS } else { level }
+        s.lit[at].push(d.x)
+        s.lit[at].push(d.y)
+    }
+}
+
+priv fn asks(i: i64, j: i64) -> bool {
+    j >= 0 && j < 7 && i >= 0 && i < 6 && QUESTION[j.to_u64()].byte(i.to_u64()) == '#'
+}

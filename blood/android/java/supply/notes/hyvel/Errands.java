@@ -1,0 +1,399 @@
+package supply.notes.hyvel;
+
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.Signature;
+import java.security.cert.CertificateFactory;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongConsumer;
+
+/** Files, the network and the Keystore for the settings app: one errand at a time, and each says what came of it. */
+final class Errands {
+    static final String INSTALL = "supply.notes.hyvel.INSTALL";
+    static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    /** A model takes minutes, so it has a thread of its own. */
+    static final ExecutorService MODELS = Executors.newSingleThreadExecutor();
+    /** What stops the update under way, and the model. */
+    private static volatile AtomicBoolean stop = new AtomicBoolean(), quit = new AtomicBoolean();
+
+    interface Told { void by(int what, long n, String text); }
+
+    private final Context c;
+    private final Told told;
+    private final Vault vault;
+
+    /** `told` is called on the errands' thread. */
+    Errands(Context c, Told told) {
+        this.c = c.getApplicationContext();
+        this.told = told;
+        vault = new Vault(this.c);
+    }
+
+    static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
+
+    interface Does { void one(int what, int n, String text); }
+
+    /** Everything the settings app asks for now. Doing one may lead to more. */
+    static void asks(long app, Does does) {
+        ByteBuffer room = Surface.room(1 << 16);
+        for (int n; (n = Core.asks(app, room)) > 0; ) {
+            if (n > room.capacity()) { room = Surface.room(2 * n); continue; }
+            ByteBuffer asks = room;
+            // Doing one may need the room again.
+            room = Surface.room(1 << 16);
+            for (asks.position(0); asks.position() < n; ) does.one(asks.getInt(), asks.getInt(), Surface.text(asks));
+        }
+    }
+
+    /** The numbers are `settings/orders.blood`'s. False for one that needs a screen. */
+    boolean run(int what, int n, String[] t) {
+        switch (what) {
+            // On the keyboard's thread for files: it writes the words too.
+            case 3 -> KeyboardService.DISK.execute(() -> {
+                told.by(9, replace(words(n == 1), t[0]) == null ? 1 : 0, "");
+                if (n == 0) Lexicon.EDITION.incrementAndGet();
+                c.getMainExecutor().execute(KeyboardService::reload);
+            });
+            case 30 -> KeyboardService.DISK.execute(() -> Lexicon.forgetTouch(c));
+            case 23 -> KeyboardService.DISK.execute(() -> told.by(20, n, read(words(n == 1))));
+            case 25 -> give(Uri.parse(t[0]), t[1]);
+            case 12 -> IO.execute(() -> told.by(19, 0, t[0] + '\0' + asset(t[0])));
+            case 13 -> IO.execute(() -> {
+                byte[] plain = t[2].getBytes(StandardCharsets.UTF_8);
+                try { vault.write(t[0], t[1], plain, plain.length); told.by(16, 1, t[0]); } catch (IOException e) { told.by(16, 0, t[0]); }
+            });
+            case 14 -> IO.execute(() -> {
+                try {
+                    byte[] plain = vault.read(t[0], t[1]);
+                    told.by(17, plain == null ? 0 : 1, t[0] + '\0' + (n == 1 && plain != null ? new String(plain, StandardCharsets.UTF_8) : ""));
+                } catch (IOException e) { told.by(17, 2, t[0]); }
+            });
+            case 15 -> IO.execute(() -> { try { vault.drop(t[0]); Moving.forget(c, t[0]); told.by(18, 1, t[0]); } catch (IOException e) { told.by(18, 0, t[0]); } });
+            case 16 -> IO.execute(() -> { try (InputStream in = connect(t[0])) { told.by(10, 0, text(in, 2 << 20)); } catch (IOException e) { told.by(10, 0, ""); } });
+            case 17 -> IO.execute(() -> told.by(11, proven(t[1], t[0]) ? 1 : 0, ""));
+            case 18 -> { AtomicBoolean mine = stop = new AtomicBoolean(); IO.execute(() -> fetch(t[0], t[1], Long.parseLong(t[2]), t[3], mine)); }
+            case 19 -> stop.set(true);
+            case 20 -> { File part = new File(models(), "import.part"); if (t[0].isEmpty()) part.delete(); else part.renameTo(new File(models(), t[0])); }
+            case 21 -> { if (!new File(models(), t[0]).delete()) told.by(0, 0, "Could not remove model"); }
+            case 22 -> IO.execute(() -> install(t[0].split(" ")));
+            case 31 -> { AtomicBoolean mine = another(); MODELS.execute(() -> {
+                int how = get(t[0], t[1], Long.parseLong(t[2]), t[3], t[4], mine);
+                if (!mine.get()) told.by(28, how, t[1]);
+            }); }
+            case 32 -> { another(); parts(""); MODELS.execute(() -> parts("")); }
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    /** The model on its way is given up for another, which this can stop. */
+    private static AtomicBoolean another() {
+        synchronized (quit) { quit.set(true); quit.notifyAll(); }
+        return quit = new AtomicBoolean();
+    }
+
+    /** Throws away what is half here, but for this one. */
+    private void parts(String but) {
+        File[] all = models().listFiles((dir, name) -> name.endsWith(".part") && !name.equals(but + ".part"));
+        if (all != null) for (File f : all) f.delete();
+    }
+
+    File models() { return c.getNoBackupFilesDir(); }
+    File updates() { return new File(c.getCacheDir(), "updates"); }
+
+    // ---- files ----
+
+    /** Hold this to write settings.json, or to take the discard out of it once dictation has done it. */
+    static final Object SETTINGS = new Object();
+
+    /** Null, or why nothing changed. A discard that dictation hasn't done yet outlives every change made meanwhile, and "all" outranks "draft". */
+    String save(String next) {
+        synchronized (SETTINGS) {
+            File file = new File(c.getFilesDir(), "settings.json");
+            String was = read(file), mark = "_discard_dictation";
+            try {
+                String pending = was.contains(mark) ? new JSONObject(was).optString(mark) : "";
+                JSONObject all = new JSONObject(next);
+                if (pending.equals("all") || !pending.isEmpty() && !all.has(mark)) next = all.put(mark, pending).toString();
+            } catch (JSONException e) { throw new IllegalStateException(e); }
+            String failed = replace(file, next);
+            if (failed == null) for (String old : new String[] {"config.toml", "config.last-good.toml"}) new File(c.getFilesDir(), old).delete();
+            return failed;
+        }
+    }
+
+    /** What the person agreed to lose is gone. */
+    void discarded() {
+        synchronized (SETTINGS) {
+            File file = new File(c.getFilesDir(), "settings.json");
+            try {
+                JSONObject all = new JSONObject(read(file));
+                Object what = all.remove("_discard_dictation");
+                if (what == null) return;
+                Moving.forget(c, what.toString());
+                replace(file, all.toString());
+            } catch (JSONException e) { /* Then nothing is asked for. */ }
+        }
+    }
+
+    /** settings.json, or config.toml where there is none yet. */
+    static String settings(Context c) {
+        String json = read(new File(c.getFilesDir(), "settings.json"));
+        return json + '\0' + (json.isEmpty() ? read(new File(c.getFilesDir(), "config.toml")) : "") + '\0' + Locale.getDefault().toLanguageTag();
+    }
+
+    private File words(boolean copy) { return copy ? new File(c.getNoBackupFilesDir(), "personal-vocab-before-import.json") : Lexicon.file(c); }
+
+    /** Fills a file a person chose. */
+    private void give(Uri to, String text) {
+        IO.execute(() -> {
+            // "w" alone may leave the end of a longer file.
+            try (OutputStream out = c.getContentResolver().openOutputStream(to, "wt")) {
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+                told.by(0, 0, "Exported");
+            } catch (IOException | RuntimeException e) { told.by(0, 0, "Not exported: the file couldn’t be written, and may be incomplete"); }
+        });
+    }
+
+    static void clear(File tree) {
+        File[] all = tree.listFiles();
+        if (all != null) for (File f : all) clear(f);
+        tree.delete();
+    }
+
+    static String read(File f) { try { return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); } catch (IOException e) { return ""; } }
+
+    /** The whole new file or the whole old one; null, or why it is still the old one. */
+    static String replace(File file, String text) {
+        File part = new File(file.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(part)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+            Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            return null;
+        } catch (IOException e) { part.delete(); return "could not write the settings (" + e.getMessage() + "); nothing changed"; }
+    }
+
+    String asset(String name) { try (InputStream in = c.getAssets().open(name)) { return text(in, 4 << 20); } catch (IOException e) { return ""; } }
+
+    private static String text(InputStream in, int most) throws IOException {
+        byte[] all = in.readNBytes(most + 1);
+        if (all.length > most) throw new IOException("too long");
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(all)).toString();
+    }
+
+    /** A file a person picked: words to compare with theirs, or a model, which gets its name once Blood has looked at it. */
+    void picked(Uri file, boolean words) {
+        AtomicBoolean mine = words ? new AtomicBoolean() : another();
+        long[] last = {0};
+        if (!words) told.by(25, 0, "");
+        (words ? IO : MODELS).execute(() -> {
+            if (!words) parts("");
+            File part = new File(models(), "import.part");
+            try (InputStream in = c.getContentResolver().openInputStream(file)) {
+                if (words) told.by(15, 0, text(in, 4 << 20));
+                else {
+                    String digest = copy(in, part, 512L << 20, n -> {
+                        if (n - last[0] >= 1 << 20 && !mine.get()) told.by(25, last[0] = n, "");
+                        return !mine.get();
+                    }), name;
+                    name = Core.imported(map(part), digest);
+                    // One that isn't Hyvel's own must also open, apart from everything else.
+                    if (name.startsWith("local-") && !Speech.works(c, part, "own whisper")) name = "";
+                    if (mine.get()) part.delete(); else told.by(14, 0, name);
+                }
+            } catch (IOException | SecurityException e) {
+                part.delete();
+                if (mine.get()) return;
+                told.by(words ? 0 : 26, 0, words ? "Import could not be read: unreadable file, invalid UTF-8, or schema file limit exceeded. Vocabulary unchanged."
+                        : "Couldn’t copy the file. Check free space and the 512 MiB limit.");
+            }
+        });
+    }
+
+    private interface Progress { boolean at(long bytes); }
+
+    /** Copies at most `most` bytes, unless `progress` says stop; the SHA-256 of what was copied. */
+    private static String copy(InputStream in, File to, long most, Progress progress) throws IOException {
+        try (FileOutputStream out = new FileOutputStream(to)) {
+            MessageDigest sum = MessageDigest.getInstance("SHA-256");
+            byte[] some = new byte[1 << 16];
+            long total = 0;
+            for (int n; (n = in.read(some)) != -1; ) {
+                total += n;
+                if (total > most || !progress.at(total)) throw new IOException("stopped");
+                sum.update(some, 0, n);
+                out.write(some, 0, n);
+            }
+            out.getFD().sync();
+            return hex(sum.digest());
+        } catch (GeneralSecurityException e) { throw new IOException(e); }
+    }
+
+    // ---- the network ----
+
+    private static InputStream connect(String url) throws IOException { return connect(new URL(url), 0, true); }
+
+    /** What there is after the first `from` bytes. Unless it `strays`, no other host is asked for it. */
+    private static InputStream connect(URL at, long from, boolean strays) throws IOException {
+        for (int hops = 0; hops < 5; hops++) {
+            HttpURLConnection c = (HttpURLConnection) at.openConnection();
+            c.setInstanceFollowRedirects(strays);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            c.setUseCaches(false);
+            c.setRequestProperty("User-Agent", "Hyvel");
+            if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
+            int code = c.getResponseCode();
+            if (code == (from > 0 ? 206 : 200) && c.getURL().getProtocol().equals("https")) return c.getInputStream();
+            if (strays || code / 100 != 3) break;
+            URL next = new URL(at, String.valueOf(c.getHeaderField("Location")));
+            if (!next.getProtocol().equals("https") || !next.getHost().equals(at.getHost())) break;
+            at = next;
+        }
+        throw new IOException("status");
+    }
+
+    /** Only a file with the promised size and digest gets its name. */
+    private void fetch(String url, String name, long size, String digest, AtomicBoolean stopped) {
+        File dir = updates(), part = new File(dir, name + ".part");
+        dir.mkdirs();
+        boolean ok = false;
+        long[] percent = {-1};
+        try (InputStream in = connect(url)) {
+            String got = copy(in, part, size, n -> {
+                if (n * 100 / size != percent[0] && !stopped.get()) told.by(12, percent[0] = n * 100 / size, "");
+                return !stopped.get();
+            });
+            ok = got.equals(digest) && part.length() == size && part.renameTo(new File(dir, name));
+        } catch (IOException e) { /* Told below. */ } finally { part.delete(); }
+        if (!stopped.get()) told.by(13, ok ? 1 : 0, "");
+    }
+
+    /** How getting a file ended: `settings.Got`. */
+    static final int WORKS = 0, LOST = 1, FULL = 2, UNFIT = 3, BROKEN = 4;
+    /** How long it waits for a connection that broke before it tries again, in the tests less. */
+    static long patience = 1000;
+
+    /** Gets a model, and lets it listen once. */
+    private int get(String url, String name, long size, String digest, String runs, AtomicBoolean stopped) {
+        parts(name);
+        File part = new File(models(), name + ".part");
+        int how = get(url, part, size, digest, true, stopped, n -> told.by(27, n, name));
+        if (how != WORKS) return how;
+        if (!Speech.works(c, part, runs)) { part.delete(); return UNFIT; }
+        return part.renameTo(new File(models(), name)) ? WORKS : FULL;
+    }
+
+    /** Gets a file from where an earlier try stopped, and looks whether it is the one. What is here of it stays when the connection is lost. */
+    static int get(String url, File part, long size, String digest, boolean strays, AtomicBoolean stopped, LongConsumer far) {
+        // Each piece gives it more time: only five tries in a row without one are the end.
+        for (int tries = 0; part.length() < size; tries++) {
+            long had = part.length(), said = had;
+            if (tries == 5) return LOST;
+            try {
+                if (tries > 0) synchronized (stopped) { if (!stopped.get()) stopped.wait(patience << tries); }
+                if (stopped.get()) return LOST;
+                try (InputStream in = connect(new URL(url), had, strays); FileOutputStream out = new FileOutputStream(part, true)) {
+                    byte[] some = new byte[1 << 16];
+                    long now = had;
+                    for (int n; now < size && (n = in.read(some, 0, (int) Math.min(some.length, size - now))) != -1; ) {
+                        if (stopped.get()) return LOST;
+                        out.write(some, 0, n);
+                        now += n;
+                        if (now - said >= Math.min(1 << 20, size / 20)) far.accept(said = now);
+                    }
+                    out.getFD().sync();
+                }
+            } catch (IOException e) {
+                if (part.getParentFile().getUsableSpace() < 1 << 20) return FULL;
+            } catch (InterruptedException e) { return LOST; }
+            if (part.length() > had) tries = 0;
+        }
+        far.accept(size);
+        try { if (!sum(map(part)).equals(digest)) { part.delete(); return BROKEN; } } catch (IOException e) { return LOST; }
+        return stopped.get() ? LOST : WORKS;
+    }
+
+    private static String hex(byte[] all) {
+        StringBuilder hex = new StringBuilder();
+        for (byte b : all) hex.append(String.format(Locale.ROOT, "%02x", b));
+        return hex.toString();
+    }
+
+    static ByteBuffer map(File f) throws IOException { try (var in = new java.io.FileInputStream(f)) { return in.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, f.length()); } }
+
+    /** The SHA-256 of all of it. */
+    static String sum(ByteBuffer all) throws IOException {
+        try {
+            MessageDigest sum = MessageDigest.getInstance("SHA-256");
+            sum.update(all.duplicate());
+            return hex(sum.digest());
+        } catch (GeneralSecurityException e) { throw new IOException(e); }
+    }
+
+    // ---- updates ----
+
+    private byte[] signer(String apk) throws PackageManager.NameNotFoundException {
+        PackageManager pm = c.getPackageManager();
+        var info = apk == null ? pm.getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES) : pm.getPackageArchiveInfo(apk, PackageManager.GET_SIGNING_CERTIFICATES);
+        if (info == null || info.signingInfo == null || !info.packageName.equals(c.getPackageName()) || info.signingInfo.getApkContentsSigners().length != 1) throw new SecurityException("signer");
+        return info.signingInfo.getApkContentsSigners()[0].toByteArray();
+    }
+
+    /** Whether the key that signed the installed app signed this text too. */
+    private boolean proven(String text, String signature) {
+        try {
+            Signature check = Signature.getInstance("SHA256withRSA");
+            check.initVerify(CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(signer(null))).getPublicKey());
+            check.update(text.getBytes(StandardCharsets.UTF_8));
+            return check.verify(Base64.getDecoder().decode(signature));
+        } catch (GeneralSecurityException | IllegalArgumentException | PackageManager.NameNotFoundException | SecurityException e) { return false; }
+    }
+
+    /** `offer` is `settings.Offer.saved`. The file is checked again, and must come from the installed app's signer. */
+    private void install(String[] offer) {
+        File apk = new File(updates(), offer[0]), checked = new File(c.getCacheDir(), "checked.apk");
+        PackageInstaller installer = c.getPackageManager().getPackageInstaller();
+        boolean ok = false;
+        try (InputStream in = Files.newInputStream(apk.toPath())) {
+            if (!("sha256:" + copy(in, checked, Long.parseLong(offer[1]), n -> true)).equals(offer[2])
+                    || !Arrays.equals(signer(checked.getPath()), signer(null))) throw new SecurityException("not ours");
+            int id = installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+            try (PackageInstaller.Session session = installer.openSession(id)) {
+                try (var out = session.openWrite("hyvel", 0, checked.length())) { Files.copy(checked.toPath(), out); session.fsync(out); }
+                session.commit(PendingIntent.getBroadcast(c, id, new Intent(INSTALL).setPackage(c.getPackageName()), PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT).getIntentSender());
+            }
+            ok = true;
+        } catch (IOException | SecurityException | PackageManager.NameNotFoundException e) { apk.delete(); } finally { checked.delete(); }
+        told.by(13, ok ? 1 : 0, "");
+    }
+}

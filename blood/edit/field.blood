@@ -1,0 +1,421 @@
+/// The text field as the keyboard knows it, and every change the keyboard makes to it.
+/// The app owns the text. README.md says which facts are kept here and why.
+namespace edit
+
+/// One change for the app to make, in order. When it refuses one, the rest of that batch is dropped.
+@derive(Eq, Show)
+pub enum Change {
+    /// Replaces the word being written or the selection, if there is one.
+    Commit(str)
+    /// The word being written, underlined.
+    Compose(str)
+    /// Leave the word as it stands.
+    Settle
+    /// Only if `gone` is right before the cursor. Otherwise nothing changes, and we want to hear `refused`.
+    Replace { gone: str, put: str }
+    /// Write on in `text`, which the app already has from `start` to the cursor, with `next` as the character after it.
+    /// Refused like `Replace`.
+    Adopt { start: u64, end: u64, text: str, next: str }
+    /// Refused like `Replace`, unless `text` is what stands there. Nothing is named where only the cursor goes.
+    Select { start: u64, end: u64, text: str }
+    Press { key: Key, meta: u32 }
+    /// The field's own action, such as sending.
+    Act
+    Menu(Menu)
+    /// Tell us with `read` what is around the cursor.
+    Read
+    /// What was asked for last can't be done, for this reason.
+    No(str)
+    /// For the typing log, if there is one: what was done, in the same order. Android never hears of it.
+    Did(dataset.Did)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Key { Backspace, Delete, Enter, Tab, Escape, Left, Right, Up, Down, Home, End, PageUp, PageDown, Letter(u8) }
+
+@derive(Copy, Eq, Show)
+pub enum Menu { SelectAll, Cut, Copy, Paste }
+
+/// `Plain` is a text field of our own: its text is known, but nothing is composed in it.
+@derive(Copy, Eq, Show)
+pub enum Kind { Text, Search, Address, Email, Url, Number, Plain, Password, Terminal }
+
+/// Words are composed and suggested.
+pub fn Kind.composes(k: Kind) -> bool { k is .Text | .Search | .Address | .Email | .Url }
+/// People write sentences here.
+pub fn Kind.is_prose(k: Kind) -> bool { k is .Text | .Search }
+pub fn Kind.is_readable(k: Kind) -> bool { !(k is .Password | .Terminal) }
+
+@derive(Copy, Eq, Show)
+pub enum Enter { Line, Act, Key }
+
+/// What the app says a field is.
+@derive(Copy, Eq, Show)
+pub struct Place { kind: Kind = .Text, enter: Enter = .Line, private: bool = false }
+
+/// The cursor and the text around it, as the app tells it. Offsets are in UTF-16.
+@derive(Eq, Show)
+pub struct Report { start: u64, end: u64, before: Option<str> = .None, after: Option<str> = .None }
+
+@derive(Copy, Eq, Show)
+pub enum Style { Standard, Casual, Sentences }
+
+/// The settings and the language that matter here.
+@derive(Eq, Show)
+pub struct Rules {
+    style: Style = .Standard
+    corrects: bool = true
+    learns: bool = true
+    /// The typing engine can read this language.
+    reads: bool = true
+    english: bool = true
+    /// Sentences start with a capital.
+    cased: bool = true
+    /// The languages being typed, the likeliest first.
+    languages: Vec<str> = ["en"]
+    script: Script = .None
+}
+
+/// `reads`: the typing engine has a model for one of the languages being typed.
+pub fn Rules.of(c: config.Config, reads: bool) -> Rules {
+    let languages = c.typing()
+    let first = languages[0].clone()
+    Rules {
+        style: match c.word(.WritingStyle) { "casual" => .Casual, "sentences" => .Sentences, _ => .Standard }
+        corrects: c.on(.Autocorrect), learns: c.on(.LearnWords), reads, english: first.starts_with("en")
+        cased: !["ar", "ja", "ko", "zh"].any({ l => l == first }), languages: move languages
+        script: match first { "cs" => .Czech, "sk" => .Slovak, "el" => .Greek, "ko" => .Hangul, "ja" => .Kana, "zh" => .Pinyin, _ => .None }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Swiped { No, Word, SpaceAndWord }
+
+/// What comes with the word being written.
+@derive(Eq, Show)
+pub struct Draft {
+    taps: Vec<Option<typing.Tap>> = []
+    keys: str = ""
+    /// The text the app had here when we picked the word up. Undo goes back to it.
+    was: Option<str> = .None
+    swiped: Swiped = .No
+}
+
+/// Where the app says, or should soon say, that the cursor and the word are.
+@derive(Copy, Eq, Show)
+pub struct Seen { start: u64, end: u64, word: Option<(u64, u64)> }
+
+/// Why the cursor is where it is. `ByWords`: a held Backspace now takes whole words.
+@derive(Copy, Eq, Show)
+pub enum Moved { ByText, ByDelete, ByWords, ByKey, ByPerson }
+
+pub struct Field {
+    place: Place = Place {}
+    /// The person turned private mode on here.
+    hidden: bool = false
+    rules: Rules = Rules {}
+    /// Caps Lock is on.
+    caps: bool = false
+    words: Words = Words {}
+    phrases: Phrases = Phrases {}
+    /// The text before the word being written.
+    before: str = ""
+    /// The app tells us its text, so it can also check what we delete. If not, `before` is only what we typed.
+    known: bool = false
+    after: Option<str> = .None
+    /// Where `before` ends, as the app says. One that forgets to say it gives more text than would fit there, so whatever
+    /// goes back from here stops at 0.
+    at: u64 = 0
+    /// How much is selected from there.
+    selected: u64 = 0
+    word: str = ""
+    draft: Draft = Draft {}
+    /// What the engine says of the word, and whether it was asked with the next word starting with a capital; not yet at
+    /// all once the text is another one.
+    answer: typing.Answer = typing.Answer { strip: [], known: true }
+    asked: Option<bool> = .None
+    /// The strip before this one.
+    shown: Vec<typing.Choice> = []
+    done: Vec<Step> = []
+    undone: Vec<Step> = []
+    theirs: Theirs = .Maybe
+    again: Theirs = .Maybe
+    trail: Vec<Seen> = []
+    moved: Moved = .ByText
+    /// How often the app wouldn't let us pick up a word.
+    refusals: u64 = 0
+    /// Lowercase. Corrections of these were taken back here.
+    kept: Vec<str> = []
+    /// The word that a correction taken back put back, and the text up to there.
+    back: Option<(str, str)> = .None
+    /// Where the person chose to start a sentence without a capital.
+    lower: Option<u64> = .None
+    /// When and where the last space was typed.
+    spaced: Option<(u64, u64)> = .None
+    /// What a slide on delete has selected.
+    slid: str = ""
+    changes: Vec<Change> = []
+    /// Someone keeps a log, so `Did` is worth saying.
+    watched: bool = false
+    /// `words` has learned these already. They are for the typing engine, and for Android's dictionary if it may share.
+    lessons: Vec<Lesson> = []
+}
+
+pub fn Field.open(kind: Kind, before: str) -> Field {
+    let f = Field {}
+    let at = utf16(before)
+    f.enter_field(Place { kind }, Report { start: at, end: at, before: .Some(before.clone()), after: .Some("") }, false)
+    f
+}
+
+/// The person went to a field. `again` is true if the app only restarted the one we were in.
+pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool) {
+    // A restarted field has the same text, so what we did there can still be undone.
+    if !again {
+        f.hidden = false
+        f.kept.clear()
+        f.refusals = 0
+        f.back = .None
+        forget_steps(mut f)
+        f.theirs = .Maybe
+        f.again = .Maybe
+    }
+    f.place = place
+    f.lower = .None
+    f.spaced = .None
+    f.trail.clear()
+    if f.watched && f.word != "" { f.changes.push(.Did(.Lost("field_changed"))) }
+    drop_word(mut f)
+    look(mut f, report)
+}
+
+/// The person left the field, and nothing of its text stays here.
+pub fn Field.leave(mut f: Field) {
+    f.settle()
+    forget(mut f)
+    ask(mut f)
+}
+
+/// What the app has around the cursor is no longer known.
+priv fn forget(mut f: Field) {
+    forget_steps(mut f)
+    f.back = .None
+    f.known = false
+    f.before = ""
+    f.after = .None
+}
+
+/// The person changed a setting or the language.
+pub fn Field.follow(mut f: Field, rules: Rules) {
+    if rules == f.rules { return }
+    // The new language can neither finish the old one's word nor give it another meaning.
+    if rules.languages != f.rules.languages || rules.script != f.rules.script {
+        f.settle()
+        for s in mut f.done { s.typed = "" }
+    }
+    f.rules = rules.clone()
+    f.spaced = .None
+    ask(mut f)
+}
+
+/// The app says where the cursor is, and which part of the text it shows as being written. True if that isn't our doing.
+pub fn Field.saw(mut f: Field, start: u64, end: u64, word: Option<(u64, u64)>) -> bool {
+    let seen = Seen { start: std.num.min<u64>(start, end), end: std.num.max<u64>(start, end), word }
+    if f.trail.find_index({ s => s == seen }) is .Some(i) {
+        f.trail.drop_front(i)
+        return false
+    }
+    let sent = f.moved == .ByKey
+    if f.watched { f.changes.push(.Did(.Lost("external_change"))) }
+    forget_steps(mut f, false)
+    // It did something of its own, which it may be able to undo.
+    if f.theirs == .No { f.theirs = .Maybe }
+    drop_word(mut f)
+    f.trail.clear()
+    // The app may show a word as ours that we no longer write. Our next one would replace it.
+    if word is .Some(_) { f.changes.push(.Settle) }
+    look(mut f, Report { start, end })
+    // A terminal echoes what it likes, wherever it likes.
+    f.moved = if sent || start != end || f.place.kind == .Terminal { .ByText } else { .ByPerson }
+    if f.place.kind.is_readable() { f.changes.push(.Read) }
+    true
+}
+
+/// The app read out the text around the cursor. That is always newer than anything it `saw`.
+pub fn Field.read(mut f: Field, report: Report) {
+    // What we are writing is ours, but the app may have changed what comes after it.
+    if f.word != "" { f.after = report.after.clone(); return }
+    let moved = f.moved
+    f.trail.clear()
+    look(mut f, report)
+    if f.word == "" { f.moved = moved }
+}
+
+/// The app didn't have the text that a change named. `adopting` tells which change that was.
+pub fn Field.refused(mut f: Field, adopting: bool) {
+    if f.watched { f.changes.push(.Did(.Lost("guarded_rejection"))) }
+    if adopting {
+        // The word isn't ours to write after all, but nothing has changed either.
+        f.refusals += 1
+        f.draft = Draft {}
+        append(mut f, std.mem.take(mut f.word))
+        changed(mut f)
+        f.changes.push(.Read)
+        return
+    }
+    let deleting = f.moved is .ByDelete | .ByWords
+    drop_word(mut f)
+    forget_steps(mut f)
+    f.trail.clear()
+    look(mut f, Report { start: f.at, end: f.at })
+    // The app can still delete whatever is there itself.
+    if deleting { f.press(.Backspace, 0) } else { f.changes.push(.No("The text has changed, so it was left as it is")) }
+    f.changes.push(.Read)
+}
+
+/// Whatever was being written isn't any more.
+priv fn drop_word(mut f: Field) {
+    f.word = ""
+    f.draft = Draft {}
+    f.slid = ""
+}
+
+priv fn look(mut f: Field, report: Report) {
+    f.at = std.num.min<u64>(report.start, report.end)
+    f.selected = std.num.max<u64>(report.start, report.end) - f.at
+    let readable = f.place.kind.is_readable()
+    f.known = readable && report.before is .Some(_)
+    f.before = if readable { report.before.clone() ?? "" } else { "" }
+    f.after = if readable { report.after.clone() } else { .None }
+    changed(mut f)
+    pick_up(mut f, true)
+}
+
+/// Ends every change: whatever the engine said is out of date, and the app still has to say where we are.
+priv fn changed(mut f: Field) {
+    ask(mut f)
+    let end = f.at + utf16(f.word)
+    let word: Option<(u64, u64)> = if f.word == "" { .None } else { .Some((f.at, end)) }
+    f.trail.push(Seen { start: end, end: end + f.selected, word })
+    if f.trail.len() > 64 { f.trail.drop_front(1) }
+    f.moved = .ByText
+}
+
+priv fn ask(mut f: Field) {
+    f.asked = .None
+    let phrase = if expands(f) { f.phrases.answer(f.word, f.rules.languages) } else { Option<typing.Answer>.None }
+    f.answer = if phrase is .Some(a) && f.words.allows(a.fix) { a.clone() } else { typing.Answer { strip: [], known: true } }
+    if f.word == "" { f.shown = [] }
+}
+
+/// What is typed here may teach something: prose that isn't private.
+priv fn is_open(f: Field) -> bool { f.place.kind.is_prose() && !f.is_private() }
+
+priv fn teach(mut f: Field, move lesson: Lesson) {
+    // Where someone lands on the keys is learned also by those who want no words learned.
+    if f.rules.learns { f.words.learn(lesson) } else if !(lesson is .Word { .. } | .Erased { .. } | .Undone { .. }) { return }
+    f.lessons.push(lesson)
+}
+
+/// `t` now comes before the cursor.
+priv fn append(mut f: Field, t: str) {
+    f.at += utf16(t)
+    if !f.place.kind.is_readable() { return }
+    f.before.push(t)
+    if f.before.len() > 8192 { f.before = f.before[f.before.floor_char_boundary(f.before.len() - 4096)..].clone() }
+}
+
+/// The last `n` bytes before the cursor are gone.
+priv fn cut(mut f: Field, n: u64) {
+    let keep = f.before.len() - n
+    f.at = f.at.saturating_sub(utf16(f.before[keep..]))
+    f.before = f.before[..keep].clone()
+}
+
+/// `before` starts where the field does.
+priv fn is_whole(f: Field) -> bool { utf16(f.before) == f.at }
+
+/// `before` tells what comes right before the cursor.
+priv fn sees(f: Field) -> bool { is_whole(f) || f.known && f.before != "" }
+
+/// Words are typed as readings here, and converted.
+pub fn Field.converts(f: Field) -> bool { f.rules.script.converts() && f.place.kind is .Text | .Search | .Address }
+
+/// The word is rendered from its keys.
+priv fn renders(f: Field) -> bool { f.rules.script != .None && (f.converts() || !f.rules.script.converts()) }
+
+/// Nothing typed here may be kept: the app or the person says so, or it is a password.
+pub fn Field.is_private(f: Field) -> bool { f.hidden || f.place.private || f.place.kind == .Password }
+
+/// Private mode, for this field only. What was typed before teaches nothing after, not even the word it happens in.
+pub fn Field.hide(mut f: Field, on: bool) {
+    f.hidden = true
+    if !f.converts() { f.settle() }
+    for s in mut f.done { s.typed = "" }
+    f.back = .None
+    f.hidden = on
+    ask(mut f)
+    pick_up(mut f)
+}
+
+pub fn Field.learns(f: Field) -> bool { is_open(f) && f.rules.learns }
+
+/// A space or a mark may change the word here: prose that isn't a search, with nothing going on after the cursor.
+priv fn may_correct(f: Field) -> bool {
+    if f.place.kind != .Text { return false }
+    let .Some(after) = f.after else { return true }
+    !(first(after) is .Some(c) && (in_word(c) || is_in(c, "'’/@#")))
+}
+
+/// Whether an abbreviation may become its phrase: typed here from its first letter, where the app can take it back.
+priv fn expands(f: Field) -> bool {
+    f.word != "" && f.known && !f.is_private() && f.draft.was is .None && f.draft.swiped == .No && !f.converts() && may_correct(f)
+        && (f.before == "" && f.at == 0 || ends_in(f.before, { c => is_space(c) || c == ',' || is_in(c, OPENERS) }))
+}
+
+/// Whether the word being written is part of something that isn't prose, such as a path.
+priv fn in_code(f: Field) -> bool {
+    if f.converts() || is_code(f.word, f.caps) { return true }
+    let start = without(f.before, { c => !is_space(c) })
+    // Whatever comes before the text we know could be a slash.
+    if start == 0 && !is_whole(f) { return true }
+    while start < f.before.len() && is_in(std.text.decode_char(f.before, start).c, OPENERS) {
+        start += std.text.decode_char(f.before, start).len
+    }
+    start < f.before.len() && is_code("${f.before[start..]}${f.word}", f.caps)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Sentence {
+    Inside
+    /// After its mark, where only a swipe adds the space.
+    Mark
+    Start
+}
+
+/// Whether the next letter starts a sentence and gets its capital from us.
+pub fn Field.sentence(f: Field) -> Sentence {
+    if f.rules.style != .Sentences || !f.rules.cased || !may_correct(f) || f.word != "" || f.selected > 0 || !sees(f)
+        || f.lower == Option<u64>.Some(sentence_start(f)) { return .Inside }
+    let before: view str = f.before[..without(f.before, { c => is_in(c, OPENERS) })]
+    if !typing.ends_sentence(before, f.rules.english) { return .Inside }
+    if before == "" || ends_in(before, { c => is_space(c) }) { .Start } else { .Mark }
+}
+
+/// Quotes and spaces don't move it, a new line does.
+priv fn sentence_start(f: Field) -> u64 {
+    let end = without(f.before, { c => is_in(c, OPENERS) || is_space(c) && c != '\n' })
+    f.at.saturating_sub(utf16(f.before[end..]))
+}
+
+/// The person turned off the capital that `sentence` gave.
+pub fn Field.start_lower(mut f: Field) {
+    f.lower = .Some(sentence_start(f))
+    ask(mut f)
+}
+
+/// The keys moved, so where the letters were touched means nothing any more.
+pub fn Field.forget_taps(mut f: Field) {
+    for t in mut f.draft.taps { t = .None }
+    ask(mut f)
+}

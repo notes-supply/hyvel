@@ -1,0 +1,262 @@
+/// Every setting and every page, as one table. Reading, writing, defaults, limits and the settings app all follow it:
+/// to add a setting, add its key and its row.
+namespace config
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Key {
+    None
+    Languages, Language, KanaFlick, WritingStyle, Autocorrect, Swipe, LearnTouch, FastTaps, LearnWords
+    AndroidDictionary, ShareDictionary, WordPacks, PackOrder
+    Arrangement, Shortcuts, Theme, ThemeCustom, KeyboardHeight, NumberRow, SplitWide, Tools, CompactToolbar
+    Vibration, Haptics, ReleaseTick, GestureTicks, KeySound, HoldMs, CursorSpeed, DeleteRate, WordDeleteMs, WordPauseMs, WordDeleteRate
+    Voice, VoiceEngine, VoiceConsent, VoiceLanguage, SentenceCapitals, FinalPeriod
+    Endpoint, VoiceModel, CleanUp, CleanupModel, FastCleanup, CleanupPrompt
+    GifSearch, ClipboardHistory, ClipRetention, ClipClearOnLock, ClipLockScreen, ClipPasswords, ClipPrivate, ClipSensitive
+    Discard
+}
+
+@derive(Copy, Eq, Show)
+pub enum Page {
+    None, Home, Search
+    Languages, Look, Themes, EditTheme, Typing, Shortcuts, Words, Packs, Files, Feel, Hold, Backspace
+    Toolbar, Voice, Clips, Privacy, Log, About, Installed, Update, Link
+}
+
+/// What a row is, and for a setting what it holds until someone chooses. Lists of choices are "value=Words|value=Words".
+pub enum Kind {
+    Switch(bool)
+    /// A switch stored as one of two words.
+    Either { off: str, on: str, is: bool }
+    Number { is: i64, least: i64, most: i64, step: i64 = 1, unit: str, zero: str = "" }
+    /// A number with names for the values worth choosing.
+    Stops { is: i64, of: str }
+    /// `of` is empty where the choices depend on other settings: `Config.choices` has them.
+    Choice { is: str, of: str = "" }
+    Text { is: str, lines: u64 = 1 }
+    /// Ids in order, "one|other".
+    List(str)
+    Map
+    // The rest hold nothing; they are what a page has between its settings.
+    /// Starts a card, under this heading if it has one. While it isn't shown, neither is what is in it.
+    Card
+    Note
+    /// Words under a card.
+    Aside
+    /// The way to another page: the only one there is, so it also says where Back leads.
+    Go { to: Page, icon: str = "" }
+    /// Something to do, by this name: `settings.App.deed`.
+    Do(str)
+    /// Rows the settings app makes itself, by this name.
+    Own(str)
+}
+
+/// When a row is on its page. Several words are "one|other".
+pub enum When {
+    Always
+    On(Key)
+    Both(Key, Key)
+    Is(Key, str)
+    Not(Key, str)
+    /// More than one keyboard, one of these languages, any language with word suggestions.
+    Several
+    Writes(str)
+    Predicts
+    /// Dictation wants to know what language to expect, runs on the phone, or sends sound to a provider.
+    Asks, Offline, Cloud
+}
+
+pub struct Row {
+    page: Page = .None
+    key: Key = .None
+    /// Where settings.json has it, and where config.toml had it before that.
+    path: str = ""
+    was: str = ""
+    kind: Kind
+    title: str = ""
+    about: str = ""
+    when: When = .Always
+    /// What else people would type to find it.
+    words: str = ""
+}
+
+pub fn Page.title(p: Page) -> str {
+    match p {
+        .None => ""
+        .Home => "Hyvel"
+        .Search => "Search"
+        .Languages => "Languages"
+        .Look => "Look"
+        .Themes => "All themes"
+        .EditTheme => "Customize"
+        .Typing => "Typing"
+        .Shortcuts => "Symbols on the keys"
+        .Words => "Words"
+        .Packs => "Vocabulary packs"
+        .Files => "Export and import"
+        .Feel => "Sound and touch"
+        .Hold => "Holding and cursor"
+        .Backspace => "Backspace"
+        .Toolbar => "Toolbar"
+        .Voice => "Dictation"
+        .Clips => "Clipboard"
+        .Privacy => "Privacy"
+        .Log => "Typing log"
+        .About => "About"
+        .Installed | .Update => "Release notes"
+        .Link => "Clean link"
+    }
+}
+
+/// Where Back leads: the page that has the way to this one.
+pub fn Page.up(p: Page) -> Page {
+    for r in ROWS { if r.kind is .Go { to, .. } && to == p { return r.page } }
+    match p { .Installed | .Update => .About, .Search => .Home, _ => .None }
+}
+
+/// A setting without a title is on its page all the same: among the rows of an `Own` beside it.
+pub const ROWS: [Row; 130] = [
+    Row { page: .Home, kind: .Go { to: .Languages, icon: "globe" }, words: "language keyboards locale" }
+    Row { page: .Home, kind: .Go { to: .Look, icon: "palette" }, words: "appearance layout theme size design" }
+    Row { page: .Home, kind: .Go { to: .Typing, icon: "keyboard" }, words: "writing" }
+    Row { page: .Home, kind: .Go { to: .Words, icon: "book" }, words: "vocabulary dictionary spelling learned personal blocked" }
+    Row { page: .Home, kind: .Go { to: .Feel, icon: "touch" }, words: "key feel haptics vibration" }
+    Row { page: .Home, kind: .Card }
+    Row { page: .Home, kind: .Go { to: .Toolbar, icon: "toolbar" }, words: "tools buttons icons bar" }
+    Row { page: .Home, kind: .Go { to: .Voice, icon: "mic" }, words: "voice speech microphone speak talk whisper parakeet transcribe" }
+    Row { page: .Home, kind: .Go { to: .Clips, icon: "clipboard" }, words: "copy paste history" }
+    Row { page: .Home, kind: .Card }
+    Row { page: .Home, kind: .Go { to: .Privacy, icon: "shield" }, words: "data security remember tracking incognito private" }
+    Row { page: .Home, kind: .Go { to: .About, icon: "info" }, words: "version build update check for updates new release notes help support" }
+
+    Row { page: .Languages, key: .Languages, path: "languages", kind: .List("en|sv") }
+    Row { page: .Languages, kind: .Own("languages"), words: "language keyboard locale" }
+    Row { page: .Languages, kind: .Card }
+    Row { page: .Languages, key: .Language, path: "language", was: "language.mode", kind: .Choice { is: "auto" }, when: .Several, title: "Start typing in", words: "default first language automatic detect bilingual" }
+    Row { page: .Languages, key: .Arrangement, path: "arrangement", kind: .Choice { is: "qwerty", of: "auto=Follow typing language|qwerty=QWERTY|qwertz=QWERTZ|azerty=AZERTY|spanish=QWERTY with Ñ|colemak=Colemak|workman=Workman|dvorak=Dvorak" }, title: "Letter layout", words: "arrangement keys" }
+    Row { page: .Languages, kind: .Note, when: .Is(.Arrangement, "workman|dvorak|colemak"), about: "Imagine your QWERTY speed by now. Enjoy that tiny moment of panic every time you borrow a coworker’s keyboard. With love, Hyvel ♥" }
+    Row { page: .Languages, key: .KanaFlick, path: "kana_flick", kind: .Switch(false), when: .Writes("ja"), title: "12-key kana flick input", about: "Tap あ, or slide left for い, up for う, right for え and down for お. Tap 小゛゜ to change the last kana.", words: "japanese 日本語 かな フリック" }
+    Row { page: .Languages, kind: .Card }
+    Row { page: .Languages, kind: .Do("keyboards"), title: "Switch keyboard", about: "To another one on this phone", words: "choose change input method gboard other" }
+
+    Row { page: .Look, kind: .Own("themes"), words: "theme colours colors skin" }
+    Row { page: .Look, kind: .Go { to: .Themes }, words: "theme colours colors skin dark mode light black night" }
+    Row { page: .Look, kind: .Go { to: .EditTheme }, words: "theme colours colors accent background corners roundness edges border shadow label size hints share copy paste" }
+    Row { page: .Look, kind: .Card }
+    Row { page: .Look, key: .KeyboardHeight, path: "keyboard_height", kind: .Number { is: 100, least: 75, most: 125, unit: "%" }, title: "Key height", words: "size bigger larger smaller taller resize keyboard" }
+    Row { page: .Look, key: .NumberRow, path: "number_row", was: "appearance.number_row", kind: .Switch(true), title: "Number row", about: "Digits above the letters", words: "numbers top 123" }
+    Row { page: .Look, key: .SplitWide, path: "wide_layout", kind: .Either { off: "full", on: "split", is: true }, title: "Split on wide screens", about: "Keeps the keys near your thumbs when unfolded", words: "fold unfolded tablet landscape halves thumbs" }
+    Row { page: .Themes, key: .Theme, path: "theme", was: "appearance.theme", kind: .Choice { is: "auto" } }
+    Row { page: .Themes, kind: .Own("all themes") }
+    Row { page: .EditTheme, key: .ThemeCustom, path: "theme_custom", kind: .Map }
+    Row { page: .EditTheme, kind: .Own("edit theme") }
+
+    Row { page: .Typing, key: .Autocorrect, path: "autocorrect", was: "typing.autocorrect", kind: .Switch(true), when: .Predicts, title: "Auto-correct", about: "Backspace takes a correction back", words: "autocorrect spell spelling checker correction mistakes typos fix" }
+    Row { page: .Typing, key: .Swipe, path: "swipe", was: "typing.swipe", kind: .Switch(true), when: .Predicts, title: "Swipe typing", about: "Slide over the letters to write a word", words: "glide gesture swiping flow slide" }
+    Row { page: .Typing, kind: .Card, title: "Writing style" }
+    Row { page: .Typing, key: .WritingStyle, path: "writing_style", kind: .Choice { is: "standard", of: "standard=Standard|casual=Casual|sentences=Sentence case" } }
+    Row { page: .Typing, kind: .Own("styles"), words: "writing style capitals uppercase lowercase period double space sentence" }
+    Row { page: .Typing, kind: .Card }
+    Row { page: .Typing, key: .LearnTouch, path: "learn_touch", kind: .Switch(true), title: "Learn from my typing", about: "Adapts to where you hit each key", words: "adapt personalize taps accuracy" }
+    Row { page: .Typing, key: .FastTaps, path: "fast_taps", kind: .Switch(false), when: .On(.Autocorrect), title: "Forgive fast taps", about: "More room for slips at speed. Learns from what you correct.", words: "drift speed sloppy accuracy" }
+    Row { page: .Typing, kind: .Go { to: .Shortcuts }, words: "symbol shortcuts hold long press punctuation arrow brackets code ->" }
+    Row { page: .Shortcuts, key: .Shortcuts, path: "shortcuts", kind: .Map }
+    Row { page: .Shortcuts, kind: .Own("shortcuts") }
+
+    Row { page: .Words, kind: .Own("words"), title: "Your words", words: "add save list names spelling preferred blocked never" }
+    Row { page: .Words, kind: .Card }
+    Row { page: .Words, kind: .Go { to: .Packs }, words: "slang texting omw tbh ai code suggestions" }
+    Row { page: .Words, key: .LearnWords, path: "learn_words", kind: .Switch(true), title: "Learn new words", about: "Those you keep after undoing a correction", words: "remember save suggestions" }
+    Row { page: .Words, kind: .Card, title: "Android’s dictionary" }
+    Row { page: .Words, key: .AndroidDictionary, path: "android_dictionary", kind: .Switch(true), title: "Use its words and shortcuts", about: "Suggests them, and writes a shortcut out after Space", words: "personal text expansion replacement" }
+    Row { page: .Words, key: .ShareDictionary, path: "share_dictionary", kind: .Switch(false), when: .Both(.AndroidDictionary, .LearnWords), title: "Share new words with it", about: "Your other keyboards can read them there", words: "personal" }
+    Row { page: .Words, kind: .Do("dictionary"), title: "Manage Android’s dictionary", words: "personal add remove shortcuts" }
+    Row { page: .Words, kind: .Card }
+    Row { page: .Words, kind: .Go { to: .Files }, words: "backup files vocabulary" }
+    Row { page: .Words, kind: .Do("forget"), title: "Forget what I taught it", about: "Your words, their rules, and where you hit the keys", words: "clear reset delete erase all vocabulary" }
+    Row { page: .Files, kind: .Do("export"), title: "Export my words", about: "All of them with their rules, as a file", words: "backup save vocabulary share" }
+    Row { page: .Files, kind: .Do("import"), title: "Import words…", about: "You see what would change first", words: "load vocabulary file" }
+    Row { page: .Files, kind: .Do("restore"), title: "Undo the last import…", words: "restore previous vocabulary backup" }
+    Row { page: .Files, kind: .Do("format"), title: "How the file is written", words: "format json guide edit help vocabulary" }
+
+    Row { page: .Packs, key: .WordPacks, path: "word_packs", kind: .List("") }
+    Row { page: .Packs, kind: .Own("packs"), words: "vocabulary pack slang words" }
+    Row { key: .PackOrder, path: "pack_order", kind: .List("") }
+
+    Row { page: .Feel, key: .Vibration, path: "vibration_style", kind: .Choice { is: "hyvel", of: "off=Off|soft=Soft tick|hyvel=Hyvel click|deep=Deep tap|phone=Phone default" }, title: "Vibration", words: "haptic haptics feedback vibrate buzz click" }
+    Row { page: .Feel, key: .Haptics, path: "haptics", kind: .Number { is: 25, least: 5, most: 100, step: 5, unit: "%" }, when: .Not(.Vibration, "off|phone"), title: "Strength", words: "haptic vibration intensity stronger weaker" }
+    Row { page: .Feel, kind: .Note, when: .Is(.Vibration, "phone"), about: "Your phone sets the strength." }
+    Row { page: .Feel, key: .KeySound, path: "key_sound", kind: .Switch(true), title: "Key sound", about: "Your phone’s own touch sound", words: "click volume mute silent noise audio" }
+    Row { page: .Feel, kind: .Card }
+    Row { page: .Feel, kind: .Go { to: .Hold }, words: "long press delay" }
+    Row { page: .Feel, kind: .Go { to: .Backspace }, words: "delete erase" }
+    Row { page: .Hold, key: .HoldMs, path: "hold_ms", kind: .Number { is: 250, least: 100, most: 700, step: 10, unit: " ms" }, title: "Hold delay", words: "long press time" }
+    Row { page: .Hold, key: .CursorSpeed, path: "cursor_speed", kind: .Number { is: 100, least: 50, most: 200, step: 10, unit: "%" }, title: "Space bar cursor speed", words: "move trackpad drag" }
+    Row { page: .Hold, key: .ReleaseTick, path: "release_tick", kind: .Switch(true), when: .Not(.Vibration, "off"), title: "Tick on release", about: "When you lift after holding a key", words: "haptic vibration" }
+    Row { page: .Hold, key: .GestureTicks, path: "gesture_ticks", kind: .Switch(true), when: .Not(.Vibration, "off"), title: "Gesture feedback", about: "Menus, cursor steps and word deletes", words: "haptic vibration" }
+    Row { page: .Backspace, key: .DeleteRate, path: "delete_rate", kind: .Number { is: 20, least: 5, most: 50, unit: " letters/s" }, title: "Letter speed", words: "backspace delete repeat" }
+    Row { page: .Backspace, key: .WordDeleteMs, path: "word_delete_ms", kind: .Stops { is: 2000, of: "0=Never|1000=After 1 second|1500=After 1.5 seconds|2000=After 2 seconds|3000=After 3 seconds|4000=After 4 seconds" }, title: "Switch to whole words", words: "backspace delete" }
+    Row { page: .Backspace, key: .WordPauseMs, path: "word_pause_ms", kind: .Number { is: 150, least: 0, most: 500, step: 50, unit: " ms", zero: "None" }, when: .Not(.WordDeleteMs, "0"), title: "Extra pause before first word", words: "backspace delete" }
+    Row { page: .Backspace, key: .WordDeleteRate, path: "word_delete_rate", kind: .Number { is: 3, least: 1, most: 6, unit: " words/s" }, when: .Not(.WordDeleteMs, "0"), title: "Word speed", words: "backspace delete" }
+    Row { page: .Backspace, kind: .Aside, about: "Slide left on Backspace to select words. Lift to delete." }
+
+    // Whether GIFs are on the bar is `GifSearch` alone, switched among the tools; `Config.tools` leaves them out of the list.
+    Row { page: .Toolbar, key: .Tools, path: "toolbar", kind: .List("clipboard|gif|paste|copy|undo|redo|globe|edit|shield|settings") }
+    Row { page: .Toolbar, key: .GifSearch, path: "gif_search", kind: .Switch(false) }
+    Row { page: .Toolbar, kind: .Own("tools"), words: "toolbar button icon" }
+    Row { page: .Toolbar, kind: .Card, when: .On(.GifSearch), title: "GIF search" }
+    Row { page: .Toolbar, kind: .Own("gif key"), title: "GIPHY key", words: "api gif search giphy" }
+    Row { page: .Toolbar, kind: .Card }
+    Row { page: .Toolbar, key: .CompactToolbar, path: "compact_toolbar", kind: .Switch(false), title: "Compact toolbar", about: "Saves a row. Tap the arrow for the tools; type to bring suggestions back.", words: "small hide one row" }
+
+    // What hears a person, and its way onto the phone, is above these: `settings/voice.blood`. While nothing does, the rest isn't there.
+    Row { page: .Voice, key: .Voice, path: "voice.enabled", was: "voice.enabled", kind: .Switch(false) }
+    Row { page: .Voice, key: .VoiceEngine, path: "voice.engine", kind: .Choice { is: "cloud" } }
+    Row { key: .VoiceConsent, path: "voice.consent_version", was: "voice.consent_version", kind: .Number { is: 0, least: 0, most: 1, unit: "" } }
+    Row { page: .Voice, kind: .Own("voice.engine"), title: "What hears you", words: "voice speech engine model whisper parakeet pianissimo whistle offline online cloud openai provider microphone download" }
+    Row { page: .Voice, key: .VoiceLanguage, path: "voice.languages", was: "voice.languages", kind: .Choice { is: "auto" }, when: .Asks, title: "Spoken language", words: "voice speech" }
+    Row { page: .Voice, kind: .Do("hints"), when: .Offline, title: "Names and words", about: "Help it spell what you often say", words: "voice vocabulary hints spelling" }
+    Row { page: .Voice, kind: .Own("aside") }
+    Row { page: .Voice, kind: .Card, title: "Message style" }
+    Row { page: .Voice, kind: .Own("example") }
+    Row { page: .Voice, key: .SentenceCapitals, path: "voice.sentence_capitals", kind: .Switch(true), title: "Keep sentence capitals", words: "voice uppercase lowercase" }
+    Row { page: .Voice, key: .FinalPeriod, path: "voice.final_period", kind: .Switch(true), title: "Keep final periods", about: "Question marks and exclamation marks stay", words: "voice full stop dot punctuation" }
+    Row { page: .Voice, kind: .Card, when: .Cloud, title: "Online provider" }
+    Row { page: .Voice, key: .Endpoint, path: "voice.endpoint", was: "voice.endpoint", kind: .Text { is: "https://api.openai.com/v1" }, title: "Provider", words: "voice online cloud openai address url endpoint" }
+    Row { page: .Voice, key: .VoiceModel, path: "voice.model", was: "voice.model", kind: .Text { is: "gpt-transcribe" }, title: "Model", words: "voice online cloud openai gpt" }
+    Row { page: .Voice, kind: .Own("key"), title: "API key", words: "voice online cloud openai provider secret token" }
+    Row { page: .Voice, key: .CleanUp, path: "voice.mode", was: "voice.mode", kind: .Either { off: "literal", on: "clean", is: false }, title: "Clean up", about: "A second request fixes punctuation and filler words", words: "voice cleanup polish um" }
+    Row { page: .Voice, key: .CleanupModel, path: "voice.cleanup_model", was: "voice.cleanup_model", kind: .Text { is: "gpt-6-luna" }, when: .On(.CleanUp), title: "Cleanup model", words: "voice clean up gpt" }
+    Row { page: .Voice, key: .FastCleanup, path: "voice.cleanup_service_tier", was: "voice.cleanup_service_tier", kind: .Either { off: "auto", on: "fast", is: false }, when: .On(.CleanUp), title: "Fast cleanup", about: "OpenAI's Luna only, at twice its price", words: "voice clean up speed" }
+    Row { page: .Voice, key: .CleanupPrompt, path: "voice.cleanup_prompt", was: "voice.cleanup_prompt", kind: .Text { is: "", lines: 3 }, when: .On(.CleanUp), title: "Cleanup prompt (empty: the built-in one)", words: "voice clean up instructions" }
+
+    Row { page: .Clips, key: .ClipboardHistory, path: "clipboard_history", was: "clipboard.history", kind: .Switch(false), title: "Clipboard history", about: "Keeps your last 20 copies, and 20 you pin, on this phone", words: "copy paste copied pins clips" }
+    Row { page: .Clips, key: .ClipRetention, path: "clipboard.retention", kind: .Choice { is: "hour", of: "ten_minutes=10 minutes|hour=1 hour|day=1 day|week=1 week|forever=Until I clear them" }, when: .On(.ClipboardHistory), title: "Keep copies for", words: "clipboard how long expire" }
+    Row { page: .Clips, key: .ClipClearOnLock, path: "clipboard.clear_on_lock", kind: .Switch(false), when: .On(.ClipboardHistory), title: "Clear when the phone locks", about: "Pins stay", words: "clipboard delete" }
+    Row { page: .Clips, kind: .Card, when: .On(.ClipboardHistory), title: "Where clips may be used" }
+    Row { page: .Clips, key: .ClipLockScreen, path: "clipboard.lock_screen", kind: .Switch(false), title: "On the lock screen", about: "Anyone can see and paste them without unlocking", words: "clipboard clips locked" }
+    Row { page: .Clips, key: .ClipPasswords, path: "clipboard.passwords", kind: .Switch(false), title: "In password fields", about: "Copies made there are kept too", words: "clipboard clips" }
+    Row { page: .Clips, key: .ClipPrivate, path: "clipboard.private", kind: .Switch(false), title: "In private mode and private fields", about: "Copies made there are kept too", words: "clipboard clips incognito" }
+    Row { page: .Clips, key: .ClipSensitive, path: "clipboard.sensitive", kind: .Switch(false), title: "Sensitive copies", about: "Kept in memory for up to an hour, without a preview", words: "clipboard clips passwords codes secret" }
+    Row { page: .Clips, kind: .Card, title: "Clean links" }
+    Row { page: .Clips, kind: .Own("links"), title: "Clean links", words: " tracking utm share url preview sharing.sh translate" }
+
+    Row { page: .Privacy, kind: .Own("remembers") }
+    Row { page: .Privacy, kind: .Aside, about: "The words of a language other than English, and Hyvel’s own GIFs, are fetched once from GitHub when you choose them. It sees a download like any other, and nothing you type." }
+    Row { page: .Privacy, kind: .Card }
+    Row { page: .Privacy, kind: .Go { to: .Log }, words: "dataset record recording history training hex" }
+    Row { page: .Privacy, kind: .Do("forget"), title: "Forget what I taught it", about: "Your words, their rules, and where you hit the keys" }
+    Row { page: .Log, kind: .Own("log"), words: "dataset recording history" }
+    Row { page: .Log, kind: .Do("log"), title: "Export typing log", about: "What you typed and where you touched, with a guide", words: "dataset jsonl json lines save" }
+    Row { page: .Log, kind: .Do("hex"), title: "Export for hex", about: "Daily logs, a scorecard and your own words", words: "typing log dataset zip save" }
+    Row { page: .Log, kind: .Do("clear log"), title: "Delete the typing log", words: "clear recorded data erase" }
+
+    Row { page: .About, kind: .Own("installed"), words: "version build release notes changelog what’s new" }
+    Row { page: .About, kind: .Own("update"), title: "Check for updates", words: "new version upgrade download install latest" }
+    Row { page: .About, kind: .Own("watch"), words: "update notification alert" }
+    Row { page: .About, kind: .Card }
+    Row { page: .About, kind: .Do("diagnostics"), title: "Diagnostics", about: "This build, and how fast the keyboard is", words: "troubleshooting timings speed debug problem bug" }
+    Row { page: .About, kind: .Do("report"), title: "Share a diagnostic report", about: "No typed text, audio or API keys", words: "troubleshooting debug problem bug send help" }
+    Row { page: .About, kind: .Do("licences"), title: "Licences and sources", words: "licenses open source credits third-party notices about hyvel data" }
+    // What dictation must delete before it opens again, stored with the change that asked for it.
+    Row { key: .Discard, path: "_discard_dictation", kind: .Choice { is: "", of: "=|draft=|all=" } }
+]

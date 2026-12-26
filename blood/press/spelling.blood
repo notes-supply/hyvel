@@ -1,0 +1,45 @@
+/// Words in order: how many letters each keeps of the one ahead, and its others.
+namespace press
+
+struct Spelling {
+    /// Eight zeros and the word's letters, so that there are always eight before any place.
+    letters: Vec<u8>
+    loses: Vec<u32>
+}
+
+fn Spelling.new() -> Spelling { Spelling { letters: Vec.filled(8, 0), loses: Vec.filled(64 * 64, EVEN) } }
+
+fn Spelling.word(s: Spelling) -> [u8] from { s } { s.letters.view_range(8, s.letters.len()) }
+
+/// Its last `n` letters, as one number.
+fn Spelling.last(s: Spelling, n: u64) -> u64 { std.bytes.load_u64_be(s.letters, s.letters.len() - 8) & (1 << 8 * n) - 1 }
+
+/// `word` has no letter 0, which stands for the end. Reading, any will do, and it becomes `s.word()`.
+@inline(always)
+@overflow(wrap)
+fn Coder.spelling(mut c: Coder, mut m: Mixer, mut t: Tree, mut s: Spelling, word: [u8]) {
+    let long = s.letters.len() - 8
+    let shared = if c.way is .Reads { 0 } else { std.bytes.common_prefix_len(word, s.word()) }
+    let lost: u64 = 0
+    while lost < long {
+        let at = 64 * std.num.min(long, 63) + std.num.min(lost, 63)
+        if c.bit(mut s.loses[at], if long - lost > shared { 1 } else { 0 }) == 0 { break }
+        lost += 1
+    }
+    shared = long - lost
+    // In order, a letter comes after the one that stood there. How far a word has gone its own way matters too.
+    let after: u64 = if lost > 0 { s.letters[8 + shared].to_u64() + 1 } else { 0 }
+    s.letters.truncate(8 + shared)
+    let last = std.bytes.load_u64_be(s.letters, shared)
+    let i = shared
+    loop {
+        let known = last << 8 | after
+        let before = [(known & 0xFFFF) << 3 | std.num.min(i - shared, 7), known & 0xFFFF_FFFF, known & 0xFFFF_FFFF_FFFF]
+        let letter = c.mixed(mut m, mut t, before, if i < word.len() { word[i].to_u64() } else { 0 })
+        if letter == 0 { break }
+        after = 0
+        last = last << 8 | letter
+        s.letters.push(letter.to_u8())
+        i += 1
+    }
+}

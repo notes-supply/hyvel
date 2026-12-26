@@ -1,0 +1,6 @@
+/// The settings: one table, and everything that follows from it.
+Package {
+    name: "config"
+    caps: []
+    deps: [Dep { name: "toml", source: .Blood }, Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }]
+}

@@ -1,0 +1,105 @@
+/// Kana into words and sentences, by what each word costs and how well it follows the one before. The dictionary is
+/// Mozc's, made by `tools/kana/generate.py`:
+///
+///     "KAN1" u32 classes, u32 readings, u8[classes * classes] what following costs, then a table
+///
+/// A key is a reading, one byte a kana. A word's class is its grammar towards the word before and the word after, 16 bits
+/// each; 0 stands for the ends of a sentence.
+namespace convert
+
+struct Kana { d: [u8], classes: u64, table: Table }
+
+/// The kana up to some place as words, the last of which `ends` in this grammar.
+struct Way { cost: u64 = 0, ends: u64 = 0, text: str = "" }
+
+/// How many ways are kept to each place, and how many words are offered for the kana up to one.
+const WAYS: u64 = 16
+const FEW: u64 = 4
+/// How much more than the best a choice may cost: about one common word.
+const WORSE: u64 = 56
+/// The most kana that are converted at once.
+const LONGEST: u64 = 64
+
+fn Kana.open(d: [u8]) -> Option<Kana> {
+    if d.len() < 12 || d[..4] != b"KAN1" { return .None }
+    let classes = std.bytes.load_u32_le(d, 4).to_u64()
+    if classes == 0 || classes > 1024 { return .None }
+    .Some(Kana { d, classes, table: Table.open(d, 12 + classes * classes, std.bytes.load_u32_le(d, 8).to_u64())? })
+}
+
+/// What a word of grammar `next` costs right after one that ends in `ends`.
+fn Kana.joins(k: Kana, ends: u64, next: u64) -> u64 { k.d[12 + ends * k.classes + next].to_u64() }
+
+/// A kana as the dictionary's keys have it; 0 for anything else.
+priv fn code(c: u32) -> u8 { if (c >= 0x3041 && c <= 0x3096) || c == 0x30FC { (c - 0x3040).to_u8() } else { 0 } }
+
+/// Choices for all of `kana`, then for its parts up to a split, the longest first. A split is how much of the kana it
+/// takes, and how many keys.
+fn Kana.read(k: Kana, kana: str, splits: Vec<(u64, u64)>, most: u64) -> Vec<Choice> {
+    let codes: Vec<u8> = []
+    let places: Vec<u64> = []
+    for i in 0..kana.len() {
+        if kana.is_char_boundary(i) {
+            places.push(i)
+            codes.push(code(std.text.scalar_at(kana, i)))
+        }
+    }
+    let n = codes.len()
+    if n == 0 || n > LONGEST { return [] }
+    places.push(kana.len())
+    let ways: Vec<Vec<Way>> = Vec.from_fn<Vec<Way>>(n + 1) { _ => Vec.new<Way>() }
+    ways[0].push(Way {})
+    for i in 0..n {
+        let here = std.mem.take(mut ways[i])
+        // A mark, half a syllable or a kana nobody knows goes in as it is.
+        k.go_on(here, mut ways[i + 1], Word { class: 0, cost: 200, from: places[i], end: places[i + 1] }, kana)
+        let row: u64 = 0
+        for end in i + 1..=n {
+            if codes[end - 1] == 0 { break }
+            let key = codes.view_range(i, end)
+            row = k.table.seek(key, row)
+            if row == k.table.count || !std.bytes.starts_with(k.table.key(row), key) { break }
+            if k.table.key(row).len() > key.len() { continue }
+            for w in k.table.words(row) { k.go_on(here, mut ways[end], w, k.d) }
+        }
+        ways[i] = here
+    }
+    let out: Vec<Choice> = []
+    for text in k.best(ways[n], most) { offer(mut out, text, 0, most) }
+    for i in 1..n {
+        let at = n - i
+        let split = splits.find_index({ s => s.0 == places[at] }) ?? splits.len()
+        if split == splits.len() || codes[at - 1] == 0 { continue }
+        for text in k.best(ways[at], FEW) { offer(mut out, text, splits[split].1, most) }
+    }
+    out
+}
+
+/// Adds a word, spelled in `source`, to each of the ways up to it.
+fn Kana.go_on(k: Kana, ways: Vec<Way>, mut on: Vec<Way>, word: Word, source: [u8]) {
+    let (next, ends) = ((word.class & 0xFFFF).to_u64(), (word.class >> 16).to_u64())
+    // Only a damaged dictionary has a grammar that it doesn't name.
+    if next >= k.classes || ends >= k.classes { return }
+    for w in ways {
+        let all = w.cost + k.joins(w.ends, next) + word.cost
+        if on.len() == WAYS && on[WAYS - 1].cost <= all { continue }
+        let whole = "${w.text}${std.text.from_utf8_lossy(source[word.from..word.end])}"
+        // The same words again, only dearer or cheaper.
+        if on.find_index({ o => o.ends == ends && o.text == whole }) is .Some(old) {
+            if on[old].cost <= all { continue }
+            let _ = on.try_remove(old)
+        }
+        on.insert_top_k(Way { cost: all, ends, text: whole }, WAYS) { a, b => a.cost < b.cost }
+    }
+}
+
+/// The cheapest of these if the sentence ends here, without those that are implausible beside the best.
+fn Kana.best(k: Kana, ways: Vec<Way>, most: u64) -> Vec<str> {
+    let all: Vec<(u64, u64)> = [(ways[i].cost + k.joins(ways[i].ends, 0), i) for i in 0..ways.len()]
+    all.sort()
+    let out: Vec<str> = []
+    for (cost, i) in all {
+        if cost <= all[0].0 + WORSE && out.len() < most && !out.contains(ways[i].text) { out.push(ways[i].text.clone()) }
+    }
+    out
+}

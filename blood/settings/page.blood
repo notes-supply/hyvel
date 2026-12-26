@@ -1,0 +1,171 @@
+/// A page as a value: rows, in order, each with an id that stays the same while the row does. Android turns every kind
+/// of row into one of its own views and says which row was used; `Row.does` is what that means.
+namespace settings
+
+/// `Rows.java` knows these by name.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// What follows is in a card, `now` below what came before, or on the page itself.
+    Card, Open
+    /// `now` is its size.
+    Heading
+    /// Small words, and larger ones in a tinted box.
+    Note, Sample
+    /// A title, and quieter words under it.
+    Words
+    Switch
+    /// One of several to choose, or any number of them.
+    Radio, Check
+    /// Leads somewhere: an arrow at its end.
+    Link
+    /// Words or an icon to press, without a frame, and a button with one, filled when it is `on`.
+    Action, Button
+    /// From `least` to `most` by `step`; `value` says where it is. While it is `on`, it can be put back.
+    Slider
+    /// `value` is the text in it, `about` a hint while it is empty, `wrong` why it was refused, `now` which keyboard it
+    /// wants (`Writes`). While it is `on` it is there to be written in at once.
+    Field
+    /// `now` percent, or under way when that is negative.
+    Progress
+    /// A small picture with its name under it, a round colour, a key: one of many side by side.
+    Tile, Chip, Cap
+    /// A larger picture, to press like a link that leads nowhere.
+    Picture
+}
+
+@derive(Copy, Eq, Show)
+pub enum Writes { Plain, Sentences, Address, Secret, Lines, Digits }
+fn Writes.number(w: Writes) -> i64 { match w { .Plain => 0, .Sentences => 1, .Address => 2, .Secret => 3, .Lines => 4, .Digits => 5 } }
+
+pub struct Row {
+    id: str
+    kind: Kind
+    title: str = ""
+    about: str = ""
+    value: str = ""
+    wrong: str = ""
+    /// For a screen reader, where the words on it aren't enough.
+    say: str = ""
+    icon: str = ""
+    /// So wide and high, and shown so wide if that isn't the same.
+    picture: paint.Pen = paint.Pen.new()
+    across: i64 = 56
+    high: i64 = 40
+    shown: i64 = 0
+    on: bool = false
+    live: bool = true
+    /// On the same line as the row before it; or close under it, with nothing between them.
+    beside: bool = false
+    under: bool = false
+    /// Takes a share of its line.
+    wide: bool = true
+    /// Speaks up when it changes.
+    news: bool = false
+    /// `title` has bold and code in it, as `styled` writes them.
+    rich: bool = false
+    mono: bool = false
+    now: i64 = 0
+    least: i64 = 0
+    most: i64 = 0
+    step: i64 = 1
+    fill: u32 = 0
+    ink: u32 = 0
+    does: Msg = .Nothing
+    /// What else it is found by. Without it, by what the table has for all of its kind.
+    words: str = ""
+}
+
+/// What a screen reader calls it: a field without a title goes by its hint.
+pub fn Row.name(r: Row) -> str { if r.say != "" { r.say.clone() } else if r.title == "" { r.about.clone() } else { r.title.clone() } }
+
+/// How the keyboard can be tried under the page: not, on one that shows what a hand on a slider does, or on the real one.
+@derive(Copy, Eq, Show)
+pub enum Try { No, Here, Real }
+
+pub struct Page {
+    /// Another key is another page, which starts at its top.
+    key: str
+    title: str
+    /// The row that a person came for: in view, and lit for a moment.
+    lit: str = ""
+    /// The first page, beside the others where there is room.
+    index: Vec<Row> = []
+    bar: Vec<Row> = []
+    rows: Vec<Row> = []
+    sheet: Option<Front> = .None
+    /// Back does something here.
+    back: bool = false
+    /// Typing after this text; without one there is only the keyboard.
+    keys: Try = .No
+    sample: Option<str> = .None
+}
+
+/// Something in front of the page, with at most three buttons, the main one last.
+pub struct Front { title: str, rows: Vec<Row> = [], buttons: Vec<Row> = [] }
+
+pub fn Page.all(p: Page) -> Vec<Row> {
+    let out: Vec<Row> = []
+    if p.sheet is .Some(s) {
+        out.append_cloned(s.rows)
+        out.append_cloned(s.buttons)
+        return out
+    }
+    for part in [p.index.view_of(), p.bar.view_of(), p.rows.view_of()] { for r in part { out.push(r.clone()) } }
+    out
+}
+
+// Rows that many pages have.
+
+/// `id` tells cards without a title apart.
+pub fn card(mut out: Vec<Row>, title: str = "", id: str = "") {
+    if title != "" {
+        out.push(Row { id: "open $title", kind: .Open })
+        out.push(heading("over $title", title, 14))
+    }
+    out.push(Row { id: "card $title$id", kind: .Card })
+}
+
+/// Another card, a little below the last.
+pub fn next_card(mut out: Vec<Row>, id: str) { out.push(Row { id: "card $id", kind: .Card, now: 12 }) }
+
+pub fn heading(id: str, title: str, size: i64) -> Row { Row { id: id.clone(), kind: .Heading, title: title.clone(), now: size } }
+pub fn note(id: str, text: str) -> Row { Row { id: id.clone(), kind: .Note, title: text.clone() } }
+
+/// Words on the page itself, under a card.
+pub fn aside(mut out: Vec<Row>, id: str, text: str) {
+    out.push(Row { id: "open $id", kind: .Open })
+    out.push(note(id, text))
+}
+
+pub fn link(id: str, title: str, about: str, move does: Msg) -> Row {
+    Row { id: id.clone(), kind: .Link, title: title.clone(), about: about.clone(), does: move does }
+}
+
+pub fn switch(id: str, title: str, about: str, on: bool, move does: Msg) -> Row {
+    Row { id: id.clone(), kind: .Switch, title: title.clone(), about: about.clone(), on, does: move does }
+}
+
+pub fn button(id: str, title: str, main: bool, move does: Msg) -> Row {
+    Row { id: id.clone(), kind: .Button, title: title.clone(), on: main, under: true, does: move does }
+}
+
+pub fn action(id: str, icon: str, title: str, move does: Msg) -> Row {
+    Row { id: id.clone(), kind: .Action, icon: icon.clone(), title: title.clone(), does: move does }
+}
+
+/// Up and down, at the end of the line of what they move.
+priv fn movers(mut out: Vec<Row>, key: config.Key, id: str, name: str, i: u64, n: u64) {
+    for down in [false, true] {
+        let way = if down { "down" } else { "up" }
+        out.push(Row {
+            id: "$way $id"
+            kind: .Action
+            icon: "arrow_$way"
+            say: "Move $name $way"
+            beside: true
+            wide: false
+            live: if down { i + 1 < n } else { i > 0 }
+            does: .Move { key, id: id.clone(), down }
+        })
+    }
+}

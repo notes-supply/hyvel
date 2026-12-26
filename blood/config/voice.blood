@@ -1,0 +1,82 @@
+/// Where dictation may send sound, and how what comes back is written.
+namespace config
+
+/// Why dictation can't be used like this.
+pub fn Config.trouble(c: Config) -> Option<str> {
+    if trouble_at(c.word(.Endpoint)) is .Some(why) { return .Some(why) }
+    for m in [c.word(.VoiceModel), c.word(.CleanupModel)] {
+        if !model_name(m) { return .Some("a model is 1–64 characters: letters, digits, - _ . : /") }
+    }
+    let engine = c.word(.VoiceEngine)
+    if engine != "cloud" && model(engine) is .None { return .Some("no dictation model called $engine") }
+    let prompt = c.word(.CleanupPrompt)
+    if letters(prompt) > 8192 || steers(prompt.replace("\n", "").replace("\r", "").replace("\t", "")) {
+        return .Some("a cleanup prompt is at most 8192 characters, without control characters")
+    }
+    if c.on(.Voice) && engine == "cloud" && c.number(.VoiceConsent) < 1 {
+        return .Some("turn voice input on in settings to accept the disclosure")
+    }
+    .None
+}
+
+/// The provider's address without a trailing slash.
+pub fn base(url: str) -> str {
+    let s = url.trim()
+    while s.ends_with("/") { s = s[..s.len() - 1].clone() }
+    s
+}
+
+/// HTTPS, or plain HTTP to this phone for testing; nothing that hides where it leads.
+priv fn trouble_at(url: str) -> Option<str> {
+    let s = base(url)
+    let at = s.find("://") ?? return .Some("endpoint must start with https://")
+    let rest = s[at + 3..].clone()
+    let parts = rest.split("/")
+    let host = parts[0].clone()
+    host = host[..host.rfind(":") ?? host.len()].clone()
+    let safe = s.starts_with("https://") || (s.starts_with("http://") && (host == "localhost" || host == "127.0.0.1" || host == "[::1]"))
+    if !safe { return .Some("endpoint must use https:// (plain http only for localhost testing)") }
+    if host == "" || steers(rest) || ["@", "?", "#", " ", "\\"].any({ x => rest.contains(x) }) { return .Some("endpoint must be a plain URL without credentials, query or fragment") }
+    if parts.contains("..") || parts.contains(".") { return .Some("endpoint path must not contain dot segments") }
+    .None
+}
+
+/// Letters, digits and marks a key can have: ASCII, without spaces.
+pub fn printable(s: str) -> bool {
+    for c in s.chars() { if c <= 32 || c > 126 { return false } }
+    true
+}
+
+/// Whether there are control characters in it.
+priv fn steers(s: str) -> bool {
+    for c in s.chars() { if c < 32 || (c >= 127 && c < 160) { return true } }
+    false
+}
+
+priv fn letters(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+priv fn model_name(s: str) -> bool { s != "" && s.len() <= 64 && only(std.text.lower(s), "abcdefghijklmnopqrstuvwxyz0123456789-_.:/") }
+
+/// Words the models on the phone should know, one per line or comma: each once, in the order written.
+pub fn hints(text: str) -> Vec<str> fails { Refused } {
+    let out: Vec<str> = []
+    let size: u64 = 0
+    for raw in text.replace("\n", ",").split(",") {
+        let term = std.text.join(std.text.split_whitespace(raw), " ")
+        if term == "" || out.any({ o => std.text.eq_fold(o, term) }) { continue }
+        let named = false
+        for c in term.chars() {
+            if c > 0xFFFF || c < 32 || (c >= 127 && c < 160) { fail Refused { why: "Remove emoji or control characters" } }
+            if std.text.is_alphanumeric(c) { named = true }
+        }
+        if !named { fail Refused { why: "Add a letter or digit" } }
+        size += term.len() + 2
+        if size > 200 { fail Refused { why: "Over the 200-byte limit" } }
+        out.push(term)
+    }
+    out
+}

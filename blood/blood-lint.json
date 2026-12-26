@@ -1,0 +1,6 @@
+{
+    "why": {
+        "swappable_str_params": "`settings.link` and `rig.reason` take what a row or a line says in the order it is read; a struct for that would be `settings.Row` again."
+    },
+    "allow": ["swappable_str_params"]
+}

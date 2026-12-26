@@ -1,0 +1,7 @@
+/// Asks `typing` what the Rust keyboard was asked, and counts the answers that differ: `tools/parity/parity.sh`.
+Package {
+    name: "replay"
+    entry: "replay.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "config", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "convert", caps: [] }, Dep { name: "edit", caps: [] }, Dep { name: "rig", caps: [.Env, .Fs, .Stdio] }]
+}

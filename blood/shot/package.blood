@@ -1,0 +1,7 @@
+/// Screens rendered on the computer: `tools/shot.sh NAME...` writes `tools/out/NAME.png`.
+Package {
+    name: "shot"
+    entry: "shot.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "edit", caps: [] }, Dep { name: "dictate", caps: [] }, Dep { name: "shelf", caps: [] }, Dep { name: "keyboard", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "rig", caps: [.Env, .Fs, .Stdio] }]
+}

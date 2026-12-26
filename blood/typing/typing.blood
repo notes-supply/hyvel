@@ -1,0 +1,272 @@
+/// Taps in, words out. `Languages` holds what is loaded; `Languages.read` answers one keystroke.
+///
+/// `Languages.swipe` reads a finger's path, and `Touch` learns where someone aims, which makes another `Keys`. Japanese and
+/// Chinese have no `Reader`, and a package of their own, `convert`.
+namespace typing
+
+/// The loaded languages and your own words.
+pub struct Languages {
+    models: Vec<Model> = []
+    words: Words = Words {}
+    /// So many of the models, from the first on, have yet to take in a word that `add` brought.
+    behind: u64 = 0
+    packs: Vec<Vec<Term>> = []
+}
+
+/// Adds a language, or replaces it. `never` is `never-suggest.tsv`.
+pub fn Languages.load(mut l: Languages, move files: Files, never: str) fails { BadModel } {
+    let m = Model.open(move files, never)?
+    l.unload(m.tongue.code)
+    m.keep(l.words)
+    l.models.push(move m)
+}
+
+pub fn Languages.unload(mut l: Languages, language: str) { l.models.retain { m => m.tongue.code != language } }
+
+/// Replaces your own words, the words never offered and the words never changed. `lent` words are known as well as your own,
+/// but a pack may spell them otherwise: Android's dictionary, and `TECH`.
+pub fn Languages.keep(mut l: Languages, words: Vec<str>, hidden: Vec<str>, kept: Vec<str>, lent: Vec<str> = []) {
+    l.words = Words.of(words, lent)
+    for w in hidden { l.words.hidden.insert(plain(w)) }
+    for w in kept { l.words.kept.insert(plain(w)) }
+    for m in mut l.models { m.keep(l.words) }
+    l.behind = 0
+}
+
+/// One more word of your own, in the time a key press has: all of them can take longer than a frame. It is never corrected
+/// from now on. Other taps and swipes are read as it once `catch_up` was called until it says that no model is behind.
+pub fn Languages.add(mut l: Languages, text: str) {
+    if l.words.put(text) is .Some(at) { for m in mut l.models { m.yours.make_room(at) } }
+    l.behind = l.models.len()
+}
+
+/// Has one model take in what `add` brought. True while there is another.
+pub fn Languages.catch_up(mut l: Languages) -> bool {
+    if l.behind > 0 {
+        l.behind -= 1
+        l.models[l.behind].keep(l.words)
+    }
+    l.behind > 0
+}
+
+/// A language in use, by its model's code, and how surely the words so far are in it: from 0 to 1.
+@derive(Eq, Show)
+pub struct InUse { language: str, sure: f32 = 0.0 }
+
+/// Nats a language pays per word when another is surer by one: two bits, so a change of language still shows.
+const DOUBT: f64 = 1.3862943611198906
+
+/// Notes which language `word` was in, once it is written. Only a word of one language says anything.
+pub fn Languages.hear(l: Languages, mut in_use: Vec<InUse>, word: str) {
+    let spoken = l.speaking(in_use, word)
+    if spoken.len() != 1 { return }
+    for u in mut in_use {
+        u.sure *= 0.8
+        if u.language == spoken[0] { u.sure = std.num.min(u.sure + 0.2, 1.0) }
+    }
+}
+
+/// The languages in use that `word` is about equally common in: within 1.3 nats of the one where it is commonest.
+fn Languages.speaking(l: Languages, in_use: Vec<InUse>, word: str) -> Vec<str> {
+    let lower = plain(word)
+    let costs = [if in_use.any({ u => u.language == m.tongue.code }) { m.cost_alone(lower) } else { std.f64.INFINITY } for m in l.models]
+    let least = std.f64.INFINITY
+    for cost in costs { least = std.f64.min(least, cost) }
+    [l.models[i].tongue.code.clone() for i in 0..costs.len() if costs[i] < std.f64.INFINITY && costs[i] <= least + 1.3]
+}
+
+/// What a word costs with nothing before it, in nats. Infinite for one the language doesn't have.
+priv fn Model.cost_alone(m: Model, lower: str) -> f64 {
+    if m.word(lower) is .Some(w) { return m.cost(NONE, w) }
+    m.listed_cost(lower) ?? if entry(m.valid, lower).is_some() { UNCOUNTED } else { std.f64.INFINITY }
+}
+
+/// A word a space ended, kept while the next one is typed: it may still show what the first one was.
+pub struct Ended {
+    typed: str
+    taps: Vec<Option<Tap>>
+    /// Where the space bar was tapped.
+    space: Option<Tap> = .None
+    /// The text before the cursor once the space was in. The word counts for as long as that text stands.
+    left: str
+}
+
+/// What the keyboard knows when it asks.
+pub struct Moment {
+    /// The word being typed; "" between words.
+    typed: str = ""
+    /// Where each of its letters was tapped: `None` for one picked from a hold menu, or typed some other way.
+    taps: Vec<Option<Tap>> = []
+    /// The text before that word.
+    before: str = ""
+    last: Option<Ended> = .None
+    in_use: Vec<InUse> = []
+    /// Which English to spell, when no other language is in use beside it.
+    english: Option<English> = .None
+    /// Whether a space may change the text here.
+    corrects: bool = true
+    /// Whether the next word starts with a capital.
+    capital: bool = false
+    /// Caps Lock is on.
+    caps: bool = false
+    /// What was put back after a fix in this field. It isn't changed again.
+    refused: Vec<str> = []
+    /// Say in the answer how the word was read.
+    tells: bool = false
+}
+
+/// What a space or a closing mark does: `gone`, which ends the text before the cursor, becomes `put`.
+@derive(Eq, Show)
+pub struct Fix { gone: str, put: str }
+
+pub struct Answer {
+    /// The word as typed, then what else it may be; or the words to come.
+    strip: Vec<Choice>
+    fix: Option<Fix> = .None
+    /// A dictionary has the word, or it is never offered: either way there is nothing to learn.
+    known: bool = false
+    read: Option<Read> = .None
+}
+
+/// How a word was read: the likelier readings and the word as typed, in nats, and the languages that know it.
+@derive(Eq, Show)
+pub struct Read { readings: Vec<Reading>, typed: f64, known: bool, known_in: Vec<str> }
+
+/// The one question: with these keys and this much typed, what does the strip show, and what would a space do?
+pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
+    let typed = plain(m.typed)
+    let previous = if typed == "" { "" } else { word_before(m.before) }
+    let tapped = is_tapped(keys, typed, m.taps)
+    let taps: Vec<Option<Tap>> = if tapped { m.taps.clone() } else { [] }
+    let readers = l.readers(keys, m.in_use, typed, taps, previous)
+    let hits = l.hits(m.typed, m.before)
+    let named = hits.named != .No
+    let decision = Decision {}
+    if tapped && keys.learned {
+        // Learned centres rank the readings, but they never make a correction that the drawn ones wouldn't.
+        decision = decide(typed, l.readers(keys, m.in_use, typed, taps, previous, true), l.words, keys.gap, named)
+        if decision.replace is .Some(own) { decision.replace = decide(typed, readers, l.words, keys.gap, named, own).replace }
+    } else if tapped { decision = decide(typed, readers, l.words, keys.gap, named) }
+    let w = Word {
+        typed: m.typed.clone()
+        plain: typed
+        before: m.before.clone()
+        previous
+        readers
+        words: l.words
+        named: hits.named
+        tapped
+        decision
+    }
+    if m.typed == "" {
+        let next = w.next(m.capital)
+        next.retain { c => !l.words.hides(c.text) }
+        let a = Answer { strip: next }
+        if m.english is .Some(e) { w.respell(e, mut a) }
+        return a
+    }
+    let known = w.knows(w.plain) || w.is_barred(w.typed)
+    // A path or a handle stays as it is.
+    if !starts_word(m.before) {
+        let a = Answer { strip: [Choice { text: m.typed.clone(), kind: .Typed }], known: w.knows(w.plain) }
+        if hits.all.len() > 0 {
+            w.name(hits, m.caps, mut a)
+            w.rank(mut a)
+        }
+        return a
+    }
+    let corrects = m.corrects && !w.readers.is_empty() && !l.lacks_surest(m.in_use)
+    let meant = w.replacement()
+    let strip = w.strip(meant, corrects)
+    let fix: Option<Fix> = .None
+    if corrects && w.fix(meant, keys, previous_of(m)) is .Some(f) && l.words.allows(f, m) { fix = .Some(f) }
+    strip.retain { c => c.kind == .Typed || !l.words.hides(c.text) }
+    // Only a fix of this word alone is marked, not one that takes the word before along.
+    for c in mut strip {
+        if c.kind == .Fix && fix != .Some(Fix { gone: m.typed.clone(), put: c.text.clone() }) { c.kind = .Word }
+    }
+    let read: Option<Read> = if m.tells {
+        .Some(Read { readings: w.decision.readings.clone(), typed: w.decision.typed, known: w.knows(w.plain), known_in: w.known_in() })
+    } else {
+        .None
+    }
+    let a = Answer { strip, fix, known, read }
+    if m.english is .Some(e) { w.respell(e, mut a) }
+    if hits.all.len() > 0 { w.name(hits, m.caps, mut a) }
+    w.rank(mut a)
+    a
+}
+
+/// Whether a language that isn't loaded is surer than all that are: then the word is probably its.
+fn Languages.lacks_surest(l: Languages, in_use: Vec<InUse>) -> bool {
+    let loaded: f32 = -1.0
+    let missing: f32 = -1.0
+    for u in in_use {
+        if l.models.any({ m => m.tongue.code == u.language }) { loaded = std.num.max(loaded, u.sure) }
+        else { missing = std.num.max(missing, u.sure) }
+    }
+    missing > loaded
+}
+
+/// The languages in use, likeliest first, each with the word's taps.
+fn Languages.readers(
+    l: Languages, keys: Keys, in_use: Vec<InUse>, word: str, taps: Vec<Option<Tap>>, previous: str, own: bool = false,
+) -> Vec<Reader> {
+    let use: Vec<(u64, f32)> = []
+    for u in in_use {
+        let .Some(i) = l.models.find_index({ m => m.tongue.code == u.language }) else { continue }
+        if !use.any({ o => o.0 == i }) { use.push((i, u.sure)) }
+    }
+    use.sort_by { a, b => b.1.cmp(a.1) }
+    let out: Vec<Reader> = []
+    for (i, sure) in use {
+        out.push(Reader {
+            model: l.models[i], penalty: DOUBT * (use[0].1 - sure).to_f64(), typed: l.models[i].encode(word)
+            aims: if taps.is_empty() { [] } else { keys.aims(l.models[i], word, taps, own) }, before: l.models[i].before(previous)
+        })
+    }
+    out
+}
+
+/// Whether the taps can be read: a letter without one was picked from a hold menu, unless none has one.
+fn is_tapped(keys: Keys, word: str, taps: Vec<Option<Tap>>) -> bool {
+    if keys.centres.is_empty() || !taps.any({ t => t.is_some() }) { return false }
+    let i: u64 = 0
+    for c in word.chars() {
+        if !(taps.get_cloned(i) ?? .None).is_some() && !std.text.is_alphabetic(c) { return false }
+        i += 1
+    }
+    i <= LONGEST
+}
+
+/// A tap for each letter.
+fn Keys.aims(k: Keys, m: Model, word: str, taps: Vec<Option<Tap>>, own: bool) -> Vec<Aim> {
+    let out = Vec.with_capacity<Aim>(taps.len())
+    for c in word.chars() {
+        let tap = taps.get_cloned(out.len()) ?? .None
+        out.push(if tap is .Some(t) { k.aim(m, t, own) } else { picked(m.code(c)) })
+    }
+    out
+}
+
+/// The word the last space ended, if the text it left still stands and its fix wasn't turned down.
+fn previous_of(m: Moment) -> Option<Previous> {
+    let .Some(e) = m.last else { return .None }
+    if m.before == "" || window(e.left) != window(m.before) || m.refused.contains(std.text.lower(e.typed)) { return .None }
+    let body: view str = without(m.before, 1)
+    let text = tail(body).to_owned()
+    if text == "" { return .None }
+    // After a split or a join it reads other letters than were tapped.
+    let same = std.text.char_count(text.replace("’", "").replace("'", "")) == std.text.char_count(e.typed)
+    .Some(Previous {
+        before: body[..body.len() - text.len()].clone(), typed: if same { e.typed.clone() } else { text.clone() }, text
+        taps: if same { e.taps.clone() } else { [] }, space: e.space
+    })
+}
+
+/// As much of the text as a host surely gives twice.
+fn window(text: str) -> view str {
+    let from = text.len()
+    for _ in 0..64 { if from > 0 { from = std.text.char_start_before(text, from) } }
+    text[from..]
+}

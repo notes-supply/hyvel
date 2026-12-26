@@ -1,0 +1,88 @@
+/// The typing log's doors. The main thread takes what was recorded; one thread stores, clears and counts it, and another
+/// takes an export to where the person wants it. Every box is used by one of them at a time.
+namespace android
+
+/// What was recorded and not stored yet, or 0.
+@export("hyvel_take")
+pub fn take(host: u64) -> u64 {
+    let .Some(b) = std.hot.try_with_box_mut<Host, dataset.Batch>(host) { mut h => h.k.log.take() } else { return 0 }
+    if b.is_empty() { 0 } else { std.hot.box_new_shared(move b) }
+}
+
+@export("hyvel_store")
+pub fn store(dir: [u8], epoch: u64) -> u64 { std.hot.box_new_shared(dataset.Store.open(std.text.from_utf8_lossy(dir), epoch)) }
+
+/// Stores what was taken, unless the log was cleared since: `epoch` is what it is now.
+@export("hyvel_keep")
+pub fn keep(store: u64, batch: u64, epoch: u64, free: u64, wall: i64, elapsed: i64, about: [u8]) {
+    let .Some(b) = std.hot.try_box_into_inner<dataset.Batch>(batch) else { return }
+    let now = dataset.Moment { free, wall, elapsed, about: std.text.from_utf8_lossy(about) }
+    provide { std.sys.SystemFs } { let _ = std.hot.try_with_box_mut<dataset.Store, ()>(store) { mut s => s.epoch = epoch; s.keep(b, now) } }
+}
+
+/// False if anything is left.
+@export("hyvel_clear")
+pub fn clear(store: u64, epoch: u64) -> bool {
+    provide { std.sys.SystemFs } { std.hot.try_with_box_mut<dataset.Store, bool>(store) { mut s => (try s.clear(epoch)).is_ok() } ?? false }
+}
+
+/// What there is, as `dataset.Stored`.
+@export("hyvel_look")
+pub fn look(store: u64, on: bool, free: u64, mut out: [u8]) -> u64 {
+    let there: Option<dataset.Stored> = provide { std.sys.SystemFs } { std.hot.try_with_box_mut<dataset.Store, dataset.Stored>(store) { mut s => s.look(on, free) } }
+    give(std.bytes.of_str(std.json.encode(there ?? dataset.Stored { on })), mut out)
+}
+
+/// An export on its way, and what went wrong with it.
+priv struct Trip { x: dataset.Export, why: str = "the file could not be written" }
+
+/// Begins one of what is stored now, or 0 if that can't be read. `text` has the app's version, the app as the file tells of
+/// it, and for hex the person's words; `offset` is how many minutes their clock is ahead of UTC.
+@export("hyvel_export")
+pub fn begin_export(store: u64, hex: bool, wall: i64, elapsed: i64, offset: i64, text: [u8]) -> u64 {
+    let part = std.text.from_utf8_lossy(text).split("\0")
+    if part.len() < 3 { return 0 }
+    let what: dataset.For = if hex { .Hex { words: (edit.Words.from_json(part[2]) ?? edit.Words {}).own(), offset, version: part[0].clone() } } else { .Reading { now: dataset.Moment { free: 0, wall, elapsed, about: part[1].clone() } } }
+    provide { std.sys.SystemFs } {
+        std.hot.try_with_box_mut<dataset.Store, u64>(store) { mut s => if (try s.export(what)) is .Ok(x) { std.hot.box_new_shared(Trip { x }) } else { 0 } } ?? 0
+    }
+}
+
+/// Takes the next part of it to the file. 0 once all of it is there, 1 while there is more, 2 if it can't go on.
+@export("hyvel_step")
+pub fn step(trip: u64, to: i32, epoch: u64) -> u32 {
+    let .Some(t) = std.hot.try_box_take<Trip>(trip) else { return 2 }
+    let fd = std.os.from_raw(to)
+    provide { std.sys.SystemFs } {
+        let left: u32 = try { if t.x.step(fd, epoch)? { 0 } else { 1 } } catch {
+            std.sys.IoError { .. } => 2
+            dataset.Cleared {} => 2
+            dataset.NotPacked {} => { t.why = "converting the typing log for hex failed"; 2 }
+        }
+        // Java opened it, and closes it.
+        let _ = std.os.into_raw(move fd)
+        std.hot.box_put<Trip>(trip, move t)
+        left
+    }
+}
+
+/// What to tell the person of it. `left`: the file is whole (0), was not and is removed again (1), or lies there incomplete.
+@export("hyvel_end")
+pub fn end(trip: u64, epoch: u64, left: u32, mut out: [u8]) -> u64 {
+    let t = std.hot.try_box_into_inner<Trip>(trip)
+    if left == 0 && t is .Some(t) { return give(std.bytes.of_str(t.x.says()), mut out) }
+    let why = match t { .Some(t) => if t.x.epoch == epoch { t.why.clone() } else { "the recorded data was cleared meanwhile" }, .None => "the typing log could not be read" }
+    give(std.bytes.of_str("Not exported: $why. ${if left == 1 { "The incomplete file was removed." } else { "Delete the file you chose: it is incomplete." }}"), mut out)
+}
+
+/// How the next touch touches, for the log: which screen, with what, whether the point comes late, and the axes of
+/// `dataset.Contact` in its order. NaN is what this screen doesn't say.
+@export("hyvel_feel")
+pub fn feel(host: u64, how: [f32]) {
+    let c = dataset.Contact {
+        device: .Some(how[0].to_i32()), tool: .Some(how[1].to_u8()), historical: how[2] != 0.0
+        pressure: axis(how, 3), size: axis(how, 4), touch_major: axis(how, 5), touch_minor: axis(how, 6), tool_major: axis(how, 7), tool_minor: axis(how, 8), orientation: axis(how, 9)
+    }
+    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h => h.k.contact = c.clone() }
+}
+priv fn axis(how: [f32], i: u64) -> Option<f32> { if how[i].is_nan() { .None } else { .Some(how[i]) } }

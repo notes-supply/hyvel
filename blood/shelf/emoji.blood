@@ -1,0 +1,166 @@
+/// The emoji Hyvel offers, from the packaged `emoji.tsv`: by category, by name in English and Swedish, with tones.
+namespace shelf
+
+pub struct Emoji {
+    text: str
+    name: str
+    /// May be empty.
+    swedish: str
+    /// Index in `categories`.
+    category: u64
+    /// Tones and other variants follow their base directly. A variant has none.
+    variants: u64 = 0
+    base: bool = true
+    /// Both names, then every word it is found by, each after a space. Empty for a variant.
+    english_key: str = ""
+    swedish_key: str = ""
+    words: str = ""
+}
+
+pub struct Catalogue {
+    all: Vec<Emoji> = []
+    categories: Vec<str> = []
+    /// Where each emoji is, spelled without the mark that asks for colour.
+    places: Map<str, u64> = Map.new()
+    /// By how a word starts, its first byte or its first two: the bases with such a word.
+    starts: Map<u64, Vec<u32>> = Map.new()
+}
+
+/// Rows of category, emoji, Unicode name, English name, Swedish name, keywords and base ("-" for a base). A file with
+/// one bad row is refused whole.
+pub fn Catalogue.read(text: str) -> Option<Catalogue> {
+    let c = Catalogue {}
+    let base: u64 = 0
+    for line in std.text.lines(text) {
+        if line == "" || line.starts_with("#") { continue }
+        let f = line.split("\t")
+        if f.len() != 7 || f[0] == "" || f[1] == "" || f[2] == "" { return .None }
+        let e = Emoji { text: f[1].clone(), name: if f[3] == "" { f[2].clone() } else { f[3].clone() }, swedish: f[4].clone(), category: 0 }
+        if f[6] == "-" {
+            if c.categories.len() == 0 || c.categories[c.categories.len() - 1] != f[0] { c.categories.push(f[0].clone()) }
+            base = c.all.len()
+            e.english_key = searchable(e.name)
+            e.swedish_key = searchable(e.swedish)
+            e.words = " ${searchable("${f[2]} ${e.name} ${f[4]} ${f[5]}")}"
+        } else {
+            if base >= c.all.len() || c.all[base].text != f[6] { return .None }
+            e.base = false
+            c.all[base].variants += 1
+        }
+        e.category = c.categories.len() - 1
+        c.all.push(e)
+    }
+    c.index()
+    .Some(c)
+}
+
+priv fn Catalogue.index(mut c: Catalogue) {
+    c.places.clear()
+    c.starts.clear()
+    for i in 0..c.all.len() {
+        let bare = bare(c.all[i].text)
+        if !c.places.contains(bare) { c.places.insert(move bare, i) }
+        let at: u64 = 0
+        while at < c.all[i].words.len() {
+            let (from, end) = std.text.next_word(c.all[i].words, at)
+            at = end
+            for length in 1..=2u64 {
+                let key = start(c.all[i].words[from..end], length)
+                if c.starts.get_view(key) is .Some(l) && l[l.len() - 1] == i { continue }
+                c.starts.push_entry(key, i.to_u32())
+            }
+        }
+    }
+}
+
+priv fn bare(emoji: str) -> str { emoji.replace("\u{FE0F}", "") }
+
+/// How `word` starts, by up to `length` bytes: 1 or 2.
+priv fn start(word: [u8], length: u64) -> u64 { word[0].to_u64() << 8 | (if length > 1 && word.len() > 1 { word[1].to_u64() } else { 0 }) }
+
+/// Those of the table that a phone can draw: `drawn` has a "1" for each that it can.
+pub fn Catalogue.on(drawn: str, table: str) -> Catalogue {
+    let all = Catalogue.read(table) ?? Catalogue {}
+    if drawn.len() == all.all.len() { all.keep([b == '1' for b in std.bytes.of_str(drawn)]) }
+    all
+}
+
+/// Leaves out what the phone's font can't draw; `drawn` answers for `all` in order. Variants go with their base.
+pub fn Catalogue.keep(mut c: Catalogue, drawn: [bool]) {
+    let base = false
+    let kept: Vec<Emoji> = []
+    for i in 0..c.all.len() {
+        let e = c.all[i].clone()
+        if e.base { base = drawn[i]; e.variants = 0 }
+        if !base || !drawn[i] { continue }
+        if !e.base { let last = kept.len() - 1; for back in 0..=last { if kept[last - back].base { kept[last - back].variants += 1; break } } }
+        kept.push(e)
+    }
+    c.all = kept
+    c.index()
+}
+
+pub fn Catalogue.find(c: Catalogue, emoji: str) -> Option<u64> {
+    c.places.lookup(bare(emoji))
+}
+
+pub fn Catalogue.base_of(c: Catalogue, i: u64) -> u64 { let at = i; while !c.all[at].base { at -= 1 }; at }
+
+/// Bases where every word of `query` starts a word of theirs: exact names first, then names that start so, then the
+/// rest. An emoji finds itself, a tone its base.
+pub fn Catalogue.search(c: Catalogue, query: str, most: u64) -> Vec<u64> {
+    if c.find(query.trim()) is .Some(i) { return [c.base_of(i)] }
+    let key = searchable(query)
+    let ranks: [Vec<u64>; 3] = [[], [], []]
+    if key == "" { return [] }
+    let words = [" $w" for w in key.split(" ")]
+    // Only the bases with a word that starts like the rarest of these need a look.
+    let rarest: u64 = 0
+    let least = std.u64.MAX
+    for w in words {
+        let .Some(l) = c.starts.get_view(start(w[1..], 2)) else { return [] }
+        if l.len() < least { least = l.len(); rarest = start(w[1..], 2) }
+    }
+    let .Some(some) = c.starts.get_view(rarest) else { return [] }
+    for at in some.view_of() {
+        let i = at.to_u64()
+        let e = c.all[i]
+        if !words.all({ w => e.words.contains(w) }) { continue }
+        let rank: u64 = if e.english_key == key || e.swedish_key == key { 0 } else if e.english_key.starts_with(key) || e.swedish_key.starts_with(key) { 1 } else { 2 }
+        ranks[rank].push(i)
+    }
+    let found: Vec<u64> = []
+    for rank in ranks { for i in rank { if found.len() < most { found.push(i) } } }
+    found
+}
+
+/// Lower case without accents; letters, digits, `+` and `#`, with one space for anything else between them.
+priv fn searchable(s: str) -> str {
+    let out = ""
+    let gap = false
+    for c in std.text.lower(s).chars() {
+        let p = plain(c)
+        if p >= 0x300 && p < 0x370 { continue }
+        if p < 128 && std.text.is_ascii_alnum(p.to_u8()) || p == '+' || p == '#' || is_word(c) {
+            if gap && out != "" { out.push(" ") }
+            gap = false
+            out.push_scalar(p)
+        } else { gap = true }
+    }
+    out
+}
+
+/// A letter or digit beyond ASCII. Blood also counts `²` and `½`, which nobody searches by.
+priv fn is_word(c: std.text.Char) -> bool { c >= 128 && (c < 0x2000 || c >= 0x2C00) && (std.text.is_alphabetic(c) || c >= 0x660 && std.text.is_alphanumeric(c)) }
+
+const RECENT: u64 = 32
+
+/// The emoji used last, newest first. What this phone can't draw stays in the list, for the next one.
+pub struct Recents { list: Vec<str> = [] }
+
+pub fn Recents.read(saved: str) -> Recents { let r = Recents {}; for e in saved.split("\u{1}") { if e != "" && r.list.len() < RECENT { r.list.push(e.clone()) } }; r }
+pub fn Recents.saved(r: Recents) -> str { std.text.join(r.list, "\u{1}") }
+pub fn Recents.add(mut r: Recents, emoji: str) {
+    r.list.retain { e => e != emoji }
+    put_first<str>(mut r.list, emoji.clone(), RECENT)
+}

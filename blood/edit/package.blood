@@ -1,0 +1,1 @@
+Package { name: "edit", caps: [], deps: [Dep { name: "dataset", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "config", caps: [] }] }

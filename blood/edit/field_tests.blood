@@ -1,0 +1,49 @@
+namespace edit
+
+test "backspace shortens the word, then names what it deletes by whole characters" {
+    let f = Field.open(.Text, "a😀")
+    f.letter("h")
+    f.backspace()
+    f.backspace()
+    assert f.changes == [
+        Change.Compose("h"), .Commit(""), .Replace { gone: "😀", put: "" }, .Adopt { start: 0, end: 1, text: "a", next: "" }
+    ]
+    assert f.word == "a" && f.before == ""
+}
+
+test "a password is never composed or kept" {
+    let f = Field.open(.Password, "")
+    f.letter("x")
+    assert f.changes == [Change.Commit("x")] && f.before == ""
+}
+
+test "a correction can be taken back after another language was chosen" {
+    let f = Field.open(.Text, "")
+    f.letter("t")
+    let _ = f.question(false)
+    f.reply(typing.Answer {
+        strip: [typing.Choice { text: "t", kind: .Typed }, typing.Choice { text: "the", kind: .Fix }]
+        fix: .Some(typing.Fix { gone: "t", put: "the" })
+    })
+    f.space(0)
+    assert f.before == "the "
+    f.follow(Rules { languages: ["sv"], ..f.rules.clone() })
+    f.backspace()
+    assert f.before == "t " && f.kept.is_empty()
+}
+
+test "a conversion can be taken back after another language was chosen, and a reading is only gone on with in its own" {
+    for script in [Script.Kana, .Pinyin, .None] {
+        let f = Field.open(.Text, "あ")
+        f.follow(Rules { languages: ["ja"], script: .Kana, ..f.rules.clone() })
+        for key in ["k", "o", "n", "n"] { f.letter(key) }
+        let reading = f.word.clone()
+        let _ = f.question(false)
+        f.reply(typing.Answer { strip: [typing.Choice { text: "今", kind: .Reading(0) }] })
+        f.space(0)
+        assert f.before == "あ今"
+        f.follow(Rules { script, ..f.rules.clone() })
+        f.undo()
+        assert "${f.before}${f.word}" == "あ$reading" && (f.word != "") == (script == .Kana)
+    }
+}

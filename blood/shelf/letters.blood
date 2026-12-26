@@ -1,0 +1,97 @@
+/// Letters without their accents, and how wide text is. Blood has no font, so widths are Inter's own advances.
+namespace shelf
+
+/// The plain letter under U+00C0..U+024F, then U+1E00..U+1EFF; a dot where there is none.
+const LATIN: str = "AAAAAA.CEEEEIIII.NOOOOO..UUUUY..aaaaaa.ceeeeiiii.nooooo..uuuuy.yAaAaAaCcCcCcCcDd..EeEeEeEeEeGgGgGgGgHh..IiIiIiIiI...JjKk.LlLlLl....NnNnNn...OoOoOo..RrRrRrSsSsSsSsTtTt..UuUuUuUuUuUuWwYyYZzZzZz.................................Oo.............Uu............................AaIiOoUuUuUuUuUu.AaAa....GgKkOoOo..j...Gg..NnAa....AaAaEeEeIiIiOoOoRrRrUuUuSsTt..Hh......AaEeOoOoOoOoYy............................"
+const LATIN_MORE: str = "AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIiKkKkKkLlLlLlLlMmMmMmNnNnNnNnOoOoOoOoPpPpRrRrRrRrSsSsSsSsSsTtTtTtTtUuUuUuUuUuVvVvWwWwWwWwWwXxXxYyZzZzZzhtwy......AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUuUuYyYyYyYy......"
+
+/// Thousandths of the text size, from the space to the tilde.
+const WIDTHS: [u32; 95] = [
+    281, 288, 466, 633, 642, 982, 644, 300, 365, 365, 501, 662, 288, 460, 288, 360, 631, 407, 610,
+    618, 646, 593, 620, 566, 619, 620, 288, 302, 662, 662, 662, 511, 966, 690, 654, 730, 722, 601,
+    590, 746, 743, 269, 571, 672, 565, 903, 753, 765, 639, 765, 644, 642, 646, 744, 690, 985, 682,
+    679, 629, 365, 360, 365, 471, 456, 323, 562, 612, 571, 612, 583, 370, 613, 591, 242, 242, 549,
+    242, 876, 591, 600, 612, 612, 376, 528, 327, 591, 562, 818, 546, 562, 552, 426, 333, 426, 662,
+]
+
+/// `é` as `e`. Every other character is itself.
+pub fn plain(c: u32) -> u32 {
+    let under: u8 = if c >= 0xC0 && c < 0x250 {
+        LATIN.byte((c - 0xC0).to_u64())
+    } else if c >= 0x1E00 && c < 0x1F00 {
+        LATIN_MORE.byte((c - 0x1E00).to_u64())
+    } else {
+        '.'
+    }
+    if under == '.' { c } else { under.to_u32() }
+}
+
+priv fn advance(c: u32) -> u32 {
+    let p = plain(c)
+    if p >= 0x20 && p < 0x7F {
+        WIDTHS[p - 0x20]
+    } else if p >= 0x1F000 {
+        1250
+    } else if p >= 0x2E80 {
+        1000
+    } else if p >= 0x300 && p < 0x370 || p == 0xFE0F || p == 0x200D {
+        0
+    } else {
+        600
+    }
+}
+
+pub fn width(text: str, size: f32) -> f32 {
+    let sum: u32 = 0
+    for c in text.chars() { sum += advance(c) }
+    sum.to_f32() * size / 1000.0
+}
+
+/// `text` broken at spaces and its own line ends to fit `room`. What is past `most` lines is left out, marked with "…".
+pub fn wrap(text: str, size: f32, room: f32, most: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let paragraphs = text.split("\n")
+    for paragraph in paragraphs {
+        let line = ""
+        for word in paragraph.split(" ") {
+            let longer = if line == "" { word.clone() } else { "$line $word" }
+            if line != "" && width(longer, size) > room {
+                lines.push(line)
+                line = word.clone()
+            } else {
+                line = longer
+            }
+            // A word too long for a line of its own breaks where the room ends.
+            while width(line, size) > room && lines.len() <= most {
+                let end = fitting(line, size, room)
+                lines.push(line[..end].clone())
+                line = line[end..].clone()
+            }
+        }
+        lines.push(line)
+    }
+    if lines.len() > most {
+        lines.truncate(most)
+        let last = "${lines[most - 1]}…"
+        lines[most - 1] = last
+    }
+    lines
+}
+
+/// The end of `text` that fits `room`.
+pub fn ending(text: str, size: f32, room: f32) -> str {
+    let from: u64 = 0
+    while from < text.len() && width(text[from..], size) > room { from = std.text.next_grapheme(text, from) }
+    text[from..].clone()
+}
+
+/// How many bytes of `text` fit `room`: at least one character.
+priv fn fitting(text: str, size: f32, room: f32) -> u64 {
+    let end = std.text.decode_char(text, 0).len
+    while end < text.len() {
+        let next = end + std.text.decode_char(text, end).len
+        if width(text[..next], size) > room { break }
+        end = next
+    }
+    end
+}

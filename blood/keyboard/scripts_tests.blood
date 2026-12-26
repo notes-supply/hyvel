@@ -1,0 +1,46 @@
+/// Languages without a model of words, and English on both sides, on the whole keyboard.
+namespace keyboard
+
+test "japanese is converted on the strip and in its panel, a part of it too" {
+    provide { std.sys.Host } {
+        let s = Stage.new(typing.Languages {}, "{\"languages\": [\"ja\"], \"language\": \"ja\"}")
+        s.kana = std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?
+        s.open(edit.Place {})
+        s.types("nihongo ")
+        assert s.text() == "日本語"
+        s.types("kanjikyo")
+        s.press("Show all")
+        assert s.k.shelf.open == .Conversions
+        s.press("Convert first part to 漢字")
+        assert s.text() == "日本語漢字きょ" && s.k.field.word == "きょ"
+        s.types("u")
+        s.press("Space accepts 今日")
+        assert s.text() == "日本語漢字今日"
+        // Without its dictionary the reading goes in as it is.
+        s.kana = []
+        s.types("neko ")
+        assert s.text() == "日本語漢字今日ねこ"
+    }
+}
+
+test "packs and your own words are offered in a language without a model, and nothing is changed" {
+    let s = Stage.new(typing.Languages {}, "{\"languages\": [\"nl\"], \"language\": \"nl\", \"word_packs\": [\"infra\"]}")
+    s.k.know("{\"version\": 2, \"accepted\": {\"kubecost\": {\"display\": \"Kubecost\", \"count\": 1}}}", s.ms)
+    s.open(edit.Place {})
+    s.types("kub")
+    let shown = [w.text.clone() for w in s.k.shelf.strip.words]
+    assert shown[..2] == ["kub", "Kubecost"][..] && shown.contains("Kubernetes")
+    s.types(" ")
+    assert s.text() == "kub "
+}
+
+test "british english spells its completions, and developers' words are known" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"languages\": [\"en-GB\"], \"language\": \"en-GB\"}")
+        s.open(edit.Place {})
+        s.types("my favorit")
+        assert s.k.shelf.strip.words.any { w => w.text == "favourite" }
+        s.types("e kubectl ")
+        assert s.text().ends_with("favorite kubectl ")
+    }
+}

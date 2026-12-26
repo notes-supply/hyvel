@@ -12,6 +12,8 @@ def require(condition, message):
 root = Path(__file__).resolve().parents[2]
 config = tomllib.loads((root / "mise.toml").read_text())
 require(config["tool_config"]["locked"], "Locked project tools required")
+require(f'toolchain: "{config["tools"]["github:anomalyco/blood"]}"' in (root / "blood/workspace.blood").read_text(),
+        "mise.toml and blood/workspace.blood name different versions of Blood")
 bench = tomllib.loads((root / "tools/perf/Cargo.toml").read_text())
 runner = config["tasks"]["perf"]["tools"]["github:gungraun/gungraun"]["version"]
 require(bench["dependencies"]["gungraun"] == "=" + runner, "Harness/runner version mismatch")
@@ -32,4 +34,6 @@ for relative in filter(None, paths):
         continue
     require(not re.search(r"discord(?:app)?\.com/channels/\d+/\d+", text), relative)
     require(not re.search(r"(?i)message[_ ]id[=: ]+\d{17,20}", text), relative)
+    private = re.search(r"/home/(?!runner/)\w+/|/Users/\w+/|~/(?:work|worktrees|repos)/|~/\.local/share/hyvel", text)
+    require(not private, f"{relative} names a folder of one computer: {private and private[0]}")
 print("Repository contracts passed")

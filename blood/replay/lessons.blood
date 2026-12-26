@@ -1,0 +1,93 @@
+/// A person's touch being learned: `T` lines are what happened, and `A` lines where Rust then takes the keys to be.
+namespace replay
+
+const BOTH: typing.Learns = typing.Learns { places: true, haste: true }
+
+/// What `Touch` was told so far, and whether it made of the keys what Rust did.
+struct Pupil {
+    touch: typing.Touch = typing.Touch.new()
+    lessons: u64 = 0
+    wrong: u64 = 0
+    /// How far haste spread the taps in Rust, and its own centres, or "-" while it uses those drawn.
+    hurry: f32 = 0.2
+    want: str = "-"
+    /// Not yet compared.
+    due: bool = false
+    /// Words after which the learned centres were in use, and how far off Rust's they were at most.
+    used: u64 = 0
+    off: f64 = 0.0
+    times: Vec<u64> = []
+    /// Files of Rust's that were read, and for how many sets of keys they had something.
+    files: u64 = 0
+    known: u64 = 0
+    forgotten: u64 = 0
+}
+
+fn Pupil.told(mut p: Pupil, f: Vec<str>, keys: typing.Keys) fails { std.Malformed, std.Overflow } {
+    let typed: typing.Typed = .Openly
+    let what: typing.Lesson = match f[1] {
+        "field" => .Field
+        "erased" => .Erased { at: std.num.parse_u64(f[2])?, tap: tap(f[4])? }
+        "undone" => .Undone { from: f[2].clone(), to: f[3].clone(), taps: [.Some(typing.Tap { x: 0.0, y: 0.0, haste: std.num.parse_f64(f[4])? })] }
+        "word" => {
+            if f[6] == "0" { typed = .InPrivate }
+            let end: typing.End = match f[5] {
+                "stood" => .Stood, "unknown" => .Unknown, "fixed" => .Fixed, "kept" => .Kept
+                picked => .Picked(picked["picked:".len()..].clone())
+            }
+            .Word { typed: f[2].clone(), before: f[3].replace("\u{1e}", "\n"), taps: taps(f[4])?, end }
+        }
+        _ => .Lost
+    }
+    p.lessons += 1
+    p.due = f[1] == "word" || f[1] == "undone"
+    let start = std.perf.now_ns()
+    p.touch.learn(what, keys, BOTH, typed)
+    p.times.push(std.perf.now_ns() - start)
+}
+
+/// Rust's file must say of all keys so far what the same lessons taught here. It has only the last few.
+fn Pupil.reads(mut p: Pupil, f: Vec<str>, boards: Vec<typing.Keys>, mut out: str) {
+    let old = typing.Touch.read(std.enc.hex_decode_vec(f[1]) ?? [])
+    p.files += 1
+    for i in 0..boards.len() {
+        let k = boards[i]
+        old.meet(k, 1.0)
+        if old.standing(k).1 == 0 || boards[..i].any({ b => b.id == k.id }) { continue }
+        p.known += 1
+        let (a, b) = (old.keys(k, BOTH), p.touch.keys(k, BOTH))
+        let moved = [i for i in 0..a.centres.len() if a.centres[i].dx != b.centres[i].dx || a.centres[i].dy != b.centres[i].dy].len()
+        // Rust has room for eight grips, and forgets the one that was used least lately.
+        if old.standing(k).1 < p.touch.standing(k).1 && moved == 0 { p.forgotten += 1; continue }
+        if old.standing(k) == p.touch.standing(k) && a.hurry == b.hurry && moved == 0 { continue }
+        p.wrong += 1
+        if p.wrong <= SHOWN { out.push("  file ${p.files}: ${old.standing(k)} not ${p.touch.standing(k)}, haste ${a.hurry} not ${b.hurry}, $moved centres elsewhere\n") }
+    }
+}
+
+/// Rust's keys after what was told last.
+fn Pupil.aims(mut p: Pupil, f: Vec<str>) fails { std.Malformed } {
+    p.hurry = std.num.parse_f32(f[1])?
+    p.want = f[2].clone()
+}
+
+/// Compares, once all that Rust said is known.
+fn Pupil.check(mut p: Pupil, drawn: typing.Keys, mut out: str) fails { std.Malformed } {
+    if !p.due { return }
+    p.due = false
+    let k = p.touch.keys(drawn, BOTH)
+    let same = k.learned == (p.want != "-") && k.hurry == p.hurry
+    if k.learned { p.used += 1 }
+    if k.learned && p.want != "-" {
+        for centre in p.want.split(";") {
+            let f = centre.split(",")
+            let letter = std.num.parse_u32(f[0]) ?? 0
+            let c = k.centres[k.centres.find_index({ c => c.letter == letter }) ?? 0]
+            p.off = p.off.max((c.x + c.dx - std.num.parse_f64(f[1])?).abs()).max((c.y + c.dy - std.num.parse_f64(f[2])?).abs())
+        }
+        if p.off > 0.001 { same = false }
+    }
+    if same { return }
+    p.wrong += 1
+    if p.wrong <= SHOWN { out.push("  after lesson ${p.lessons}: haste ${k.hurry} not ${p.hurry}, learned centres ${k.learned}, up to ${p.off} off; want ${p.want}\n") }
+}

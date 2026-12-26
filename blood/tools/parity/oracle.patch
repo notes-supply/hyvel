@@ -1,0 +1,891 @@
+--- crates/core/src/predict/language.rs
++++ crates/core/src/predict/language.rs
+@@ -234,6 +234,13 @@
+     /// The languages `word` is evidence for: those whose model or word list
+     /// has it at a cost within `KNOWN_IN_MARGIN` of the cheapest.
+     pub fn known_in(&self, word: &str) -> Vec<String> {
++        let found = self.known_in_plain(word);
++        #[cfg(test)]
++        crate::typing::record::heard(word, &found);
++        found
++    }
++
++    fn known_in_plain(&self, word: &str) -> Vec<String> {
+         let lower = lookup(&word.to_lowercase());
+         let costs: Vec<(&str, f64)> = self
+             .languages
+--- crates/core/src/predict/mod.rs
++++ crates/core/src/predict/mod.rs
+@@ -203,6 +203,8 @@
+                         &self.personal,
+                         |text| words.as_ref().is_some_and(|w| w.owns(text)),
+                     );
++                    #[cfg(test)]
++                    crate::typing::record::unread(&self.personal, q, &p);
+                     p
+                 },
+                 |models| {
+--- crates/core/src/session/editing.rs
++++ crates/core/src/session/editing.rs
+@@ -947,6 +947,8 @@
+                 known: prediction.as_ref().is_some_and(|p| p.typed_known),
+             },
+         });
++        #[cfg(test)]
++        crate::typing::record::hasty(comp.fast);
+         self.word_ended(&typed, &comp.touches, end, word_before.as_deref(), fx);
+         if !shortcut && let Some(f) = &fix {
+             let learnable = f.original == typed
+@@ -1289,6 +1291,8 @@
+         // words in hand no longer show where letters were meant.
+         self.kept = None;
+         self.learning().touch.forget();
++        #[cfg(test)]
++        crate::typing::record::lesson("lost".into());
+         let Some(ed) = &mut self.editor else { return };
+         let Some(b) = ed.before.as_mut().filter(|b| b.ends_with(deleted)) else {
+             return;
+@@ -2463,6 +2467,8 @@
+                 l.save();
+             }
+         }
++        #[cfg(test)]
++        crate::typing::record::hasty(comp.fast);
+         self.word_ended(&typed, &comp.touches, end, word_before.as_deref(), &mut fx);
+         if c.kind == "typed" && !converting && !shortcut {
+             self.edit.rejected.push(typed.to_lowercase());
+--- crates/core/src/session/learn.rs
++++ crates/core/src/session/learn.rs
+@@ -129,9 +129,7 @@
+             .flatten()
+     }
+ 
+-    /// A word ended (a separator, a pick): `typed` with its taps, after
+-    /// `before`. It may confirm a word kept after an undo, and teaches
+-    /// adaptive touch once the next word shows it stood.
++    /// Writes down what adaptive touch is told, and what it then says.
+     pub(super) fn word_ended(
+         &mut self,
+         typed: &str,
+@@ -140,6 +138,39 @@
+         before: Option<&str>,
+         fx: &mut Vec<Effect>,
+     ) {
++        let may = self.cfg.learn_touch && self.learning_allowed();
++        #[cfg(test)]
++        crate::typing::record::word(self.typing_grid.as_deref(), typed, touches, end, before, may);
++        self.word_ended_plain(typed, touches, end, before, fx);
++        self.taught();
++    }
++
++    fn taught(&self) {
++        #[cfg(test)]
++        crate::typing::record::taught(self.typing_grid.as_deref(), self.personal_grid().as_deref(), self.learning().gain());
++    }
++
++    pub(super) fn letter_erased(&mut self, index: usize, letter: Option<&str>, at: Option<(i32, i32)>) {
++        #[cfg(test)]
++        crate::typing::record::erased(index, letter, at);
++        self.letter_erased_plain(index, letter, at);
++    }
++
++    pub(super) fn correction_undone(&mut self, typed: &str, inserted: &str, speed: f32) {
++        #[cfg(test)]
++        crate::typing::record::undone(typed, inserted, speed);
++        self.correction_undone_plain(typed, inserted, speed);
++        self.taught();
++    }
++
++    fn word_ended_plain(
++        &mut self,
++        typed: &str,
++        touches: &[(i32, i32)],
++        end: Option<End>,
++        before: Option<&str>,
++        fx: &mut Vec<Effect>,
++    ) {
+         if let Some((spelling, anchor)) = self.kept.take()
+             && before.is_some_and(|b| b.ends_with(&anchor))
+             && self.cfg.learn_words
+@@ -166,7 +197,7 @@
+     }
+ 
+     /// Delete took the letter at `index` of the word being typed.
+-    pub(super) fn letter_erased(
++    fn letter_erased_plain(
+         &mut self,
+         index: usize,
+         letter: Option<&str>,
+@@ -203,7 +234,7 @@
+     /// separator) was undone: the pair counts toward blocking, adaptive
+     /// touch takes what was typed as meant, and the word put back is kept if
+     /// the next word ends with nothing changed before it.
+-    pub(super) fn correction_undone(&mut self, typed: &str, inserted: &str, speed: f32) {
++    fn correction_undone_plain(&mut self, typed: &str, inserted: &str, speed: f32) {
+         let learns = self.cfg.learn_words && self.learning_allowed();
+         let learnable = self.fix_learnable.take();
+         {
+--- crates/core/src/session/mod.rs
++++ crates/core/src/session/mod.rs
+@@ -629,6 +629,11 @@
+         self.push_status(fx);
+     }
+ 
++    #[cfg(test)]
++    pub(crate) fn typing_grid(&self) -> Option<std::sync::Arc<crate::typing::KeyGrid>> {
++        self.typing_grid.clone()
++    }
++
+     pub fn lang_mode(&self) -> LangMode {
+         self.language.clone()
+     }
+@@ -925,10 +930,8 @@
+                     Action::Text(t) if t.chars().count() == 1 => {
+                         let c = t.chars().next().unwrap();
+                         let c = c.to_lowercase().next().unwrap_or(c);
+-                        if !seen.insert(c) {
+-                            return None;
+-                        }
+-                        c as i32
++                        // A letter's second key is one the old core doesn't know, but we write it down.
++                        if !seen.insert(c) { c as i32 | 1 << 24 } else { c as i32 }
+                     }
+                     Action::Space => 32,
+                     _ => -1,
+@@ -1031,6 +1034,8 @@
+             self.instances += 1;
+             self.edit.reset_field();
+             self.learning().touch.begin_session();
++            #[cfg(test)]
++            crate::typing::record::lesson("field".into());
+             (self.kept, self.fix_learnable) = (None, None);
+             if !std::mem::take(&mut self.keep_private_once) {
+                 self.private_override = false;
+--- crates/core/src/tests/swipe.rs
++++ crates/core/src/tests/swipe.rs
+@@ -1196,3 +1196,146 @@
+         assert!(s.h.s.swipe_query(id).is_none());
+     }
+ }
++
++type Texts<'a> = dyn Fn(&str, usize, usize) -> Vec<String> + 'a;
++type Models<'a> = dyn Fn(&[&'static str], u64) -> (std::sync::Arc<crate::typing::Languages>, Vec<String>) + 'a;
++
++/// Whole texts swiped, for `blood/tools/parity`: every first guess and every word.
++pub(crate) fn record(part: &dyn Fn(&str, &dyn Fn()), texts: &Texts, models: &Models) {
++    let with = |change: &dyn Fn(&mut Config)| {
++        let mut cfg = Config::default_config();
++        change(&mut cfg);
++        let mut s = S::with(cfg);
++        s.h.learn = false;
++        s
++    };
++    let both = |s: &mut S, from: usize, count: usize, sloppy: [f32; 2]| {
++        for lang in ["en", "sv"] {
++            for (i, text) in texts(lang, from, count).iter().enumerate() {
++                s.sentence(text, sloppy[i % 2], i % 2 == 1);
++            }
++        }
++    };
++    for (name, lang) in [("swipe-en", "en"), ("swipe-sv", "sv")] {
++        part(name, &|| {
++            let mut s = with(&|_| ());
++            for (i, text) in texts(lang, 0, 150).iter().enumerate() {
++                s.sentence(text, [0.3, 0.5][i % 2], false);
++            }
++        });
++        part(&format!("{name}-alone"), &|| {
++            let mut s = with(&|c| c.language = lang.into());
++            texts(lang, 180, 40).iter().for_each(|t| s.sentence(t, 0.4, false));
++        });
++    }
++    part("swipe-rough", &|| both(&mut with(&|_| ()), 60, 40, [0.8, 1.2]));
++    part("swipe-split", &|| {
++        let mut s = with(&|_| ());
++        let fx = s.h.s.set_bounds(crate::layout::Bounds { width_px: 2250, height_px: 660, density: 2.5 });
++        s.host(fx);
++        both(&mut s, 120, 30, [0.3, 0.5]);
++    });
++    part("swipe-rules", &|| {
++        use crate::predict::personal::VocabOp;
++        let mut s = with(&|_| ());
++        for w in ["that", "it's", "och", "är", "going", "GitHub"] {
++            s.h.p.personal.apply(&VocabOp::Suppress { word: w.into() }).unwrap();
++        }
++        for w in ["Will", "Åsa", "Toms", "norrländsk", "Hyvel", "iPhone", "GitHub", "I'm", "y'all", "tack", "thé"] {
++            s.h.p.personal.apply(&VocabOp::Accept { word: w.into() }).unwrap();
++        }
++        both(&mut s, 180, 30, [0.3, 0.5]);
++        for _ in 0..6 {
++            s.sentence("will Åsa and Toms fly norrländsk hyvel on an iphone from github im yall going tack the", 0.3, false);
++        }
++    });
++    // Words that Britain and America spell apart, also beside Swedish.
++    for (name, languages, language) in [("swipe-uk", &["en-GB"][..], "en-GB"), ("swipe-us", &["en"], "en"), ("swipe-uk-sv", &["sv", "en-GB"], "auto")] {
++        part(name, &|| {
++            let mut s = with(&|c| {
++                c.languages = languages.iter().map(|l| l.to_string()).collect();
++                c.language = language.into();
++            });
++            let words: Vec<String> = crate::typing::regional::words().into_iter().step_by(3).collect();
++            words.chunks(8).for_each(|w| s.sentence(&w.join(" "), 0.3, false));
++            for w in ["colour", "center", "honor"] {
++                s.h.p.personal.apply(&crate::predict::personal::VocabOp::Suppress { word: w.into() }).unwrap();
++            }
++            for w in ["Labour", "Harbor", "traveler"] {
++                s.h.p.personal.apply(&crate::predict::personal::VocabOp::Accept { word: w.into() }).unwrap();
++            }
++            s.sentence("colour center honor labour labor harbor harbour traveler traveller favorite favourite", 0.2, false);
++        });
++    }
++    // Lines that mean nothing: long ones, short ones, still ones.
++    part("swipe-scribble", &|| {
++        let mut s = with(&|_| ());
++        let keys = s.letters();
++        for i in 0..240 {
++            s.field();
++            let count = 2 + i % 14 + if i % 40 == 39 { 40 } else { 0 };
++            let word: String = (0..count).map(|_| keys[((s.noise.next() + 1.0) / 2.0 * 25.9) as usize].ch).collect();
++            let path = synth_swipe(&keys, &word, 0.9, &mut s.noise);
++            s.trace(&path, &word, &keys);
++        }
++    });
++    for languages in [&["de"][..], &["es"], &["fr"], &["it"], &["nb"], &["pt"], &["de", "fr", "it"]] {
++        part(&format!("swipe-{}", languages.join("-")), &|| {
++            let (models, texts) = models(languages, 61);
++            let mut s = with(&|c| {
++                c.languages = languages.iter().map(|l| l.to_string()).collect();
++                c.language = if languages.len() > 1 { "auto" } else { languages[0] }.into();
++            });
++            s.h.with_models(models);
++            texts.iter().for_each(|t| s.sentence(t, 0.4, false));
++        });
++    }
++}
++
++impl S {
++    fn field(&mut self) {
++        let fx = self.h.s.finish_input();
++        self.h.pump(fx);
++        self.doc = Doc::default();
++        let fx = super::open(&mut self.h.s, TEXT, "");
++        self.host(fx);
++    }
++
++    /// Swipes each word in a new field. `other`: on the second key of a letter that has two.
++    fn sentence(&mut self, text: &str, sloppy: f32, other: bool) {
++        self.field();
++        for word in text.split(' ') {
++            let word: String = word.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
++            let mut keys = self.letters();
++            if other {
++                keys.reverse();
++            }
++            let path = synth_swipe(&keys, &word, sloppy, &mut self.noise);
++            if path.len() > 2 {
++                self.trace(&path, &word, &keys);
++            }
++        }
++    }
++
++    /// One finger along `path`, trembling, slower near the keys of `word` and now and then still for a moment.
++    fn trace(&mut self, path: &[(f32, f32)], word: &str, keys: &[LetterKey]) {
++        let aims: Vec<LetterKey> = word.chars().filter_map(|c| key_of(keys, c)).collect();
++        self.t += 500;
++        for (i, &(x, y)) in path.iter().enumerate() {
++            let near = aims.iter().any(|k| ((x - k.x) / k.w).hypot((y - k.y) / k.h) < 0.35);
++            let unit = (self.noise.next() + 1.0) / 2.0;
++            self.t += (if near { 13.0 } else { 5.0 } * (1.0 + unit)) as u64 + if near && unit > 0.97 { 180 } else { 0 };
++            let sample = RawSample {
++                x: x + self.noise.next() * 2.0,
++                y: y + self.noise.next() * 2.0,
++                pressure: Some(0.5),
++                tool_type: Some(1),
++                ..Default::default()
++            };
++            let last = i + 1 == path.len();
++            let action = if i == 0 { MotionAction::Down } else if last { MotionAction::Up } else { MotionAction::Move };
++            let fx = self.h.s.motion(&super::motion(&self.h.s, action, 0, vec![sample], self.t, 1));
++            self.host(fx);
++        }
++    }
++}
+--- crates/core/src/tests/typing_gate.rs
++++ crates/core/src/tests/typing_gate.rs
+@@ -177,6 +177,7 @@
+             'ö' => self.e.alt("o", &shown),
+             'é' => self.e.alt("e", &shown),
+             '\'' => self.e.alt("c", "'"),
++            '’' => self.e.key_toolbar("’"),
+             _ => {
+                 let label = lower.to_string();
+                 let (dx, dy) = self.on_a_letter(&label, dx, dy);
+@@ -1080,3 +1081,450 @@
+     assert_eq!(paired[2], Some(1));
+     assert_eq!(words("It’s fine."), vec!["it's", "fine"]);
+ }
++
++/// Records what the gate asks, what it leaves out, a person's touch being learned, and swipes, for `blood/tools/parity`.
++#[test]
++#[ignore = "writes target/parity"]
++fn record() {
++    use crate::predict::personal::VocabOp;
++    use crate::typing::record;
++    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../parity");
++    // `ONLY=packs` records just the parts whose names start like that.
++    let only = std::env::var("ONLY").unwrap_or_default();
++    let part = |name: &str, run: &dyn Fn()| {
++        if name.starts_with(&only) {
++            record::start(name.starts_with("touch"));
++            run();
++            record::finish(&out.join(format!("{name}.tsv")), if name.starts_with("swipe") { 3 } else { 5 });
++        }
++    };
++    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../android/app/src/main/assets/typing");
++    let (start, before) = (std::time::Instant::now(), record::resident());
++    let loaded = crate::typing::load_dir(&dir).unwrap();
++    let (took, kept) = (start.elapsed().as_micros(), record::resident() - before);
++    eprintln!("{} models in {took} µs, {kept} kB", loaded.names().len());
++    part("marks", &|| {
++        let mut e = keyboard(false);
++        e.type_text("a");
++        let (grid, mode) = (e.s.typing_grid().unwrap(), e.s.lang_mode());
++        let user = e.p.typing_user_words(&mode, None);
++        record::marks(&loaded, user, &grid, &mode, &crate::predict::LangMode::Single("en"));
++    });
++    drop(loaded);
++    for code in ["ja", "zh"] {
++        if code.starts_with(&only) {
++            record::conversions(&out.join(format!("{code}.tsv")), &dir, code);
++        }
++    }
++    part("critical", &|| drop(critical()));
++    part("en", &|| drop(measure("en", usize::MAX, 1)));
++    part("sv", &|| drop(measure("sv", usize::MAX, 2)));
++    part("en-missed", &|| drop(missed_spaces("en", "en", "auto", usize::MAX, 21)));
++    part("sv-missed", &|| drop(missed_spaces("sv", "sv", "auto", usize::MAX, 22)));
++    part("en-alone", &|| drop(missed_spaces("en_mode", "en", "en", usize::MAX, 21)));
++    part("sv-alone", &|| drop(missed_spaces("sv_mode", "sv", "sv", usize::MAX, 22)));
++
++    let typist = |change: &dyn Fn(&mut Config)| {
++        let mut cfg = Config::default_config();
++        (cfg.learn_touch, cfg.learn_words) = (false, false);
++        change(&mut cfg);
++        let mut e = E::with(cfg, TEXT);
++        e.learn = false;
++        Typist::with(e)
++    };
++    let some = |lang: &str, from: usize, change: &dyn Fn(&str) -> String| -> Vec<Sentence> {
++        let part = sentences(lang).into_iter().skip(from).take(60);
++        part.map(|s| Sentence { text: change(&s.text), ..s }).collect()
++    };
++    let both = |t: &mut Typist, from: usize, change: &dyn Fn(&str) -> String| {
++        for (lang, seed) in [("en", 31), ("sv", 32)] {
++            run(t, lang, &some(lang, from, change), seed, &|_| (0.0, 0.0), false);
++        }
++    };
++    part("hasty", &|| both(&mut typist(&|c| c.fast_taps = true), 0, &str::to_string));
++    part("uncorrected", &|| both(&mut typist(&|c| c.autocorrect = false), 60, &str::to_string));
++    part("shouted", &|| both(&mut typist(&|_| ()), 120, &str::to_uppercase));
++    part("curly", &|| both(&mut typist(&|_| ()), 180, &|s| s.replace('\'', "’")));
++    // Whole sentences with no space tapped, or each one low on the letters: the longest words there are.
++    for (name, low) in [("unspaced", false), ("over-bar", true)] {
++        part(name, &|| {
++            let mut t = typist(&|_| ());
++            let mut n = Noise::new(35);
++            for s in some("en", 0, &str::to_string).iter().chain(&some("sv", 0, &str::to_string)) {
++                let plan: Vec<Planned> = s
++                    .text
++                    .split(' ')
++                    .map(|w| {
++                        let aims = w.chars().map(|_| (n.gauss() * SIGMA, n.gauss() * SIGMA)).collect();
++                        let along = (n.next() + 1.0) / 2.0;
++                        (w.to_string(), aims, if low { Gap::Low { along, rel: 0.4 } } else { Gap::None })
++                    })
++                    .collect();
++                t.run_on(&plan);
++            }
++        });
++    }
++    // Every fix undone, and the sentence typed again in the same field.
++    part("refused", &|| {
++        let mut t = typist(&|_| ());
++        let mut n = Noise::new(33);
++        for s in some("en", 240, &str::to_string).iter().chain(&some("sv", 240, &str::to_string)) {
++            t.field();
++            for w in s.text.split(' ').chain(s.text.split(' ')) {
++                for c in w.chars() {
++                    t.char(c, n.gauss() * SIGMA, n.gauss() * SIGMA);
++                }
++                let typed = t.current();
++                t.space();
++                if t.doc.before().trim_end().rsplit(' ').next() != Some(&typed) {
++                    let fx = t.e.key("Backspace");
++                    t.host(fx);
++                }
++            }
++        }
++    });
++    part("rules", &|| {
++        let mut t = typist(&|_| ());
++        let word = |w: &str| w.to_string();
++        for w in ["that", "it's", "och", "är", "going"] {
++            t.e.p.personal.apply(&VocabOp::Suppress { word: word(w) }).unwrap();
++        }
++        for w in ["teh", "dont", "jga", "im", "its"] {
++            t.e.p.personal.apply(&VocabOp::NeverCorrect { word: word(w) }).unwrap();
++        }
++        for w in ["Will", "Åsa", "Toms", "norrländsk"] {
++            t.e.p.personal.apply(&VocabOp::Accept { word: word(w) }).unwrap();
++        }
++        both(&mut t, 300, &str::to_string);
++        critical_with(&mut t);
++    });
++    // The same English in both spellings: whole sentences, and every word the two spell apart, typed exactly, with slips
++    // and in capitals, also after words of the person's own.
++    let in_english = |code: &'static str| typist(&move |c| (c.languages, c.language) = (vec![code.into()], code.into()));
++    let spelled = |t: &mut Typist, seed: u64| {
++        let mut n = Noise::new(seed);
++        for (i, w) in crate::typing::regional::words().into_iter().enumerate() {
++            if i % 8 == 0 {
++                t.field();
++            }
++            let w = match i % 7 {
++                5 => w[..1].to_uppercase() + &w[1..],
++                6 if w.len() < 9 => w.to_uppercase(),
++                _ => w,
++            };
++            let slipped = if i % 3 == 0 { slip(&w, &mut n) } else { w };
++            for c in slipped.chars() {
++                let stray = if i % 2 == 0 { 0.0 } else { SIGMA };
++                t.char(c, n.gauss() * stray, n.gauss() * stray);
++            }
++            t.space();
++        }
++    };
++    for code in ["en", "en-GB"] {
++        part(&format!("spelled-{code}"), &|| {
++            let mut t = in_english(code);
++            run(&mut t, "en", &sentences("en"), 41, &|_| (0.0, 0.0), false);
++            spelled(&mut t, 42);
++            for w in ["colour", "center", "honor", "realise", "analyze"] {
++                t.e.p.personal.apply(&VocabOp::Suppress { word: w.into() }).unwrap();
++            }
++            for w in ["flavor", "theatre", "organise"] {
++                t.e.p.personal.apply(&VocabOp::NeverCorrect { word: w.into() }).unwrap();
++            }
++            for w in ["Labour", "Harbor", "traveler"] {
++                t.e.p.personal.apply(&VocabOp::Accept { word: w.into() }).unwrap();
++            }
++            for (w, form) in [("grey", "Grey"), ("mold", "MOLD")] {
++                t.e.p.personal.apply(&VocabOp::Prefer { word: w.into(), form: form.into() }).unwrap();
++            }
++            spelled(&mut t, 43);
++        });
++    }
++    // Every term of every pack, whole and as the start of its phrase, with the packs in several orders and in small
++    // letters, a capital and capitals; then sentences that have nothing to do with packs.
++    let packed = |languages: &[&str], order: &[&str]| {
++        typist(&|c| {
++            c.languages = languages.iter().map(|l| l.to_string()).collect();
++            c.language = if languages.len() > 1 { "auto" } else { languages[0] }.into();
++            c.word_packs = order.iter().map(|p| p.to_string()).collect();
++            c.pack_order = c.word_packs.clone();
++            c.number_row = true;
++        })
++    };
++    let terms = |t: &mut Typist, seed: u64, every: usize| {
++        let mut n = Noise::new(seed);
++        let all = crate::packs::PACKS.iter().flat_map(|p| p.entries);
++        for (i, term) in all.enumerate().filter(|(i, _)| i % every == 0) {
++            t.field();
++            let shifts = [0, 0, 1, 2][i / every % 4];
++            for _ in 0..shifts {
++                let _ = t.e.key("shift");
++            }
++            let keep = |c: &char| c.is_ascii_alphanumeric() || *c == ' ';
++            for c in term.to_lowercase().chars().filter(keep) {
++                if c == ' ' {
++                    t.space();
++                } else if c.is_ascii_digit() {
++                    let fx = t.e.key(&c.to_string());
++                    t.host(fx);
++                } else {
++                    t.any_letter(c, n.gauss() * SIGMA, n.gauss() * SIGMA);
++                }
++            }
++            t.space();
++        }
++    };
++    let everything = ["underclass", "chat", "agi", "dev", "infra", "db"];
++    let turned = ["db", "infra", "dev", "agi", "chat", "underclass"];
++    for (name, languages, order) in [
++        ("packs", &["en", "sv"][..], &everything[..]),
++        ("packs-en", &["en"], &turned),
++        ("packs-uk", &["en-GB"], &["agi", "chat"]),
++        ("packs-slang", &["en"], &["underclass", "chat"]),
++        ("packs-nl", &["nl"], &turned),
++        ("packs-nl-few", &["nl"], &["chat", "agi"]),
++    ] {
++        part(name, &|| {
++            let mut t = packed(languages, order);
++            if languages == ["nl"] {
++                let rows = ["Kubecost", "Claudia", "tbsp"].map(|w| [w.into(), String::new(), "nl".into()]);
++                let words = crate::predict::dictionary::Dictionary::from_rows(rows.into()).map(std::sync::Arc::new);
++                let fx = t.e.s.set_dictionary(words);
++                t.host(fx);
++            }
++            terms(&mut t, 51, if order.len() > 2 { 2 } else { 3 });
++            for (w, form) in [("tbh", "tBh"), ("grok", "gRoK"), ("jippity", "Jippity")] {
++                t.e.p.personal.apply(&VocabOp::Prefer { word: w.into(), form: form.into() }).unwrap();
++            }
++            for w in ["probs", "context", "claude", "kubernetes"] {
++                t.e.p.personal.apply(&VocabOp::Suppress { word: w.into() }).unwrap();
++            }
++            // Without a model nothing is ever put in, not even a spelling of one's own: every term shows it.
++            terms(&mut t, 52, if languages == ["nl"] { 1 } else { 5 });
++            if languages != ["nl"] {
++                both(&mut t, 0, &str::to_string);
++                critical_with(&mut t);
++            }
++        });
++    }
++    part("de-shouted", &|| {
++        let models = std::sync::Arc::new(crate::typing::load_selected(&dir, ["de"]).unwrap());
++        let mut t = typist(&|c| (c.languages, c.language) = (vec!["de".into()], "de".into()));
++        t.e.with_models(models);
++        record::start(false);
++        let mut n = Noise::new(36);
++        for w in ["GROSSE", "STRASSE", "WEISS", "HEISST", "GRÜSSE", "SCHLISSEN", "MÜSSEN", "AUSSERDEM"].repeat(12) {
++            t.field();
++            while t.shift() != 2 {
++                let _ = t.e.key("shift");
++            }
++            for c in w.to_lowercase().chars() {
++                t.any_letter(c, n.gauss() * SIGMA, n.gauss() * SIGMA);
++            }
++            t.space();
++        }
++    });
++    for languages in [&["de"][..], &["es"], &["fr"], &["it"], &["nb"], &["pt"], &["de", "fr", "it"], &["nb", "sv", "es"]] {
++        part(&languages.join("-"), &|| {
++            let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../android/app/src/main/assets/typing");
++            let models = std::sync::Arc::new(crate::typing::load_selected(&dir, languages.iter().copied()).unwrap());
++            let mut t = typist(&|c| {
++                c.languages = languages.iter().map(|l| l.to_string()).collect();
++                c.language = if languages.len() > 1 { "auto" } else { languages[0] }.into();
++            });
++            t.e.with_models(models.clone());
++            record::start(false);
++            let mut n = Noise::new(34);
++            for m in models.models() {
++                for _ in 0..40 {
++                    t.field();
++                    for w in made_up(m, &mut n) {
++                        for c in slip(&w, &mut n).chars() {
++                            t.any_letter(c, n.gauss() * SIGMA, n.gauss() * SIGMA);
++                        }
++                        if n.next() > -0.8 {
++                            t.space();
++                        }
++                    }
++                    t.space();
++                }
++            }
++        });
++    }
++    part("touch", &|| hands(&typist, &|c| (c.learn_touch, c.fast_taps) = (true, true), &some));
++    part("touch-split", &|| {
++        let mut t = typist(&|c| (c.learn_touch, c.fast_taps) = (true, true));
++        t.fit(2250, 660);
++        for (i, s) in some("en", 0, &str::to_string).iter().enumerate() {
++            t.person(&s.text, &mut Noise::new(50 + i as u64), 1.0, false);
++        }
++        crate::typing::record::stored(t.e.s.learning().to_bytes());
++    });
++    // On the keys of a phone 411.2 dp wide. The last file is `android/moving/typing-learning`.
++    part("touch-old", &|| {
++        let mut t = typist(&|c| (c.learn_touch, c.fast_taps, c.learn_words) = (true, true, true));
++        t.fit(1028, t.e.s.desired_height(2.5));
++        for (i, s) in some("en", 0, &str::to_string).iter().enumerate() {
++            t.person(&s.text, &mut Noise::new(90 + i as u64), 1.0, false);
++        }
++        for _ in 0..2 {
++            t.field();
++            for c in "teh".chars() {
++                t.any_letter(c, 0.0, 0.0);
++            }
++            t.space();
++            let fx = t.e.key("Backspace");
++            t.host(fx);
++        }
++        crate::typing::record::stored(t.e.s.learning().to_bytes());
++    });
++    super::swipe::record(&part, &|lang, from, count| {
++        some(lang, from, &str::to_string).into_iter().chain(some(lang, from + 60, &str::to_string)).chain(some(lang, from + 120, &str::to_string))
++            .take(count).map(|s| s.text).collect()
++    }, &|languages, seed| {
++        let models = std::sync::Arc::new(crate::typing::load_selected(&dir, languages.iter().copied()).unwrap());
++        let mut n = Noise::new(seed);
++        let texts = models.models().flat_map(|m| (0..25).map(|_| made_up(m, &mut n).join(" ")).collect::<Vec<_>>()).collect();
++        (models, texts)
++    });
++}
++
++type Texts<'a> = dyn Fn(&str, usize, &dyn Fn(&str) -> String) -> Vec<Sentence> + 'a;
++
++/// Someone types with one hand, then the other, then the first again; in a private field; on other sizes of keyboard,
++/// more than are remembered; and then on the first one again.
++fn hands(typist: &dyn Fn(&dyn Fn(&mut Config)) -> Typist, learns: &dyn Fn(&mut Config), some: &Texts) {
++    let mut t = typist(learns);
++    let texts: Vec<String> = some("en", 0, &str::to_string).into_iter().zip(some("sv", 0, &str::to_string)).flat_map(|(a, b)| [a.text, b.text]).collect();
++    let mut n = Noise::new(41);
++    let mut next = texts.iter().cycle();
++    let (width, height) = (1028, 660);
++    for (hand, private, tall, count) in [
++        (1.0, false, 0, 50),
++        (-1.0, false, 0, 30),
++        (1.0, true, 0, 4),
++        (1.0, false, 0, 24),
++        (0.0, false, 0, 16),
++        (1.0, false, 60, 24),
++    ] {
++        t.fit(width, height + tall);
++        for _ in 0..count {
++            t.person(next.next().unwrap(), &mut n, hand, private);
++        }
++        crate::typing::record::stored(t.e.s.learning().to_bytes());
++    }
++    for tall in (80..240).step_by(20).chain([0]) {
++        t.fit(width, height + tall);
++        for _ in 0..if tall == 0 { 12 } else { 2 } {
++            t.person(next.next().unwrap(), &mut n, 1.0, false);
++        }
++        crate::typing::record::stored(t.e.s.learning().to_bytes());
++    }
++}
++
++#[test]
++#[ignore = "one at a time, for `blood/tools/parity`"]
++fn load_ja() {
++    crate::typing::record::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../android/app/src/main/assets/typing"), "ja");
++}
++
++#[test]
++#[ignore = "one at a time, for `blood/tools/parity`"]
++fn load_zh() {
++    crate::typing::record::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../android/app/src/main/assets/typing"), "zh");
++}
++
++/// Eight words that follow each other in the model's pairs: no held-out text ships for these languages.
++fn made_up(m: &crate::typing::TypingModel, n: &mut Noise) -> Vec<String> {
++    let mut pick = |k: usize| (((n.next() + 1.0) / 2.0 * k as f32) as usize).min(k - 1);
++    let mut words: Vec<usize> = Vec::new();
++    while words.len() < 8 {
++        let next = words.last().map_or(Vec::new(), |&w| m.next_words(w as i32, false));
++        words.push(if next.is_empty() || pick(3) == 0 {
++            loop {
++                let w = pick(m.words());
++                if m.unigram_cost(w) < 13.0 {
++                    break w;
++                }
++            }
++        } else {
++            next[pick(next.len())].0
++        });
++    }
++    words.iter().map(|&w| m.text(w)).collect()
++}
++
++impl Typist {
++    fn fit(&mut self, width_px: u32, height_px: u32) {
++        let fx = self.e.s.set_bounds(crate::layout::Bounds { width_px, height_px, density: 2.5 });
++        let fx = self.e.pump(fx);
++        self.host(fx);
++    }
++
++    /// Types as people do: with a hand of their own (`hand` 1 or -1), now fast and now slow, taking letters back, picking
++    /// words from the strip and undoing what the keyboard got wrong.
++    fn person(&mut self, text: &str, n: &mut Noise, hand: f32, private: bool) {
++        self.field();
++        if private {
++            let fx = super::open(&mut self.e.s, crate::session::EditorProfile { private, ..TEXT }, "");
++            let fx = self.e.pump(fx);
++            self.host(fx);
++        }
++        for word in text.split(' ') {
++            let pace = (n.next() + 1.0) * 180.0;
++            for c in slip(word, n).chars() {
++                let (x, y) = habit(c.to_lowercase().next().unwrap_or(c));
++                let mut aim = || (x * hand + n.gauss() * SIGMA * 0.8, y * hand + n.gauss() * SIGMA * 0.8);
++                let (wrong, right) = (aim(), aim());
++                let chance = (n.next() + 1.0) / 2.0;
++                if c.is_alphabetic() && c.is_ascii() && chance < 0.06 {
++                    self.e.t += pace as u64;
++                    self.char(c, wrong.0 + if chance < 0.03 { 0.8 } else { -0.8 }, wrong.1);
++                    let fx = self.e.key("Backspace");
++                    self.host(fx);
++                }
++                self.e.t += pace as u64;
++                self.char(c, right.0, right.1);
++            }
++            let typed = self.current();
++            let strip = self.e.strip();
++            let at = strip.iter().position(|s| s.to_lowercase() == word.to_lowercase());
++            let chance = (n.next() + 1.0) / 2.0;
++            if let Some(i) = at.filter(|&i| self.doc.composing.is_some() && chance < if i == 0 { 0.1 } else { 0.4 }) {
++                let fx = self.e.s.pick_candidate(i);
++                let fx = self.e.pump(fx);
++                self.host(fx);
++                continue;
++            }
++            self.space();
++            let before = self.doc.before();
++            let stands = before.trim_end().rsplit(' ').next().unwrap_or_default();
++            if stands != typed && stands.to_lowercase() != word.to_lowercase() && chance > 0.3 {
++                let fx = self.e.key("Backspace");
++                self.host(fx);
++            }
++        }
++        self.space();
++    }
++
++    /// A letter on its own key, or on its plain letter's; others are left out.
++    fn any_letter(&mut self, c: char, dx: f32, dy: f32) {
++        use unicode_normalization::UnicodeNormalization;
++        let snap = snapshot(&self.e.s);
++        let has = |c: char| snap.keys.iter().any(|k| k.label.to_lowercase() == c.to_string());
++        let base = c.nfd().next().unwrap_or(c);
++        let Some(c) = [c, base].into_iter().find(|&c| has(c)) else { return };
++        let label = c.to_string();
++        let label = if self.shift() > 0 { label.to_uppercase() } else { label };
++        let (dx, dy) = self.on_a_letter(&label.to_lowercase(), dx, dy);
++        let fx = self.e.tap(&label, dx, dy);
++        self.host(fx);
++    }
++}
++
++fn critical_with(t: &mut Typist) {
++    for [_, typed, _] in rows(include_str!("data/typing_gate_critical.tsv")) {
++        let plan: Vec<_> = typed.split(' ').map(centred).collect();
++        t.sentence(&plan);
++    }
++}
+--- crates/core/src/typing/adaptive.rs
++++ crates/core/src/typing/adaptive.rs
+@@ -877,6 +877,17 @@
+         1.0 + f64::from(self.gain) * f64::from(self.speeds[i]) / 240.0
+     }
+ 
++    /// How hasty a tap was, from 0 to 1.
++    #[cfg(test)]
++    pub(crate) fn haste(&self, i: usize) -> f64 {
++        self.speeds.get(i).map_or(0.0, |&s| f64::from(s) / 240.0)
++    }
++
++    #[cfg(test)]
++    pub(crate) fn gain(&self) -> f32 {
++        self.gain
++    }
++
+     pub(crate) fn mean(&self, n: usize) -> f32 {
+         if n == 0 || n > self.speeds.len() {
+             return 0.0;
+@@ -989,7 +1000,7 @@
+         });
+     }
+ 
+-    fn to_bytes(&self) -> Vec<u8> {
++    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+         let m = &self.touch.model;
+         let mut b = Vec::with_capacity(24_000);
+         b.extend_from_slice(MAGIC);
+--- crates/core/src/typing/decoder.rs
++++ crates/core/src/typing/decoder.rs
+@@ -86,6 +86,7 @@
+     /// picks the one under a tap).
+     pub space: Vec<KeyRect>,
+     pub bottom_y: f64,
++    pub keys: Vec<super::Key>,
+ }
+ 
+ impl KeyGrid {
+@@ -105,6 +106,7 @@
+             pitch_y,
+             space: space.into_iter().collect(),
+             bottom_y,
++            keys: Vec::new(),
+         }
+     }
+ 
+@@ -164,6 +166,7 @@
+                 bottom: (k.y + k.h) as f64,
+             })
+             .collect();
++        grid.keys = keys.to_vec();
+         Some(grid)
+     }
+ 
+--- crates/core/src/typing/mod.rs
++++ crates/core/src/typing/mod.rs
+@@ -32,7 +32,9 @@
+ mod pinyin;
+ pub mod profiles;
+ pub mod query;
+-mod regional;
++#[cfg(test)]
++pub mod record;
++pub(crate) mod regional;
+ mod romaji;
+ pub mod swipe;
+ mod user;
+--- crates/core/src/typing/query.rs
++++ crates/core/src/typing/query.rs
+@@ -72,7 +72,14 @@
+ /// `request` read against `languages`, with the user's own words (`user`)
+ /// and vocabulary choices (`personal`: suppressed words never appear, a
+ /// never-corrected word is never changed).
+-pub fn read(
++pub fn read(l: &Languages, user: Arc<UserWords>, personal: &Personal, r: &Request) -> Prediction {
++    #[cfg(test)]
++    return super::record::read(l, user, personal, r);
++    #[cfg(not(test))]
++    read_plain(l, user, personal, r)
++}
++
++pub(super) fn read_plain(
+     languages: &Languages,
+     user: Arc<UserWords>,
+     personal: &Personal,
+--- crates/core/src/typing/regional.rs
++++ crates/core/src/typing/regional.rs
+@@ -99,6 +99,11 @@
+     pairs
+ });
+ 
++#[cfg(test)]
++pub fn words() -> Vec<String> {
++    PAIRS.keys().cloned().collect()
++}
++
+ /// Preserve literal spellings on Space. Converting an eligible prediction
+ /// must neither bypass a block nor overrule the personal dictionary.
+ pub(super) fn localize(
+--- crates/core/src/typing/swipe.rs
++++ crates/core/src/typing/swipe.rs
+@@ -1110,7 +1110,14 @@
+ }
+ 
+ /// [`read`] with each reading's cost.
+-pub fn read_scored(
++pub fn read_scored(l: &Languages, user: &UserWords, personal: &Personal, q: &SwipeQuery, limit: usize) -> Read {
++    #[cfg(test)]
++    return super::record::swiped(l, user, personal, q, limit);
++    #[cfg(not(test))]
++    read_scored_plain(l, user, personal, q, limit)
++}
++
++pub(super) fn read_scored_plain(
+     languages: &Languages,
+     user: &UserWords,
+     personal: &Personal,

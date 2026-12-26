@@ -1,0 +1,449 @@
+# What a person must get, step by step, in both keyboards. `type` is one key for each letter, and `·` a space.
+seq	composing	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type hello·
+type hel
+back
+back
+back
+back
+seq	correction	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type teh·
+back
+type teh·
+type dont,
+type teh
+enter
+type etc.
+type teh/
+seq	revision	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type its·fine·
+back
+type its·fine·
+type im·going!
+undo
+redo
+seq	typed-is-kept	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type teh
+pick	0
+type teh·
+type x1·teh·
+seq	marks	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type teh·
+key	,
+type ·frie
+pick	1
+key	.
+type ·and·
+key	,
+type fine
+pick	0
+key	)
+seq	double-space	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type hello
+space	2000
+space	500
+space	100
+type so
+space	2000
+space	2000
+type so
+space	2000
+space	0
+undo
+redo
+seq	casual	casual	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type hello
+space	2000
+space	500
+type teh·
+seq	sentences	sentences	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type hello.·im·fine!·cat·vs.·cat.
+key	(
+type ·a
+enter
+type cat
+open	Text	Line	0	0	Hi. 		0
+type a
+open	Text	Line	0	0	so, 		0
+type a
+open	Text	Line	0	0	mr. 		0
+type a
+open	Text	Line	0	0	250 ms. 		0
+type a
+open	Text	Line	0	0	x. 	tail	0
+type a
+seq	undo	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type hello·cat·
+undo
+undo
+redo
+redo
+redo
+type so
+undo
+undo
+enter
+undo
+back
+back
+back
+undo
+seq	undo-other-edits	standard	1	1	0	0	0	en
+open	Text	Line	0	0	abc 		0
+insert	🐈
+undo
+redo
+pick	0
+undo
+back
+back
+undo
+move	1	1
+undo
+seq	picked-up	standard	1	1	0	0	0	en
+open	Text	Line	0	0	send me the frie		0
+type n
+undo
+pick	1
+undo
+redo
+back
+back
+type d·
+open	Text	Line	0	0	path/to		0
+back
+open	Text	Line	0	0	a (teh		0
+type ·
+open	Text	Line	0	0	hel	lo	0
+type p·
+seq	delete-whole-characters	standard	1	1	0	0	0	en
+open	Text	Line	0	0	say 🙂🇸🇪👩🏽‍💻é		0
+back
+back
+back
+back
+undo
+seq	delete-words	standard	1	1	0	0	0	en
+open	Text	Line	0	0	one two, three four		0
+hold	9
+undo
+slide	2	1
+undo
+slide	1	0
+slide	9	1
+undo
+seq	selection	standard	1	1	0	0	0	en
+open	Text	Line	0	0	hello big world		0
+move	6	9
+back
+undo
+type so·
+move	0	5
+space	0
+move	2	2
+select-word
+insert	new
+seq	kind-Search	standard	1	1	0	0	0	en
+open	Search	Line	0	0			0
+type teh·its·fine.
+space	0
+space	0
+back
+back
+undo
+swipe	hello,help
+type frie
+pick	1
+enter
+back
+seq	kind-Address	standard	1	1	0	0	0	en
+open	Address	Line	0	0			0
+type teh·its·fine.
+space	0
+space	0
+back
+back
+undo
+swipe	hello,help
+type frie
+pick	1
+enter
+back
+seq	kind-Email	standard	1	1	0	0	0	en
+open	Email	Line	0	0			0
+type teh·its·fine.
+space	0
+space	0
+back
+back
+undo
+swipe	hello,help
+type frie
+pick	1
+enter
+back
+seq	kind-Url	standard	1	1	0	0	0	en
+open	Url	Line	0	0			0
+type teh·its·fine.
+space	0
+space	0
+back
+back
+undo
+swipe	hello,help
+type frie
+pick	1
+enter
+back
+seq	kind-Number	standard	1	1	0	0	0	en
+open	Number	Key	0	0			0
+type teh·its·fine.
+space	0
+space	0
+back
+back
+undo
+swipe	hello,help
+type frie
+pick	1
+enter
+back
+seq	kind-Plain	standard	1	1	0	0	0	en
+open	Plain	Line	0	0			0
+type teh·its·fine.
+space	0
+space	0
+back
+back
+undo
+swipe	hello,help
+type frie
+pick	1
+enter
+back
+seq	kind-Password	standard	1	1	0	0	0	en
+open	Password	Line	0	0			0
+type teh·its·fine.
+space	0
+space	0
+back
+back
+undo
+swipe	hello,help
+type frie
+pick	1
+enter
+back
+seq	kind-Terminal	standard	1	1	0	0	0	en
+open	Terminal	Key	0	0			0
+type teh·its·fine.
+space	0
+space	0
+back
+back
+undo
+swipe	hello,help
+type frie
+pick	1
+enter
+back
+seq	enter	standard	1	1	0	0	0	en
+open	Text	Act	0	0			0
+type teh
+enter
+type so
+enter
+open	Text	Key	0	0			0
+type teh
+enter
+open	Text	Line	0	0			0
+type teh
+enter
+undo
+seq	private	standard	1	1	0	0	0	en
+open	Text	Line	1	0			0
+type quxz·quxz·quxz·teh·
+back
+type cat·
+seq	learning	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type quxz·
+undo
+type quxz·quxz·
+type tehx·teh·
+back
+type cat·
+hide	friend
+type frie
+pick	1
+type it’s·quxz/quxz@
+seq	not-learning	standard	1	0	0	0	0	en
+open	Text	Line	0	0			0
+type quxz·quxz·teh·
+back
+type cat·
+seq	no-correcting	standard	0	1	0	0	0	en
+open	Text	Line	0	0			0
+type teh·its·fine·
+seq	swiping	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+swipe	hello,help
+back
+swipe	hello,help
+swipe	the,they
+back
+swipe	the,they
+pick	1
+swipe	cat
+key	s
+space	0
+type hi.
+swipe	cat
+key	,
+seq	app-without-text	standard	1	1	0	0	0	en
+open	Text	Line	0	1			0
+type teh·
+back
+type hello·
+undo
+type so
+seq	app-moves-cursor	standard	1	1	0	0	0	en
+open	Text	Line	0	0	hello world		0
+type s
+move	5	5
+type y
+app	0	1	H
+back
+back
+set	
+type teh·
+back
+seq	app-restarts	standard	1	1	0	0	0	en
+open	Text	Line	0	0			0
+type tehx
+open	Text	Line	0	0			1
+type y·
+open	Text	Line	0	0			1
+type so·
+seq	slow-engine	standard	1	1	0	1	0	en
+open	Text	Line	0	0			0
+type teh·
+flush
+type its·
+type fine
+flush
+space	0
+seq	late-reports	standard	1	1	1	0	0	en
+open	Text	Line	0	0			0
+type hello·teh·
+flush
+back
+type cat·
+back
+back
+flush
+type so·
+seq	phrases	standard	1	1	0	0	1	en
+open	Text	Line	0	0			0
+type omw·
+back
+type cat·Omw·OMW·xomw·s.o·s.·br,brown·
+type omw
+enter
+type omw@
+type omw
+pick	1
+undo
+open	Text	Line	0	0	'		0
+type omw'
+open	Text	Line	0	0			0
+type omw's·
+seq	phrases-off	standard	1	1	0	0	1	en
+open	Text	Line	1	0			0
+type omw·
+open	Search	Line	0	0			0
+type omw·
+open	Text	Line	0	0	user@		0
+type omw·
+open	Text	Line	0	1	x 		0
+type omw·
+seq	czech	standard	1	1	0	0	0	cs
+open	Text	Line	0	0			0
+type Cˇesky´·
+back
+back
+back
+type ´·ku˚nˇ
+enter
+undo
+undo
+seq	greek	standard	1	1	0	0	0	el
+open	Text	Line	0	0			0
+type κο´σμοσ
+back
+type σα·σσ.
+undo
+seq	korean	standard	1	1	0	0	0	ko
+open	Text	Line	0	0			0
+type ㄷㅏㄹㄱㅏ
+back
+back
+back
+type ㄹ·ㅎㅏㄴ
+enter
+undo
+seq	japanese	standard	1	1	0	0	0	ja
+open	Text	Line	0	0			0
+type kanji
+pick	1
+undo
+back
+type i
+space	0
+space	0
+type gakkou
+pick	0
+undo
+type kyo
+back
+enter
+enter
+type kon'ya.
+open	Email	Key	0	0			0
+type kanji·
+seq	chinese	standard	1	1	0	0	0	zh
+open	Text	Line	0	0			0
+type nihao
+pick	1
+undo
+redo
+type 1
+type nihao
+space	0
+type ni
+undo
+seq	shift	sentences	1	1	0	0	0	en
+open	Text	Line	0	0			0
+shift
+type so.·
+shift
+key	a
+type ·b.
+space	2000
+type c
+open	Text	Line	0	0	hello world		0
+move	2	2
+shift
+space	0
+key	x
+shift
+space	0

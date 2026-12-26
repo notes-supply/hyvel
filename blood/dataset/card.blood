@@ -1,0 +1,258 @@
+/// hex's scorecard (`TypingReplayScorecard.swift`, schema 1) of the typing logs made for it: numbers and no text. And its
+/// file of words (`docs/specs/hex-words.md`). anomalyco/hex, MIT.
+namespace dataset
+
+/// Where a key was touched, from its centre: how often, the means, and the sums of squares (Welford).
+@derive(Copy)
+struct Spread { n: u64 = 0, x: f64 = 0.0, y: f64 = 0.0, xx: f64 = 0.0, yy: f64 = 0.0, xy: f64 = 0.0 }
+
+fn Spread.add(mut s: Spread, x: f64, y: f64) {
+    s.n += 1
+    let (dx, dy) = (x - s.x, y - s.y)
+    s.x += dx / s.n.to_f64()
+    s.y += dy / s.n.to_f64()
+    s.xx += dx * (x - s.x)
+    s.yy += dy * (y - s.y)
+    s.xy += dx * (y - s.y)
+}
+
+struct Shape { width: f64, orientation: str, centres: Map<str, (f64, f64)> = Map.new() }
+
+struct Card {
+    sessions: u64 = 0, touches: u64 = 0, words: u64 = 0, swipes: u64 = 0
+    /// Adaptive touch was on, and in use.
+    adaptive: u64 = 0, active: u64 = 0
+    corrected: u64 = 0, undone: u64 = 0
+    edits: [u64; 5] = [0, 0, 0, 0, 0]
+    keys: [u64; 5] = [0, 0, 0, 0, 0]
+    /// Swipes that came to a word, and how long each took to read (µs): as the word says, or else as the swipe does.
+    read: u64 = 0
+    times: Vec<f64> = []
+    ends: Vec<f64> = []
+    shapes: Map<str, Shape> = Map.new()
+    /// By layout, width, orientation and hand, then by key.
+    spreads: Map<(str, i64, str, str), Map<str, Spread>> = Map.new()
+    /// Touches on keys that nobody described.
+    lost: u64 = 0
+}
+
+const CONTROLS: str = "|shift|delete|space|return|hex|globe|emoji|dismiss|layer:letters|layer:numbers|layer:symbols|"
+
+/// Only single letters and hex's own names go in. Anything else could be text.
+priv fn is_plain(key: str) -> bool {
+    if CONTROLS.contains("|$key|") { return true }
+    if std.text.char_count(key) != 1 { return false }
+    let c = std.text.decode_char(key, 0).c
+    c >= ' ' && !std.text.is_whitespace(c)
+}
+
+fn Card.shape(mut c: Card, hash: str, width: f64, orientation: str, keys: Vec<Drawn>) {
+    if !is_hash(hash) { return }
+    let s = c.shapes.lookup(hash) ?? Shape { width, orientation: "" }
+    if width > 0.0 { s.width = width }
+    s.orientation = orientation.clone()
+    for k in keys { if is_plain(k.id) { s.centres.insert(k.id.clone(), (k.frame[0] + k.frame[2] / 2.0, k.frame[1] + k.frame[3] / 2.0)) } }
+    c.shapes.insert(hash.clone(), s)
+}
+
+priv fn is_hash(s: str) -> bool { s.len() == 16 && std.bytes.of_str(s).all({ b => std.text.is_ascii_hexdigit(b) }) }
+
+fn Card.touch(mut c: Card, hash: str, key: str, x: f64, y: f64) {
+    if !is_plain(key) { return }
+    c.touches += 1
+    let .Some(s) = c.shapes.get_view_str(hash) else {
+        c.lost += 1
+        return
+    }
+    if s.width <= 0.0 {
+        c.lost += 1
+        return
+    }
+    let place = (hash.clone(), std.f64.round(s.width).to_i64(), s.orientation.clone(), if x < s.width / 2.0 { "left" } else { "right" })
+    let all = c.spreads.take_or(place, Map.new())
+    let one = all.lookup(key) ?? Spread {}
+    one.add(x, y)
+    all.insert(key.clone(), one)
+    c.spreads.insert(place, all)
+}
+
+/// By how many letters a correction changed a word, or how far its keys were; four and more are one.
+fn count(mut buckets: [u64; 5], n: u64) { buckets[std.num.min<u64>(n, 4)] += 1 }
+
+priv fn written(buckets: [u64; 5]) -> std.json.Value {
+    let o = std.json.object()
+    for i in 0u64..5 { if buckets[i] > 0 { o.push(if i == 4 { "4plus" } else { "$i" }, std.json.Value.from_u64(buckets[i])) } }
+    o.finish()
+}
+
+/// `v` to so many places, whole numbers as such.
+priv fn fixed(v: f64, places: i32) -> std.json.Value {
+    let r = round(v, places)
+    if r == std.f64.trunc(r) && r.abs() < 9e15 { std.json.Value.from_i64(r.to_i64()) } else { std.json.Value.from_f64(r) }
+}
+
+fn round(v: f64, places: i32) -> f64 {
+    let s: f64 = 1.0
+    for _ in 0..places { s *= 10.0 }
+    let r = std.f64.round(v * s) / s
+    if r == 0.0 { 0.0 } else { r }
+}
+
+/// A key touched less often than this isn't told of: it could show what was typed.
+const FLOOR: u64 = 5
+
+fn Card.write(c: Card) -> str {
+    let w = std.json.Writer.new()
+    let dropped: u64 = 0
+    let places = c.spreads.keys()
+    places.sort()
+    let rows: Vec<std.json.Value> = []
+    for place in places {
+        let all = c.spreads.lookup(place) ?? Map.new()
+        let shape = c.shapes.get_view_str(place.0)
+        let stats = std.json.object()
+        let keys = all.keys()
+        keys.sort()
+        for key in keys {
+            let s = all.lookup(key) ?? Spread {}
+            let centre = if shape is .Some(p) { p.centres.lookup(key) } else { Option<(f64, f64)>.None }
+            if s.n >= FLOOR && centre is .Some(at) {
+                let d = (s.n - 1).to_f64()
+                let numbers: Vec<std.json.Value> = [std.json.Value.from_u64(s.n), fixed(s.x - at.0, 2), fixed(s.y - at.1, 2), fixed(s.xx / d, 2), fixed(s.yy / d, 2), fixed(s.xy / d, 2)]
+                stats.push(key, .List(numbers.items.clone()))
+            } else { dropped += 1 }
+        }
+        if stats.keys.len() == 0 { continue }
+        let row = std.json.object()
+        row.push("layout", .Str(place.0.clone()))
+        row.push("width", std.json.Value.from_i64(place.1))
+        row.push("orientation", .Str(place.2.clone()))
+        row.push("hand", .Str(place.3.clone()))
+        row.push("stats", stats.finish())
+        rows.push(row.finish())
+    }
+    w.object { mut w =>
+        w.field_u64("schemaVersion", 1)
+        w.field_str("kind", "typing_replay_scorecard")
+        w.field_array("keyStats") { mut w => for name in ["n", "meanDx", "meanDy", "varDx", "varDy", "covXy"] { w.str(name) } }
+        w.field_object("counts") { mut w =>
+            w.field_u64("sessions", c.sessions)
+            w.field_u64("keystrokes", c.touches)
+            w.field_u64("words", c.words)
+            w.field_u64("swipes", c.swipes)
+            w.field_u64("layouts", c.shapes.len())
+        }
+        w.field_object("autocorrect") { mut w =>
+            w.field_u64("triggered", c.corrected)
+            w.field_object("undone") { mut w => if c.undone > 0 { w.field_u64("other", c.undone) } }
+            w.field("editDist", written(c.edits))
+            w.field("keyDist", written(c.keys))
+            w.field_object("retroactiveT1") { mut w =>
+                w.field_u64("accepted", 0)
+                w.field_u64("undone", 0)
+            }
+            w.field_u64("textReplacement", 0)
+        }
+        // No language model runs here.
+        w.field_object("lm") { mut w =>
+            for name in ["smartContextState", "state"] { w.field_object(name) { mut _w => {} } }
+            for name in ["prefetchMS", "deltaLogProb"] { w.field_object(name) { mut w => w.field_u64("n", 0) } }
+            w.field_u64("changedPick", 0)
+        }
+        w.field_object("adaptiveTouch") { mut w =>
+            w.field_u64("enabledSessions", c.adaptive)
+            w.field_u64("activeSessions", c.active)
+            w.field_u64("hitTestSessions", 0)
+        }
+        w.field_object("swipe") { mut w =>
+            w.field_object("chosenRank") { mut w =>
+                if c.read > 0 { w.field_u64("1", c.read) }
+                if c.swipes > c.read { w.field_u64("miss", c.swipes - c.read) }
+            }
+            w.field("decodeUs", summary(if c.times.is_empty() { c.ends } else { c.times }))
+        }
+        w.field_object("memory") { mut w => w.field_object("availMB") { mut w => w.field_u64("n", 0) } }
+        w.field_array("keys") { mut w => for r in rows { w.value(r) } }
+        w.field_u64("droppedKeys", dropped)
+        w.field_u64("ignoredLines", 0)
+        w.field_u64("unresolvedTouches", c.lost)
+    }
+    w.finish()
+}
+
+/// How many there are, their mean, and what half and 95 of 100 stay under.
+priv fn summary(times: Vec<f64>) -> std.json.Value {
+    let o = std.json.object()
+    let n = times.len()
+    o.push("n", std.json.Value.from_u64(n))
+    if n == 0 { return o.finish() }
+    let all = times.clone()
+    all.sort()
+    let sum: f64 = 0.0
+    for t in all { sum += t }
+    o.push("mean", fixed(sum / n.to_f64(), 0))
+    for (name, part) in [("p50", 0.5f64), ("p95", 0.95f64)] {
+        o.push(name, fixed(all[std.num.clamp<u64>(std.f64.ceil(part * n.to_f64()).to_u64(), 1, n) - 1], 0))
+    }
+    o.finish()
+}
+
+// Words.
+
+const TERMS: u64 = 500
+
+priv fn is_hidden(c: u32) -> bool {
+    c < 0x20 || c >= 0x7F && c < 0xA0 || c == 0xAD || c == 0x61C || c == 0x180E || c == 0x200B || c == 0x200E || c == 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2060 && c <= 0x2064
+        || c >= 0x2066 && c <= 0x2069 || c == 0xFEFF || c >= 0xFFF9 && c <= 0xFFFB
+}
+
+/// A term with its spaces as the spec wants them, or why a reader would skip it.
+priv fn clean(text: str) -> Result<str, str> {
+    let out = ""
+    let (gap, says) = (false, false)
+    for c in text.chars() {
+        if std.text.is_whitespace(c) {
+            gap = out != ""
+            continue
+        }
+        if is_hidden(c) { return .Err("hiddenCharacters") }
+        if gap {
+            out.push(" ")
+            gap = false
+        }
+        out.push_char(c)
+        says = says || std.text.is_alphanumeric(c)
+    }
+    if !says { .Err("noLetters") } else if std.text.char_count(out) > 64 { .Err("tooLong") } else { .Ok(out) }
+}
+
+/// The person's own words, those they use most first, and how many a reader would skip, by why. Each is a plain spelling,
+/// how they write it and how often.
+pub fn hex_words(words: Vec<(str, str, u64)>, version: str) -> (str, Vec<(str, u64)>) {
+    let all = words.clone()
+    all.sort_by { a, b => match b.2.cmp(a.2) { .Equal => a.0.cmp(b.0), o => o } }
+    let terms: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let skipped: Vec<(str, u64)> = []
+    for (_, form, _) in all {
+        let term = if terms.len() == TERMS { Result<str, str>.Err("overLimit") } else { clean(form) }
+        let why = ""
+        if term is .Ok(t) { if seen.insert(std.text.lower(t).replace("ς", "σ")) { terms.push(t.clone()) } else { why = "duplicate" } }
+        if term is .Err(e) { why = e.clone() }
+        if why == "" { continue }
+        if skipped.find_index({ s => s.0 == why }) is .Some(i) { skipped[i].1 += 1 } else { skipped.push((why, 1)) }
+    }
+    skipped.sort()
+    let w = std.json.Writer.new()
+    w.object { mut w =>
+        w.field_str("format", "hex.words")
+        w.field_u64("version", 1)
+        w.field_object("madeBy") { mut w =>
+            w.field_str("app", "Hyvel")
+            if clean(version) is .Ok(v) { w.field_str("version", v[..std.num.min<u64>(v.len(), 32)].clone()) }
+        }
+        w.field_array("vocabulary") { mut w => for t in terms { w.object { mut w => w.field_str("term", t) } } }
+        w.field_array("replacements") { mut _w => {} }
+    }
+    (w.finish(), skipped)
+}

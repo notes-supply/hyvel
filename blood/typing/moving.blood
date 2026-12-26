@@ -1,0 +1,100 @@
+/// What the app before Blood learned, from its file `typing-learning`: where someone taps, how far they stray in haste, and
+/// which corrections they undid twice. A few versions later this file can go, with its calls in `touch.blood` and
+/// `Touch.refuses`.
+namespace typing
+
+const OLD: [u8; 4] = b"HYL1"
+/// It has room for so many grips, and in each for so many letters.
+priv const GRIPS: u64 = 8
+priv const LETTERS: u64 = 40
+
+/// How it describes a grip. `state`: 1 when it has moved centres, 2 when they are in use, 4 when new taps teach it.
+@derive(Copy)
+priv struct OldGrip { keys: u64, state: u8, used: u32, taps: u32, fields: u16, field: u32 }
+
+priv fn next_grip(mut r: std.bytes.Reader) -> Option<OldGrip> {
+    let keys = r.u64_le()?
+    let _ = r.u8()?
+    let state = r.u8()?
+    // Which quarter is being filled, and how far, follows from the number of taps.
+    let _ = r.skip(3)?
+    let fields = r.u16_le()?
+    let (used, taps, field) = (r.u32_le()?, r.u32_le()?, r.u32_le()?)
+    let _ = r.skip(4)?
+    .Some(OldGrip { keys, state, used, taps, fields, field })
+}
+
+priv fn next_number(mut r: std.bytes.Reader) -> Option<f32> {
+    let x = std.f32.from_bits(r.u32_le()?)
+    if std.f32.is_finite(x) { .Some(x) } else { .None }
+}
+
+/// The same as `Known`, but each board still by its old name, with room for `LETTERS`. Nothing if any of it is damaged.
+fn read_old(bytes: [u8]) -> Option<Known> {
+    if !std.bytes.starts_with(bytes, OLD) || bytes.len() < 20 { return .None }
+    let end = bytes.len() - 8
+    if std.bytes.load_u64_le(bytes, end) != std.hash.fnv1a(bytes[..end]) { return .None }
+    let r = std.bytes.Reader.new(bytes[4..end])
+    let _ = r.skip(4)?
+    let k = Known { fields: r.u32_le()?.to_u64() }
+    let old: Vec<OldGrip> = []
+    for _ in 0..GRIPS { old.push(next_grip(mut r)?) }
+    let grips: Vec<Grip> = []
+    for o in old {
+        let g = Grip { taps: o.taps.to_u64(), fields: o.fields.to_u64(), field: o.field.to_u64(), sums: [] }
+        for _ in 0..LETTERS * QUARTERS {
+            let weight = next_number(mut r)?
+            let _ = r.skip(4)?
+            g.sums.push((weight, next_number(mut r)?, next_number(mut r)?))
+        }
+        grips.push(move g)
+    }
+    for i in 0..GRIPS {
+        for _ in 0..LETTERS {
+            let at = (next_number(mut r)?, next_number(mut r)?)
+            if old[i].state & 1 != 0 { grips[i].moved.push(at) }
+        }
+    }
+    for _ in 0..r.u32_le()? {
+        let pair = r.u64_le()?
+        if r.u8()? > 1 { k.refused.push(pair) }
+    }
+    // The first versions had no haste.
+    if !r.is_empty() { k.hurry = std.f32.clamp(next_number(mut r)?, 0.0, MOST_HURRY) }
+    let order = [i for i in 0..GRIPS if old[i].keys != 0]
+    order.sort_by { a, b => old[a].used.cmp(old[b].used) }
+    for i in order {
+        let at = k.boards.find_index { b => b.keys == old[i].keys } ?? k.boards.len()
+        let b = k.boards.try_remove(at) ?? Learned { keys: old[i].keys, grips: [] }
+        if old[i].state & 4 != 0 { b.learns = b.grips.len() }
+        if old[i].state & 3 == 3 { b.used = .Some(b.grips.len()) }
+        b.grips.push(grips[i].clone())
+        k.boards.push(move b)
+    }
+    .Some(k)
+}
+
+/// What that app called these keys: the letters, each with its place in whole pixels. The same place, worked out another way,
+/// can fall on the other side of a half, hence `lift`.
+fn Keys.old_name(k: Keys, density: f64, lift: f64) -> u64 {
+    let name = ""
+    for c in k.centres {
+        if c.twin { continue }
+        std.text.push_char(mut name, std.text.Char(c.letter))
+        let at = [std.f64.round(dp * density + lift).to_i64() for dp in [c.x - c.w / 2.0, c.y - c.h / 2.0, c.w, c.h]]
+        name.push("${at[0]},${at[1]},${at[2]},${at[3]};")
+    }
+    std.hash.fnv1a(std.bytes.of_str(name))
+}
+
+/// It had no second keys, and room for more letters than there are.
+fn Grip.fit(mut g: Grip, keys: Keys) {
+    let (sums, moved) = (std.mem.take(mut g.sums), std.mem.take(mut g.moved))
+    let letter: u64 = 0
+    for c in keys.centres {
+        let known = !c.twin && letter < LETTERS
+        for q in 0..QUARTERS { g.sums.push(if known { sums[letter * QUARTERS + q] } else { (0.0, 0.0, 0.0) }) }
+        if moved.len() > 0 { g.moved.push(if known { moved[letter] } else { (0.0, 0.0) }) }
+        if !c.twin { letter += 1 }
+    }
+}

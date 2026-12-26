@@ -1,0 +1,71 @@
+/// A ribbon that thins and fades, such as the trail of a finger. It is one strip of triangles: drawn as many lines, their
+/// ends would show through each other, and each would cost as much as all of this.
+namespace paint
+
+/// A place on its middle, how far it reaches to each side there, and how strong its colour is, 0 to 1.
+@derive(Copy)
+pub struct Knot { x: f32 = 0.0, y: f32 = 0.0, half: f32 = 0.0, strength: f32 = 0.0 }
+
+pub struct Ribbon { knots: [Knot; 256] = [Knot {}; 256], count: u64 = 0 }
+
+/// The colour runs out over so much at its edges.
+const SOFT: f32 = 0.7
+
+/// The next knot. Two in one place count as one, and what no longer fits is left out.
+pub fn Ribbon.add(mut r: Ribbon, k: Knot) {
+    if r.count > 0 && (r.knots[r.count - 1].x - k.x).abs() + (r.knots[r.count - 1].y - k.y).abs() < 0.01 || r.count == r.knots.len() { return }
+    r.knots[r.count] = k
+    r.count += 1
+}
+
+/// How far out, and how wide still, a round end is at three places.
+const ROUND: [(f32, f32); 3] = [(1.0, 0.0), (0.87, 0.5), (0.5, 0.87)]
+
+priv fn beyond(end: Knot, before: Knot, round: (f32, f32)) -> Knot {
+    let far = (end.x - before.x).hypot(end.y - before.y) / (end.half * round.0)
+    Knot { x: end.x + (end.x - before.x) / far, y: end.y + (end.y - before.y) / far, half: end.half * round.1, strength: end.strength }
+}
+
+pub fn Pen.ribbon(mut p: Pen, r: Ribbon, argb: u32) {
+    if r.count < 2 { return }
+    let knots = [Knot {}; 262]
+    let n = r.count + 6
+    for i in 0..3u64 {
+        knots[i] = beyond(r.knots[0], r.knots[1], ROUND[i])
+        knots[n - 1 - i] = beyond(r.knots[r.count - 1], r.knots[r.count - 2], ROUND[i])
+    }
+    for i in 0..r.count { knots[i + 3] = r.knots[i] }
+    // A step to the side at each knot, square to the way from the one before to the one after.
+    let aside = [Shift {}; 262]
+    for i in 0..n {
+        let a = knots[i.saturating_sub(1)]
+        let b = knots[std.num.min(i + 1, n - 1)]
+        let far = (b.x - a.x).hypot(b.y - a.y)
+        aside[i] = if far > 0.001 { Shift { x: (a.y - b.y) / far, y: (b.x - a.x) / far } } else { aside[i.saturating_sub(1)] }
+    }
+    let corners = 6 * n - 2
+    p.out.push_u32_le(10)
+    p.out.push_u32_le((2 * corners).to_u32())
+    for c in 0..corners {
+        let (i, side) = corner(c, n)
+        let k = knots[i]
+        let by = match side { 0 => k.half + SOFT, 1 => k.half, 2 => -k.half, _ => -k.half - SOFT }
+        p.point(k.x + aside[i].x * by, k.y + aside[i].y * by, 0.0)
+    }
+    let strong = (argb >> 24).to_f32()
+    for c in 0..corners {
+        let (i, side) = corner(c, n)
+        p.out.push_u32_le(argb & 0xFFFFFF | (if side is 1 | 2 { (strong * knots[i].strength + 0.5).to_u32() << 24 } else { 0 }))
+    }
+}
+
+/// Which knot, and which of the four places across it, comes as `c`th: along one soft edge, back over the middle, and
+/// along the other edge. Where it turns, the triangles have no area.
+@inline
+priv fn corner(c: u64, n: u64) -> (u64, u64) {
+    if c < 2 * n { return (c / 2, c % 2) }
+    let back = c - 2 * n
+    if back < 2 * n - 1 { return (n - 1 - (back + 1) / 2, if back % 2 == 0 { 2 } else { 1 }) }
+    let on = back - (2 * n - 1)
+    ((on + 1) / 2, if on % 2 == 0 { 3 } else { 2 })
+}

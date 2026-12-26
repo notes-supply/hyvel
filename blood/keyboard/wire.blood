@@ -1,0 +1,145 @@
+/// How things cross between Java and the keyboard: a number, two amounts and some text. Several texts have a 0 between
+/// them. Numbers from 100 on are dictation's, whose own table is `dictate/wire.blood`.
+namespace keyboard
+
+const NEXT: str = "\0"
+const DICTATION: u32 = 100
+const KINDS: [edit.Kind; 9] = [.Text, .Search, .Address, .Email, .Url, .Number, .Plain, .Password, .Terminal]
+const WANTS: [Want; 6] = [.Copied(.App), .Copied(.Secret), .Copied(.Own), .Share { choices: false }, .Share { choices: true }, .Paste]
+
+/// Two offsets in one number.
+priv fn pair(n: i64) -> (u64, u64) { (n.to_u64() >> 32, n.to_u64() & 0xFFFFFFFF) }
+
+/// The text before and after the cursor, if the app tells.
+priv fn report(at: i64, tells: bool, part: Vec<str>) -> edit.Report {
+    let (start, end) = pair(at)
+    if !tells { return edit.Report { start, end } }
+    edit.Report { start, end, before: .Some(part[0].clone()), after: .Some(part[1].clone()) }
+}
+
+/// Everything Android says.
+pub fn Keyboard.told(mut k: Keyboard, what: u32, a: i64, b: i64, ms: u64, bytes: [u8]) {
+    if what >= DICTATION { return k.dictated(what - DICTATION, a.to_u64(), b.to_u64(), bytes, ms) }
+    let text = std.text.from_utf8_lossy(bytes)
+    let part = text.split(NEXT)
+    if part.len() < 4 { part.append_move(Vec.filled(4 - part.len(), "")) }
+    let n = a.to_u64()
+    match what {
+        1 => {
+            // The kind, what Enter does, then bits: the app wants it private, it is the same field again, the app tells its text.
+            let enter: edit.Enter = match n >> 8 & 255 { 1 => .Act, 2 => .Key, _ => .Line }
+            let place = edit.Place { kind: KINDS[std.num.min<u64>(n & 255, KINDS.len() - 1)], enter, private: n >> 16 & 1 == 1 }
+            k.enter(place, report(b, n >> 18 & 1 == 1, part), n >> 17 & 1 == 1, part[2], part[3], ms)
+        }
+        2 => { let at = pair(a); k.saw(at.0, at.1, if b < 0 { .None } else { .Some(pair(b)) }, ms) }
+        3 => k.read(report(a, true, part), ms)
+        4 => k.refused(a == 1, ms)
+        5 => k.tick(ms)
+        6 => k.leave(ms)
+        7 => k.meet(std.json.decode<Phone>(text) ?? Phone {}, ms)
+        8 => k.reload(config.stored(part[0], part[1], part[2]), ms)
+        9 => k.hide(ms)
+        10 => {
+            // The clock that never sleeps, which the typing log goes by.
+            k.log.ahead = std.num.min(std.text.parse_u64(text) ?? 0, LATEST).saturating_sub(ms)
+            k.look(shelf.Clock { ms, wall: std.num.min(n, LATEST), boot: (b >> 2) - 1 }, b & 1 == 1, if b & 2 == 2 { .Empty } else { .Full })
+        }
+        11 => k.copying(match a { 0 => .App, 1 => .Secret, _ => .Own }, ms)
+        12 => k.clipboard(WANTS[std.num.min<u64>(n, WANTS.len() - 1)], text, ms)
+        13 => { k.shelf.clips.opened(if a == 1 { .Some(part[0].clone()) } else { .None }, part[1]); k.finish(ms) }
+        15 => { k.shelf.strip.offer_manager(text); k.stale = true; k.finish(ms) }
+        17 => { k.shelf.gifs.answered(n, part[0], part[1]); k.stale = true; k.finish(ms) }
+        18 => { k.shelf.gifs.loaded(a.to_u32()); k.stale = true; k.finish(ms) }
+        19 => k.shelf.gifs.keyed = a == 1
+        20 => k.know(text, ms)
+        21 => k.lookup([(part[i].clone(), part[i + 1].clone(), part[i + 2].clone()) for i in 0..part.len() - 2 if i % 3 == 0], ms)
+        22 => k.hints = text
+        23 => k.chosen(text, ms)
+        24 => k.back(ms)
+        25 => k.choose_node(a.to_u32(), b == 1, ms)
+        26 => k.focus(if a < 0 { .None } else { .Some(a.to_u32()) }, ms)
+        27 => k.page(a == 1, ms)
+        28 => { k.fills = a == 1; k.finish(ms) }
+        29 => k.field.words.kept()
+        30 => k.typed(match a { 0 => .Type(text), 1 => .Backspace, _ => .Enter }, ms)
+        31 => k.keep_log(a, b.to_u64(), text, ms)
+        36 => { k.shelf.have([name.clone() for name in part if name != ""]); k.stale = true; k.finish(ms) }
+        33 => k.set_up(ms)
+        34 => k.shown(ms)
+        35 => k.appear(a == 1, ms)
+        32 => k.remember(std.enc.hex_decode_vec(text) ?? bytes.to_vec(), ms)
+        _ => {}
+    }
+}
+
+/// `now`: a time outgrows 32 bits, so only the wait crosses.
+pub fn Order.sent(o: Order, now: u64) -> (u32, u64, str) {
+    match o {
+        .Edit(c) => match c {
+            .Commit(t) => (1, 0, t.clone())
+            .Compose(t) => (2, 0, t.clone())
+            .Settle => (3, 0, "")
+            .Replace { gone, put } => (4, 0, "$gone$NEXT$put")
+            .Adopt { start, text, next, .. } => (5, start, "$text$NEXT$next")
+            .Select { start, end, text } => (6, start, "$end$NEXT$text")
+            .Press { key, meta } => (7, meta.to_u64() << 16 | code(key), "")
+            .Act => (8, 0, "")
+            .Menu(m) => (9, match m { .SelectAll => 0, .Cut => 1, .Copy => 2, .Paste => 3 }, "")
+            .Read => (10, 0, "")
+            // The button that asked has shown it.
+            .No(_) | .Did(_) => (0, 0, "")
+        }
+        .Buzz { feel, style, strength, click } => {
+            let kind: u64 = match feel { .Press => 0, .Hold => 1, .Tick => 2, .Lift => 3, .No => 4 }
+            (20, kind | (if click { 8 } else { 0 }) | strength << 8, style.clone())
+        }
+        .Redraw => (21, 0, "")
+        .Wake(at) => (22, at.saturating_sub(now), "")
+        .Resize => (23, 0, "")
+        .Settings(page) => (24, 0, page.clone())
+        .Say(text) => (39, 0, text.clone())
+        .Warn(text) => (49, 0, text.clone())
+        .Chips(r) => (46, 0, "${r.x.to_u64()} ${r.y.to_u64()} ${r.w.to_u64()} ${r.h.to_u64()}")
+        .Switch => (25, 0, "")
+        .Hold { back, awake, keys } => (26, (if back { 1 } else { 0 }) | (if awake { 2 } else { 0 }) | (if keys { 4 } else { 0 }), "")
+        .Menu { x, y, title, items } => {
+            let all = title.clone()
+            for i in items { all.push("$NEXT${i.id}$NEXT${i.label}$NEXT${if i.on { "on" } else { "" }}") }
+            (27, x.max(0.0).to_u64() << 16 | y.max(0.0).to_u64(), all)
+        }
+        .Clipboard(want) => (28, WANTS.find_index({ w => w == want }) ?? 0, "")
+        .Preview(url) => (31, 0, url.clone())
+        .Manager => (32, 0, "")
+        .Gif { source, share } => (33, if share { 1 } else { 0 }, source.clone())
+        .Emoji => (34, 0, "")
+        .Words(json) => (35, 0, json.clone())
+        .Touch(bytes) => (48, 0, std.enc.hex_str(bytes))
+        .Load(models) => (38, 0, std.text.join(["$m$NEXT${config.pressed(m)}" for m in models], NEXT))
+        .Discarded => (36, 0, "")
+        .Keep => (50, 0, "")
+        .Feel(how) => (51, if how { 1 } else { 0 }, "")
+        .Ponder => (60, 0, "")
+        .Share { word, language } => (37, 0, "$word$NEXT$language")
+        .Shelf(s) => match s {
+            .Store(.Seal(slot, list)) => (40, slot_number(slot), list.clone())
+            .Store(.Wipe(slot)) => (41, slot_number(slot), "")
+            .Fetch(.Ask { ticket, address }) => (42, ticket, address.clone())
+            .Fetch(.Load { number, source, small }) => (43, number.to_u64() << 1 | (if small { 1 } else { 0 }), source.clone())
+            .Fetch(.Drop(number)) => (44, number.to_u64(), "")
+            .Recents(list) => (45, 0, list.clone())
+            .Told { .. } => (0, 0, "")
+        }
+        .Convert(language) => (47, 0, language.clone())
+        .Dictate(d) => { let (what, n, text) = d.sent(); (DICTATION + what, n, text) }
+    }
+}
+
+priv fn slot_number(s: shelf.Slot) -> u64 { if s == .Pins { 0 } else { 1 } }
+
+/// Android's own numbers (`KeyEvent.KEYCODE_*`).
+priv fn code(key: edit.Key) -> u64 {
+    match key {
+        .Backspace => 67, .Delete => 112, .Enter => 66, .Tab => 61, .Escape => 111, .Left => 21, .Right => 22, .Up => 19, .Down => 20
+        .Home => 122, .End => 123, .PageUp => 92, .PageDown => 93, .Letter(c) => (if c >= 'a' { c - 68 } else { c - 41 }).to_u64()
+    }
+}

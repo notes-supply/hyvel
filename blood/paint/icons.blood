@@ -1,0 +1,151 @@
+/// Hyvel's own line icons, as data: no icon font, no pictures, no emoji.
+namespace paint
+
+/// On a 24 by 24 grid. Capitals draw a line 1.8 wide: M starts one at x y, L goes on to each x y, Q bends by way of
+/// x y to x y, O is a circle (x y radius), R a rounded box (x y width height radius). Small letters fill instead. H cuts what
+/// follows out of what is there, up to the next H, and what is between two T is a hint of the colour. NAME_on is NAME switched on.
+const ICONS: [(str, str); 65] = [
+    ("clipboard", "T r 5 4 14 17 2.6 T R 5 4 14 17 2.6 r 8.4 1.9 7.2 4.3 1.6 M 8.8 11.2 L 15.2 11.2 M 8.8 15.2 L 13 15.2"),
+    ("clipboard_on", "r 4.1 3.1 15.8 18.8 3.5 H r 6.9 0.4 10.2 7.3 2.8 H r 8.4 1.9 7.2 4.3 1.6 H M 8.8 11.7 L 15.2 11.7 M 8.8 15.7 L 13 15.7 H"),
+    ("copy", "T r 9 9 11.5 11.5 2.6 T R 9 9 11.5 11.5 2.6 M 5.6 15 L 5.4 15 Q 3 15 3 12.6 L 3 5.4 Q 3 3 5.4 3 L 12.6 3 Q 15 3 15 5.4 L 15 5.6"),
+    ("share", "O 6 12 2.5 O 18 5 2.5 O 18 19 2.5 M 8.2 10.7 L 15.8 6.3 M 8.2 13.3 L 15.8 17.7"),
+    ("cut", "O 6 18 3 O 18 18 3 M 8.2 16 L 18 3.5 M 15.8 16 L 6 3.5"),
+    ("paste", "T r 5 4 14 17 2.6 T R 5 4 14 17 2.6 r 8.4 1.9 7.2 4.3 1.6 M 12 9.6 L 12 16.6 M 9 13.6 L 12 16.6 15 13.6"),
+    ("select_all", "M 4 8 L 4 5 Q 4 4 5 4 L 8 4 M 16 4 L 19 4 Q 20 4 20 5 L 20 8 M 20 16 L 20 19 Q 20 20 19 20 L 16 20 M 8 20 L 5 20 Q 4 20 4 19 L 4 16 R 9 9 6 6 1"),
+    ("undo", "M 9 14 L 4 9 9 4 M 4 9 L 14.5 9 Q 16.78 9 18.39 10.61 20 12.22 20 14.5 20 16.78 18.39 18.39 16.78 20 14.5 20 L 11 20"),
+    ("redo", "M 15 14 L 20 9 15 4 M 20 9 L 9.5 9 Q 7.22 9 5.61 10.61 4 12.22 4 14.5 4 16.78 5.61 18.39 7.22 20 9.5 20 L 13 20"),
+    ("globe", "T o 12 12 9 T O 12 12 9 M 12 3 Q 9.23 6.38 9.23 12 9.23 17.62 12 21 M 12 3 Q 14.78 6.38 14.77 12 14.77 17.62 12 21 M 3.6 9 L 20.4 9 M 3.6 15 L 20.4 15"),
+    ("edit", "M 12 5.4 L 12 18.6 M 9.2 3.4 Q 12 3.4 12 5.8 12 3.4 14.8 3.4 M 9.2 20.6 Q 12 20.6 12 18.2 12 20.6 14.8 20.6 M 6.4 8.6 L 3 12 6.4 15.4 M 17.6 8.6 L 21 12 17.6 15.4"),
+    ("edit_on", "r 1.6 2.6 20.8 18.8 5 H M 12 7 L 12 17 M 9.8 5.8 Q 12 5.8 12 7.6 12 5.8 14.2 5.8 M 9.8 18.2 Q 12 18.2 12 16.4 12 18.2 14.2 18.2 M 7.2 9.4 L 4.8 12 7.2 14.6 M 16.8 9.4 L 19.2 12 16.8 14.6 H"),
+    ("mic", "T r 9 2.5 6 11.5 3 T R 9 2.5 6 11.5 3 M 5.5 11 Q 5.5 13.69 7.4 15.6 9.31 17.5 12 17.5 14.69 17.5 16.6 15.6 18.5 13.69 18.5 11 M 12 17.5 L 12 21 M 9 21 L 15 21"),
+    ("gif", "T r 2 4.5 20 15 4 T R 2 4.5 20 15 4 M 9 9 L 6 9 Q 5 9 5 10 L 5 14 Q 5 15 6 15 L 9 15 9 12 8 12 M 12 9 L 12 15 M 15.5 15 L 15.5 9 19 9 M 15.5 12 L 18 12"),
+    ("gif_on", "r 1.1 3.6 21.8 16.8 4.9 H M 9 9 L 6 9 Q 5 9 5 10 L 5 14 Q 5 15 6 15 L 9 15 9 12 8 12 M 12 9 L 12 15 M 15.5 15 L 15.5 9 19 9 M 15.5 12 L 18 12"),
+    ("emoji", "O 12 12 9 M 8.5 14.5 Q 9.37 15.57 10.68 15.97 12 16.38 13.32 15.97 14.63 15.57 15.5 14.5 o 9 9.8 1.2 o 15 9.8 1.2"),
+    ("person", "O 12 7.6 3.9 M 4.6 20.4 Q 4.6 14.4 12 14.4 19.4 14.4 19.4 20.4"),
+    ("paw", "o 5.4 11.4 2 o 9.4 6.6 2.1 o 14.6 6.6 2.1 o 18.6 11.4 2 m 12 11.4 Q 14.2 11.4 15.6 13.8 L 17 16.2 Q 18.2 19.8 14.8 20 L 12 19.4 9.2 20 Q 5.8 19.8 7 16.2 L 8.4 13.8 Q 9.8 11.4 12 11.4"),
+    ("cup", "M 5 9 L 17 9 17 15 Q 17 20 12.6 20 L 9.4 20 Q 5 20 5 15 L 5 9 M 17 11 Q 21 10.6 21 13.4 21 16.4 16.8 16.2 M 8.6 6 Q 7.6 4.8 8.6 3.4 M 13.2 6 Q 12.2 4.8 13.2 3.4"),
+    ("car", "M 3 16.8 L 3 12.6 Q 3 11.4 4.4 11.2 L 6.4 6.8 Q 6.9 5.6 8.2 5.6 L 15.8 5.6 Q 17.1 5.6 17.6 6.8 L 19.6 11.2 Q 21 11.4 21 12.6 L 21 16.8 3 16.8 M 4.6 11.2 L 19.4 11.2 M 5.4 16.8 L 5.4 19 M 18.6 16.8 L 18.6 19 o 7 14 1.1 o 17 14 1.1"),
+    ("ball", "O 12 12 9 M 12 8 L 15.8 10.8 14.4 15.2 9.6 15.2 8.2 10.8 12 8 M 12 8 L 12 3.2 M 15.8 10.8 L 20.4 9.2 M 14.4 15.2 L 17.2 19.2 M 9.6 15.2 L 6.8 19.2 M 8.2 10.8 L 3.6 9.2"),
+    ("bulb", "M 9 17 Q 9 15.2 7.4 13.6 5.6 11.8 5.6 9.4 5.6 6.8 7.5 4.9 9.4 3 12 3 14.6 3 16.5 4.9 18.4 6.8 18.4 9.4 18.4 11.8 16.6 13.6 15 15.2 15 17 L 9 17 M 10 20.6 L 14 20.6"),
+    ("heart", "M 12 20 L 4.6 12.6 Q 2.8 10.6 3 8.2 3.4 4.6 7.2 4.4 10.4 4.4 12 7.4 13.6 4.4 16.8 4.4 20.6 4.6 21 8.2 21.2 10.6 19.4 12.6 L 12 20"),
+    ("flag", "M 5.4 21 L 5.4 4 M 5.4 4.6 Q 9 2.8 12.2 4.6 15.4 6.4 19 4.6 L 19 13.4 Q 15.4 15.2 12.2 13.4 9 11.6 5.4 13.4"),
+    ("key", "O 8 15 4.5 M 11.2 11.8 L 20 3 M 17 6 L 20 9 M 14.5 8.5 L 16.5 10.5"),
+    ("pin", "M 9 3 L 15 3 M 10 3 L 10 9 7 14 17 14 14 9 14 3 M 12 14 L 12 21"),
+    ("shield", "T m 12 3 L 19 6 19 11.5 Q 18.94 14.91 17 17.38 15.06 19.84 12 21 8.94 19.84 7 17.38 5.06 14.91 5 11.5 L 5 6 12 3 T M 12 3 L 19 6 19 11.5 Q 18.94 14.91 17 17.38 15.06 19.84 12 21 8.94 19.84 7 17.38 5.06 14.91 5 11.5 L 5 6 12 3"),
+    ("shield_on", "m 12 3 L 19 6 19 11.5 Q 18.94 14.91 17 17.38 15.06 19.84 12 21 8.94 19.84 7 17.38 5.06 14.91 5 11.5 L 5 6 12 3 M 12 3 L 19 6 19 11.5 Q 18.94 14.91 17 17.38 15.06 19.84 12 21 8.94 19.84 7 17.38 5.06 14.91 5 11.5 L 5 6 12 3"),
+    ("code", "M 8 8 L 4 12 8 16 M 16 8 L 20 12 16 16 M 13.5 5.5 L 10.5 18.5"),
+    ("keyboard", "T r 2 6 20 12 2 T R 2 6 20 12 2 o 6 10 1 o 10 10 1 o 14 10 1 o 18 10 1 M 8 14.5 L 16 14.5"),
+    ("shift", "M 12 4 L 4 12.5 8.5 12.5 8.5 20 15.5 20 15.5 12.5 20 12.5 12 4"),
+    ("shift_locked", "m 12 4 L 4 12.5 8.5 12.5 8.5 17 15.5 17 15.5 12.5 20 12.5 12 4 M 8.5 20.5 L 15.5 20.5"),
+    ("backspace", "M 9 5 L 19 5 Q 21 5 21 7 L 21 17 Q 21 19 19 19 L 9 19 3 12 9 5 M 12 9 L 17 15 M 17 9 L 12 15"),
+    ("enter", "M 19 5 L 19 11 Q 19 14 16 14 L 5 14 M 9 10 L 5 14 9 18"),
+    ("arrow_left", "M 19 12 L 5 12 M 11 6 L 5 12 11 18"),
+    ("arrow_right", "M 5 12 L 19 12 M 13 6 L 19 12 13 18"),
+    ("arrow_up", "M 12 19 L 12 5 M 6 11 L 12 5 18 11"),
+    ("arrow_down", "M 12 5 L 12 19 M 6 13 L 12 19 18 13"),
+    ("close", "M 6 6 L 18 18 M 18 6 L 6 18"),
+    ("more", "o 12 5 1.8 o 12 12 1.8 o 12 19 1.8"),
+    ("chevron_down", "M 6 9 L 12 15 18 9"),
+    ("chevron_left", "M 15 6 L 9 12 15 18"),
+    ("chevron_right", "M 9 6 L 15 12 9 18"),
+    ("back", "M 19 12 L 5 12 M 11 18 L 5 12 11 6"),
+    ("check", "M 5 12.5 L 10 17.5 19.5 7"),
+    ("retry", "M 18.6 8.2 Q 17.18 5.72 14.48 4.78 11.77 3.85 9.12 4.93 6.48 6.02 5.2 8.58 3.92 11.14 4.65 13.9 5.38 16.67 7.75 18.27 10.12 19.87 12.96 19.51 15.8 19.15 17.69 17 19.59 14.86 19.6 12 M 19.2 3.8 L 19.2 8.6 14.4 8.6"),
+    ("plus", "M 12 5 L 12 19 M 5 12 L 19 12"),
+    ("width", "M 4 6 L 4 18 M 20 6 L 20 18 M 5 12 L 19 12 M 8 9 L 5 12 8 15 M 16 9 L 19 12 16 15"),
+    ("clock", "O 12 12 9 M 12 7 L 12 12 15.5 14"),
+    ("search", "O 10.5 10.5 6.5 M 15.2 15.2 L 21 21"),
+    ("grid", "R 4 4 7 7 1.5 R 13 4 7 7 1.5 R 4 13 7 7 1.5 R 13 13 7 7 1.5"),
+    ("document", "M 7 3 L 14 3 19 8 19 19 Q 19 21 17 21 L 7 21 Q 5 21 5 19 L 5 5 Q 5 3 7 3 M 14 3 L 14 8 19 8 M 8.5 12.5 L 15.5 12.5 M 8.5 16 L 13.5 16"),
+    ("backup", "M 7 3 L 14 3 19 8 19 19 Q 19 21 17 21 L 7 21 Q 5 21 5 19 L 5 5 Q 5 3 7 3 M 14 3 L 14 8 19 8 M 12 17.5 L 12 11 M 9 14 L 12 11 15 14"),
+    ("list", "M 9 6 L 20 6 M 9 12 L 20 12 M 9 18 L 20 18 o 4.8 6 1.2 o 4.8 12 1.2 o 4.8 18 1.2"),
+    ("info", "T o 12 12 9 T O 12 12 9 M 12 11 L 12 16.5 o 12 7.8 1.1"),
+    ("book", "T m 5 4.5 Q 5 3 6.5 3 L 19 3 19 18 6.5 18 Q 5 18 5 19.5 L 5 4.5 T M 5 4.5 Q 5 3 6.5 3 L 19 3 19 18 6.5 18 Q 5 18 5 19.5 L 5 4.5 M 5 19.5 Q 5 21 6.5 21 L 19 21 19 18"),
+    ("trash", "M 4 7 L 20 7 M 9 7 L 9 4.5 15 4.5 15 7 M 6.5 7 L 7.5 20 16.5 20 17.5 7"),
+    ("height", "R 4 8 16 12 2 M 12 2.5 L 12 6 M 9.5 4.5 L 12 2 14.5 4.5"),
+    ("pause", "r 7 5 3.5 14 1.2 r 13.5 5 3.5 14 1.2"),
+    ("record", "O 12 12 8.5 o 12 12 4"),
+    ("sliders", "T o 15 7.5 2.8 o 9 16.5 2.8 T M 3.5 7.5 L 12.2 7.5 M 17.8 7.5 L 20.5 7.5 M 3.5 16.5 L 6.2 16.5 M 11.8 16.5 L 20.5 16.5 O 15 7.5 2.8 O 9 16.5 2.8"),
+    ("settings", "M 12 4.8 L 13.85 2.68 15.63 3.22 16 6.01 17.09 6.91 19.9 6.72 20.78 8.37 19.06 10.6 19.2 12 21.32 13.85 20.78 15.63 17.99 16 17.09 17.09 17.28 19.9 15.63 20.78 13.4 19.06 12 19.2 10.15 21.32 8.37 20.78 8 17.99 6.91 17.09 4.1 17.28 3.22 15.63 4.94 13.4 4.8 12 2.68 10.15 3.22 8.37 6.01 8 6.91 6.91 6.72 4.1 8.37 3.22 10.6 4.94 12 4.8 O 12 12 3"),
+    ("palette", "T m 12 3 Q 7.8 3 5.4 5.6 3 8.2 3 12 3 15.8 5.4 18.4 7.8 21 11.6 21 14 21 14 18.9 14 17.9 13.5 17.1 12.9 16 13.6 15.2 14.1 14.6 15.4 14.6 L 17.2 14.6 Q 21 14.6 21 10.9 21 7.5 18.4 5.2 15.9 3 12 3 T M 12 3 Q 7.8 3 5.4 5.6 3 8.2 3 12 3 15.8 5.4 18.4 7.8 21 11.6 21 14 21 14 18.9 14 17.9 13.5 17.1 12.9 16 13.6 15.2 14.1 14.6 15.4 14.6 L 17.2 14.6 Q 21 14.6 21 10.9 21 7.5 18.4 5.2 15.9 3 12 3 o 7.4 11.4 1.3 o 10.4 7.4 1.3 o 15.3 7.6 1.3"),
+    ("touch", "T r 8 3.5 8 17 2.6 T R 8 3.5 8 17 2.6 M 4.6 8 L 4.6 16 M 19.4 8 L 19.4 16 M 1.6 10.3 L 1.6 13.7 M 22.4 10.3 L 22.4 13.7"),
+    ("toolbar", "T r 2 6.5 20 11 4 T R 2 6.5 20 11 4 o 7 12 1.4 o 12 12 1.4 o 17 12 1.4"),
+]
+
+priv const LINE: f32 = 1.8
+priv const TINT: f32 = 0.16
+
+/// Centred on x, y. Curves are short straight lines, fine at the size of an icon. `behind` is what shows where it is cut out,
+/// `tint` the colour that it has a hint of, else its own. `turn` is in radians and leaves boxes upright.
+pub fn Pen.icon(mut p: Pen, name: str, x: f32, y: f32, size: f32, argb: u32, behind: u32 = 0, tint: u32 = 0, turn: f32 = 0.0) {
+    let .Some(which) = ICONS.find_index { icon => icon.0 == name } else { return }
+    let s = size / 24.0
+    let (left, top) = (x - size / 2.0, y - size / 2.0)
+    let (sin, cos) = std.f32.sin_cos(turn)
+    let draws: u8 = 0
+    let filled = false
+    let drawing = false
+    let ink = argb
+    let last = (0.0f32, 0.0f32)
+    let args: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < ICONS[which].1.len() {
+        let b = ICONS[which].1.byte(at)
+        if b >= 'A' {
+            at += 2
+            draws = std.text.ascii_upper(b)
+            if draws == 'L' || draws == 'Q' { continue }
+            if drawing { p.done() }
+            filled = b >= 'a'
+            drawing = draws == 'M'
+            if draws == 'H' { ink = if ink == argb { behind } else { argb } }
+            if draws == 'T' { ink = if ink == argb { if tint == 0 { faint(argb, TINT) } else { tint } } else { argb } }
+            if drawing { p.begin(ink, if filled { .None } else { .Some(LINE * s) }) }
+            continue
+        }
+        let (number, next) = number(ICONS[which].1, at)
+        at = next
+        args[n] = number * s
+        n += 1
+        if n < (match draws { 'O' => 3, 'R' => 5, 'Q' => 4, _ => 2 }) { continue }
+        n = 0
+        let (ax, ay) = (left + args[0], top + args[1])
+        match draws {
+            'O' => { let (cx, cy) = turned(ax - x, ay - y, sin, cos); p.outline(Rect { x: x + cx - args[2], y: y + cy - args[2], w: 2.0 * args[2], h: 2.0 * args[2] }, ink, args[2], LINE * s, filled) }
+            'R' => p.outline(Rect { x: ax, y: ay, w: args[2], h: args[3] }, ink, args[4], LINE * s, filled)
+            'Q' => {
+                let (ex, ey) = (left + args[2], top + args[3])
+                for k in 1u64..=6 {
+                    let t = k.to_f32() / 6.0
+                    let u = 1.0 - t
+                    let (tx, ty) = turned(u * u * last.0 + 2.0 * u * t * ax + t * t * ex - x, u * u * last.1 + 2.0 * u * t * ay + t * t * ey - y, sin, cos)
+                    p.to(x + tx, y + ty)
+                }
+                last = (ex, ey)
+            }
+            _ => { let (tx, ty) = turned(ax - x, ay - y, sin, cos); p.to(x + tx, y + ty); last = (ax, ay) }
+        }
+    }
+    if drawing { p.done() }
+}
+
+@inline
+priv fn turned(x: f32, y: f32, sin: f32, cos: f32) -> (f32, f32) { (x * cos - y * sin, x * sin + y * cos) }
+
+/// The number at `at`, and where the next word starts.
+priv fn number(path: str, at: u64) -> (f32, u64) {
+    let i = at
+    let value: f32 = 0.0
+    let part: f32 = 0.0
+    while i < path.len() && path.byte(i) != ' ' {
+        let b = path.byte(i)
+        if b == '.' { part = 1.0 } else { value = value * 10.0 + (b - '0').to_f32(); part *= 10.0 }
+        i += 1
+    }
+    (if part > 0.0 { value / part } else { value }, i + 1)
+}
+
+priv fn Pen.outline(mut p: Pen, at: Rect, argb: u32, radius: f32, width: f32, filled: bool) {
+    if filled { p.fill(at, argb, radius) } else { p.frame(at, argb, radius, width) }
+}

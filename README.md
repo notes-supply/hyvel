@@ -11,9 +11,9 @@
 
 ## Get started
 
-Install the latest signed APK on Android 12 or later (arm64 or x86-64).
-Open Hyvel, tap **Turn on Hyvel**, enable **Hyvel (dev)** in Android settings,
-then return and tap **Choose keyboard**.
+Install the latest signed APK on a phone with Android 12 or later and an
+arm64 chip. Open Hyvel, tap **Turn on Hyvel**, enable **Hyvel (dev)** in
+Android settings, then return and tap **Switch to Hyvel**.
 
 Open **About** for the build number, diagnostics and **Check for updates**.
 **Notify about updates** checks GitHub about once a day, including prereleases.
@@ -22,23 +22,23 @@ preserve your data. Android requires the same signing key for upgrades.
 
 ## Try it
 
-- **Typing → Languages** lets you switch with the globe or use English,
-  Spanish and Swedish together. Hold the globe to pick a keyboard.
+- **Languages** lets you switch with the globe or use English, Spanish and
+  Swedish together. Hold the globe to pick a keyboard.
 - Drag Space to move the cursor. Slide left on Backspace to select words
-  and lift to delete. Adjust the keyboard in **Layout** and **Key feel**.
-- In **Vocabulary packs**, turn on **My Thumbs Are on Strike** for
+  and lift to delete. Adjust the keyboard in **Look** and **Sound and touch**.
+- In **Words → Vocabulary packs**, turn on **My Thumbs Are on Strike** for
   `omw`, `tbf`, `tbh` and `wth`. Move your favourite packs up.
   To expand `omw` to `on my way` instead, add the shortcut under
-  **Typing → Manage Android dictionary**.
+  **Words → Manage Android’s dictionary**.
 - Copy a link and tap **Clean link** or **sharing.sh**. Hold **sharing.sh**
   to choose code lines or preview languages.
 - Undo, Redo and other tools sit above suggestions. To save a row, turn on
-  **Layout → Compact toolbar**. Tap the arrow for tools and type to bring
+  **Toolbar → Compact toolbar**. Tap the arrow for tools and type to bring
   suggestions back.
 - Tap the microphone to dictate, then the same spot to finish. Tap the
   waveform to pause.
-- Turn on **GIF search** in Hyvel and tap **GIF** in the tools. Search the
-  offline reactions or switch to GIPHY. Tap a result to preview it,
+- Turn on **GIF search** in **Toolbar** and tap **GIF** in the tools. Search
+  the offline reactions or switch to GIPHY. Tap a result to preview it,
   then insert it. In apps that only accept text, use Android’s share sheet
   or insert a GIPHY link.
 
@@ -48,25 +48,27 @@ Typing and link formatting run on your phone. Opening a sharing.sh link
 or loading its preview contacts sharing.sh. Translated previews can send
 public preview text to Google Translate.
 
+English is in the app. The words of any other language, and the offline
+reactions, are downloaded from this repository once you choose them.
+
 Hyvel reads Android’s personal dictionary locally. Turn this off in
-**Typing**. Sharing new words with Android is a separate opt-in that
+**Words**. Sharing new words with Android is a separate opt-in that
 makes those words available to other keyboards.
 
-Dictation starts off. In **Dictation → Import a model**, choose a trusted
-Whisper GGML file (Tiny, Base or Small, up to 512 MiB) and select it after
-the compatibility check. You can also download a verified model from
-Hugging Face. Offline audio and vocabulary stay on the device. Cloud dictation requires
-consent and an API key. The provider receives audio. Optional cloud cleanup
-also sends the transcript, app package and field details. It omits surrounding
-text.
+Dictation starts off. In **Dictation**, choose a model and Hyvel downloads
+and checks it, from Hugging Face. You can also use your own Whisper GGML
+file (Tiny, Base or Small, up to 512 MiB). Offline audio and vocabulary stay
+on the device. Cloud dictation requires consent and an API key. The provider
+receives audio. Optional cloud cleanup also sends the transcript, app
+package and field details. It omits surrounding text.
 
 GIF search is off by default and hidden in private fields.
 Official builds include Hyvel’s Android key for the GIPHY tab. If you saved
-your own key, clear it in **GIF search** to switch to Hyvel’s shared quota.
+your own key, clear it in **Toolbar** to switch to Hyvel’s shared quota.
 Builds without an app key let you add a [personal key](https://developers.giphy.com/dashboard/).
 Only submitting a search in that tab sends the query to GIPHY. When an app
 opens a GIPHY GIF you share, Hyvel fetches the image from GIPHY. This needs
-an internet connection. Bundled reactions work offline. Hyvel keeps no
+an internet connection. Hyvel keeps no
 search history or saved copies of GIPHY images.
 
 Clipboard history starts off. Choose when to clear copies and where to use them.
@@ -76,6 +78,13 @@ Sensitive copies stay in memory for at most an hour if you choose to keep them.
 Update alerts and typing logs start off. Update checks
 send no typing or clipboard data. Keep exports private. A typing log can
 reconstruct what you typed.
+
+## Inside
+
+Hyvel is written in [Blood](https://blood-lang.org), with Java only where Android
+offers no other way in. It lives in [`blood/`](blood/AGENTS.md).
+[Build it](CONTRIBUTING.md) on Linux with four commands. Up to 0.7 it was Rust
+and Java, in `crates/` and `android/`. Those aren’t shipped any more and go soon.
 
 Hyvel builds on [Hex](https://github.com/anomalyco/hex), [Språkbanken Text](https://spraakbanken.gu.se)
 and [AOSP LatinIME](https://android.googlesource.com/platform/packages/inputmethods/LatinIME).

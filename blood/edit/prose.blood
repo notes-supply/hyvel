@@ -1,0 +1,64 @@
+/// What the characters around the cursor say: words, sentences, and what isn't prose.
+namespace edit
+
+const OPENERS: str = "([{\"'“‘«‹¿¡"
+
+pub fn utf16(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xFFFF { 2 } else { 1 } }
+    n
+}
+
+/// How much of `s` is left without the characters at its end that `drop` takes.
+priv fn without(s: str, drop: std.text.Char -> bool) -> u64 {
+    let end = s.len()
+    while end > 0 {
+        let at = std.text.char_start_before(s, end)
+        if !drop(std.text.decode_char(s, at).c) { break }
+        end = at
+    }
+    end
+}
+
+priv fn first(s: str) -> Option<std.text.Char> { if s == "" { .None } else { .Some(std.text.decode_char(s, 0).c) } }
+
+priv fn is_in(c: std.text.Char, set: str) -> bool { set.contains(std.text.from_scalar(c)) }
+
+priv fn is_space(c: std.text.Char) -> bool { std.text.is_whitespace(c) }
+
+priv fn is_quote(c: std.text.Char) -> bool { c == '\'' || c == 0x2019 }
+
+/// `_` and digits belong to a word, so `snake_case2` is one.
+priv fn in_word(c: std.text.Char) -> bool { std.text.is_alphanumeric(c) || c == '_' }
+
+/// An accent that follows its letter.
+priv fn is_mark(c: std.text.Char) -> bool { c >= 0x300 && c <= 0x36F }
+
+priv fn ends_in(s: str, kind: std.text.Char -> bool) -> bool { without(s, kind) < s.len() }
+
+/// Code, paths, addresses, versions and acronyms are never corrected or learned. Capitals say nothing under Caps Lock.
+pub fn is_code(token: str, caps: bool) -> bool {
+    let letters: u64 = 0
+    let capitals: u64 = 0
+    let inner = false
+    let start = true
+    for c in token.chars() {
+        if is_in(c, "_/\\.:~@=#$%&<>`|{}[]()0123456789") { return true }
+        if std.text.lower_char(c) != c {
+            if !start { inner = true }
+            capitals += 1
+        }
+        if std.text.is_alphabetic(c) { letters += 1 }
+        start = false
+    }
+    token == "" || token.starts_with("-") || token.contains("--") || inner && capitals < letters
+        || letters > 1 && capitals == letters && !caps
+}
+
+/// A dictionary could have it: letters with their marks, and apostrophes and hyphens after the first.
+priv fn is_wordlike(token: str) -> bool {
+    for c in token.chars() {
+        if !(std.text.is_alphabetic(c) || is_quote(c) || c == '-' || is_mark(c)) { return false }
+    }
+    first(token) is .Some(c) && std.text.is_alphabetic(c)
+}

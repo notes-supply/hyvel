@@ -1,0 +1,67 @@
+/// What the settings mean to the keys and their colours.
+namespace config
+
+pub fn Config.look(c: Config) -> paint.Look {
+    let changes: Map<str, str> = Map.new()
+    for p in c.map(.ThemeCustom) { changes.insert(p.0.clone(), p.1.clone()) }
+    paint.Look { theme: c.word(.Theme), changes: move changes }
+}
+
+/// As many colours as `Theme.wallpaper` names.
+const TONES: u64 = 11
+
+/// `look` as it is by day or by night. `tones` are the phone's own colours for that, as `Theme.wallpaper` takes them; with
+/// fewer, or none, it is as if the phone had none.
+pub fn theme(look: paint.Look, night: bool, tones: [u32]) -> paint.Theme {
+    if look.theme == "dynamic" && tones.len() >= TONES { paint.Theme.wallpaper(tones, look, night) } else { paint.Theme.of(look, night) }
+}
+
+/// The languages being typed. The keys are the first one's.
+pub fn Config.typing(c: Config) -> Vec<str> {
+    if c.word(.Language) != "auto" { return [c.word(.Language)] }
+    let auto = c.automatic()
+    if auto.is_empty() { ["auto"] } else { auto }
+}
+
+/// The word models of those that have one.
+pub fn Config.models(c: Config) -> Vec<str> { models(c.typing()) }
+/// The word models of every keyboard, and the languages that have a dictionary to convert with, so that changing between
+/// them waits for nothing.
+pub fn Config.all_models(c: Config) -> Vec<str> {
+    let languages = c.list(.Languages)
+    let all = models(languages)
+    for code in languages { if code == "ja" || code == "zh" { all.push(code.clone()) } }
+    all
+}
+
+priv fn models(codes: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = []
+    for code in codes {
+        let m = model_of(code)
+        if m != "" && !all.contains(m) { all.push(m) }
+    }
+    all
+}
+
+/// What the space bar shows and says of the languages being typed.
+pub fn Config.space(c: Config) -> (str, str) {
+    let codes = c.typing()
+    let first = LANGUAGES[language(codes[0]) ?? 0]
+    if c.word(.Language) != "auto" { return (first.own.clone(), first.name.clone()) }
+    let n = codes.len()
+    (if n == 2 { "${first.badge()} · ${LANGUAGES[language(codes[1]) ?? 0].badge()}" } else { "${first.badge()} +${n - 1}" }, "automatic, $n languages")
+}
+
+/// Two letters for the language, unless Hyvel chooses it.
+pub fn Config.badge(c: Config) -> str { if c.word(.Language) == "auto" { "" } else { LANGUAGES[language(c.word(.Language)) ?? 0].badge() } }
+
+pub fn Config.setup(c: Config) -> board.Setup {
+    let language = c.typing()[0].clone()
+    let shortcuts: Map<str, str> = Map.new()
+    for s in c.map(.Shortcuts) { shortcuts.insert(s.0.clone(), s.1.clone()) }
+    board.Setup {
+        language, arrangement: c.word(.Arrangement), numbers: c.on(.NumberRow), split: c.on(.SplitWide), kana: c.on(.KanaFlick)
+        shortcuts: move shortcuts, height: c.number(.KeyboardHeight).to_u64(), hold_ms: c.number(.HoldMs).to_u64()
+        delete_rate: c.number(.DeleteRate).to_u64(), cursor_speed: c.number(.CursorSpeed).to_u64()
+    }
+}

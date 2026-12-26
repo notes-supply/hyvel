@@ -34,6 +34,17 @@ url = "https://github.com/cli/cli/releases/download/v2.102.0/gh_2.102.0_linux_am
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/599854672"
 provenance = "github-attestations"
 
+[[tools."github:anomalyco/blood"]]
+version = "0.0.23"
+backend = "github:anomalyco/blood"
+specifiers = ["0.0.23"]
+
+[tools."github:anomalyco/blood"."platforms.linux-x64"]
+checksum = "sha256:22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
+url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/blood/releases/assets/939563426"
+provenance = "github-attestations"
+
 [[tools."github:gungraun/gungraun"]]
 version = "0.20.0"
 backend = "github:gungraun/gungraun"
@@ -65,14 +76,6 @@ specifiers = ["15859902"]
 [tools."http:android-cli"."platforms.linux-x64"]
 checksum = "sha256:4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
 url = "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip"
-
-[[tools."http:flatc"]]
-version = "25.12.19-2026-02-06-03fffb2"
-backend = "http:flatc"
-specifiers = ["25.12.19-2026-02-06-03fffb2"]
-
-[tools."http:flatc"."platforms.linux-x64"]
-url = "https://github.com/google/flatbuffers/releases/download/v25.12.19-2026-02-06-03fffb2/Linux.flatc.binary.clang%2B%2B-18.zip"
 
 [[tools.java]]
 version = "temurin-21.0.12+8.0.LTS"

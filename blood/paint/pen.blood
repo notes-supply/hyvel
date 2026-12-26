@@ -1,0 +1,304 @@
+/// What to draw. A picture is one list of marks. A screen is several layers of them, back to front, of which the Android
+/// view keeps what it drew: it plays one again only when its marks are others, and otherwise just moves it. Lengths are in
+/// dp, colours 0xAARRGGBB.
+namespace paint
+
+@derive(Copy, Eq, Show)
+pub struct Rect { x: f32, y: f32, w: f32, h: f32 }
+
+pub fn Rect.right(r: Rect) -> f32 { r.x + r.w }
+pub fn Rect.bottom(r: Rect) -> f32 { r.y + r.h }
+pub fn Rect.mid_x(r: Rect) -> f32 { r.x + r.w / 2.0 }
+pub fn Rect.mid_y(r: Rect) -> f32 { r.y + r.h / 2.0 }
+pub fn Rect.inset(r: Rect, by: f32) -> Rect { Rect { x: r.x + by, y: r.y + by, w: r.w - 2.0 * by, h: r.h - 2.0 * by } }
+pub fn Rect.holds(r: Rect, x: f32, y: f32) -> bool { x >= r.x && x < r.right() && y >= r.y && y < r.bottom() }
+
+/// Squared distance from the point to the rectangle: 0 inside.
+pub fn Rect.reach(r: Rect, x: f32, y: f32) -> f32 {
+    let dx = std.num.max<f32>(std.num.max<f32>(r.x - x, x - r.right()), 0.0)
+    let dy = std.num.max<f32>(std.num.max<f32>(r.y - y, y - r.bottom()), 0.0)
+    dx * dx + dy * dy
+}
+
+@derive(Copy, Eq, Show)
+pub enum Align { Left, Middle, Right }
+
+/// `room` is the width the words must fit in (0: any); the view shrinks them to `least`, then ends them with "…".
+/// A `label` is never cut, and is measured in capitals and in small letters, whichever is wider: a key's label stays the
+/// same size when Shift is tapped.
+@derive(Copy, Eq, Show)
+pub struct Ink { argb: u32, size: f32, weight: u32 = 450, align: Align = .Middle, room: f32 = 0.0, least: f32 = 0.0, label: bool = false }
+
+@derive(Eq, Show)
+pub enum Mark {
+    Box { argb: u32, at: Rect, radius: f32 }
+    /// The outline of a box, its line centred on the edge.
+    Frame { argb: u32, at: Rect, radius: f32, width: f32 }
+    /// Words centred on `y`, starting at, around or ending at `x`.
+    Words { ink: Ink, x: f32, y: f32, text: str }
+    /// Round dots at x, y pairs.
+    Dots { argb: u32, radius: f32, at: Vec<f32> }
+    /// A joined line through x, y pairs.
+    Line { argb: u32, width: f32, at: Vec<f32> }
+    /// The filled area inside x, y pairs.
+    Shape { argb: u32, at: Vec<f32> }
+    /// A strip of triangles through x, y pairs, each corner with a colour of its own that runs into the next.
+    Strip { at: Vec<f32>, argb: Vec<u32> }
+    /// A picture that Android has under this number, cut to the box.
+    Picture { number: u32, at: Rect, radius: f32 }
+    /// Everything until the matching `End` stays inside.
+    Clip { at: Rect, radius: f32 }
+    End
+}
+
+/// A part of the screen that is drawn by itself.
+pub struct Layer {
+    /// All of its marks are in here, before it moves.
+    around: Rect = NOWHERE
+    /// How far it has moved, such as by scrolling, and what of it can be seen then, if not all.
+    by: Shift = Shift {}
+    room: Option<Rect> = .None
+    /// How many frames a second it wants while it changes or moves; 0 leaves that to the phone.
+    rate: f32 = 0.0
+    /// Its marks aren't those of the last frame, so what the view has of it is old. There is no other rule, and so nobody
+    /// has to say what changed.
+    stale: bool = false
+    priv marks: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+pub fn Layer.bytes(l: Layer) -> [u8] from { l } { l.marks.view_of() }
+/// Its marks, before it moves.
+pub fn Layer.marks_of(l: Layer) -> Vec<Mark> { let all: Vec<Mark> = []; show(Layer {}, l.bytes(), mut all); all }
+
+/// The rate of what follows a finger: as fast as screens go. `Surface.beat` asks for that in Android's own words, not as a number.
+pub const FAST: f32 = 120.0
+
+/// So far to the right and down.
+@derive(Copy, Eq, Show)
+pub struct Shift { x: f32 = 0.0, y: f32 = 0.0 }
+
+const NOWHERE: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+/// Writes each mark as it is drawn, as little-endian words led by the mark's number, so a frame allocates nothing once the
+/// buffers are large enough (`clear` keeps them). `Player.java` reads exactly this; `marks` reads it back for tests.
+/// Whatever is drawn moves down by `top`, so that a part of the screen can draw itself from 0.
+pub struct Pen {
+    top: f32 = 0.0
+    /// Those of the last frame, until `layer` or `finish` has closed them again.
+    layers: Vec<Layer> = []
+    /// How many are closed in this frame, and what the open one is besides its marks, which are in `out`.
+    used: u64 = 0
+    priv next: Layer = Layer {}
+    priv out: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv ends: Ends = Ends {}
+    /// Where the open line's count goes, and how far it reaches from its points.
+    priv open: u64 = 0
+    priv wide: f32 = 0.0
+}
+
+/// The box around marks, turned inside out while there are none.
+@derive(Copy)
+priv struct Ends { left: f32 = 1000000.0, top: f32 = 1000000.0, right: f32 = -1000000.0, bottom: f32 = -1000000.0 }
+
+pub fn Pen.new() -> Pen { Pen {} }
+/// Starts a new frame, or a new picture.
+pub fn Pen.clear(mut p: Pen) { p.used = 0; p.next = Layer {}; p.empty() }
+/// A picture's marks.
+pub fn Pen.bytes(p: Pen) -> [u8] from { p } { p.out.view_of() }
+
+/// What is drawn from here on is the next layer, over the ones before. It is compared with the one that came as many-th in
+/// the last frame, so a layer that comes and goes is best kept, empty.
+pub fn Pen.layer(mut p: Pen, room: Option<Rect> = .None, by: Shift = Shift {}, rate: f32 = 0.0) {
+    if p.used > 0 || !p.out.is_empty() { p.close() }
+    p.next = Layer { room: if room is .Some(r) { .Some(Rect { y: r.y + p.top, ..r }) } else { .None }, by, rate }
+}
+
+/// Ends the frame. Layers that the last one had besides are empty now.
+pub fn Pen.finish(mut p: Pen) {
+    p.close()
+    for i in p.used..p.layers.len() { p.keep(i) }
+}
+
+priv fn Pen.close(mut p: Pen) {
+    if p.used == p.layers.len() { p.layers.push(Layer {}) }
+    p.keep(p.used)
+    p.layers[p.used].by = p.next.by
+    p.layers[p.used].room = p.next.room
+    p.layers[p.used].rate = p.next.rate
+    p.used += 1
+}
+
+priv fn Pen.keep(mut p: Pen, i: u64) {
+    let stale = !std.bytes.eq(p.layers[i].marks.view_of(), p.out.view_of())
+    p.layers[i].stale = stale
+    if stale {
+        std.mem.swap(mut p.layers[i].marks, mut p.out)
+        let e = p.ends
+        p.layers[i].around = if e.left > e.right { NOWHERE } else { Rect { x: e.left, y: e.top, w: e.right - e.left, h: e.bottom - e.top } }
+    }
+    p.empty()
+}
+
+priv fn Pen.empty(mut p: Pen) { p.out.clear(); p.ends = Ends {} }
+
+pub fn Pen.fill(mut p: Pen, at: Rect, argb: u32, radius: f32) { p.mark(1, argb); p.rect(at); p.real(radius) }
+pub fn Pen.frame(mut p: Pen, at: Rect, argb: u32, radius: f32, width: f32) { p.mark(7, argb); p.rect(at, width / 2.0); p.real(radius); p.real(width) }
+pub fn Pen.picture(mut p: Pen, at: Rect, number: u32, radius: f32) { p.mark(9, number); p.rect(at); p.real(radius) }
+pub fn Pen.words(mut p: Pen, ink: Ink, x: f32, y: f32, text: str) {
+    // No letter is wider than it is high, in any font, and none takes less than a byte.
+    let most = text.len().to_f32() * ink.size * 1.3
+    let w = if ink.room > 0.0 && ink.room < most { ink.room } else { most }
+    let left = x - match ink.align { .Left => 0.0, .Middle => w / 2.0, .Right => w }
+    p.reach(left - 1.0, y + p.top - ink.size, left + w + 1.0, y + p.top + ink.size)
+    p.mark(2, ink.argb)
+    for v in [ink.size, ink.room, ink.least, x, y + p.top] { p.real(v) }
+    for v in [ink.weight, match ink.align { .Left => 0, .Middle => 1, .Right => 2 }, if ink.label { 1 } else { 0 }, text.len().to_u32()] { p.out.push_u32_le(v) }
+    p.out.push_str(text)
+    while p.out.len() % 4 != 0 { p.out.push_byte(0) }
+}
+pub fn Pen.dots(mut p: Pen, argb: u32, radius: f32, at: [f32]) { p.mark(3, argb); p.real(radius); p.points(at, radius) }
+pub fn Pen.line(mut p: Pen, argb: u32, width: f32, at: [f32]) { p.mark(4, argb); p.real(width); p.points(at, width / 2.0) }
+pub fn Pen.shape(mut p: Pen, argb: u32, at: [f32]) { p.mark(8, argb); p.points(at, 0.0) }
+pub fn Pen.clip(mut p: Pen, at: Rect, radius: f32) { p.out.push_u32_le(5); p.rect(at); p.real(radius) }
+pub fn Pen.end(mut p: Pen) { p.out.push_u32_le(6) }
+pub fn Pen.strip(mut p: Pen, at: [f32], argb: [u32]) { p.out.push_u32_le(10); p.points(at, 0.0); for c in argb { p.out.push_u32_le(c) } }
+
+/// A line, or a shape without `width`, drawn point by point: `begin`, `to` for each, `done`.
+pub fn Pen.begin(mut p: Pen, argb: u32, width: Option<f32>) {
+    p.mark(if width.is_some() { 4 } else { 8 }, argb)
+    if width is .Some(w) { p.real(w) }
+    p.wide = (width ?? 0.0) / 2.0
+    p.open = p.out.len()
+    p.out.push_u32_le(0)
+}
+pub fn Pen.to(mut p: Pen, x: f32, y: f32) { p.point(x, y, p.wide) }
+pub fn Pen.done(mut p: Pen) { p.out.put_u32_le(p.open, ((p.out.len() - p.open) / 4 - 1).to_u32()) }
+
+priv fn Pen.mark(mut p: Pen, kind: u32, argb: u32) { p.out.push_u32_le(kind); p.out.push_u32_le(argb) }
+priv fn Pen.real(mut p: Pen, v: f32) { p.out.push_u32_le(v.to_bits()) }
+priv fn Pen.rect(mut p: Pen, r: Rect, over: f32 = 0.0) {
+    p.reach(r.x - over, r.y + p.top - over, r.right() + over, r.bottom() + p.top + over)
+    for v in [r.x, r.y + p.top, r.w, r.h] { p.real(v) }
+}
+priv fn Pen.points(mut p: Pen, at: [f32], over: f32) {
+    p.out.push_u32_le(at.len().to_u32())
+    for i in 0..at.len() / 2 { p.point(at[2 * i], at[2 * i + 1], over) }
+}
+fn Pen.point(mut p: Pen, x: f32, y: f32, over: f32) {
+    let low = y + p.top
+    p.reach(x - over, low - over, x + over, low + over)
+    p.real(x)
+    p.real(low)
+}
+@inline
+priv fn Pen.reach(mut p: Pen, left: f32, top: f32, right: f32, bottom: f32) {
+    if left < p.ends.left { p.ends.left = left }
+    if top < p.ends.top { p.ends.top = top }
+    if right > p.ends.right { p.ends.right = right }
+    if bottom > p.ends.bottom { p.ends.bottom = bottom }
+}
+
+/// The words of a list, read in order, and how far what they draw has moved.
+priv struct Back { words: Vec<u32> = [], at: u64 = 0, by: Shift = Shift {} }
+priv fn Back.word(mut b: Back) -> u32 { b.at += 1; b.words[b.at - 1] }
+priv fn Back.real(mut b: Back) -> f32 { std.f32.from_bits(b.word()) }
+priv fn Back.rect(mut b: Back) -> Rect { Rect { x: b.real() + b.by.x, y: b.real() + b.by.y, w: b.real(), h: b.real() } }
+priv fn Back.points(mut b: Back) -> Vec<f32> { let n = b.word(); [b.real() + (if i % 2 == 0 { b.by.x } else { b.by.y }) for i in 0..n] }
+
+/// All that is drawn, where it is seen: every layer moved and in its room.
+pub fn Pen.marks(p: Pen) -> Vec<Mark> {
+    let all: Vec<Mark> = []
+    for i in 0..p.used { show(p.layers[i], p.layers[i].bytes(), mut all) }
+    show(p.next, p.bytes(), mut all)
+    all
+}
+
+priv fn show(l: Layer, bytes: [u8], mut all: Vec<Mark>) {
+    if bytes.is_empty() { return }
+    let b = Back { by: l.by }
+    for i in 0..bytes.len() / 4 { b.words.push(std.bytes.load_u32_le(bytes, 4 * i)) }
+    if l.room is .Some(at) { all.push(.Clip { at, radius: 0.0 }) }
+    while b.at < b.words.len() { all.push(b.mark()) }
+    if l.room.is_some() { all.push(.End) }
+}
+
+/// What a view shows that does as it is told: it keeps what it drew of each layer, plays only those that are stale, and
+/// moves them all.
+pub struct Glass { layers: Vec<Layer> = [] }
+
+/// A frame reaches it.
+pub fn Glass.show(mut g: Glass, p: Pen) {
+    for i in 0..p.layers.len() {
+        let l = p.layers[i].clone()
+        if i == g.layers.len() { g.layers.push(Layer {}) }
+        g.layers[i] = if l.stale { l } else { Layer { marks: g.layers[i].marks.clone(), ..l } }
+    }
+}
+
+/// All that can be seen on it, where it is seen.
+pub fn Glass.marks(g: Glass) -> Vec<Mark> { let all: Vec<Mark> = []; for l in g.layers { show(l, l.bytes(), mut all) }; all }
+
+/// Draws marks again.
+pub fn Pen.play(mut p: Pen, marks: Vec<Mark>) {
+    for m in marks {
+        match m {
+            .Box { argb, at, radius } => p.fill(at, argb, radius)
+            .Frame { argb, at, radius, width } => p.frame(at, argb, radius, width)
+            .Words { ink, x, y, text } => p.words(ink, x, y, text)
+            .Dots { argb, radius, at } => p.dots(argb, radius, at)
+            .Line { argb, width, at } => p.line(argb, width, at)
+            .Shape { argb, at } => p.shape(argb, at)
+            .Strip { at, argb } => p.strip(at, argb)
+            .Picture { number, at, radius } => p.picture(at, number, radius)
+            .Clip { at, radius } => p.clip(at, radius)
+            .End => p.end()
+        }
+    }
+}
+
+priv fn Back.mark(mut b: Back) -> Mark {
+    match b.word() {
+        1 => .Box { argb: b.word(), at: b.rect(), radius: b.real() }
+        2 => b.words()
+        3 => .Dots { argb: b.word(), radius: b.real(), at: b.points() }
+        4 => .Line { argb: b.word(), width: b.real(), at: b.points() }
+        5 => .Clip { at: b.rect(), radius: b.real() }
+        7 => .Frame { argb: b.word(), at: b.rect(), radius: b.real(), width: b.real() }
+        8 => .Shape { argb: b.word(), at: b.points() }
+        9 => .Picture { number: b.word(), at: b.rect(), radius: b.real() }
+        10 => { let at = b.points(); let argb = [b.word() for _ in 0..at.len() / 2]; .Strip { at, argb } }
+        _ => .End
+    }
+}
+
+priv fn Back.words(mut b: Back) -> Mark {
+    let argb = b.word()
+    let size = b.real()
+    let room = b.real()
+    let least = b.real()
+    let x = b.real() + b.by.x
+    let y = b.real() + b.by.y
+    let weight = b.word()
+    let align: Align = match b.word() { 0 => .Left, 1 => .Middle, _ => .Right }
+    let label = b.word() == 1
+    let n = b.word().to_u64()
+    let text = std.bytes.Bytes.new()
+    for _ in 0..(n + 3) / 4 { text.push_u32_le(b.word()) }
+    text.truncate(n)
+    .Words { ink: Ink { argb, size, weight, align, room, least, label }, x, y, text: text.to_str() ?? "" }
+}
+
+const WIDTHS: [(f32, str); 13] = [
+    (0.25, "Iijl"), (0.3, " !',.:;`"), (0.35, "()/[\\]ft|"), (0.4, "1r"), (0.45, "\"-^_{}"), (0.5, "*?"), (0.55, "7JLacksvxyz")
+    (0.65, "#$&+04<=>BKPRSTZ~"), (0.7, "ADVXY"), (0.75, "CGHNOQU"), (0.8, "w"), (0.9, "Mm…"), (1.0, "%W@")
+]
+
+/// How wide text is in its own size, to a twentieth, in Inter: the view measures exactly, but too late to draw around it.
+pub fn width(text: str) -> f32 {
+    let sum: f32 = 0.0
+    for c in text.chars() {
+        let own = std.text.from_scalar(c)
+        sum += if c >= 0x2E80 { 1.0 } else if WIDTHS.find_index({ w => w.1.contains(own) }) is .Some(i) { WIDTHS[i].0 } else { 0.6 }
+    }
+    sum
+}

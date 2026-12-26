@@ -1,0 +1,240 @@
+/// Swipes, and a person's touch, on the whole keyboard with the shipped models.
+namespace keyboard
+
+/// One finger over the keys of `word`, a letter each 100 ms. Says what was shown by it on the way.
+fn Stage.swipes(mut s: Stage, word: str) -> str {
+    let at: Option<(f32, f32)> = .None
+    let shown = ""
+    for c in word.chars() {
+        let to = s.key(std.text.from_scalar(c))
+        if at is .Some(from) {
+            for i in 1..=10u64 {
+                let share = i.to_f32() / 10.0
+                s.ms += 10
+                s.finger(1, .Move, from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share)
+                if s.k.board.guess != "" { shown = s.k.board.guess.clone() }
+            }
+        } else { s.finger(1, .Down, to.0, to.1) }
+        at = .Some(to)
+    }
+    if at is .Some(end) { s.finger(1, .Up, end.0, end.1) }
+    s.pass(500)
+    shown
+}
+
+test "words are swiped with their spaces, taken back whole and picked again" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place {})
+        assert s.swipes("hello") == "hello" && s.text() == "hello"
+        assert s.strip()[0] == "hello" && s.strip().len() > 2
+        let _ = s.swipes("world")
+        assert s.text() == "hello world"
+        s.types("<")
+        assert s.text() == "hello"
+        s.types(".")
+        s.tap("shift")
+        assert s.swipes("dont") == "Don't" && s.text() == "hello. Don't"
+        // Written on by hand, a word is no swipe any more. The next one ends it.
+        let _ = s.swipes("work")
+        s.types("s")
+        let _ = s.swipes("well")
+        assert s.text() == "hello. Don't works well"
+        let other = s.strip()[1].clone()
+        s.press("Suggestion $other")
+        assert s.text() == "hello. Don't works $other "
+        // Not in a password, and not when it is turned off.
+        s.open(edit.Place { kind: .Password })
+        assert s.swipes("hello") == ""
+        let off = Stage.new(s.close(), "{\"swipe\":false}")
+        off.open(edit.Place {})
+        assert off.swipes("hello") == "" && off.text() == "h"
+    }
+}
+
+/// Moves over the keys of `word` without lifting.
+priv fn Stage.draws(mut s: Stage, word: str) {
+    let from = s.key(std.text.from_scalar(word.byte(0).to_u32()))
+    if !s.k.board.swiping() { s.finger(1, .Down, from.0, from.1) }
+    for c in word.chars() {
+        let to = s.key(std.text.from_scalar(c))
+        for i in 1..=10u64 { s.ms += 8; let share = i.to_f32() / 10.0; s.finger(1, .Move, from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share) }
+        from = to
+    }
+}
+
+test "a guess waits for its turn, and is only for the finger that still moves" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
+        s.open(edit.Place {})
+        s.busy = true
+        s.draws("hel")
+        assert s.k.board.guess == "" && s.ponders
+        // The path has grown since it was begun, so there is more to read. Then the person's words change, and it starts again.
+        assert s.k.ponder(s.ms)
+        s.k.know("{\"schema\":1,\"words\":[{\"term\":\"Helmi\"}]}", s.ms)
+        s.draws("llo")
+        while s.k.ponder(s.ms) {}
+        assert s.k.board.guess == "hello"
+        // Lifted before the next one is done: the word is there at once, and nothing is left to read.
+        s.draws("ow")
+        let to = s.key("w")
+        s.finger(1, .Up, to.0, to.1)
+        assert s.text() != "" && s.k.board.guess == "" && !s.k.ponder(s.ms) && s.k.board.guess == ""
+        // Called off in the middle of reading.
+        s.draws("wor")
+        assert s.k.ponder(s.ms)
+        s.finger(1, .Cancel, to.0, to.1)
+        assert !s.k.ponder(s.ms)
+        // The next path is read from its own start, although the phone never got to the end of the last.
+        s.draws("wor")
+        assert s.k.ponder(s.ms)
+        s.finger(1, .Cancel, to.0, to.1)
+        s.draws("hello")
+        while s.k.ponder(s.ms) {}
+        assert s.k.board.guess == "hello"
+        s.busy = false
+    }
+}
+
+test "a correction taken back is one's own word from the next key on, and swiped once a frame has passed" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
+        s.open(edit.Place {})
+        s.busy = true
+        s.types("wrold <")
+        assert s.text() == "wrold " && !s.ponders
+        s.types("is ")
+        assert s.ponders
+        // Another field, where it wasn't taken back, and no frame yet.
+        s.open(edit.Place {})
+        s.types("wrold ")
+        assert s.text() == "wrold "
+        s.busy = false
+        s.obey()
+        assert !s.k.ponder(s.ms)
+        let _ = s.swipes("wrold")
+        assert s.strip().contains("wrold")
+    }
+}
+
+/// Types off to the right of each key, by a quarter of one.
+fn Stage.types_beside(mut s: Stage, text: str) {
+    for c in text.chars() {
+        let at = s.key(if c == ' ' { "space" } else { std.text.from_scalar(c) })
+        s.tap_at(if c == ' ' { at } else { (at.0 + 9.0, at.1) })
+        s.pass(400)
+    }
+}
+
+priv fn Stage.has_learned(s: Stage) -> bool { s.k.touch.keys(s.k.keys, s.k.learns()).learned }
+
+test "the keys learn where someone lands and keep it, but not in private nor when they mustn't" {
+    provide { std.sys.Host } {
+        let all = shipped()?
+        for (settings, private, learns) in [("{}", false, true), ("{\"learn_words\":false}", false, true), ("{}", true, false), ("{\"learn_touch\":false}", false, false)] {
+            let s = Stage.new(move all, settings)
+            for _ in 0..7 {
+                s.open(edit.Place { private })
+                s.types_beside("we went to the store and then we went to the house and then we went home and then we ate and the ")
+            }
+            s.k.leave(s.ms)
+            s.obey()
+            assert s.has_learned() == learns && s.touch.is_empty() != learns
+            let next = Stage.new(s.close(), settings)
+            assert !next.has_learned()
+            next.k.remember(s.touch, next.ms)
+            assert next.has_learned() == learns
+            all = next.close()
+        }
+    }
+}
+
+test "a pick after fast taps forgives more, and a correction taken back less, but only where they are to be forgiven" {
+    provide { std.sys.Host } {
+        let all = shipped()?
+        for (settings, private, wait, learns) in [("{\"fast_taps\":true}", false, 0u64, true), ("{\"fast_taps\":true}", false, 400, false), ("{\"fast_taps\":true}", true, 0, false), ("{\"fast_taps\":true,\"autocorrect\":false}", false, 0, false), ("{}", false, 0, false)] {
+            let s = Stage.new(move all, settings)
+            s.open(edit.Place { private })
+            let first = s.hurry()
+            for c in ["t", "g", "e"] { s.pass(wait); s.tap(c) }
+            s.press(if settings.contains("autocorrect") { "Suggestion the" } else { "Auto-correction the" })
+            let picked = s.hurry()
+            assert s.text() == "the " && (picked > first) == learns
+            s.open(edit.Place { private })
+            s.types("tge <")
+            assert (s.hurry() < picked) == (learns || wait > 0)
+            all = s.close()
+        }
+    }
+}
+
+/// How much further a hasty tap may land from its key.
+priv fn Stage.hurry(s: Stage) -> f32 { s.k.touch.keys(s.k.keys, typing.Learns { places: false, haste: true }).hurry }
+
+/// A phone of the size where the app before Blood learned what is in its file.
+priv fn Stage.phone(mut s: Stage, width: f32) {
+    s.k.meet(Phone { smallest: 411.2, density: 2.5 }, s.ms)
+    let _ = s.k.fit(width, 800.0)
+    s.obey()
+}
+
+test "what the app before Blood learned is found again on the same keys, also when others came first" {
+    provide { std.sys.Host } {
+        let old = std.sys.Fs.read("android/moving/typing-learning")?
+        let all = shipped()?
+        // The file can come before the size of the screen, or after it.
+        for first in [true, false] {
+            let s = Stage.new(move all, "{}")
+            if first { s.k.remember(old, s.ms) }
+            // Unfolded, and then folded.
+            s.phone(840.0)
+            if !first { s.k.remember(old, s.ms) }
+            assert !s.has_learned() && s.hurry() > 0.21
+            s.open(edit.Place {})
+            s.types("teh <<<<so ")
+            s.k.leave(s.ms)
+            s.obey()
+            let next = Stage.new(s.close(), "{}")
+            next.k.remember(s.touch, next.ms)
+            next.phone(411.2)
+            assert next.has_learned() && next.k.touch.standing(next.k.keys).1 == 916
+            // This correction was undone twice.
+            next.open(edit.Place {})
+            next.types("teh ")
+            assert next.text() == "teh "
+            all = next.close()
+        }
+        // A damaged file is no file, and those who learn no words want no such rules.
+        old[5000] = old[5000] ^ 1
+        let s = Stage.new(move all, "{}")
+        s.phone(411.2)
+        s.k.remember(old, s.ms)
+        assert !s.has_learned() && s.hurry() < 0.21
+        old[5000] = old[5000] ^ 1
+        s.k.remember(old, s.ms)
+        s.k.reload(config.read("{\"learn_words\":false}"), s.ms)
+        s.open(edit.Place {})
+        s.types("teh ")
+        assert s.has_learned() && s.text() == "the "
+    }
+}
+
+test "private mode in the middle of a word keeps both halves from teaching" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place {})
+        s.press("Private mode")
+        s.types("zorble zor")
+        s.press("Private mode")
+        s.types("bix ")
+        assert s.text() == "zorble zorbix "
+        s.types("<<<")
+        s.press("Private mode")
+        s.types("ix ")
+        s.k.leave(s.ms)
+        s.obey()
+        s.pass(5000)
+        assert s.text() == "zorble zorbix " && !s.words.contains("zor") && s.touch.is_empty()
+    }
+}

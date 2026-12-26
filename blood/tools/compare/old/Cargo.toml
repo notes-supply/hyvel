@@ -1,0 +1,14 @@
+# The old core, asked the same questions as `../compare.blood`. It only uses its public API.
+[package]
+name = "old-keys"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+hyvel-core = { path = "../../../../crates/core" }
+serde_json = "1"
+
+[profile.release]
+debug = false
+
+[workspace]

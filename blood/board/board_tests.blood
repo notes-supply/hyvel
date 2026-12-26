@@ -1,0 +1,390 @@
+namespace board
+
+/// A phone's keyboard as people have it.
+priv fn phone(move setup: Setup) -> Board {
+    let b = Board {}
+    b.set(move setup)
+    b.lay(Screen { width: 411.0, above: 96.0 })
+    b
+}
+
+priv fn mid(b: Board, word: str) -> (f32, f32) {
+    let at = b.keys()[b.keys().find_index({ k => k.word == word }) ?? 999].at
+    (at.mid_x(), at.mid_y())
+}
+
+/// What was typed or done, without the rest.
+priv fn did(events: Vec<Event>) -> Vec<Does> {
+    let out: Vec<Does> = []
+    for e in events { if e is .Key(p) { out.push(p.does.clone()) } }
+    out
+}
+
+priv fn tap(mut b: Board, word: str, ms: u64) -> Vec<Does> {
+    let at = mid(b, word)
+    let all = b.touch(9, .Down, at.0, at.1, ms)
+    all.append_move(b.touch(9, .Up, at.0, at.1, ms + 40))
+    did(all)
+}
+
+test "overlapping fingers type in the order they landed" {
+    let b = phone(Setup {})
+    let q = mid(b, "q")
+    let w = mid(b, "w")
+    assert did(b.touch(1, .Down, q.0, q.1, 0)) == []
+    assert did(b.touch(2, .Down, w.0, w.1, 50)) == [Does.Type("q")]
+    assert did(b.touch(2, .Up, w.0, w.1, 90)) == [Does.Type("w")]
+    assert did(b.touch(1, .Up, q.0, q.1, 95)) == []
+}
+
+test "Shift is for one key, locks on two quick taps, and turns digits into signs" {
+    let b = phone(Setup {})
+    assert tap(mut b, "shift", 0) == [] && tap(mut b, "1", 500) == [Does.Type("!")] && tap(mut b, "a", 600) == [Does.Type("a")]
+    let _ = tap(mut b, "shift", 1000)
+    let _ = tap(mut b, "shift", 1200)
+    assert tap(mut b, "a", 1300) == [Does.Type("A")] && tap(mut b, "1", 1400) == [Does.Type("1")] && b.capitals()
+    let _ = tap(mut b, "shift", 2000)
+    assert !b.capitals()
+    // Held: for as long as it is, and not after.
+    let at = mid(b, "shift")
+    let _ = b.touch(1, .Down, at.0, at.1, 3000)
+    assert tap(mut b, "a", 3100) == [Does.Type("A")] && tap(mut b, "b", 3200) == [Does.Type("B")]
+    let _ = b.touch(1, .Up, at.0, at.1, 3300)
+    assert tap(mut b, "a", 3400) == [Does.Type("a")]
+}
+
+test "a sentence's capital can be refused, or locked" {
+    let b = phone(Setup {})
+    b.field.capital = true
+    assert b.capitals()
+    let at = mid(b, "shift")
+    let _ = b.touch(9, .Down, at.0, at.1, 1000)
+    assert b.touch(9, .Up, at.0, at.1, 1040) == [Event.Lower] && !b.capitals()
+    let _ = tap(mut b, "shift", 1200)
+    assert tap(mut b, "a", 1300) == [Does.Type("A")] && tap(mut b, "b", 1400) == [Does.Type("B")]
+    let _ = tap(mut b, "shift", 3000)
+    assert !b.capitals()
+    b.field.capital = true
+    assert b.capitals()
+}
+
+test "a held key opens its menu, and sliding picks from it" {
+    let b = phone(Setup { hold_ms: 300 })
+    let a = mid(b, "a")
+    let _ = tap(mut b, "shift", 0)
+    let _ = b.touch(1, .Down, a.0, a.1, 1000)
+    assert b.wake() == .Some(1300) && b.tick(1299) == [] && b.tick(1300) == [Event.Felt(.Hold)] && b.wake().is_none()
+    let cells = b.nodes().view_of()[b.keys().len()..]
+    let to = cells[cells.find_index({ c => c.say == "Ä" }) ?? 99].at
+    assert b.touch(1, .Move, to.mid_x(), to.mid_y(), 1400) == [Event.Felt(.Tick)]
+    assert did(b.touch(1, .Up, to.mid_x(), to.mid_y(), 1500)) == [Does.Type("Ä")] && !b.capitals()
+    // In place it is the first one; far away, nothing; and another finger closes it.
+    let _ = b.touch(1, .Down, a.0, a.1, 2000)
+    let _ = b.tick(2300)
+    assert did(b.touch(1, .Up, a.0, a.1, 2400)) == [Does.Type("@")]
+    let _ = b.touch(1, .Down, a.0, a.1, 3000)
+    let _ = b.tick(3300)
+    assert did(b.touch(1, .Up, a.0, a.1 + 200.0, 3400)) == []
+    let _ = b.touch(1, .Down, a.0, a.1, 4000)
+    let _ = b.tick(4300)
+    assert tap(mut b, "s", 4400) == [Does.Type("s")] && did(b.touch(1, .Up, a.0, a.1, 4500)) == []
+}
+
+test "Backspace deletes when it lifts, again while held, and words when slid" {
+    let b = phone(Setup { hold_ms: 300 })
+    let at = mid(b, "backspace")
+    assert tap(mut b, "backspace", 0) == [Does.Backspace]
+    let _ = b.touch(1, .Down, at.0, at.1, 1000)
+    assert b.wake() == .Some(1400) && did(b.tick(1400)) == [Does.Backspace] && b.wake() == .Some(1450)
+    // Whoever deletes words sets the pace.
+    b.pace(1900)
+    assert b.tick(1800) == [] && b.tick(1900) == [Event.Key(Press { does: .Backspace, mods: Mods {}, held: 900 })]
+    assert did(b.touch(1, .Up, at.0, at.1, 1950)) == []
+    let _ = b.touch(1, .Down, at.0, at.1, 3000)
+    assert b.touch(1, .Move, at.0 - 60.0, at.1, 3100) == [Event.Words(1)] && b.wake().is_none()
+    assert b.touch(1, .Move, at.0 - 130.0, at.1, 3200) == [Event.Words(3)] && b.touch(1, .Move, at.0, at.1, 3300) == [Event.Words(0)]
+    assert b.touch(1, .Up, at.0 - 60.0, at.1, 3400) == [Event.Words(1), .DeleteWords]
+    // Moved, but not far enough for a word: it was a mistake.
+    let _ = b.touch(1, .Down, at.0, at.1, 5000)
+    assert did(b.touch(1, .Up, at.0 - 40.0, at.1, 5100)) == []
+}
+
+test "the space bar moves the cursor when dragged, and a quick slip is still a space" {
+    let b = phone(Setup {})
+    let at = mid(b, "space")
+    let _ = b.touch(1, .Down, at.0, at.1, 1000)
+    assert b.touch(1, .Move, at.0 + 45.0, at.1, 1200) == [Event.Cursor { steps: 3, mods: Mods {} }, .Felt(.Tick)]
+    assert b.touch(1, .Up, at.0 - 20.0, at.1, 1300) == [Event.Cursor { steps: -4, mods: Mods {} }, .Felt(.Tick)]
+    let _ = b.touch(1, .Down, at.0, at.1, 2000)
+    assert did(b.touch(1, .Up, at.0 + 45.0, at.1, 2100)) == [Does.Space]
+}
+
+test "sliding from the page switch types one sign and comes back" {
+    let b = phone(Setup {})
+    let from = mid(b, "to-symbols")
+    let _ = b.touch(1, .Down, from.0, from.1, 0)
+    assert b.shown() == .Symbols
+    let to = mid(b, "@")
+    assert did(b.touch(1, .Up, to.0, to.1, 200)) == [Does.Type("@")] && b.shown() == .Letters
+    assert tap(mut b, "to-symbols", 500) == [] && b.shown() == .Symbols
+}
+
+test "the arrows act at once and again while held" {
+    let b = phone(Setup { hold_ms: 300 })
+    b.turn(.Editing)
+    let at = mid(b, "left")
+    assert did(b.touch(1, .Down, at.0, at.1, 0)) == [Does.Go(.Left)] && did(b.tick(400)) == [Does.Go(.Left)] && b.wake() == .Some(460)
+    let _ = tap(mut b, "ctrl", 1000)
+    assert b.mods() == (Mods { ctrl: true })
+    b.turn(.Editing)
+    assert b.shown() == .Letters
+}
+
+test "a finger alone on the letters swipes a word" {
+    let b = phone(Setup {})
+    b.field.swipes = true
+    let h = mid(b, "h")
+    let _ = b.touch(1, .Down, h.0, h.1, 1000)
+    assert b.touch(1, .Move, h.0 - 15.0, h.1, 1010) == [] && !b.swiping()
+    assert b.touch(1, .Move, h.0 - 30.0, h.1, 1020) == [Event.Swiping] && b.swiping() && b.path.len() == 2 && b.wake().is_none()
+    // Others do nothing meanwhile.
+    assert tap(mut b, "a", 1030) == []
+    assert b.touch(1, .Up, h.0 - 60.0, h.1, 1060) == [Event.Swiping, .Swiped { capital: false }] && b.path.len() == 3
+    // The trail fades, then goes.
+    assert b.wake().is_some() && b.tick(1200) == [] && b.path.len() == 3
+    let _ = b.tick(1260)
+    assert b.path.is_empty() && b.wake().is_none()
+    // Right after a tap, typing fast, it takes a whole key.
+    let _ = tap(mut b, "a", 2000)
+    let _ = b.touch(1, .Down, h.0, h.1, 2100)
+    assert did(b.touch(1, .Up, h.0 - 30.0, h.1, 2150)) == [Does.Type("h")]
+}
+
+test "events out of order type all the same" {
+    let b = phone(Setup {})
+    b.field.swipes = true
+    let h = mid(b, "h")
+    let _ = b.touch(1, .Down, h.0, h.1, 1000)
+    assert did(b.touch(1, .Up, h.0, h.1, 900)) == [Does.Type("h")]
+    let _ = b.touch(1, .Down, h.0, h.1, 2000)
+    let _ = b.touch(1, .Move, h.0 - 60.0, h.1, 1900)
+    let pen = paint.Pen.new()
+    b.draw(mut pen, paint.Theme.of(paint.Look {}, true), mut paint.Faces.new(), 0.0, 1800)
+    assert b.touch(1, .Up, h.0 - 60.0, h.1, 1950) == [Event.Swiped { capital: false }] && b.path.len() == 2
+}
+
+test "kana are flicked, and the keys to the Latin letters and back" {
+    let b = phone(Setup { language: "ja", kana: true })
+    b.open(Field { converts: true })
+    assert b.shown() == .Kana
+    let a = mid(b, "あ")
+    for way in [(-30.0f32, 0.0f32, "い"), (0.0, -30.0, "う"), (30.0, 0.0, "え"), (0.0, 30.0, "お"), (5.0, 5.0, "あ"), (150.0, 0.0, "")] {
+        let _ = b.touch(1, .Down, a.0, a.1, 0)
+        assert did(b.touch(1, .Up, a.0 + way.0, a.1 + way.1, 90)) == (if way.2 == "" { [] } else { [Does.Type(way.2)] })
+    }
+    // A finger that lands before the switch lifts aimed for a key that is gone.
+    let to = mid(b, "to-latin")
+    let ka = mid(b, "か")
+    let _ = b.touch(1, .Down, to.0, to.1, 1000)
+    assert b.touch(2, .Down, ka.0, ka.1, 1020) == [Event.Key(Press { does: .Kana, mods: Mods {}, at: .Some(to) })] && b.shown() == .Latin
+    assert b.touch(2, .Up, ka.0, ka.1, 1040) == [] && tap(mut b, "a", 1100) == [Does.Type("a")]
+    b.open(Field { converts: true })
+    assert b.shown() == .Kana
+}
+
+test "a new field, a new size and a cancel let go of everything" {
+    for how in 0u64..4 {
+        let b = phone(Setup {})
+        let a = mid(b, "a")
+        let _ = b.touch(1, .Down, a.0, a.1, 0)
+        let _ = b.tick(300)
+        match how { 0 => b.open(Field {}), 1 => b.lay(Screen { width: 800.0 }), 2 => b.set(Setup { numbers: false }), _ => { let _ = b.touch(1, .Cancel, 0.0, 0.0, 310) } }
+        assert b.nodes().len() == b.keys().len() && b.wake().is_none() && b.touch(1, .Up, a.0, a.1, 400) == []
+    }
+}
+
+test "a screen reader presses what a finger can" {
+    let b = phone(Setup {})
+    let key = b.nodes().find_index({ n => n.say == "a" }) ?? 0
+    let id = b.nodes()[key].id
+    assert b.nodes()[key].menu == "Alternatives: @, Select all, ä, å, á, à, …"
+    b.unroll(id)
+    let cells = b.nodes().view_of()[b.keys().len()..]
+    let cell = cells[cells.find_index({ c => c.say == "ä" }) ?? 99].id
+    assert cells.len() == b.keys()[key].menu.len()
+    assert did(b.press(cell, 0)) == [Does.Type("ä")] && b.press(cell, 0) == []
+    // The cell of a menu that has since given way to another key's.
+    b.unroll(id + 1)
+    assert b.press(cell, 0) == []
+    let shift = b.nodes()[b.keys().find_index({ k => k.word == "shift" }) ?? 0].id
+    let _ = b.press(shift, 0)
+    assert did(b.press(id, 50)) == [Does.Type("A")]
+}
+
+test "every page of every layout, at every width: keys apart, touches theirs, thumbs at home" {
+    for screen in [Screen { width: 320.0 }, Screen { width: 411.0 }, Screen { width: 960.0, smallest: 411.0, sideways: true }, Screen { width: 750.0 }] {
+        for name in ["qwerty", "azerty", "dvorak", "auto"] {
+            for numbers in [true, false] {
+                let b = Board {}
+                b.set(Setup { language: "tr", arrangement: name.clone(), numbers })
+                b.lay(screen)
+                let home = [k.at for k in b.keys() if k.word is "backspace" | "enter"]
+                for c in "abcdefghijklmnopqrstuvwxyz".chars() { assert name == "auto" || b.keys().any { k => k.word == std.text.from_scalar(c) } }
+                for page in [Page.Letters, .Symbols, .More, .Editing, .Numbers] {
+                    if page != .Letters { b.turn(page) }
+                    let keys = b.keys()
+                    assert [k.at for k in keys if k.word is "backspace" | "enter"].len() == home.len()
+                    for i in 0..keys.len() {
+                        assert b.key_at(keys[i].at.mid_x(), keys[i].at.mid_y()) == .Some(i)
+                        if i > 0 && keys[i].row == keys[i - 1].row { assert keys[i].at.x > keys[i - 1].at.right() - 0.01 }
+                        if keys[i].word is "backspace" | "enter" && page != .Letters { assert home.any { h => (h.x - keys[i].at.x).abs() < 0.1 && (h.y - keys[i].at.y).abs() < 0.1 } }
+                        if keys[i].menu.is_empty() { continue }
+                        for c in b.menu_of(i, .None).cells { assert c.x >= 1.8 && c.right() <= screen.width - 1.8 && c.bottom() <= b.screen.height }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "a person's shortcuts, and what may be one" {
+    let own: Map<str, str> = Map.new()
+    own.insert("base:q", "=>")
+    own.insert("sym:@", "::")
+    let b = phone(Setup { shortcuts: move own })
+    assert b.keys()[10].menu[0] == "=>"
+    b.turn(.Symbols)
+    let k = b.keys()[b.keys().find_index({ k => k.word == "::" }) ?? 0]
+    assert k.menu[0] == "@"
+    assert may_bind("=>") && !may_bind("") && !may_bind("abc") && !may_bind("&&&&") && !may_bind(" ")
+    assert editable(Setup {}, .Letters).len() == 3 && editable(Setup {}, .Letters)[0][0] == ("base:q", "%")
+}
+
+test "draws what it knows, where it is told" {
+    let b = phone(Setup {})
+    let light = paint.Theme.of(paint.Look {}, false)
+    let resting = paint.Pen.new()
+    b.draw(mut resting, light, mut paint.Faces.new(), 96.0, 0)
+    assert resting.top == 0.0
+    // The first keycap: 1, centred in its cell, 96 lower.
+    let .Box { argb, at, radius } = resting.marks()[0] else { fail NotFound {} }
+    assert argb == light.key && radius == 7.0 && (at.mid_x() - mid(b, "1").0).abs() < 0.01 && (at.mid_y() - mid(b, "1").1 - 96.0).abs() < 0.01
+    let q = mid(b, "q")
+    let _ = b.touch(1, .Down, q.0, q.1, 0)
+    let held = paint.Pen.new()
+    b.draw(mut held, light, mut paint.Faces.new(), 96.0, 0)
+    held.finish()
+    // The keys at rest are what they were. On top, the one that is down: room for it, its keycap, letter and hint; and its
+    // preview: a shadow, a box, its rim and the letter.
+    assert held.marks().len() == resting.marks().len() + 8
+    resting.finish()
+    assert held.layers[0].bytes().eq(resting.layers[0].bytes()) && held.layers[1].around.w < 80.0 && resting.layers[1].bytes().is_empty()
+}
+
+test "a locked shift can be read while it is pressed" {
+    let b = phone(Setup {})
+    let shift = mid(b, "shift")
+    for i in 0u64..2 { let _ = b.touch(1, .Down, shift.0, shift.1, 100 * i); let _ = b.touch(1, .Up, shift.0, shift.1, 100 * i + 40) }
+    for name in ["blood", "light", "nord"] {
+        let t = paint.Theme.of(paint.Look { theme: name.clone() }, false)
+        let inks = arrow(b, t, 1000)
+        assert inks[inks.len() - 1] == t.on_accent
+        let _ = b.touch(1, .Down, shift.0, shift.1, 1000)
+        let pressed = arrow(b, t, 1000)
+        assert pressed[pressed.len() - 1] == t.text
+        let _ = b.touch(1, .Cancel, shift.0, shift.1, 1010)
+    }
+}
+
+/// The colours that shift's arrow is drawn in.
+priv fn arrow(b: Board, t: paint.Theme, ms: u64) -> Vec<u32> {
+    let pen = paint.Pen.new()
+    b.draw(mut pen, t, mut paint.Faces.new(), 0.0, ms)
+    let shift = mid(b, "shift")
+    let out: Vec<u32> = []
+    for m in pen.marks() { if m is .Line { at, argb, .. } | .Shape { at, argb, .. } && (at[0] - shift.0).abs() < 13.0 && (at[1] - shift.1).abs() < 13.0 { out.push(argb) } }
+    out
+}
+
+test "a held key repeats as often while something moves, and doesn't catch up on what it missed" {
+    for word in ["backspace", "delete"] {
+        let counts: Vec<u64> = []
+        // When it is due; with the frames of a screen, which come a little later; and after half a second without any.
+        for how in 0u64..3 {
+            let b = phone(Setup {})
+            if word == "delete" { b.turn(.Editing) }
+            let at = mid(b, word)
+            b.touch(1, .Down, at.0, at.1, 0)
+            let n: u64 = 0
+            let ms: u64 = 0
+            while ms < 2000 {
+                ms = if how == 1 { ms + 7 } else { std.num.max(b.wake() ?? 2000, ms + 1) }
+                if how == 2 && ms > 1000 && ms < 1500 { ms = 1500 }
+                for e in b.tick(ms) { if e is .Key(_) { n += 1 } }
+            }
+            counts.push(n)
+        }
+        assert counts[0] > 10 && counts[0] - counts[1] <= 1 && counts[2] < counts[0] - 3
+    }
+}
+
+test "every sign key has more to choose from, and no menu says the same twice" {
+    for language in ["en", "sv", "de", "tr", "cs", "pl", "ru", "ar", "ja"] {
+        for numbers in [true, false] {
+            let b = phone(Setup { language: language.clone(), arrangement: "auto", numbers })
+            for l in b.layers {
+                for k in l.keys {
+                    let all = k.menu
+                    for i in 0..all.len() { assert all.find_index({ m => m == all[i] }) == .Some(i) && all[i] != k.word }
+                    if l.page == .Letters && k.word.len() == 1 && k.word.byte(0) >= 'a' && k.word.byte(0) <= 'z' { assert all.len() >= 2 }
+                }
+            }
+        }
+    }
+}
+
+test "a hold menu is small, starts over its key and has no holes" {
+    for width in [320.0f32, 411.0, 750.0] {
+        let b = Board.new()
+        b.set(Setup {})
+        b.lay(Screen { width, above: 96.0 })
+        for page in [Page.Letters, .Symbols, .More] {
+            b.turn(page)
+            for i in 0..b.keys().len() {
+                let k = b.keys()[i]
+                if k.menu.is_empty() { continue }
+                let m = b.menu_of(i, .None)
+                let all = around(m.cells)
+                assert all.x >= 1.0 && all.right() <= width - 1.0 && all.y >= -96.0
+                assert (m.cells[0].mid_x() - k.at.mid_x()).abs() < k.at.w / 2.0
+                // Only the last row can lack some, at its far end.
+                let area: f32 = 0.0
+                for n in 0..m.cells.len() {
+                    let c = m.cells[n]
+                    area += c.w * c.h
+                    assert c.w <= BROAD && c.h <= HIGH && c.h >= 0.7 * HIGH - 0.1 && m.under(k.at, c.mid_x(), c.mid_y()) == .Some(n)
+                }
+                assert all.w * all.h - area < m.cells[0].w * m.cells[0].h * 2.1
+            }
+        }
+    }
+}
+
+test "what people type most is nearest, and Spanish has its own marks" {
+    for (language, word, first) in [("en", "m", "?|/|!|µ"), ("en", "s", "#|ß|š|§|ms|µs|ns|ps"), ("pl", "s", "#|ś"), ("es", "m", "?|¿|/|!"), ("es", "n", "!|¡|ñ"), ("en", "h", "-|–|—"), ("en", "e", "||é|è"), ("cs", "e", "||ě|é"), ("en", "t", "[|{|(")] {
+        let b = phone(Setup { language: language.clone() })
+        assert std.text.join(b.keys()[b.keys().find_index({ k => k.word == word }) ?? 0].menu, "|").starts_with(first)
+    }
+}
+
+test "the period ends an address where one is written, and nowhere else" {
+    let b = phone(Setup { language: "sv" })
+    for (comma, first) in [("/", ".com|.se|.org|.net|.io|…"), ("", "…|?|!|,"), ("@", ".com|.se|.org|.net|.io|…"), ("", "…|?|!|,")] {
+        b.open(Field { comma: comma.clone() })
+        let k = b.keys()[b.keys().find_index({ k => k.word == "." }) ?? 0]
+        assert std.text.join(k.menu, "|").starts_with(first)
+        // Also when the keys are made again.
+        b.set(Setup { language: "sv", numbers: false })
+        assert std.text.join(b.keys()[b.keys().find_index({ k => k.word == "." }) ?? 0].menu, "|").starts_with(first)
+    }
+}

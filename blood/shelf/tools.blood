@@ -1,0 +1,134 @@
+/// The toolbar: Hyvel's tools in their one order, all of one width, each showing what tapping it would do.
+namespace shelf
+
+/// The last two are only on the page of editing keys, which has some of the others too.
+@derive(Copy, Eq, Show)
+pub enum Tool { Clipboard, Gif, Paste, Copy, Undo, Redo, Language, Edit, Private, Settings, Cut, SelectWord }
+
+/// Each tool with its face, which is its icon too, and the name a screen reader says.
+pub const TOOLS: [(Tool, str, str); 12] = [
+    (.Clipboard, "clipboard", "Clipboard"), (.Gif, "gif", "Find a GIF"), (.Paste, "paste", "Paste"), (.Copy, "copy", "Copy"), (.Undo, "undo", "Undo")
+    (.Redo, "redo", "Redo"), (.Language, "globe", "Language"), (.Edit, "edit", "Text editing"), (.Private, "shield", "Private mode"), (.Settings, "settings", "Keyboard settings")
+    (.Cut, "cut", "Cut"), (.SelectWord, "select-word", "Select word")
+]
+
+/// Whether nothing of this field is learned: the person wants that, or the field itself does.
+@derive(Copy, Eq, Show)
+pub enum Secrecy { No, Chosen, Own }
+
+/// What the shelf shows of the rest of the keyboard.
+@derive(Eq, Show)
+pub struct Now {
+    /// The field takes a GIF.
+    takes: bool = false
+    undo: bool = false
+    redo: bool = false
+    /// Something is selected, or the app doesn't say; and there is a word at the cursor.
+    selected: bool = false
+    word: bool = false
+    editing: bool = false
+    secrecy: Secrecy = .No
+    /// The language's letters, unless Hyvel chooses it.
+    language: str = ""
+    /// The keyboard is in two halves: so is the toolbar.
+    split: bool = false
+    /// Autofill's own buttons take the place of the words.
+    fills: bool = false
+}
+
+const LEAST: f32 = 40.0
+/// Few tools stay together in the middle.
+const WIDEST: f32 = 72.0
+/// Six of these end before the hinge of a 616 dp keyboard.
+const HALF: f32 = 48.0
+
+/// All that can be on the bar, in the order they have until someone chooses.
+fn usual() -> Vec<Tool> { [t.0 for t in TOOLS[..10]] }
+
+/// The tools someone wants, by their faces, in their order.
+pub fn Shelf.want(mut s: Shelf, faces: [str]) {
+    s.wants.clear()
+    for face in faces { if TOOLS[..10].find_index({ t => t.1 == face }) is .Some(i) { s.wants.push(TOOLS[i].0) } }
+}
+
+/// How many of them stand on the left half: between two that don't belong together, near the middle.
+priv fn half(tools: [Tool]) -> u64 {
+    let best: u64 = 0
+    let off = tools.len() + 1
+    for i in 1..std.num.min<u64>(tools.len(), 7) {
+        let by = if 2 * i > tools.len() { 2 * i - tools.len() } else { tools.len() - 2 * i }
+        if kin(tools[i - 1]) != kin(tools[i]) && by <= off { best = i; off = by }
+    }
+    if best == 0 { std.num.min<u64>((tools.len() + 1) / 2, 6) } else { best }
+}
+
+fn Shelf.lay_tools(mut s: Shelf, room: paint.Rect) {
+    let n = s.wants.len()
+    let w = std.f32.min(share(room.w, n, LEAST), if s.now.split { HALF } else if s.compact { 56.0 } else { WIDEST })
+    let gap = if s.now.split { half(s.wants) } else { n }
+    let few = !s.now.split && !s.compact && w == WIDEST
+    s.tools.clear()
+    if few { s.tools.add(Button { does: .Nothing, w: 0.0 }) }
+    for i in 0..n {
+        let tool = s.wants[i]
+        let face = tool.face()
+        if i == gap { s.tools.add(Button { does: .Nothing, w: 0.0 }) }
+        s.tools.add(Button {
+            does: .Tool(tool), held: if tool == .Paste || tool == .Language { .Hold(tool) } else { .Nothing }, icon: face.clone(), face: face.clone()
+            state: s.state(tool), badge: if tool == .Language { s.now.language.clone() } else { "" }, w
+            group: kin(tool)
+        })
+    }
+    if few { s.tools.add(Button { does: .Nothing, w: 0.0 }) }
+    s.tools.lay(room)
+}
+
+/// What belongs together stands together, so that the eye has a few places to look and not ten.
+priv fn kin(t: Tool) -> u8 { match t { .Clipboard | .Gif => 1, .Paste | .Copy => 2, .Undo | .Redo => 3, .Language | .Edit => 4, _ => 5 } }
+
+/// What tapping it would do now.
+pub fn Shelf.state(s: Shelf, tool: Tool) -> paint.State {
+    let locked = s.clips.barred() == .Some(.Locked)
+    let can = match tool {
+        .Clipboard => return if s.open == .Clips { .On } else if locked { .Locked } else if s.clips.news() { .News } else { .Rest }
+        .Paste => { if locked { return .Locked }; s.clips.clipboard == .Full }
+        .Private => return match s.now.secrecy { .No => .Rest, .Chosen => .On, .Own => .Fixed }
+        .Edit => return if s.now.editing { .On } else { .Rest }
+        .Gif => { if s.open == .Gifs { return .On }; s.now.takes }
+        .Copy | .Cut => s.now.selected
+        .Undo => s.now.undo, .Redo => s.now.redo, .SelectWord => s.now.word
+        .Language | .Settings => true
+    }
+    if can { .Rest } else { .Cant }
+}
+
+priv fn row(tool: Tool) -> u64 { TOOLS.find_index({ t => t.0 == tool }) ?? 0 }
+pub fn Tool.face(t: Tool) -> str { TOOLS[row(t)].1.clone() }
+
+/// Its name for a screen reader, with its state.
+pub fn Shelf.name(s: Shelf, tool: Tool) -> str {
+    let more = match (tool, s.state(tool)) {
+        (.Language, _) => ": ${if s.now.language == "" { "automatic" } else { s.now.language }}. Tap to switch"
+        (.Private, .Rest) => ", off"
+        (_, .On) => ", on"
+        (_, .Fixed) => ", on for this field"
+        (_, .News) => ", new copy"
+        (_, .Locked) => ", locked with the phone"
+        (_, .Cant) => match tool { .Undo => ", nothing to undo", .Redo => ", nothing to redo", .Paste => ", the clipboard is empty", .Gif => ", not in this field", .SelectWord => ", no word at the cursor", _ => ", nothing selected" }
+        _ => ""
+    }
+    "${TOOLS[row(tool)].2}$more"
+}
+
+/// Shakes its head if that is all it can do. Says so.
+pub fn Shelf.refuses(mut s: Shelf, tool: Tool, ms: u64) -> bool {
+    if !s.state(tool).refuses() { return false }
+    s.answer(tool.face(), .No, s.name(tool), ms)
+    true
+}
+
+/// A button answers a tap; whoever can't see it hears `words`.
+pub fn Shelf.answer(mut s: Shelf, face: str, answer: paint.Answer, words: str, ms: u64) {
+    s.faces.answer(face, answer, ms)
+    s.orders.push(.Told { answer, words: words.clone() })
+}

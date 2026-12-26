@@ -1,0 +1,53 @@
+namespace settings
+
+priv fn App.says(a: App, name: str, about: str) -> bool { a.find(name).map_or(false, { move r => r.about == about }) }
+
+test "a shared link is cleaned, and its preview's lines are chosen" {
+    let a = phone("{}")
+    a.hear(.Shared { text: "Look: https://github.com/org/app/blob/main/a.rs?utm_source=x#L3", edit: false })
+    assert a.says("Copy clean link", "https://github.com/org/app/blob/main/a.rs#L3") && a.find("Back").is_none()
+    assert a.says("Choose lines", "Line 3")
+    let short = a.find("Copy public preview").map({ move r => r.about }) ?? ""
+    a.press("Choose lines")
+    a.enter("From line", "9")
+    a.enter("To line", "4")
+    a.press("Apply")
+    assert a.find("To line").map_or(false, { move r => r.wrong.contains("or later") })
+    a.enter("To line", "12")
+    a.press("Apply")
+    assert a.says("Choose lines", "Lines 9–12") && !a.says("Copy public preview", short)
+    a.press("Copy public preview")
+    assert a.orders.any({ o => o is .Copy { text, .. } && text.starts_with("https://sharing.sh/") && text.contains("9") })
+    assert a.orders[a.orders.len() - 1] == Order.Close("Link copied")
+    a.press("Choose lines")
+    a.press("Whole file")
+    assert a.says("Choose lines", "Whole file")
+}
+
+test "a preview is translated into two languages at most, straight from the keyboard" {
+    let a = phone("{}")
+    a.hear(.Shared { text: "https://sharing.sh/sv/hf/blog/smolagents", edit: true })
+    assert a.show().sheet.is_some() && a.shows("Svenska")
+    a.press("日本語")
+    a.press("Deutsch")
+    assert a.said("Deselect") && a.shows("Svenska, 日本語")
+    a.press("Svenska")
+    a.press("Apply")
+    assert a.says("Translate preview", "日本語")
+    a.press("Translate preview")
+    a.press("Original")
+    assert a.says("Translate preview", "Original language")
+}
+
+test "words after a link may be part of its file's name, and only one link at a time is cleaned" {
+    let a = phone("{}")
+    a.hear(.Shared { text: "https://github.com/o/r/blob/main/my file.md#L5 is here", edit: false })
+    assert a.find("Copy clean link").is_none() && a.find("Use link only").is_some()
+    a.press("Use filename with spaces")
+    assert a.says("Copy clean link", "https://github.com/o/r/blob/main/my%20file.md#L5")
+    for text in ["", "no link", "https://a.example https://b.example"] {
+        a.orders.clear()
+        a.hear(.Shared { text: text.clone(), edit: false })
+        assert a.orders == [Order.Close("Share one web link at a time")]
+    }
+}

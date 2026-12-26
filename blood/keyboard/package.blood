@@ -1,0 +1,12 @@
+/// Joins every part. What happens goes to the one that owns it, and what that part says is turned into calls on the others.
+Package {
+    name: "keyboard"
+    caps: []
+    test_caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "dataset", caps: [] }
+        Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "edit", caps: [] }, Dep { name: "convert", caps: [] }
+        Dep { name: "typing", caps: [] }, Dep { name: "shelf", caps: [] }, Dep { name: "dictate", caps: [] }
+    ]
+    test_deps: [Dep { name: "rig", caps: [.Env, .Fs, .Stdio] }, Dep { name: "zip", source: .Blood }]
+}

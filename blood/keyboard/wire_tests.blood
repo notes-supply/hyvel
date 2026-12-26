@@ -1,0 +1,203 @@
+/// Numbers and texts that no phone should send, through every door that Java has. A trap would end the keyboard, so a test
+/// that gets to its end is all there is to see: `blood test keyboard -k "ends the keyboard" --release --seeds 2000`.
+namespace keyboard
+
+const CALLS: u64 = 400
+
+struct Vandal { k: Keyboard, rng: std.rand.Rng }
+
+const NUMBERS: [i64; 16] = [0, 1, -1, 2, 7, 99, 255, 0x10000, 0x10_0000, 0x20_0000, 0x7FFF_FFFF, 0xFFFF_FFFF, 0x1_0000_0000, 0x5_0000_0005, std.i64.MAX, std.i64.MIN]
+
+/// A small number, one at an edge, two that go together as places in a text, or anything.
+priv fn Vandal.number(mut v: Vandal) -> i64 {
+    match v.rng.below(4) {
+        0 => v.rng.below(64).to_i64()
+        1 => NUMBERS[v.rng.below(NUMBERS.len())]
+        2 => (v.rng.below(40) << 32 | v.rng.below(40)).to_i64()
+        _ => (v.rng.below(1 << 32) << 32 | v.rng.below(1 << 32)).to_i64()
+    }
+}
+
+const REALS: [f32; 9] = [0.0, -0.0, -1.0, 1.0, 1e9, -1e9, 1e-9, 4000.0, 48.0]
+
+priv fn Vandal.real(mut v: Vandal) -> f32 {
+    match v.rng.below(8) {
+        0 => std.f32.NAN
+        1 => std.f32.INFINITY
+        2 => -std.f32.INFINITY
+        3 => REALS[v.rng.below(REALS.len())]
+        _ => v.rng.below(5000).to_f32() / 10.0
+    }
+}
+
+/// What some call expects, and may get from another.
+const SAYINGS: [str; 22] = [
+    "", "\0", "\0\0\0", "hello ", "I think that ", "don't", "漢字かな", "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB} ", "1", "18446744073709551615", "https://example.org/a?utm_source=b"
+    "{\"night\":true,\"tones\":[1,2,3],\"density\":-3.5,\"smallest\":1e30}", "{\"density\":0,\"tones\":[1,2,3,4,5,6,7,8,9,10,11,12,13]}", "{\"theme\":\"dynamic\",\"keyboard_height\":-7,\"delete_rate\":0,\"word_delete_rate\":0}"
+    "{\"languages\":[\"ja\",\"zh\"],\"language\":\"ja\",\"kana_flick\":true}", "{\"languages\":[\"ko\"],\"clipboard_history\":true,\"gif_search\":true,\"compact_toolbar\":true}"
+    "[\"a clip\",{\"text\":\"b\",\"source\":{\"locked\":false,\"password\":false,\"private\":false},\"at\":{\"wall\":9,\"time\":-9223372036854775808,\"boot\":3}}]"
+    "{\"version\":2,\"accepted\":{\"cat\":{\"display\":\"cat\",\"count\":18446744073709551615}}}", "{\"data\":[{\"images\":{},\"url\":\"\",\"title\":3}]}", "language\u{1}sv", "accept\u{1}", "hands\t👋\twaving hand\twaving hand\tvinkande hand\thello\t-"
+]
+
+/// One of those or several, sometimes cut or with a byte that is wrong.
+priv fn Vandal.text(mut v: Vandal) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..v.rng.below(4) {
+        if i > 0 && v.rng.below(4) > 0 { out.push(0) }
+        out.push_bytes(std.bytes.of_str(SAYINGS[v.rng.below(SAYINGS.len())]))
+    }
+    if v.rng.below(6) == 0 { out.truncate(v.rng.below(out.len() + 1)) }
+    if !out.is_empty() && v.rng.below(6) == 0 {
+        let i = v.rng.below(out.len())
+        out[i] = v.rng.below(256).to_u8()
+    }
+    out
+}
+
+/// The clock may also run back, but it never passes what `android` lets through.
+priv fn Vandal.time(mut v: Vandal, now: u64) -> u64 {
+    match v.rng.below(6) { 0 =>
+        now.saturating_sub(v.rng.below(100_000)), 1 => now + v.rng.below(100_000), 2 => v.rng.below(LATEST), 3 => [0u64, LATEST][v.rng.below(2)], _ => now + v.rng.below(40)
+    }
+}
+
+/// What a person does, so that there is something to spoil: other settings, a field, keys, a swipe, a dictation.
+priv fn Vandal.use(mut v: Vandal, ms: u64) {
+    match v.rng.below(10) {
+        // Whatever a screen reader can name can be pressed: tools, panels, their buttons, keys.
+        8 | 9 => {
+            let nodes = v.k.nodes(ms)
+            let (at, long) = (v.rng.below(nodes.len() + 1), v.rng.below(5) == 0)
+            if nodes.get_view(at) is .Some(n) {
+                let id = n.id
+                v.k.choose_node(id, long, ms)
+            }
+        }
+        0 => {
+            let chosen = SETTINGS[v.rng.below(SETTINGS.len())]
+            v.k.told(8, 0, 0, ms, std.bytes.of_str("{$chosen}\0\0"))
+        }
+        1 => {
+            let kind = v.rng.below(4).to_i64()
+            v.k.told(1, kind | 1 << 18, 0, ms, b"\0\0image/gif\0org.example")
+        }
+        2 => {
+            let engine = ["parakeet", "tiny"][v.rng.below(2)]
+            v.k.config = config.read("{\"voice\":{\"enabled\":true,\"engine\":\"$engine\"}}")
+            v.k.phone.files = ["parakeet-7dd44c74a331=135373280", "tiny-818710568da3=32152673"]
+            v.k.speak(ms)
+        }
+        3 => {
+            let (what, n) = ([1u32, 5, 6, 8, 9, 12, 12, 12][v.rng.below(8)], v.number().to_u64())
+            let sound = std.bytes.Bytes.zeroed(v.rng.below(3) * 640 + v.rng.below(3))
+            for i in 0..sound.len() { sound.set(i, v.rng.below(256).to_u8()) }
+            v.k.dictated(what, v.k.dictation.job, n, sound, ms)
+        }
+        _ => {
+            let keys = v.k.board.keys()
+            let (from, to) = (v.rng.below(keys.len()), v.rng.below(keys.len()))
+            let (a, b, top) = (keys[from].at, keys[to].at, v.k.shelf.height())
+            let slides = v.rng.below(3) == 0
+            v.k.touch(1, .Down, a.mid_x(), a.mid_y() + top, ms)
+            for i in 1..=(if slides { 6u64 } else { 0 }) {
+                let part = i.to_f32() / 6.0
+                v.k.touch(1, .Move, a.mid_x() + part * (b.mid_x() - a.mid_x()), a.mid_y() + part * (b.mid_y() - a.mid_y()) + top, ms + 20 * i)
+            }
+            // Now and then the finger stays down for what comes next.
+            if v.rng.below(4) > 0 {
+                v.k.touch(1, .Up, if slides { b.mid_x() } else { a.mid_x() }, (if slides { b.mid_y() } else { a.mid_y() }) + top, ms + 140)
+            }
+        }
+    }
+}
+
+priv fn Vandal.call(mut v: Vandal, ms: u64) {
+    match v.rng.below(12) {
+        0 => {
+            let (w, h) = (v.real(), v.real())
+            let _ = v.k.fit(w, h)
+        }
+        1 => { let _ = v.k.nodes(ms).len() + if v.k.ponder(ms) { 1 } else { 0 } }
+        2 => {
+            let dictionary = v.text()
+            v.k.convert(dictionary, ms)
+        }
+        3 | 4 => {
+            let pen = paint.Pen.new()
+            v.k.draw(mut pen, ms)
+        }
+        5 | 6 | 7 => {
+            let phase = [board.Phase.Down, .Move, .Up, .Cancel][v.rng.below(4)]
+            let (finger, x, y) = (v.rng.below(3).to_u32(), v.real(), v.real())
+            v.k.touch(finger, phase, x, y, ms)
+        }
+        _ => {
+            let what = (v.rng.below(38) + if v.rng.below(4) == 0 { 100 } else { 0 }).to_u32()
+            let (a, b, bytes) = (v.number(), v.number(), v.text())
+            v.k.told(what, a, b, ms, bytes)
+        }
+    }
+}
+
+const GIF: str = "{\"data\":[{\"images\":{\"fixed_height\":{\"url\":\"https://media1.giphy.com/a.gif\"}},\"url\":\"https://giphy.com/a\",\"title\":\"a\"}]}"
+
+/// What Android has to say to an order: the answer it waits for, or anything.
+priv fn Vandal.obey(mut v: Vandal, ms: u64) {
+    let sent: u64 = 0
+    for o in std.mem.take(mut v.k.orders) {
+        let (what, amount, text) = o.sent(ms)
+        sent += what.to_u64() + amount + text.len()
+        let own = if v.rng.below(4) == 0 {
+            v.text()
+        } else {
+            match o {
+                .Emoji => std.bytes.of_str("1111\0👋\0$EMOJI")
+                .Shelf(.Fetch(_)) => std.bytes.of_str("$GIF\0")
+                _ => std.bytes.of_str("a copied text")
+            }
+        }
+        match o {
+            .Emoji => {
+                let part = std.text.from_utf8_lossy(own).split("\0")
+                v.k.stock(shelf.Catalogue.on(part[0], part[part.len() - 1]), part[part.len() / 2], ms)
+            }
+            .Ponder => while v.k.ponder(ms) {}
+            .Clipboard(_) => v.k.told(12, amount.to_i64(), 0, ms, own)
+            .Shelf(.Fetch(.Ask { ticket, .. })) => v.k.told(17, ticket.to_i64(), 0, ms, own)
+            .Shelf(.Fetch(.Load { number, .. })) => v.k.told(18, number.to_i64(), 0, ms, own)
+            .Convert(_) => v.k.convert(own, ms)
+            .Resize => {
+                let (w, h) = v.k.room
+                let _ = v.k.fit(w, h)
+            }
+            _ => {}
+        }
+    }
+    let _ = sent.black_box()
+}
+
+@tag("edge")
+test "whatever Java says, nothing of it ends the keyboard" (seed: u64) {
+    let v = Vandal { k: Keyboard.new(), rng: std.rand.seeded(seed) }
+    let now: u64 = 1_000_000
+    // Letters are only swiped, and words corrected, with the models.
+    if seed % 4 == 0 { provide { std.sys.Host } { v.k.equip(shipped()?, now) } }
+    let _ = v.k.fit(411.0, 800.0)
+    v.k.told(8, 0, 0, now, b"{\"voice\":{\"enabled\":true,\"engine\":\"parakeet\"}}\0\0en")
+    v.k.told(113, 0, 0, now, b"\0")
+    v.k.told(13, 1, 0, now, b"[]\0[]")
+    v.k.told(19, 1, 0, now, b"")
+    v.k.told(31, 1, 1, now, b"a run")
+    for _ in 0..CALLS {
+        // Most of the time goes by as it should, or nothing would ever come of what a person does.
+        if v.rng.below(3) > 0 {
+            now += v.rng.below(400)
+            v.use(now)
+        } else {
+            let odd = v.time(now)
+            v.call(odd)
+        }
+        v.obey(now)
+    }
+    assert v.k.visits <= CALLS
+}

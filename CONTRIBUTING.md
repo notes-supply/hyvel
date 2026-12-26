@@ -1,20 +1,25 @@
 # Build Hyvel
 
-On Linux x86-64, install [Mise](https://mise.jdx.dev). Set `ANDROID_HOME`
-if you already have an SDK. Setup installs system packages and the Android
-step accepts Google’s SDK licences.
+On Linux x86-64 with a CPU from 2013 or later, install [Mise](https://mise.jdx.dev).
+Set `ANDROID_HOME` if you already have an SDK. Setup installs
+[Blood](https://blood-lang.org), Java and system packages, and the Android step
+accepts Google’s SDK licences.
 
 ```sh
 mise trust
 mise run setup
 mise run setup:android
-mise run android
+mise run release
 ```
 
-For an installable build, run `mise run keystore` once before building or
-point `HYVEL_SIGNING_PROPERTIES` at your existing dev-signing.properties.
-Keep that key for upgrades. Install with
-`adb install -r android/app/build/outputs/apk/release/app-release.apk`.
+The APK is `blood/android/out/hyvel-<version>-<build>.apk`. Install it with
+`adb install -r`. It is signed with a key made for tests. For one that you keep
+for upgrades, run `mise run keystore` once before building, or point
+`HYVEL_SIGNING_PROPERTIES` at your existing dev-signing.properties.
+
+`mise run beside` builds a second app in seconds that you can install beside
+Hyvel. [How the APKs are made](blood/android/README.md) and
+[how the code is laid out](blood/AGENTS.md) have the rest.
 
 ## GIF search
 
@@ -26,9 +31,12 @@ the repository secret of the same name. Pull requests use the keyless path.
 
 ## Changes
 
-Run `mise run check` and open a PR against main. Use `mise tasks` for focused
-checks. For a performance comparison, run `mise run perf:fetch <base-sha>`
-then `mise run perf:compare <base-sha>`. Report which devices you tested.
+Run `mise run check` and open a PR against main. While you work, `blood test
+<package>` in `blood/` answers in seconds. Report which devices you tested.
+
+The app up to 0.7, in `crates/` and `android/`, isn’t shipped any more and goes
+soon. Only its version in `android/app/build.gradle`, its assets and its notices
+are still used. `mise tasks` marks what belongs to it.
 
 Use synthetic fixtures. Keep keys, recordings, personal vocabulary and logs
 out of Git. Contributions use the [MIT licence](LICENSE). Record compatible

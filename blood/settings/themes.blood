@@ -1,0 +1,223 @@
+/// Choosing a theme, and changing it with the real keyboard underneath.
+namespace settings
+
+const NAMES: [str; 6] = ["Accent", "Keys", "Special keys", "Pressed keys", "Labels", "Background"]
+/// What each of `paint.NUMBERS` is called, its step and its unit.
+const SHAPES: [(str, i64, str); 4] = [("Corner roundness", 1, " dp"), ("Key edges", 1, ""), ("Corner hints", 10, "%"), ("Label size", 5, "%")]
+const EDGES: [str; 3] = ["None", "Border", "Shadow"]
+
+priv fn colour_name(name: str) -> str { NAMES[paint.COLOURS.find_index({ c => c == name }) ?? 0].clone() }
+
+fn App.wear(mut a: App, look: paint.Look) {
+    a.held = .None
+    a.config.wear(look)
+    a.save()
+}
+
+/// Another theme keeps the changes of shape and drops those of colour.
+fn App.wear_only(mut a: App, theme: str) {
+    let look = a.config.look()
+    for c in paint.COLOURS { let _ = look.changes.remove(c) }
+    look.theme = theme.clone()
+    a.wear(look)
+}
+
+fn App.tweak(mut a: App, name: str, value: str) {
+    let look = a.config.look()
+    let _ = look.changes.remove(name)
+    if value != "" {
+        let v = paint.valid(name, value.replace("#", "")) ?? return a.say("Not saved: a colour is six hex digits, like 89b4fa")
+        if v != value_of(a.bare(), name) { look.changes.insert(name.clone(), v) }
+    }
+    a.wear(look)
+}
+
+/// The theme without changes.
+fn App.bare(a: App) -> paint.Theme { config.theme(paint.Look { theme: a.config.word(.Theme) }, a.phone.night, a.phone.tones) }
+
+priv fn hex(argb: u32) -> str { std.text.fmt_hex_u64((argb & 0xFFFFFF).to_u64(), 6) }
+
+/// As a change to it would be stored.
+priv fn value_of(t: paint.Theme, name: str) -> str {
+    match name {
+        "accent" => hex(t.accent)
+        "key" => hex(t.key)
+        "special" => hex(t.special)
+        "pressed" => hex(t.pressed)
+        "text" => hex(t.text)
+        "background" => hex(t.background)
+        _ => "${paint.RANGES[paint.NUMBERS.find_index({ n => n == name }) ?? 0].2}"
+    }
+}
+
+/// What a person chose, or what the theme has: not what `paint` made of it to keep it readable.
+fn App.colour(a: App, name: str) -> str {
+    paint.valid(name, a.config.look().changes.get_cloned_str(name) ?? "") ?? value_of(a.bare(), name)
+}
+
+fn App.paste_theme(mut a: App, text: str) {
+    let got = try { paint.Look.paste(text)? }
+    match got { .Ok(look) => a.wear(look), .Err(no) => a.say("Not pasted: ${no.why}") }
+}
+
+/// A keyboard in miniature: its window, two keys, a special key and its accent; day and night halves for a theme that
+/// follows the phone; and a ring around the one in use.
+pub fn swatch(day: paint.Theme, night: paint.Theme, ring: u32) -> paint.Pen {
+    let p = paint.Pen.new()
+    small(mut p, day)
+    if night.name != day.name {
+        p.clip(paint.Rect { x: 28.0, y: 0.0, w: 28.0, h: 40.0 }, 0.0)
+        small(mut p, night)
+        p.end()
+    }
+    if ring != 0 { p.frame(paint.Rect { x: 1.0, y: 1.0, w: 54.0, h: 38.0 }, ring, 11.0, 2.0) }
+    p
+}
+
+priv fn small(mut p: paint.Pen, t: paint.Theme) {
+    p.fill(paint.Rect { x: 2.0, y: 2.0, w: 52.0, h: 36.0 }, t.background, 10.0)
+    for k in [(7.0f32, t.key), (22.0, t.key), (37.0, t.special)] { p.fill(paint.Rect { x: k.0, y: 9.0, w: 12.0, h: 22.0 }, k.1, 3.0) }
+    p.dots(t.accent, 3.0, [43.0, 20.0])
+    p.dots(t.text, 1.6, [13.0, 20.0])
+}
+
+/// Those most people look for. The one in use takes the last place if it isn't among them.
+const COMMON: [str; 8] = ["auto", "dynamic", "light", "dark", "black", "catppuccin", "tokyonight", "nord"]
+
+/// A theme by its whole name, also away from its family: "Gruvbox Dark".
+fn theme_name(id: str) -> str {
+    for group in paint.CHOICES {
+        let bar = group.find("|") ?? 0
+        let all = config.pairs(group[bar + 1..].clone())
+        let family = if all[0].1 == "Auto" { group[..bar].clone() } else { all[0].1.clone() }
+        for i in 0..all.len() {
+            if all[i].0 == id { return if i == 0 { family } else if id.starts_with("${all[0].0}-") { "$family ${all[i].1}" } else { all[i].1.clone() } }
+        }
+    }
+    id.clone()
+}
+
+priv fn App.tile(a: App, id: str, name: str, first: bool) -> Row {
+    let look = paint.Look { theme: id.clone() }
+    let on = id == a.config.word(.Theme)
+    let (day, night) = (config.theme(look, false, a.phone.tones), config.theme(look, true, a.phone.tones))
+    Row {
+        id: id.clone()
+        kind: .Tile
+        title: name.clone()
+        say: "Theme: ${theme_name(id)}${if on { ", selected" } else { "" }}"
+        picture: swatch(day, night, if on { a.theme.control } else { 0 })
+        on
+        beside: !first
+        under: first
+        does: .Look(id.clone())
+    }
+}
+
+fn App.themes(a: App, mut out: Vec<Row>) {
+    let now = a.config.word(.Theme)
+    card(mut out)
+    let own = !COMMON.any({ c => c == now })
+    for i in 0..COMMON.len() - if own { 1 } else { 0 } { out.push(a.tile(COMMON[i], theme_name(COMMON[i]), i == 0)) }
+    if own { out.push(a.tile(now, theme_name(now), false)) }
+}
+
+fn App.all_themes(a: App, mut out: Vec<Row>) {
+    card(mut out)
+    for group in paint.CHOICES {
+        let bar = group.find("|") ?? 0
+        let over = group[..bar].clone()
+        if over != "" { out.push(Row { under: true, ..heading("over $over", over, 14) }) }
+        let all = config.pairs(group[bar + 1..].clone())
+        for i in 0..all.len() { out.push(a.tile(all[i].0, all[i].1, i == 0)) }
+    }
+}
+
+fn App.edit_theme(a: App, mut out: Vec<Row>) {
+    let t = a.theme
+    let look = a.look()
+    let bare = a.bare()
+    card(mut out)
+    for i in 0..paint.COLOURS.len() {
+        let name = paint.COLOURS[i]
+        let value = a.colour(name)
+        out.push(Row { id: name.clone(), kind: .Words, title: NAMES[i].clone() })
+        if look.changes.contains(name) { out.push(reset(name, NAMES[i])) }
+        let offered: Vec<str> = [value.clone()]
+        for x in bare.offers { if !offered.contains(hex(x)) { offered.push(hex(x)) } }
+        for n in 0..offered.len() {
+            let on = n == 0
+            let argb = std.num.parse_u64_radix(offered[n], 16) ?? 0
+            out.push(Row {
+                id: "$name ${offered[n]}"
+                kind: .Chip
+                say: "${NAMES[i]} ${offered[n]}${if on { ", selected" } else { "" }}"
+                on
+                fill: argb.to_u32() | 0xFF000000
+                ink: if on { t.page_text } else { t.card_rim }
+                beside: n > 0
+                under: n == 0
+                does: .Tweak(name.clone(), .Some(offered[n].clone()))
+            })
+        }
+        out.push(Row {
+            id: "$name more"
+            kind: .Chip
+            icon: "plus"
+            say: "${NAMES[i]}: another colour"
+            beside: true
+            ink: t.card_rim
+            does: .Ask(.Colour(name.clone()))
+        })
+    }
+    let label = (std.num.parse_u64_radix(a.colour("text"), 16) ?? 0).to_u32() | 0xFF000000
+    let reads = std.num.min(paint.contrast(label, t.key), paint.contrast(label, t.special))
+    if reads < 4.5 {
+        let tenths = (reads * 10.0).to_u64()
+        out.push(Row {
+            ink: t.danger
+            news: true
+            ..note("warning", if reads < 3.0 { "Unreadable on these keys (${tenths / 10}.${tenths % 10}:1), so Hyvel adjusts the labels or special keys" } else { "Hard to read on these keys (${tenths / 10}.${tenths % 10}:1); 4.5:1 reads well" })
+        })
+    }
+    for i in 0..paint.NUMBERS.len() {
+        let name = paint.NUMBERS[i]
+        let (title, step, unit) = SHAPES[i]
+        let changed = look.changes.get_cloned_str(name)
+        let now = std.num.parse_i64(paint.valid(name, changed ?? "") ?? value_of(t, name)) ?? 0
+        if name == "edge" {
+            out.push(link(name, title, EDGES[now.to_u64()], .Ask(.List {
+                title: title.clone()
+                choices: [(EDGES[e].clone(), .Tweak(name.clone(), .Some("$e"))) for e in 0..EDGES.len()]
+                now: now.to_u64()
+            })))
+            if changed.is_some() { out.push(reset(name, title)) }
+            continue
+        }
+        out.push(Row {
+            id: name.clone()
+            kind: .Slider
+            title: title.clone()
+            value: if name == "hints" && now == 0 { "Off" } else { "$now$unit" }
+            now
+            least: paint.RANGES[i].0.to_i64()
+            most: paint.RANGES[i].1.to_i64()
+            step
+            on: changed.is_some()
+            does: .Tweak(name.clone(), .None)
+        })
+    }
+    out.push(button("copy", "Copy", false, .Send(.Copy { text: a.config.look().share(), secret: false, say: "Theme copied" })))
+    out.push(Row { beside: true, ..button("paste", "Paste", false, .Send(.Paste)) })
+    out.push(Row { beside: true, ..button("plain", "Reset all", false, .Plain) })
+    out.push(button("done", "Done", true, .Back))
+}
+
+priv fn reset(name: str, title: str) -> Row {
+    Row {
+        say: "Reset $title to the preset"
+        beside: true
+        wide: false
+        ..action("reset $name", "", "Reset", .Tweak(name.clone(), .Some("")))
+    }
+}

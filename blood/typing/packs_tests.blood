@@ -1,0 +1,58 @@
+/// The packs people can turn on, in a language without a model, so that nothing else is in the strip.
+namespace typing
+
+/// The strip while the last word of `text` is typed, with these packs, the best first.
+priv fn strip_of(text: str, packs: str, words: Words = Words {}, caps: bool = false) -> Vec<Choice> {
+    let on: Vec<(str, str)> = []
+    for id in packs.split(" ") { for p in config.PACKS { if p.id == id { on.push((p.id.clone(), p.words.clone())) } } }
+    let l = Languages { words: words.clone() }
+    l.pack(on)
+    let from = if text.contains(" ") { (text.rfind(" ") ?? 0) + 1 } else { 0 }
+    l.read(Keys {}, Moment { typed: text[from..].clone(), before: text[..from].clone(), caps }).strip
+}
+
+priv fn shown(text: str, packs: str, words: Words = Words {}, caps: bool = false) -> str { std.text.join([c.text.clone() for c in strip_of(text, packs, words, caps)], "|") }
+
+test "terms complete what is typed, without their marks and in the order of their packs" {
+    for (typed, term) in [("t3c", "T3 Code"), ("gptas", "GPT Astra"), ("modelcontextp", "Model Context Protocol"), ("cicd", "CI/CD"), ("cpp", "C++"), ("pgstatac", "pg_stat_activity"), ("onca", "on-call"), ("eacc", "e/acc")] {
+        assert shown(typed, "underclass agi dev infra db").starts_with("$typed|$term")
+    }
+    assert shown("ai", "chat agi") == "ai|AI|aight|Aider" && shown("aid", "chat agi") == "aid|Aider"
+    assert shown("tb", "underclass chat").starts_with("tb|tbh|TBF") && shown("tb", "chat underclass").starts_with("tb|tbf|tbh")
+    // Equal terms may trade places while the word grows; a term of another pack or a better match stays put.
+    let ranks = [c.rank for c in strip_of("il", "chat")]
+    assert shown("il", "chat") == "il|ilyk|ily|ilysm" && ranks == [0, 1, 1, 1]
+    assert [c.rank for c in strip_of("co", "chat underclass")] == [0, 1, 2, 2]
+    for none in ["c", "grokbots", "å", "mdlcontext"] { assert shown(none, "agi") == none }
+    assert shown("cla", "") == "cla"
+}
+
+test "after the start of a phrase its end is offered, in words you didn't hide" {
+    let words = Words {}
+    assert shown("model context pr", "chat dev agi") == "pr|PR|probs|Protocol"
+    words.hidden.insert("probs")
+    assert shown("model context pr", "chat dev agi", words) == "pr|PR|prolly|Protocol"
+    assert shown("model context pr", "agi dev chat").starts_with("pr|PR|Protocol")
+    assert shown("rate li", "db agi") == "li|libpq|libSQL|LIMIT"
+    assert !shown("read yo", "db").contains(" ")
+    words.hidden.insert("context")
+    assert !shown("model context pr", "agi", words).contains("Protocol")
+}
+
+test "slang follows your capitals, names keep theirs, and your own spelling wins" {
+    assert shown("Tb", "chat").starts_with("Tb|Tbf|Tbh") && shown("TB", "chat").starts_with("TB|TBF|TBH") && shown("G2", "chat", Words {}, true).contains("G2G")
+    assert shown("Kubec", "infra").contains("kubectl")
+    // Both packs have it: the first one's way counts.
+    assert shown("Nv", "dev chat").contains("nvm") && shown("Nv", "chat dev").contains("Nvm")
+    let words = Words.of(["tBh", "gRoK"], ["apk"])
+    assert shown("Tb", "chat", words).contains("tBh") && shown("grokb", "agi", words) == "grokb|gRoK Bot|gRoK Build"
+    // A word that is only known doesn't have to be spelled like that.
+    assert shown("apk", "dev", words) == "apk|APK"
+}
+
+test "without a model nothing is put in, not even your own spelling" {
+    let l = Languages {}
+    l.keep(["tBh"], [], [])
+    let a = l.read(Keys {}, Moment { typed: "tbh" })
+    assert a.fix.is_none() && a.strip.len() == 1 && a.known
+}

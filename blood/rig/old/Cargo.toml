@@ -1,0 +1,17 @@
+# Runs the old session against a model of an Android text field and writes down what happens.
+# Outside the old crates and never part of them.
+[package]
+name = "old-field"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+hyvel-core = { path = "../../../crates/core" }
+serde_json = "1"
+
+[profile.release]
+debug-assertions = true
+overflow-checks = true
+
+[workspace]

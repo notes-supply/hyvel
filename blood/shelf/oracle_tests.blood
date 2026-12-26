@@ -1,0 +1,55 @@
+/// The answers the Rust gave, from `oracle/`: `questions.py links 2000 1 | oracle links > links.tsv`.
+namespace shelf
+
+const LINKS: str = "shelf/oracle/links.tsv"
+
+priv fn both(l: Option<Link>) -> str { if l is .Some(link) { "${link.clean}\t${link.embed ?? "-"}" } else { "-\t-" } }
+
+test "links bent at random come out as the Rust cleaned them" {
+    provide { std.sys.SystemFs } {
+        let wrong: Vec<str> = []
+        let seen: u64 = 0
+        for line in std.sys.Fs.read_text(LINKS)?.split("\n") {
+            if line == "" { continue }
+            seen += 1
+            let q = line.split("\t")[0]
+            let short = shortcut(q).map_or("-") { move s => "${s.name()} ${s.url()}" }
+            let got = "$q\t${both(clean_link(q, true))}\t${both(clean_link(q, false))}\t${sharing_link(q) ?? "-"}\t$short"
+            if got != line { wrong.push("\n rust  $line\n blood $got") }
+        }
+        assert seen >= 2000
+        if wrong.len() > 0 {
+            dbg("${wrong.len()} of $seen differ:")
+            for i in 0..std.num.min<u64>(wrong.len(), 25) { dbg(wrong[i].clone()) }
+        }
+        assert wrong.len() == 0
+    }
+}
+
+const EMOJI: str = "shelf/oracle/emoji.tsv"
+const CATALOGUE: str = "../android/app/src/main/assets/emoji.tsv"
+
+test "emoji searches find what the Rust found, in its order" {
+    provide { std.sys.SystemFs } {
+        let .Some(c) = Catalogue.read(std.sys.Fs.read_text(CATALOGUE)?) else {
+            assert false
+            return
+        }
+        assert c.all.len() == 3953 && c.categories.len() == 9
+        let wrong: Vec<str> = []
+        let seen: u64 = 0
+        for line in std.sys.Fs.read_text(EMOJI)?.split("\n") {
+            if line == "" { continue }
+            seen += 1
+            let q = line.split("\t")[0]
+            let got = "$q\t${std.text.join([c.all[i].text.clone() for i in c.search(q, 120)], " ")}"
+            if got != line { wrong.push("\n rust  $line\n blood $got") }
+        }
+        assert seen >= 500
+        if wrong.len() > 0 {
+            dbg("${wrong.len()} of $seen differ:")
+            for i in 0..std.num.min<u64>(wrong.len(), 25) { dbg(wrong[i].clone()) }
+        }
+        assert wrong.len() == 0
+    }
+}

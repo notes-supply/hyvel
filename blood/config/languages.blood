@@ -1,0 +1,306 @@
+/// The keyboards a person can add, and the languages each dictation model hears.
+namespace config
+
+/// Languages that share a `model` share its suggestions; an empty one has keys only.
+pub struct Language { code: str, name: str, own: str, model: str = "" }
+
+pub const LANGUAGES: [Language; 26] = [
+    Language { code: "ar", name: "Arabic", own: "العربية" }
+    Language { code: "zh", name: "Chinese (Simplified)", own: "简体中文" }
+    Language { code: "cs", name: "Czech", own: "Čeština" }
+    Language { code: "nl", name: "Dutch", own: "Nederlands" }
+    Language { code: "en-GB", name: "English (UK)", own: "English (UK)", model: "en" }
+    Language { code: "en", name: "English (US)", own: "English (US)", model: "en" }
+    Language { code: "fr-CA", name: "French (Canada)", own: "Français (CA)", model: "fr" }
+    Language { code: "fr", name: "French (France)", own: "Français", model: "fr" }
+    Language { code: "fr-CH", name: "French (Switzerland)", own: "Français (CH)", model: "fr" }
+    Language { code: "de", name: "German", own: "Deutsch", model: "de" }
+    Language { code: "el", name: "Greek", own: "Ελληνικά" }
+    Language { code: "hu", name: "Hungarian", own: "Magyar" }
+    Language { code: "it", name: "Italian", own: "Italiano", model: "it" }
+    Language { code: "ja", name: "Japanese", own: "日本語" }
+    Language { code: "ko", name: "Korean", own: "한국어" }
+    Language { code: "nb", name: "Norwegian Bokmål", own: "Norsk", model: "nb" }
+    Language { code: "pl", name: "Polish", own: "Polski" }
+    Language { code: "pt", name: "Portuguese", own: "Português", model: "pt" }
+    Language { code: "ro", name: "Romanian", own: "Română" }
+    Language { code: "ru", name: "Russian", own: "Русский" }
+    Language { code: "sr-Latn", name: "Serbian (Latin)", own: "Srpski" }
+    Language { code: "sk", name: "Slovak", own: "Slovenčina" }
+    Language { code: "es", name: "Spanish", own: "Español", model: "es" }
+    Language { code: "sv", name: "Swedish", own: "Svenska", model: "sv" }
+    Language { code: "tr", name: "Turkish", own: "Türkçe" }
+    Language { code: "uk", name: "Ukrainian", own: "Українська" }
+]
+
+pub fn language(code: str) -> Option<u64> { LANGUAGES.find_index { l => l.code == code } }
+/// Two letters for it, for the space bar and the globe.
+pub fn Language.badge(l: Language) -> str {
+    match l.code { "en-GB" => "UK", "uk" => "UA", "fr-CA" => "CA", "fr-CH" => "CH", code => std.text.upper(code[..2]) }
+}
+pub fn Language.label(l: Language) -> str { if l.name == l.own { l.name.clone() } else { "${l.name} · ${l.own}" } }
+
+/// The keyboard for the phone's own language tag. Traditional Chinese gets English rather than the wrong script.
+pub fn from_phone(tag: str) -> str {
+    let parts = tag.split("-")
+    let code = parts[0]
+    match code {
+        "no" => "nb"
+        "zh" => if parts.contains("Hant") || (!parts.contains("Hans") && (parts.contains("TW") || parts.contains("HK") || parts.contains("MO"))) {
+            "en"
+        } else {
+            "zh"
+        }
+        "en" => if parts.contains("GB") { "en-GB" } else { "en" }
+        "fr" => if parts.contains("CA") { "fr-CA" } else if parts.contains("CH") { "fr-CH" } else { "fr" }
+        "sr" => "sr-Latn"
+        _ => code.clone()
+    }
+}
+
+/// The tongue someone who types on this keyboard speaks, as the dictation models name it.
+pub fn tongue(code: str) -> str { match code.split("-")[0] { "nb" => "no", t => t.clone() } }
+
+/// A dictation model on this phone. An empty `tongues` takes everything in `TONGUES`.
+pub struct Model {
+    id: str, name: str, size: u64, digest: str, path: str, tongues: str = ""
+    /// What a person would notice, beside its languages and size.
+    about: str = ""
+    /// What runs it, as `Speech.java` calls that.
+    runs: str
+    /// It must be told what language to expect, or look for it. The others hear that themselves.
+    asks: bool = true
+    /// The memory a phone should have for it, in MB, and whether it takes a chip that is quick at this (`Phone.fast`).
+    memory: u64 = 0, fast: bool = false
+    /// The model it leaves English to, which comes with it.
+    other: str = ""
+    /// Made for the people who type this, and only offered to them.
+    home: str = ""
+    /// Another one does better in every way. Whoever has it keeps it.
+    old: bool = false
+}
+
+/// The most accurate first. Word error rates, and what each takes, are in `android/README.md`.
+pub const MODELS: [Model; 10] = [
+    Model {
+        id: "pianissimo", name: "Pianissimo", size: 485425312, digest: "137c7c5737d3a3df16c42d7a1b9bd0ea01ec92634a8c4657334eef770fe04715"
+        path: "KlangAI/pianissimo-sv-gguf/resolve/3db1f0f9e0e8a26cf367416f5238420728332874/pianissimo-sv-Q4_K_M.gguf"
+        tongues: "sv|en", about: "Most accurate", runs: "parakeet", asks: false, memory: 7000, fast: true, other: "parakeet", home: "sv"
+    }
+    Model {
+        id: "ultra", name: "Parakeet Ultra", size: 486280096, digest: "c69b7a5f9071a7afd8a1818ef7ae542c386c4b01ed0cac380c19a99947646bf9"
+        path: "handy-computer/parakeet-ultra-gguf/resolve/a1539be1b849ea7463b88343e5277b373d0c4ea9/parakeet-ultra-Q4_K_M.gguf"
+        tongues: "en|bg|hr|cs|da|nl|et|fi|fr|de|el|hu|it|lv|lt|mt|pl|pt|ro|ru|sk|sl|es|sv|uk"
+        about: "Accurate and quick"
+        runs: "parakeet"
+        asks: false
+        memory: 7000
+        fast: true
+    }
+    Model {
+        id: "parakeet", name: "Parakeet", size: 135373280, digest: "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296"
+        path: "handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q8_0.gguf"
+        tongues: "en", about: "Fastest", runs: "parakeet", asks: false, home: "en"
+    }
+    Model {
+        id: "kb", name: "KB-Whisper", size: 175209680, digest: "6768836a51abc902e420c613153e6d418c90ea2774e913274d02ab23170225b7"
+        path: "KBLab/kb-whisper-small/resolve/3564d61a42fc210ceaa55a22a96dd64478959c78/ggml-model-q5_0.bin"
+        tongues: "sv", about: "Accurate, but slower", runs: "small", asks: false, memory: 3500, home: "sv"
+    }
+    Model {
+        id: "kb-base", name: "KB-Whisper Base", size: 55295450, digest: "aead29b356bca8840e72a8dc2286e2d69e6702639751a1e60cb3c8eacefec546"
+        path: "KBLab/kb-whisper-base/resolve/1499d2d2f0c7ed545bd6f2eec85287cf8d8c8b38/ggml-model-q5_0.bin"
+        tongues: "sv", about: "Accurate, but slower", runs: "whisper", asks: false, home: "sv"
+    }
+    Model {
+        id: "small", name: "Whisper Small", size: 264464607, digest: "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f"
+        path: "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin"
+        about: "Slower"
+        runs: "small"
+        memory: 3500
+    }
+    Model {
+        id: "whistle", name: "Whistle", size: 16919407, digest: "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb"
+        path: "Cactus-Compute/whistle/resolve/88cb00eeb8928ddbcd410b491584f938ba030b07/whistle.cact"
+        tongues: "en|de|fr|es|it|nl|pl", about: "Smallest, less accurate", runs: "whistle"
+    }
+    Model {
+        id: "base", name: "Whisper Base", size: 81768585, digest: "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9"
+        path: "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q8_0.bin"
+        about: "Less accurate"
+        runs: "whisper"
+    }
+    Model {
+        id: "whisper", name: "Whisper Small", size: 190085487, digest: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+        path: "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin"
+        about: "Slower"
+        runs: "small"
+        old: true
+    }
+    Model {
+        id: "tiny", name: "Whisper Tiny", size: 32152673, digest: "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
+        path: "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin"
+        about: "Least accurate"
+        runs: "whisper"
+        old: true
+    }
+]
+
+/// Its file's name, as every build has called it.
+pub fn Model.file(m: Model) -> str { if m.path == "" { m.id.clone() } else { "${m.id}-${m.digest[..12]}" } }
+
+/// It, and the one that comes with it.
+pub fn Model.all(m: Model) -> Vec<Model> {
+    let out: Vec<Model> = [m.clone()]
+    if model(m.other) is .Some(o) { out.push(o.clone()) }
+    out
+}
+/// Whether all of it is among `files`, each "name=size".
+pub fn Model.is_in(m: Model, files: Vec<str>) -> bool { m.all().all { o => files.contains("${o.file()}=${o.size}") } }
+pub fn Model.bytes(m: Model) -> u64 {
+    let n: u64 = 0
+    for o in m.all() { n += o.size }
+    n
+}
+
+const CLOUD: str = "en|sv|en_sv|de|fr|it|es|pt|no|da|fi|nl|pl|ja|zh|ko|hi|ar|ru|uk|tr"
+
+/// Whisper's languages, by name, as Android calls them.
+const TONGUES: [str; 16] = [
+    "en_sv=English and Swedish|af=Afrikaans|sq=Albanian · shqip|am=Amharic · አማርኛ|ar=Arabic · العربية|hy=Armenian · հայերեն|as=Assamese · অসমীয়া|",
+    "az=Azerbaijani · azərbaycan|bn=Bangla · বাংলা|ba=Bashkir · башҡорт|eu=Basque · euskara|be=Belarusian · беларуская|bs=Bosnian · bosanski|",
+    "br=Breton · brezhoneg|bg=Bulgarian · български|my=Burmese · မြန်မာ|ca=Catalan · català|zh=Chinese · 中文|hr=Croatian · hrvatski|cs=Czech · čeština|",
+    "da=Danish · dansk|nl=Dutch · Nederlands|en=English|et=Estonian · eesti|fo=Faroese · føroyskt|fi=Finnish · suomi|fr=French · français|",
+    "gl=Galician · galego|ka=Georgian · ქართული|de=German · Deutsch|el=Greek · Ελληνικά|gu=Gujarati · ગુજરાતી|ht=Haitian Creole · Kreyòl Ayisyen|",
+    "ha=Hausa|haw=Hawaiian · ʻŌlelo Hawaiʻi|he=Hebrew · עברית|hi=Hindi · हिन्दी|hu=Hungarian · magyar|is=Icelandic · íslenska|",
+    "id=Indonesian · Indonesia|it=Italian · italiano|ja=Japanese · 日本語|jw=Javanese · Jawa|kn=Kannada · ಕನ್ನಡ|kk=Kazakh · қазақ тілі|km=Khmer · ខ្មែរ|",
+    "ko=Korean · 한국어|lo=Lao · ລາວ|la=Latin|lv=Latvian · latviešu|ln=Lingala · lingála|lt=Lithuanian · lietuvių|lb=Luxembourgish · Lëtzebuergesch|",
+    "mk=Macedonian · македонски|mg=Malagasy|ms=Malay · Melayu|ml=Malayalam · മലയാളം|mt=Maltese · Malti|mr=Marathi · मराठी|mn=Mongolian · монгол|",
+    "mi=Māori|ne=Nepali · नेपाली|nn=Norwegian Nynorsk · norsk nynorsk|no=Norwegian · norsk|oc=Occitan|ps=Pashto · پښتو|fa=Persian · فارسی|",
+    "pl=Polish · polski|pt=Portuguese · português|pa=Punjabi · ਪੰਜਾਬੀ|ro=Romanian · română|ru=Russian · русский|sa=Sanskrit · संस्कृत भाषा|",
+    "sr=Serbian · српски|sn=Shona · chiShona|sd=Sindhi · سنڌي|si=Sinhala · සිංහල|sk=Slovak · slovenčina|sl=Slovenian · slovenščina|",
+    "so=Somali · Soomaali|es=Spanish · español|su=Sundanese · Basa Sunda|sw=Swahili · Kiswahili|sv=Swedish · svenska|tl=Tagalog|tg=Tajik · тоҷикӣ|",
+    "ta=Tamil · தமிழ்|tt=Tatar · татар|te=Telugu · తెలుగు|th=Thai · ไทย|bo=Tibetan · བོད་སྐད་|tr=Turkish · Türkçe|tk=Turkmen · türkmen dili|",
+    "uk=Ukrainian · українська|ur=Urdu · اردو|uz=Uzbek · o‘zbek|vi=Vietnamese · Tiếng Việt|cy=Welsh · Cymraeg|yi=Yiddish · ייִדיש|",
+    "yo=Yoruba · Èdè Yorùbá"
+]
+
+/// An imported Whisper file names itself: "local-tiny.en-BYTES-SHA256".
+pub fn imported(id: str) -> Option<Model> {
+    let parts = id.split("-")
+    if parts.len() != 4 || parts[0] != "local" { return .None }
+    let size = std.num.parse_u64(parts[2]) ?? 0
+    if size == 0 || size > 512 * 1024 * 1024 || "$size" != parts[2] { return .None }
+    if parts[3].len() != 64 || !only(parts[3], "0123456789abcdef") { return .None }
+    let english = parts[1].ends_with(".en")
+    let name = match parts[1].replace(".en", "") {
+        "tiny" => "Whisper Tiny", "base" => "Whisper Base", "small" => "Whisper Small", _ => return .None
+    }
+    let small = name == "Whisper Small"
+    .Some(Model {
+        id: id.clone()
+        name
+        size
+        digest: parts[3].clone()
+        path: ""
+        tongues: if english { "en" } else { "" }
+        about: "Your own file"
+        asks: !english
+        runs: if small { "own small" } else { "own whisper" }
+    })
+}
+
+pub fn model(id: str) -> Option<Model> {
+    for m in MODELS { if m.id == id { return .Some(m.clone()) } }
+    imported(id)
+}
+
+/// The model that an engine leaves English to, if there is one.
+pub fn other(engine: str) -> str {
+    for m in MODELS { if m.id == engine { return m.other.clone() } }
+    ""
+}
+
+/// What runs an engine; nothing for the cloud.
+pub fn runs(engine: str) -> str {
+    for m in MODELS { if m.id == engine { return m.runs.clone() } }
+    if imported(engine) is .Some(m) { m.runs.clone() } else { "" }
+}
+
+/// What a person can choose to speak. A model that hears it by itself keeps what they chose for another.
+pub fn tongues(engine: str) -> Vec<(str, str)> {
+    let only = if engine == "cloud" { CLOUD } else if model(engine) is .Some(m) && m.asks { m.tongues.clone() } else { "" }
+    let some = only.split("|")
+    let out: Vec<(str, str)> = [("typed", "The languages I type"), ("auto", "Detect automatically")]
+    for line in TONGUES { for p in pairs(line) { if only == "" || some.contains(p.0) { out.push(p.clone()) } } }
+    out
+}
+
+pub fn hears(engine: str, code: str) -> bool { tongues(engine).any { p => p.0 == code } }
+pub fn Model.hears(m: Model, tongue: str) -> bool { m.tongues == "" || m.tongues.split("|").contains(tongue) }
+
+/// "Swedish"
+pub fn tongue_name(tongue: str) -> str {
+    for line in TONGUES { if find(pairs(line), tongue) is .Some(name) { return name.split(" · ")[0].clone() } }
+    tongue.clone()
+}
+
+/// The languages it hears, those that someone types first: "English, Swedish and 23 more".
+pub fn Model.languages(m: Model, typed: Vec<str>) -> str {
+    let all: u64 = if m.tongues == "" { 99 } else { m.tongues.split("|").len() }
+    if all == 1 { return "${tongue_name(m.tongues)} only" }
+    let mine = [tongue_name(t) for t in typed if m.hears(t)]
+    if all == 2 { for t in m.tongues.split("|") { if !mine.contains(tongue_name(t)) { mine.push(tongue_name(t)) } } }
+    mine.truncate(2)
+    let more = all - mine.len()
+    if mine.is_empty() {
+        "$all languages"
+    } else if more == 0 {
+        std.text.join(mine, " and ")
+    } else {
+        "${std.text.join(mine, ", ")} and $more more"
+    }
+}
+
+/// What of a phone matters to a model: its memory in MB, whether its chip is quick at this, and the free room in bytes.
+@derive(Copy, Eq, Show)
+pub struct Strength { memory: u64, fast: bool, room: u64 }
+
+/// The tongues of the languages a person types.
+pub fn Config.spoken(c: Config) -> Vec<str> {
+    let out: Vec<str> = []
+    for code in c.list(.Languages) {
+        let t = tongue(code)
+        if !out.contains(t) { out.push(t) }
+    }
+    out
+}
+
+/// What dictation listens for, as `Speech.java` takes it: `auto`, or up to three tongues joined by "_".
+pub fn Config.expects(c: Config) -> str {
+    let set = c.word(.VoiceLanguage)
+    if set != "typed" { return set }
+    let engine = c.word(.VoiceEngine)
+    let out = [t.clone() for t in c.spoken() if hears(engine, t)]
+    out.truncate(3)
+    if out.is_empty() || out.len() > 1 && runs(engine) == "whistle" { "auto" } else { std.text.join(out, "_") }
+}
+
+/// Nobody who can have a better model of this size wants a worse one.
+const ENOUGH: u64 = 300_000_000
+
+/// The models to offer on this phone, best first: those that hear every language the person types, or are made for one of
+/// them. Of these the ones there is room for come first.
+pub fn Config.offers(c: Config, p: Strength) -> Vec<Model> {
+    let typed = c.spoken()
+    let out: Vec<Model> = []
+    for m in MODELS {
+        let all = typed.all { t => m.hears(t) }
+        if m.old || m.memory > p.memory || m.fast && !p.fast || !(if m.home == "" { all } else { typed.contains(m.home) }) { continue }
+        if out.any({ o => (o.size <= ENOUGH || o.bytes() <= m.bytes()) && typed.all({ t => o.hears(t) || !m.hears(t) }) }) { continue }
+        out.push(m.clone())
+    }
+    // False sorts before true, and equals stay as they are.
+    out.sort_by_key { m => (!typed.all({ t => m.hears(t) }), m.bytes() >= p.room) }
+    out
+}

@@ -1,0 +1,526 @@
+/// The settings app: what it knows, what a person can do to it, and what it asks Android to do.
+namespace settings
+
+/// What only Android knows. It is told again whenever the app comes to the front.
+@derive(std.Json, Eq, Show)
+pub struct Phone {
+    version: str = "", build: u64 = 0, package: str = ""
+    /// Android and the phone, the last few ends of the app, and how long the keyboard takes, in words.
+    device: str = "", exits: str = "", timings: str = ""
+    night: bool = false
+    /// Its own colours now, as `config.theme` takes them.
+    tones: Vec<u32> = []
+    /// In dp, also the smaller side, and whether it lies on its side; and the size of its text in percent.
+    width: u64 = 0, smallest: u64 = 0, sideways: bool = false, text: u64 = 100
+    /// Hyvel can be chosen as the keyboard, and is.
+    keyboard: bool = false, chosen: bool = false
+    microphone: bool = false, installs: bool = false
+    /// Its memory in MB, whether its chip is quick at hearing, the free room in bytes, and whether the network costs money.
+    memory: u64 = 12_000, fast: bool = true, room: u64 = 64_000_000_000, metered: bool = false
+    /// Hyvel was built with a GIPHY key of its own.
+    giphy: bool = false
+    /// Earlier dictations couldn't be read and were set aside.
+    aside: bool = false
+    /// Models, updates and `config.FILES` that are here, as "name=size", also the first part of one.
+    files: Vec<str> = []
+    /// Those of `config.FILES` that couldn't be had, as "name=how" (`ended`), and whether there is a network.
+    stuck: Vec<str> = [], online: bool = true
+}
+
+pub enum News {
+    Phone(Phone)
+    /// settings.json, or config.toml when there is no settings.json yet, or neither.
+    Stored { json: str, toml: str, language: str }
+    Open(str)
+    /// A text with a link in it, from another app or from the keyboard, which wants its preview edited.
+    Shared { text: str, edit: bool }
+    Pasted(str)
+    Unsaved(str)
+    Wrote(bool)
+    Releases(str)
+    Proven(bool)
+    Fetching(u64)
+    Fetched(bool)
+    /// So many bytes of a model, or of one of `config.FILES`, are here, and how getting a model ended.
+    Getting { name: str, bytes: u64 }
+    Got { name: str, how: Got }
+    /// So many bytes of a file that a person picked as a model are here.
+    Importing(u64)
+    /// All of it is, and may be called this; empty if it isn't one.
+    Copied(str)
+    /// A file with words a person picked.
+    Picked(str)
+    Sealed { name: str, ok: bool }
+    Found { name: str, is: Kept, text: str }
+    Forgot { name: str, ok: bool }
+    Read { name: str, text: str }
+    Say(str)
+    /// The words' file, or the copy of it; empty if there is none.
+    Words { copy: bool, text: str }
+    /// Where to export them to.
+    Place(str)
+    Log(dataset.Stored)
+    Exported { ok: bool, words: str }
+    /// Whether updates are looked for in the background, whether Android lets that alert, and when it last happened.
+    Watch { on: bool, blocked: bool, last: str, saved: str, notes: str }
+}
+
+/// What Android's Keystore has for an address: nothing, a secret, or one saved for another address.
+@derive(Copy, Eq, Show)
+pub enum Kept { Nothing, Secret, Other }
+
+/// What using a row means. `did` adds the row's new value, where it has one.
+pub enum Msg {
+    Nothing
+    Go(config.Page)
+    /// To a row on a page of its own. Back leads here again.
+    Lead(config.Page, str)
+    Find
+    Back
+    Shut
+    Send(Order)
+    Ask(Sheet)
+    /// Closes the sheet, then does this.
+    Then(Vec<Msg>)
+    /// A field that is only read when something else is pressed.
+    Write
+    Flip(config.Key)
+    Slide(config.Key)
+    Enter(config.Key)
+    Pick(config.Key, str)
+    Set(config.Key, config.Value)
+    Mark(str)
+    Move { key: config.Key, id: str, down: bool }
+    Pack(str)
+    Tool(str)
+    /// A language to type in, or not any more.
+    Speak(str)
+    Layer(board.Page)
+    Shortcut { id: str, original: str, save: bool }
+    Example(str)
+    Try
+    Look(str)
+    /// A change to the theme: this value, or the row's own; an empty one takes the theme's back.
+    Tweak(str, Option<str>)
+    Colour(str)
+    Plain
+    /// Turn dictation on or off; and off for sure.
+    Voice(bool)
+    Silence
+    /// Let this hear me: a model's id, or `cloud`, which a person agrees to first.
+    Hear(str)
+    Agree
+    /// Gives up the model on its way.
+    Quit
+    Hints
+    SaveKey(str)
+    Update
+    Recheck
+    Words(WordMsg)
+    Record(bool)
+    Share(ShareMsg)
+}
+
+pub struct App {
+    config: config.Config = config.read("")
+    phone: Phone = Phone {}
+    theme: paint.Theme = paint.Theme.of(paint.Look {}, false)
+    /// The theme or the keys changed since the keyboard to try was last dressed.
+    fresh: bool = true
+    page: config.Page = .Home
+    /// A page someone was led to, and from where. Every other page has one way back.
+    came: Option<(config.Page, config.Page)> = .None
+    /// The row they were led to.
+    lit: str = ""
+    /// What is looked for.
+    find: str = ""
+    sheet: Option<Sheet> = .None
+    /// What is written in fields and not stored, by row; and the field that was refused, with why.
+    drafts: Map<str, str> = Map.new()
+    refused: Option<(str, str)> = .None
+    /// A slider in a hand: shown, but not stored until it is let go.
+    held: Option<(str, i64)> = .None
+    layer: board.Page = .Letters
+    trying: bool = false
+    keys: Map<str, Kept> = Map.new()
+    hints: str = ""
+    updates: Updates = Updates {}
+    /// How much of an update is here, in percent.
+    fetched: u64 = 0
+    hearing: Hearing = Hearing {}
+    /// Models that turned out not to run on this phone.
+    unfit: Vec<str> = []
+    words: Words = Words {}
+    share: Share = Share {}
+    log: dataset.Stored = dataset.Stored {}
+    /// The notes of the installed release.
+    notes: str = ""
+    orders: Vec<Order> = []
+}
+
+fn App.say(mut a: App, words: str) { a.orders.push(.Say(words.clone())) }
+
+fn App.dress(mut a: App) {
+    a.theme = config.theme(a.look(), a.phone.night, a.phone.tones)
+    a.fresh = true
+}
+
+/// A theme and keys with the slider in a hand.
+pub fn App.look(a: App) -> paint.Look {
+    let look = a.config.look()
+    if a.held is .Some(h) && (paint.COLOURS.any({ c => c == h.0 }) || paint.NUMBERS.any({ n => n == h.0 })) { look.changes.insert(h.0.clone(), "${h.1}") }
+    look
+}
+
+pub fn App.setup(a: App) -> board.Setup {
+    let s = a.config.setup()
+    if a.held is .Some(h) && h.0 == "keyboard_height" { s.height = h.1.to_u64() }
+    s
+}
+
+/// Stores one change, or says why not.
+fn App.change(mut a: App, key: config.Key, move v: config.Value) -> bool {
+    a.held = .None
+    let done = try { a.config.set(key, move v)? }
+    if done is .Err(no) {
+        a.refused = .Some((config.ROWS[config.row(key)].path.clone(), no.why.clone()))
+        a.say("Not saved: ${no.why}")
+        return false
+    }
+    a.refused = .None
+    a.save()
+    if key == .Vibration || key == .Haptics || key == .KeySound { a.orders.push(.Feel) }
+    if key == .Endpoint { a.find_keys() }
+    // The keyboard does this too, but it may not be running.
+    if key == .ClipboardHistory && !a.config.on(key) { for list in CLIPS { a.orders.push(.Forget(list.clone())) } }
+    true
+}
+
+fn App.save(mut a: App) {
+    a.orders.push(.Save(a.config.write()))
+    a.config.asked()
+    a.dress()
+}
+
+/// Two panes when unfolded, unless large text needs the room.
+fn App.wide(a: App) -> bool { a.phone.width >= 680 && a.phone.text <= 130 }
+
+/// With two panes the first page is beside the second.
+fn App.at(a: App) -> config.Page { if a.page == .Home && a.wide() { .Languages } else { a.page } }
+
+fn App.back_to(a: App) -> Option<config.Page> {
+    if a.looks_over() { return .Some(a.page) }
+    if a.came is .Some(c) && c.0 == a.page { return .Some(c.1) }
+    let up = a.page.up()
+    // `Link` has none: Back leads to the app that shared it.
+    if up == .None || up == .Home && a.wide() && a.page != .Search { .None } else { .Some(up) }
+}
+
+fn App.go(mut a: App, to: config.Page) {
+    a.store_fields()
+    // Going deeper keeps the way back.
+    if to.up() != a.page && !(a.came is .Some(c) && c.0 == to) { a.came = .None }
+    a.page = to
+    a.sheet = .None
+    a.held = .None
+    a.refused = .None
+    a.trying = false
+    a.hearing.waits = false
+    a.hearing.stuck = ""
+    // A model may still be on its way. A provider without a key isn't.
+    if a.hearing.wanted == "cloud" { a.hearing.wanted = "" }
+    a.drafts.clear()
+    match to {
+        // A list that is replacing theirs goes on, wherever they go meanwhile.
+        .Words | .Files if a.words.swap == .Rest => a.words = Words { all: std.mem.take(mut a.words.all), broken: a.words.broken, wants: std.mem.take(mut a.words.wants) }
+        .Voice | .Toolbar | .Privacy => a.find_keys()
+        .Installed => a.orders.push(.Read("release.md"))
+        .About => a.orders.push(.Seen)
+        _ => {}
+    }
+    if to == .Words { a.want(.Look) }
+}
+
+fn App.lead(mut a: App, to: config.Page, id: str) {
+    let from = a.page
+    a.go(to)
+    if from != to { a.came = .Some((to, from)) }
+    a.lit = id.clone()
+}
+
+/// A notification or the keyboard can open a page by name, and at a row.
+priv fn route(name: str) -> (config.Page, str) {
+    if name.starts_with("voice") || name == "cleanup-prompt" { return (.Voice, "") }
+    match name {
+        "about" => (.About, "")
+        "typing" => (.Typing, "")
+        "languages" => (.Languages, "")
+        "toolbar" => (.Toolbar, "")
+        "gifs" => (.Toolbar, "gif_search")
+        "dataset" => (.Log, "")
+        "clipboard" => (.Clips, "")
+        "theme" => (.Look, "")
+        _ => (.Home, "")
+    }
+}
+
+/// The page to come back to if Android closes the app meanwhile, and that page again.
+pub fn App.place(a: App) -> str { "${a.page}" }
+pub fn App.return_to(mut a: App, place: str) {
+    for r in config.ROWS { if "${r.page}" == place && r.page != a.page { return a.go(r.page) } }
+}
+
+/// The sealed lists of pinned and recent copies.
+const CLIPS: [str; 2] = ["pins", "recents"]
+
+pub fn App.hear(mut a: App, move news: News) {
+    match move news {
+        .Phone(p) => {
+            a.phone = move p
+            a.updates.keep(a.phone)
+            a.dress()
+            a.go_on()
+        }
+        .Stored { json, toml, language } => {
+            a.config = config.stored(json, toml, language)
+            if json == "" && toml != "" { a.save() }
+            a.dress()
+            // The first page says how many there are.
+            if a.words.wants.is_empty() { a.want(.Look) }
+        }
+        .Open(name) => if name == "dictate" {
+            a.called()
+        } else {
+            let (to, id) = route(name)
+            if to != a.page || to != .Languages { a.go(to) }
+            a.lit = id
+        }
+        .Shared { text, edit } => a.take(text, edit)
+        .Pasted(text) => a.paste_theme(text)
+        .Unsaved(why) => a.say("Not saved: $why")
+        .Wrote(ok) => a.wrote(ok)
+        .Releases(text) => a.updates.weigh(text, a.phone.build, mut a.orders)
+        .Proven(ok) => a.updates.proven(ok, mut a.orders)
+        .Fetching(percent) => a.fetched = percent
+        .Fetched(ok) => a.updates.fetched(ok)
+        .Getting { name, bytes } => if config.FILES.any({ f => f.file() == name }) { a.phone.gets(name, bytes) } else { a.getting(name, bytes) }
+        .Got { name, how } => a.got(name, how)
+        .Importing(bytes) => a.importing(bytes)
+        .Copied(name) => a.copied(name)
+        .Picked(text) => a.want(.Compare { text: move text, restore: false })
+        .Sealed { name, ok } => a.sealed(name, ok)
+        .Found { name, is, text } => if name == HINTS { a.write_hints(text, is) } else { a.keyed(name, is) }
+        .Forgot { name, ok } => if CLIPS.any({ c => c == name }) { if !ok { a.say("Not deleted: writing to app storage failed") } } else {
+            if ok { a.keys.insert(move name, .Nothing) }
+            a.say(if ok { "API key cleared" } else { "Not cleared: writing to app storage failed" })
+        }
+        .Read { name, text } => a.opened(name, move text)
+        .Say(words) => a.say(words)
+        .Words { copy, text } => if !copy {
+            a.read_words(text)
+        } else if text == "" {
+            a.say("No previous import to restore")
+        } else {
+            a.want(.Compare { text: move text, restore: true })
+        }
+        .Place(to) => a.want(.Export(move to))
+        .Log(l) => a.log = move l
+        .Watch { on, blocked, last, saved, notes } => {
+            a.updates.watch = on
+            a.updates.blocked = blocked
+            a.updates.last = move last
+            a.updates.recall(saved, notes, a.phone.build)
+            a.updates.keep(a.phone)
+        }
+        // What went wrong stays until it is read.
+        .Exported { ok, words } => if ok {
+            a.say(words)
+        } else {
+            a.sheet = .Some(.Text { title: "Export failed", words: move words, mono: false, more: [] })
+        }
+    }
+}
+
+/// Something shipped with the app to read.
+fn App.opened(mut a: App, name: str, move text: str) {
+    match name {
+        "release.md" => a.notes = move text
+        "vocabulary-format.txt" => a.sheet = .Some(.Text {
+            title: "Vocabulary file format"
+            words: if text == "" { NO_GUIDE } else { move text }
+            mono: false
+            more: []
+        })
+        _ => a.sheet = .Some(.Text {
+            title: "Third-party notices"
+            words: if text == "" { "Notices file missing from this build." } else { move text }
+            mono: true
+            more: []
+        })
+    }
+}
+
+/// A row was used. `value` is what a field or slider has now, `moving` while that isn't its last word yet. A row that
+/// has gone since, or can't be used, does nothing.
+pub fn App.did(mut a: App, id: str, value: str = "", moving: bool = false) {
+    for r in a.show().all() {
+        if r.id == id && r.live {
+            a.lit = ""
+            a.does(r.does, id, value, moving)
+            return
+        }
+    }
+}
+
+pub fn App.back(mut a: App) {
+    a.lit = ""
+    a.does(.Back, "", "", false)
+}
+
+fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
+    match msg {
+        .Nothing => {}
+        .Go(to) => {
+            if to == .Search { a.find = "" }
+            a.go(to)
+        }
+        .Lead(to, row) => a.lead(to, row)
+        .Find => a.find = value.clone()
+        .Back => if a.sheet is .Some(_) {
+            a.shut()
+        } else if a.looks_over() {
+            a.words.shut()
+        } else if a.back_to() is .Some(up) {
+            a.go(up)
+        }
+        .Shut => a.shut()
+        .Send(order) => a.orders.push(order.clone())
+        .Ask(sheet) => a.open(sheet)
+        .Then(all) => {
+            a.shut()
+            for m in all { a.does(m, id, value, moving) }
+        }
+        .Write => a.drafts.insert(id.clone(), value.clone())
+        .Flip(key) => a.flip(key)
+        .Slide(key) => if value == "" {
+            let _ = a.change(key, config.ROWS[config.row(key)].kind.start())
+        } else if moving {
+            a.hold(id, value)
+        } else {
+            let _ = a.change(key, .Number(std.num.parse_i64(value) ?? 0))
+        }
+        .Enter(key) => {
+            a.drafts.insert(id.clone(), value.clone())
+            if !moving { a.store(key, id) }
+        }
+        .Pick(key, choice) => {
+            a.shut()
+            let _ = a.change(key, if config.ROWS[config.row(key)].kind is .Stops { .. } { .Number(std.num.parse_i64(choice) ?? 0) } else { .Word(choice.clone()) })
+        }
+        .Set(key, to) => { let _ = a.change(key, to.clone()) }
+        .Mark(code) => if a.sheet is .Some(.Languages(picked)) {
+            let next = picked.clone()
+            if next.contains(code) { next.retain { p => p != code } } else { next.push(code.clone()) }
+            a.sheet = .Some(.Languages(move next))
+        }
+        .Move { key, id: what, down } => a.shift(key, what, down)
+        .Pack(pack) => {
+            let on = a.config.list(.WordPacks)
+            if on.contains(pack) { on.retain { p => p != pack } } else { on.push(pack.clone()) }
+            let _ = a.change(.WordPacks, .List(move on))
+        }
+        .Tool(tool) => if tool == "gif" { a.flip(.GifSearch) } else {
+            let tools = a.config.list(.Tools)
+            if tools.contains(tool) { tools.retain { t => t != tool } } else { config.add_tool(mut tools, tool) }
+            let _ = a.change(.Tools, .List(move tools))
+        }
+        .Speak(code) => {
+            let codes = a.config.list(.Languages)
+            if codes.contains(code) { codes.retain { c => c != code } } else { codes.push(code.clone()) }
+            let _ = a.change(.Languages, .List(move codes))
+        }
+        .Layer(page) => {
+            a.shut()
+            a.layer = page
+            if a.page != .Shortcuts { a.lead(.Shortcuts, "layer") }
+        }
+        .Shortcut { id: name, original, save } => a.shortcut(name, original, save)
+        .Example(text) => a.drafts.insert("sheet", text.clone())
+        .Try => {
+            a.trying = !a.trying
+            a.fresh = true
+        }
+        .Look(theme) => a.wear_only(theme)
+        .Tweak(name, to) => if moving { a.hold(name, value) } else { a.tweak(name, to ?? value) }
+        .Colour(name) => {
+            let hex = a.draft("sheet")
+            a.shut()
+            a.tweak(name, hex)
+        }
+        .Plain => a.wear(paint.Look { theme: a.config.word(.Theme) })
+        .Voice(on) => a.turn(on)
+        .Silence => a.silence()
+        .Hear(engine) => a.choose(engine)
+        .Agree => a.agree()
+        .Quit => a.quit()
+        .Hints => a.save_hints()
+        .SaveKey(name) => a.save_key(name)
+        .Update => a.update_step()
+        .Recheck => a.recheck()
+        .Words(m) => a.word_did(m)
+        .Record(on) => {
+            a.log.on = on
+            a.orders.push(.Record(on))
+        }
+        .Share(m) => a.share_did(m)
+    }
+}
+
+fn App.shut(mut a: App) {
+    a.sheet = .None
+    let _ = a.drafts.remove("sheet")
+}
+
+fn App.hold(mut a: App, name: str, value: str) {
+    a.held = .Some((name.clone(), std.num.parse_i64(value) ?? 0))
+    a.dress()
+}
+
+/// What is written in a field, trimmed.
+fn App.draft(a: App, id: str) -> str { (a.drafts.get_cloned_str(id) ?? "").trim() }
+
+fn App.store(mut a: App, key: config.Key, id: str) {
+    let text = a.drafts.get_cloned_str(id) ?? return
+    if text == a.config.word(key) { a.refused = .None } else if a.change(key, .Word(move text)) { a.say("Saved") } else { return }
+    let _ = a.drafts.remove(id)
+}
+
+/// Leaving a page stores what was still being written.
+fn App.store_fields(mut a: App) { for r in a.show().rows { if r.does is .Enter(key) { a.store(key, r.id) } } }
+
+/// Some switches ask first.
+fn App.flip(mut a: App, key: config.Key) {
+    let to = !a.config.on(key)
+    match key {
+        .ClipboardHistory => if !to {
+            return a.ask("Turn off clipboard history?", "This deletes recent and pinned clips from Hyvel.", "Turn off and delete", .Set(key, .Flag(false)))
+        }
+        .ClipSensitive => if to {
+            return a.ask("Keep sensitive copies?", "Hyvel will keep text apps mark sensitive, including passwords and codes. You can paste it for up to an hour. Previews are hidden and you can’t pin it.", "Keep sensitive copies", .Set(key, .Flag(true)))
+        }
+        _ => {}
+    }
+    let _ = a.change(key, .Flag(to))
+}
+
+fn App.ask(mut a: App, title: str, words: str, yes: str, move then: Msg) { a.sheet = .Some(asks(title, words, yes, move then)) }
+
+fn App.shift(mut a: App, key: config.Key, id: str, down: bool) {
+    let all = if key == .PackOrder { [config.PACKS[p].id.clone() for p in a.config.packs()] } else { a.config.list(key) }
+    // Past the next one that shows.
+    let seen = if key == .Tools { a.config.tools() } else { all.clone() }
+    let at = seen.find_index({ x => x == id }) ?? return
+    let other = seen[if down { at + 1 } else { at - 1 }].clone()
+    all.swap(all.find_index({ x => x == id }) ?? return, all.find_index({ x => x == other }) ?? return)
+    let _ = a.change(key, .List(move all))
+}

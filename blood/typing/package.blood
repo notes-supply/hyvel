@@ -1,0 +1,1 @@
+Package { name: "typing", caps: [], test_deps: [Dep { name: "config", caps: [] }] }

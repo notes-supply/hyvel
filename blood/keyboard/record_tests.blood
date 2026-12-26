@@ -1,0 +1,155 @@
+/// Plays a script of touches with the typing log on, and writes what was recorded: `tools/logs/typing.sh` does the same on
+/// the old keyboard (`rig/old/src/record.rs`) and compares the two. Without a script there is nothing to do.
+namespace keyboard
+
+/// A finger, with a contact a screen could report.
+priv fn Stage.contact(mut s: Stage, id: u32, phase: board.Phase, x: f32, y: f32) {
+    if s.k.log.listens() {
+        s.k.contact = dataset.Contact {
+            device: .Some(3)
+            tool: .Some(1)
+            pressure: .Some(0.4)
+            touch_major: .Some(31.0)
+            touch_minor: .Some(22.0)
+            orientation: .Some(0.05)
+        }
+    }
+    s.finger(id, phase, x, y)
+}
+
+priv fn Stage.place(s: Stage, name: str) -> Option<paint.Rect> {
+    let keys = s.k.board.keys()
+    let i = keys.find_index({ k => k.word == name }) ?? return .None
+    .Some(paint.Rect { y: keys[i].at.y + s.k.shelf.height(), ..keys[i].at })
+}
+
+priv fn Stage.play(mut s: Stage, line: str, mut out: std.bytes.Bytes) {
+    let c = line.split("\t")
+    match c[0] {
+        "open" => {
+            let kind: edit.Kind = match c[1] {
+                "Email" => .Email, "Url" => .Url, "Number" => .Number, "Password" => .Password, "Terminal" => .Terminal, _ => .Text
+            }
+            s.open(edit.Place {
+                kind
+                enter: if c[2] == "act" { .Act } else { .Line }
+                private: c[3] == "1"
+            }, c[4].replace("\\n", "\n"), c[5].replace("\\n", "\n"))
+        }
+        "leave" => {
+            s.k.leave(s.ms)
+            s.obey()
+        }
+        "tap" | "hold" => if s.place(c[1]) is .Some(k) {
+            let (x, y) = (k.mid_x() + number(c[2]) * k.w, k.mid_y() + number(c[3]) * k.h)
+            s.contact(0, .Down, x, y)
+            s.pass(number(c[4]).to_u64())
+            s.contact(0, .Up, x, y)
+        }
+        "drag" => if s.place(c[1]) is .Some(k) {
+            let (x, y) = (k.mid_x(), k.mid_y())
+            s.contact(0, .Down, x, y)
+            s.pass(number(c[4]).to_u64())
+            for i in 1u64..9 {
+                s.contact(0, .Move, x + number(c[2]) * i.to_f32() / 8.0, y + number(c[3]) * i.to_f32() / 8.0)
+                s.pass(16)
+            }
+            s.contact(0, if c[5] == "cancel" { .Cancel } else { .Up }, x + number(c[2]), y + number(c[3]))
+        }
+        "roll" => if s.place(c[1]) is .Some(a) && s.place(c[2]) is .Some(b) {
+            s.contact(0, .Down, a.mid_x(), a.mid_y())
+            s.pass(30)
+            s.contact(1, .Down, b.mid_x(), b.mid_y())
+            s.pass(30)
+            s.contact(0, .Up, a.mid_x(), a.mid_y())
+            s.pass(30)
+            s.contact(1, .Up, b.mid_x(), b.mid_y())
+        }
+        "swipe" => {
+            let at: Vec<(f32, f32)> = []
+            for letter in c[1].chars() {
+                if s.place(std.text.from_scalar(letter)) is .Some(k) { at.push((k.mid_x(), k.mid_y())) } else { return s.pass(60) }
+            }
+            s.contact(0, .Down, at[0].0, at[0].1)
+            let steps = number(c[2]).to_u64() / 8
+            for n in 1..at.len() {
+                let (a, b) = (at[n - 1], at[n])
+                for i in 1..=steps {
+                    s.pass(8)
+                    let share = i.to_f32() / steps.to_f32()
+                    s.contact(0, .Move, a.0 + (b.0 - a.0) * share, a.1 + (b.1 - a.1) * share)
+                }
+            }
+            s.contact(0, if c.len() > 3 { .Cancel } else { .Up }, at[at.len() - 1].0, at[at.len() - 1].1)
+        }
+        "pick" => {
+            let words = s.strip()
+            if words.find_index({ w => w == c[1] }) is .Some(i) {
+                s.k.log.at(s.ms)
+                s.k.did(shelf.Did.Pick(i), s.ms)
+                s.k.finish(s.ms)
+                s.obey()
+            } else {
+                out.push_str("%no ${c[1]}\n")
+            }
+        }
+        "tool" => {
+            s.k.log.at(s.ms)
+            s.k.did(shelf.Did.Tool(match c[1] { "undo" => .Undo, "redo" => .Redo, _ => .Private }), s.ms)
+            s.k.finish(s.ms)
+            s.obey()
+        }
+        "insert" => {
+            let text = c[2].replace("\\n", "\n")
+            s.k.log.at(s.ms)
+            s.k.field.insert(text, match c[1] { "emoji" => .Emoji, "voice" => .Voice, _ => .Clipboard })
+            s.k.finish(s.ms)
+            s.obey()
+        }
+        "move" | "app" => {
+            let (a, b) = (std.num.min<u64>(number(c[1]).to_u64(), s.app.text.len()), std.num.min<u64>(number(c[2]).to_u64(), s.app.text.len()))
+            if c[0] == "move" { s.app.select(a, b) } else { s.app.edit(std.num.min(a, b), std.num.max(a, b), c[3].replace("\\n", "\n")) }
+            s.app.report()
+            s.arrive()
+        }
+        "mark" => {
+            s.k.log.at(s.ms)
+            s.k.pause_log(c[1] == "hold", s.ms)
+            s.k.finish(s.ms)
+            s.obey()
+        }
+        "log" => s.keep_log(if c[1] == "off" { 0 } else { 1 }, if c[1] == "off" { "" } else { c[1].clone() })
+        "wait" => s.pass(number(c[1]).to_u64())
+        _ => s.k.pretend("step $line")
+    }
+    s.pass(60)
+}
+
+priv fn number(text: str) -> f32 { (std.num.parse_f64(text) ?? 0.0).to_f32() }
+
+test "a script is played and what the log records of it is written down" {
+    provide { std.sys.Host } {
+        let script = std.sys.Env.var("LOG_SCRIPT") ?? ""
+        if script == "" { return }
+        let out = std.bytes.Bytes.new()
+        let s = Stage.new(shipped()?, "{}")
+        for line in std.sys.Fs.read_text(script)?.lines() {
+            let c = line.split("\t")
+            if c[0] == "seq" {
+                s = Stage.new(s.close(), c[2])
+                s.k.meet(Phone { smallest: 411.2, density: 2.5 }, s.ms)
+                let _ = s.k.fit(411.2, 800.0)
+                s.obey()
+                out.push_str("%seq ${c[1]}\n")
+                continue
+            }
+            s.play(line, mut out)
+            let left = s.k.log.take()
+            for r in left.records() { r.write(mut out) }
+            for b in std.mem.take(mut s.log) { for r in b.records() { r.write(mut out) } }
+            let word = if s.app.word is .Some(w) { "(${w.0}, ${w.1})" } else { "" }
+            out.push_str("%step ${s.ms}\t$line\t${s.text().replace("\n", "\\n")}\t${s.app.a}\t$word\n")
+        }
+        std.sys.Fs.write(std.sys.Env.var("LOG_OUT") ?? "", out.view_of().to_vec())?
+    }
+}

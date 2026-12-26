@@ -1,0 +1,158 @@
+/// Taking the log elsewhere, a step at a time, on a thread of its own: the place it goes to may be slow, and neither the
+/// keyboard nor the store may wait for it. Between two steps the log can be cleared, which ends it.
+namespace dataset
+
+/// What is made of it: all as it is, with the reading view before it, or files for hex. The person's words are as
+/// `hex_words` takes them, and `offset` is how many minutes their clock is ahead of UTC.
+pub enum For { Reading { now: Moment }, Hex { words: Vec<(str, str, u64)>, offset: i64, version: str } }
+
+@derive(Copy, Eq, Show)
+priv enum Stage { Read, Copy, Done }
+
+pub struct Export {
+    priv dir: str
+    /// What was recorded when it began.
+    epoch: u64
+    priv files: Vec<str>
+    priv what: For
+    priv stage: Stage = .Read
+    priv losses: Losses
+    /// How far it is: which file, and where in it.
+    priv file: u64 = 0
+    priv at: u64 = 0
+    priv lines: Lines = Lines.new()
+    priv reading: Reading = Reading.new()
+    /// Lines written, and whether the last one ended.
+    priv count: u64 = 0
+    priv ended: bool = true
+    priv hex: Hex
+    /// The file of hex's that isn't complete, and those that are.
+    priv part: str = ""
+    priv text: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv packed: zip.Archive = zip.Archive.new()
+}
+
+/// Someone cleared the log meanwhile.
+@derive(Copy)
+pub struct Cleared {}
+
+/// hex's files don't fit in one ZIP.
+@derive(Copy)
+pub struct NotPacked {}
+
+/// A read, or a write to wherever it goes.
+const CHUNK: u64 = 256 << 10
+
+/// What is stored now. Whatever is stored later goes into another file.
+pub fn Store.export(mut s: Store, move what: For) -> Export needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = s.begin()?
+    let files = s.segments()?
+    s.open = .None
+    let offset = if what is .Hex { offset, .. } { offset } else { 0 }
+    Export { dir: s.dir.clone(), epoch: s.epoch, files, losses: s.losses(), hex: Hex.new(offset), what }
+}
+
+/// Does a little more of it, into `to`. True once all of it is there. `epoch` is the one that is recorded now.
+pub fn Export.step(mut x: Export, to: std.os.Fd, epoch: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError, Cleared, NotPacked } {
+    if epoch != x.epoch { fail Cleared {} }
+    match x.stage {
+        .Read => {
+            let more = x.next()?
+            let lines = std.mem.replace(mut x.lines, Lines.new())
+            if more is .Some(some) { lines.feed(some.view_of()) { line => x.line(line) } } else { lines.end { line => x.line(line) } }
+            x.lines = move lines
+            x.pack()?
+            if x.file == x.files.len() { x.begin(to)? }
+        }
+        .Copy => {
+            let more = x.next()?
+            if more is .Some(some) { x.write(to, some.view_of())? } else if !x.ended {
+                // A crash cut this file. The next one's first line stays a line.
+                x.write(to, b"\n")?
+            }
+            if x.file == x.files.len() {
+                let n = x.count
+                x.write(to, std.bytes.of_str("{\"type\":\"end\",\"lines\":$n}\n"))?
+                x.stage = .Done
+            }
+        }
+        .Done => {}
+    }
+    x.stage == .Done
+}
+
+priv fn Export.line(mut x: Export, line: [u8]) { if x.what is .Hex { .. } { x.hex.read(line) } else { x.reading.read(line) } }
+
+/// The next bytes of the files; none at the end of each.
+priv fn Export.next(mut x: Export) -> Option<std.bytes.Bytes> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if x.file == x.files.len() { return .None }
+    let fd = std.sys.Fs.open("${x.dir}/${x.files[x.file]}", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let some = std.bytes.Bytes.new()
+    let n = std.sys.Fs.read_at(fd, x.at, CHUNK, mut some)?
+    x.at += n
+    if n > 0 { return .Some(move some) }
+    x.file += 1
+    x.at = 0
+    .None
+}
+
+priv fn Export.write(mut x: Export, to: std.os.Fd, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if bytes.len() == 0 { return }
+    std.sys.Fs.write_all(to, bytes)?
+    for b in bytes { if b == '\n' { x.count += 1 } }
+    x.ended = bytes[bytes.len() - 1] == '\n'
+}
+
+/// Everything was read once. The view goes first, and then the files are read again; what hex wants is complete.
+priv fn Export.begin(mut x: Export, to: std.os.Fd) needs { std.sys.Fs } fails { std.sys.IoError, NotPacked } {
+    match x.what {
+        .Reading { now } => {
+            let about = "{\"type\":\"export\",\"schema\":\"$SCHEMA\",\"schema_version\":$VERSION,\"exported_wall_ms\":${now.wall},\"exported_elapsed_ms\":${now.elapsed},\"app\":${now.about},\"content\":\"Reconstructable typed text and touch data. Keep it private.\",\"guide\":\"The following lines of type \\\"guide\\\" explain this file; then \\\"reading\\\", \\\"passage\\\" and \\\"steps\\\" lines give what was typed, followed by the raw log.\",\"store_losses\":${std.json.encode(x.losses)},\"segments\":${x.files.len()}}\n"
+            let view = std.bytes.Bytes.new()
+            view.push_str(about)
+            std.mem.replace(mut x.reading, Reading.new()).write(mut view)
+            x.write(to, view.view_of())?
+            x.file = 0
+            x.at = 0
+            x.stage = .Copy
+        }
+        .Hex { words, version, .. } => {
+            x.hex.end(words, version)
+            x.pack()?
+            x.pack_part()?
+            std.sys.Fs.write_all(to, x.packed.to_bytes())?
+            x.stage = .Done
+        }
+    }
+}
+
+/// Puts what hex has into its files. One is complete when the next begins.
+priv fn Export.pack(mut x: Export) fails { NotPacked } {
+    for (name, text) in x.hex.take() {
+        if name != x.part {
+            x.pack_part()?
+            x.part = name.clone()
+            x.text.clear()
+        }
+        x.text.push_bytes(text.view_of())
+    }
+}
+
+priv fn Export.pack_part(mut x: Export) fails { NotPacked } {
+    if x.part != "" { x.packed.put(x.part, x.text.view_of(), .Deflated) catch { _ => fail NotPacked {} } }
+}
+
+/// What to tell the person once it is done.
+pub fn Export.says(x: Export) -> str {
+    if x.what is .Reading { .. } { return "Exported." }
+    let days = x.hex.days.len()
+    let out = "Exported for hex: $days ${if days == 1 { "day" } else { "days" }} of typing logs, the scorecard and ${x.hex.terms} words"
+    let n: u64 = 0
+    for s in x.hex.skipped { n += s.1 }
+    if n > 0 { out.push(" ($n left out: ${std.text.join(["${s.1} ${s.0}" for s in x.hex.skipped], ", ")})") }
+    out.push(".")
+    let odd = x.hex.unreadable
+    if odd > 0 { out.push(" $odd stored ${if odd == 1 { "line" } else { "lines" }} could not be read and were left out.") }
+    out
+}

@@ -1,0 +1,549 @@
+/// Everything above the keys, and what stands in for them. It takes the room it is given and never asks for more.
+namespace shelf
+
+/// What a touch came to, for the keyboard to carry out.
+@derive(Eq, Show)
+pub enum Did {
+    Nothing
+    Tool(Tool)
+    /// Held: Paste makes a sharing.sh link, Language opens its choices.
+    Hold(Tool)
+    Pick(u64)
+    WordMenu(u64)
+    Voice
+    Log
+    PauseLog
+    /// Opens the password manager.
+    Manager
+    Felt(board.Feel)
+    /// `secret` must not stay in the keyboard's own copy of the field, or in undo.
+    Type { text: str, secret: bool }
+    Emoji(str)
+    /// One character back in the app.
+    Erase
+    Preview(str)
+    /// Read the clipboard now and give it to `Clips.share`.
+    Share(bool)
+    Spoken { id: u64, what: SpokenDid }
+    Gif { source: str, share: bool }
+    Settings(str)
+    /// Never leaves the shelf: these two are done here.
+    Paste { from: From, id: u64, what: What }
+    Here(Inner)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Open { Keys, Clips, Emoji, Gifs, Conversions }
+
+@derive(Copy, Eq, Show)
+pub enum Inner {
+    Open(Open)
+    Close
+    Reveal
+    // The clipboard.
+    Clips(Page)
+    Options
+    ClearClips
+    Choices(u64)
+    Pin(u64)
+    Delete(u64)
+    // Emoji: a tab, one to type.
+    Emoji(u64)
+    Insert(u64)
+    // Searching.
+    Query
+    Results
+    ClearQuery
+    Online(bool)
+    GifPage(u64)
+    Choose(Option<u64>)
+}
+
+/// For Android, in order. Each is answered by the function named.
+@derive(Eq, Show)
+pub enum Order {
+    Store(Store)
+    /// `gifs.answered` and `gifs.loaded`.
+    Fetch(Fetch)
+    /// Keep this list of recent emoji.
+    Recents(str)
+    /// For the keyboard: a button answered a tap, in words for a screen reader.
+    Told { answer: paint.Answer, words: str }
+}
+
+pub struct Shelf {
+    /// The tools share the suggestions' row, behind an arrow.
+    compact: bool = false
+    now: Now = Now {}
+    /// The tools on the bar, in order.
+    wants: Vec<Tool> = usual()
+    tools: Bar = Bar {}
+    strip: Strip = Strip {}
+    clips: Clips = Clips {}
+    spoken: Vec<Spoken> = []
+    catalogue: Catalogue = Catalogue {}
+    recents: Recents = Recents {}
+    /// Something else, such as dictation, draws in the strip's room for now.
+    covered: bool = false
+    open: Open = .Keys
+    /// A query is typed in the open panel, with the keys back below it.
+    typing: bool = false
+    query: str = ""
+    /// It found an emoji, so the keys write in the app again. The search stays for another one until they do.
+    found: bool = false
+    clip_panel: ClipPanel = ClipPanel {}
+    emoji: EmojiPanel = EmojiPanel {}
+    gifs: GifPanel = GifPanel {}
+    conversions: Bar = Bar { size: 19.0 }
+    header: Bar = Bar {}
+    arrow: Bar = Bar { tray: true }
+    revealed: bool = false
+    revealed_at: u64 = 0
+    /// When the tools fold again after one of them was used; 0 while nobody did.
+    folds: u64 = 0
+    /// How the buttons with states look, here and among the keys.
+    faces: paint.Faces = paint.Faces.new()
+    /// A held Backspace takes the next one; 0 while nobody holds it.
+    erases: u64 = 0
+    /// The clipboard panel must take its cards again.
+    stale: bool = false
+    top: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    row: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    body: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    orders: Vec<Order> = []
+    /// The fingers that went down here.
+    fingers: Vec<u32> = []
+}
+
+pub const ROW: f32 = 48.0
+const UNFOLD: f32 = 190.0
+/// Unfolded tools stay this long after a tap, to show what came of it or to be used again.
+const LINGER: u64 = 1200
+/// Between two that a held Backspace takes.
+const ERASING: u64 = 60
+
+/// Above the keys, always.
+pub fn Shelf.height(s: Shelf) -> f32 { if s.compact { ROW } else { 2.0 * ROW } }
+
+/// A panel stands where the keys were. While a query is typed they are back.
+pub fn Shelf.covers_keys(s: Shelf) -> bool { s.open != .Keys && !s.typing }
+
+/// Whether what is typed goes to `write`, not to the app.
+pub fn Shelf.takes_typing(s: Shelf) -> bool { s.typing && !s.found }
+
+/// The emoji have the tools' room too, so that there is one thing above them, to search with, and one below.
+pub fn Shelf.tooled(s: Shelf) -> bool { !s.compact && !s.typing && s.open != .Emoji }
+
+fn Shelf.private(s: Shelf) -> bool { s.clips.here.private }
+
+/// What the field offers now. False if that is what the strip has already.
+pub fn Shelf.suggest(mut s: Shelf, move words: Vec<typing.Choice>) -> bool {
+    if words == s.strip.words { return false }
+    s.strip.suggest(words)
+    if s.open == .Conversions { if s.strip.converts() { s.fill_conversions() } else { s.show(.Keys) } }
+    true
+}
+
+/// Another field, or none. A panel belongs to the field it was opened in.
+pub fn Shelf.enter(mut s: Shelf, at: Option<Place>) {
+    s.clips.enter(at)
+    s.strip.offer_manager("")
+    s.show(.Keys)
+}
+
+/// The field is left: what moved or was answered here isn't about the next one.
+pub fn Shelf.settle(mut s: Shelf) {
+    s.faces.rest()
+    s.revealed = false
+    s.folds = 0
+    s.erases = 0
+}
+
+pub fn Shelf.copied(mut s: Shelf, text: str, source: Source, ms: u64) { s.clips.copied(text, source, ms); s.stale = true }
+
+/// A key was typed into the app.
+pub fn Shelf.typed(mut s: Shelf, ms: u64) {
+    s.clips.typed(ms)
+    s.fold(ms)
+    if s.found { s.show(.Keys) }
+}
+
+priv fn Shelf.fold(mut s: Shelf, ms: u64) { if s.revealed { s.revealed = false; s.revealed_at = ms } }
+
+pub fn Shelf.show(mut s: Shelf, open: Open) {
+    if s.open == .Gifs { s.gifs.leave() }
+    // The cards are copies of copies: they go with the panel.
+    s.clip_panel.cards.clear()
+    s.clip_panel.choices.clear()
+    s.open = open
+    s.typing = false
+    s.found = false
+    s.erases = 0
+    s.query = ""
+    s.header.deck.top()
+    // Only what shows is told of fingers and time, so what goes would wait for them for good.
+    s.header.deck.rest()
+    s.strip.before.deck.rest()
+    s.strip.slots.deck.rest()
+    s.strip.after.deck.rest()
+    s.clip_panel.deck.rest()
+    s.emoji.deck.rest()
+    s.emoji.tabs.deck.rest()
+    s.gifs.deck.rest()
+    s.conversions.deck.rest()
+    match open {
+        .Clips => { s.clips.seen(); s.clip_panel.show(if s.clips.recent.len() == 0 && s.spoken.len() == 0 && s.clips.pinned.len() > 0 { .Pinned } else { .Recent }); s.stale = true }
+        .Emoji => s.emoji.browse(s.catalogue, s.recents)
+        .Gifs => s.gifs.open(false, "")
+        .Conversions => s.fill_conversions()
+        .Keys => {}
+    }
+}
+
+priv fn Shelf.fill_conversions(mut s: Shelf) {
+    s.conversions.clear()
+    for i in 0..s.strip.words.len() {
+        let label = worded_as(s.strip.words[i])
+        s.conversions.add(Button { does: .Pick(i), w: std.f32.max(48.0, width(label, 19.0) + 32.0), label, tone: if i == 0 { .Chip } else { .Plain } })
+    }
+}
+
+/// Starts a query in the open panel. False if there is nothing to ask yet.
+pub fn Shelf.search(mut s: Shelf) -> bool {
+    if !(s.open is .Emoji | .Gifs) || s.open == .Gifs && s.gifs.online && !s.gifs.keyed { return false }
+    s.typing = true
+    s.found = false
+    s.gifs.chosen = .None
+    s.searched()
+    true
+}
+
+/// Text typed while `takes_typing`.
+pub fn Shelf.write(mut s: Shelf, text: str) {
+    if std.text.char_count(s.query) + std.text.char_count(text) > LONGEST_QUERY { return }
+    s.query.push(text)
+    s.searched()
+}
+
+pub fn Shelf.erase(mut s: Shelf) {
+    if s.query == "" { return }
+    s.query = s.query[..s.query.prev_grapheme(s.query.len())].clone()
+    s.searched()
+}
+
+/// Enter: done typing.
+pub fn Shelf.submit(mut s: Shelf) {
+    s.typing = false
+    s.found = false
+    if s.open == .Gifs && s.gifs.online && s.query.trim() != "" { s.gifs.ask(s.query, 0) } else { s.searched() }
+}
+
+/// Shows what the query finds now. GIPHY is only asked when someone submits.
+priv fn Shelf.searched(mut s: Shelf) {
+    if s.open == .Emoji { if s.query.trim() == "" { s.emoji.browse(s.catalogue, s.recents) } else { s.emoji.find(s.catalogue, s.query) } }
+    if s.open == .Gifs { s.gifs.open(s.gifs.online, s.query) }
+}
+
+/// Places everything for `width` and the keys' height. Every part keeps its place while something is pressed or scrolled.
+pub fn Shelf.lay(mut s: Shelf, width: f32, keys: f32, ms: u64) {
+    s.top = paint.Rect { x: 0.0, y: 0.0, w: width, h: if s.compact { 0.0 } else { ROW } }
+    s.row = paint.Rect { x: 0.0, y: s.top.h, w: width, h: ROW }
+    let body = paint.Rect { x: 0.0, y: s.height(), w: width, h: keys }
+    if body != s.body { s.body = body; s.stale = true }
+    s.tools.tray = s.compact
+    s.lay_tools(if s.compact { paint.Rect { x: ROW, w: width - ROW - 10.0, ..s.row } } else { s.top })
+    if s.compact {
+        s.arrow.clear()
+        // What the folded tools have to say.
+        let state: paint.State = if s.revealed { .Rest } else if s.now.secrecy != .No { .Guarded } else if s.state(.Clipboard) == .News { .News } else { .Rest }
+        s.arrow.add(Button { does: .Here(.Reveal), icon: if s.revealed { "chevron_left" } else { "chevron_right" }, face: "tools", state })
+        s.arrow.lay(paint.Rect { w: ROW, ..s.row })
+    }
+    if s.open == .Keys {
+        s.strip.lay(if s.compact { paint.Rect { x: ROW, w: width - ROW, ..s.row } } else { s.row }, s.clips, s.now)
+        return
+    }
+    // With no row of its own for the tools, a query shares the strip with what it finds.
+    let shared = s.typing && s.compact
+    let left = if shared { std.f32.floor(width * 0.5) } else { width }
+    let results = if shared { paint.Rect { x: left, w: width - left, ..s.row } } else { s.row }
+    s.header.clear()
+    s.fill_header(left)
+    s.header.lay(paint.Rect { w: left, ..if s.compact || s.tooled() { s.row } else { s.top } })
+    match s.open {
+        .Clips => if s.stale { s.clip_panel.fill(s.clips, s.spoken, s.body, ms) }
+        .Emoji => s.emoji.lay(s.catalogue, if s.typing { results } else { paint.Rect { y: ROW, h: body.bottom() - ROW, ..body } }, s.typing)
+        .Gifs => s.gifs.lay(if s.typing { results } else { s.body }, s.typing)
+        .Conversions => s.conversions.flow(s.body, 52.0)
+        .Keys => {}
+    }
+    s.stale = false
+}
+
+priv fn Shelf.fill_header(mut s: Shelf, room: f32) {
+    if s.open == .Clips { s.clip_panel.header(mut s.header, s.clips, s.spoken.len(), s.state(.Paste)); return }
+    if s.open == .Conversions {
+        s.header.add(Button { does: .Here(.Close), icon: "arrow_left" })
+        let typed = s.strip.words.find_index({ w => w.kind is .Typed })
+        s.header.add(Button { does: .Nothing, label: if typed is .Some(i) { s.strip.words[i].text.clone() } else { "" }, w: 0.0 })
+        s.header.add(Button { does: .Erase, held: .Erase, icon: "backspace" })
+        return
+    }
+    let gifs = s.open == .Gifs
+    // From all emoji, the way back is below them.
+    let back = gifs || s.typing || s.query != ""
+    let clears = s.query != "" && !(s.typing && s.compact)
+    let asks = gifs && s.typing && s.gifs.online
+    let picks = gifs && !s.typing
+    if back { s.header.add(Button { does: .Here(.Close), icon: "arrow_left" }) }
+    // What was typed last must be in sight, so a long query loses its start.
+    let left = room - BESIDE - if back { 48.0 } else { 0.0 } - if clears { 40.0 } else { 0.0 } - if asks { 48.0 } else { 0.0 } - if picks { 128.0 } else { 0.0 }
+    let hint = if !gifs { "Search emoji" } else if s.gifs.online { "Search GIPHY" } else { "Find a GIF" }
+    s.header.add(Button { does: .Here(.Query), icon: "search", label: if s.query == "" { hint.clone() } else { ending(s.query, 14.0, left) }, tone: if s.query == "" { .Soft } else { .Plain }, w: 0.0, group: 1 })
+    if clears { s.header.add(Button { does: .Here(.ClearQuery), icon: "close", tone: .Soft, w: 40.0, group: 1 }) }
+    if asks { s.header.add(Button { does: .Here(.Results), icon: "arrow_right", tone: .Main }) }
+    if picks {
+        s.header.add(Button { does: .Here(.Online(false)), label: "Offline", tone: if s.gifs.online { .Soft } else { .On }, w: 64.0 })
+        s.header.add(Button { does: .Here(.Online(true)), label: "GIPHY", tone: if s.gifs.online { .On } else { .Soft }, w: 64.0 })
+    }
+}
+
+/// What a field to search in takes besides its words.
+const BESIDE: f32 = 60.0
+
+/// Where the next letter of a query goes.
+priv fn Shelf.draw_caret(s: Shelf, mut pen: paint.Pen, theme: paint.Theme) {
+    if !s.takes_typing() { return }
+    for i in 0..s.header.buttons.len() {
+        let k = s.header.buttons[i]
+        if k.does != .Here(.Query) { continue }
+        let at = s.header.deck.place(i)
+        pen.fill(paint.Rect { x: at.x + 42.5 + if s.query == "" { 0.0 } else { width(k.label, 14.0) }, y: at.mid_y() - 9.0, w: 1.5, h: 18.0 }, theme.accent, 0.75)
+    }
+}
+
+/// How far the tools have unfolded over the suggestions, 0 to 1.
+fn Shelf.unfolded(s: Shelf, ms: u64) -> f32 {
+    if !s.compact { return 0.0 }
+    let t = if s.faces.still { 1.0 } else { std.f32.min(ms.saturating_sub(s.revealed_at).to_f32() / UNFOLD, 1.0) }
+    let eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    if s.revealed_at == 0 { return 0.0 }
+    if s.revealed { eased } else { 1.0 - eased }
+}
+
+pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f32, keys: f32, ms: u64) {
+    s.lay(width, keys, ms)
+    // In private the whole bar says so.
+    let private = s.faces.pose("shield", s.state(.Private), ms).on()
+    s.tools.rail = paint.mix(theme.rail, theme.accent, 0.24 * private)
+    s.strip.after.rail = s.tools.rail
+    if s.tooled() { s.tools.draw(mut pen, theme, mut s.faces, ms) }
+    if s.open != .Keys {
+        s.header.draw(mut pen, theme, mut s.faces, ms)
+        s.draw_caret(mut pen, theme)
+        match s.open {
+            .Clips => s.clip_panel.draw(mut pen, theme, mut s.faces, s.clips.full(), ms), .Emoji => s.emoji.draw(mut pen, theme, s.catalogue, mut s.faces, ms)
+            .Gifs => s.gifs.draw(mut pen, theme, mut s.faces, ms), _ => s.conversions.draw(mut pen, theme, mut s.faces, ms)
+        }
+        return
+    }
+    if s.covered { return }
+    s.strip.before.draw(mut pen, theme, mut s.faces, ms)
+    s.strip.slots.draw(mut pen, theme, mut s.faces, ms)
+    s.strip.after.draw(mut pen, theme, mut s.faces, ms)
+    // The tools fold out over them, on a tray as wide as they are out.
+    if s.compact {
+        let out = s.unfolded(ms)
+        let tray = paint.Rect { x: 5.0, y: s.row.y + 5.0, w: 38.0 + (width - ROW) * out, h: ROW - 10.0 }
+        pen.layer()
+        pen.fill(paint.Rect { x: 0.0, w: tray.right(), ..tray }, theme.background, 0.0)
+        pen.fill(tray, theme.key, 19.0)
+        pen.layer(.Some(paint.Rect { x: ROW, w: (tray.right().min(s.tools.deck.room.right()) - ROW).max(0.0), ..tray }), s.tools.deck.moved(), paint.FAST)
+        if out > 0.0 { s.tools.paint(mut pen, theme, mut s.faces, ms) }
+        s.arrow.draw(mut pen, theme, mut s.faces, ms)
+    }
+}
+
+/// A finger that went down elsewhere is nothing to the shelf.
+pub fn Shelf.touch(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
+    let mine = s.fingers.contains(finger)
+    if phase == .Down { if !mine { s.fingers.push(finger) } } else if !mine { return .Nothing }
+    if phase == .Up || phase == .Cancel { s.fingers.retain { f => f != finger }; s.erases = 0 }
+    // Not under a finger.
+    if s.folds > 0 { s.folds = ms + LINGER }
+    let did = s.feel(finger, phase, x, y, ms)
+    s.act(did, ms)
+}
+
+/// Every part sees every finger and answers only for one that went down in its own room.
+priv fn Shelf.feel(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
+    if s.compact && s.open == .Keys {
+        let did = s.arrow.touch(finger, phase, x, y, ms)
+        if did != .Nothing { return did }
+        let out = s.unfolded(ms)
+        if out == 1.0 { return s.tools.touch(finger, phase, x, y, ms) }
+        // Nothing can be hit while it moves.
+        if out > 0.0 && phase == .Down { return .Nothing }
+    }
+    if s.tooled() { let did = s.tools.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
+    if s.open == .Keys {
+        if s.covered { return .Nothing }
+        let did = s.strip.before.touch(finger, phase, x, y, ms)
+        if did == .Nothing { did = s.strip.slots.touch(finger, phase, x, y, ms) }
+        return if did == .Nothing { s.strip.after.touch(finger, phase, x, y, ms) } else { did }
+    }
+    let did = if s.open == .Emoji && s.emoji.tones.is_some() { Did.Nothing } else { s.header.touch(finger, phase, x, y, ms) }
+    if did != .Nothing { return did }
+    match s.open {
+        .Clips => s.clip_panel.touch(finger, phase, x, y, ms), .Emoji => s.emoji.touch(s.catalogue, finger, phase, x, y, ms), .Gifs => s.gifs.touch(finger, phase, x, y, ms)
+        _ => s.conversions.touch(finger, phase, x, y, ms)
+    }
+}
+
+/// Moves on to `ms`: flings, holds, and whatever ran out. Call it at the time `wake` gave, then draw.
+pub fn Shelf.step(mut s: Shelf, ms: u64) -> Did {
+    if s.folds > 0 && ms >= s.folds { s.folds = 0; s.fold(ms) }
+    if s.clips.wake() is .Some(at) { if ms >= at { s.clips.tidy(ms); s.stale = true } }
+    let did = s.tools.step(ms)
+    if s.open == .Keys && did == .Nothing { did = s.strip.before.step(ms) }
+    if s.open == .Keys && did == .Nothing { did = s.strip.slots.step(ms) }
+    if s.open == .Keys && did == .Nothing { did = s.strip.after.step(ms) }
+    if s.open != .Keys && did == .Nothing { did = s.header.step(ms) }
+    if did == .Nothing {
+        match s.open {
+            .Clips => did = s.clip_panel.step(ms), .Emoji => did = s.emoji.step(s.catalogue, ms), .Gifs => { s.gifs.deck.step(ms); }, .Conversions => did = s.conversions.step(ms)
+            .Keys => {}
+        }
+    }
+    if s.erases > 0 && ms >= s.erases && did == .Nothing { did = .Erase }
+    if did == .Erase { s.erases = ms + ERASING }
+    // Whatever comes of time alone was held for.
+    let own = did is .Here(_)
+    did = s.act(did, ms)
+    if own && did == .Nothing { .Felt(.Hold) } else { did }
+}
+
+/// When to call `step` and draw again if nothing happens before: `ms` itself while something moves.
+pub fn Shelf.wake(s: Shelf, ms: u64) -> Option<u64> {
+    let first = std.u64.MAX
+    let parts = [
+        s.tools.deck.scroll.wake(ms), s.strip.before.deck.scroll.wake(ms), s.strip.slots.deck.scroll.wake(ms), s.strip.after.deck.scroll.wake(ms), s.header.deck.scroll.wake(ms)
+        s.clip_panel.deck.scroll.wake(ms), s.emoji.deck.scroll.wake(ms), s.emoji.tabs.deck.scroll.wake(ms), s.gifs.deck.scroll.wake(ms), s.conversions.deck.scroll.wake(ms), s.clips.wake()
+        s.faces.wake(ms), if s.folds > 0 { .Some(s.folds) } else { .None }, if s.erases > 0 { .Some(s.erases) } else { .None }
+    ]
+    for at in parts { if at is .Some(t) { first = std.num.min<u64>(first, t) } }
+    if s.compact && !s.faces.still && s.revealed_at > 0 && ms < s.revealed_at + UNFOLD.to_u64() { first = ms }
+    if first == std.u64.MAX { .None } else { .Some(first) }
+}
+
+/// Something follows a finger or coasts on.
+pub fn Shelf.moves(s: Shelf) -> bool {
+    s.tools.deck.scroll.moves() || s.strip.slots.deck.scroll.moves() || s.clip_panel.deck.scroll.moves() || s.emoji.deck.scroll.moves() || s.gifs.deck.scroll.moves() || s.conversions.deck.scroll.moves()
+}
+
+/// Does what is the shelf's own, and hands on the rest.
+priv fn Shelf.act(mut s: Shelf, move did: Did, ms: u64) -> Did {
+    match did {
+        .Here(inner) => return s.mind(inner, ms)
+        .Paste { from, id, what } => {
+            let pasted = s.clips.paste(from, id, what, ms)
+            return s.pasted(pasted, "paste", ms)
+        }
+        .Tool(tool) => {
+            let idle = s.state(tool).refuses()
+            if !idle { s.faces.tap(tool.face(), ms) }
+            if idle || tool is .Copy | .Undo | .Redo | .Language | .Private { if s.revealed { s.folds = ms + LINGER } } else { s.fold(ms) }
+            if tool == .Clipboard || tool == .Gif {
+                if s.refuses(tool, ms) { return .Nothing }
+                let open = if tool == .Gif { Open.Gifs } else { Open.Clips }
+                s.show(if s.open == open { .Keys } else { open })
+                return .Nothing
+            }
+            if !idle && s.open != .Keys && tool != .Undo && tool != .Redo { s.show(.Keys) }
+        }
+        .Pick(_) | .Type { .. } | .Emoji(_) | .Gif { .. } => s.show(.Keys)
+        .Spoken { what, .. } => { if what == .Insert || what == .Copy { s.show(.Keys) }; s.stale = true }
+        _ => {}
+    }
+    did
+}
+
+/// `face` is the button that asked for it.
+priv fn Shelf.pasted(mut s: Shelf, move pasted: Pasted, face: str, ms: u64) -> Did {
+    s.stale = true
+    match pasted {
+        .Type { text, secret } => { s.show(.Keys); .Type { text: text.clone(), secret } }
+        .Preview(url) => .Preview(url.clone())
+        .No(why) => { s.answer(face, .No, why, ms); .Nothing }
+        .Nothing => .Nothing
+    }
+}
+
+/// What Android just read from the clipboard goes in as a sharing.sh link, or opens its `choices`.
+pub fn Shelf.share(mut s: Shelf, text: str, choices: bool, ms: u64) -> Did {
+    let pasted = s.clips.share(text, choices)
+    s.pasted(pasted, if s.open != .Clips || !s.clip_panel.options { "paste" } else if choices { "preview" } else { "share" }, ms)
+}
+
+priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
+    s.stale = true
+    match inner {
+        .Open(open) => s.show(open)
+        .Close => {
+            if s.open == .Emoji && s.emoji.tones.is_some() { s.emoji.tones = .None }
+            else if s.open == .Gifs && s.gifs.chosen.is_some() { s.gifs.chosen = .None }
+            else if s.typing || s.open == .Emoji && s.query != "" { s.typing = false; s.found = false; s.query = ""; s.searched() }
+            else { s.show(.Keys) }
+        }
+        .Reveal => { s.revealed = !s.revealed; s.revealed_at = ms; s.folds = 0; if s.revealed { s.tools.deck.top() } }
+        .Clips(page) => s.clip_panel.show(page)
+        .Options => s.clip_panel.options = !s.clip_panel.options
+        .ClearClips => { s.clip_panel.options = false; if s.clips.barred().is_none() { s.clips.clear(ms) } }
+        .Choices(id) => s.clip_panel.opened = if s.clip_panel.opened == .Some(id) { .None } else { .Some(id) }
+        .Pin(id) => {
+            // A card slid aside has no button to answer, but the tab says that it is full.
+            let face = if s.clip_panel.opened == .Some(id) { "pin" } else { "pinned" }
+            if s.clips.pin(id, ms) { s.clip_panel.opened = .None } else { s.clip_panel.options = false; s.answer(face, .No, "$MOST clips are pinned. Unpin one first", ms) }
+        }
+        .Delete(id) => { s.clip_panel.opened = .None; s.clips.delete(id, ms) }
+        .Emoji(tab) => { if s.query != "" { s.query = ""; s.searched() }; s.emoji.goal = .Some(tab) }
+        .Insert(i) => {
+            let text = s.catalogue.all[i].text.clone()
+            s.found = s.typing
+            if !s.private() { s.recents.add(text); s.orders.push(.Recents(s.recents.saved())) }
+            return .Emoji(text)
+        }
+        .Query => if !s.search() { return .Settings("gifs") }
+        .Results => s.submit()
+        .ClearQuery => { s.found = false; s.query = ""; s.searched() }
+        .Online(on) => { s.query = ""; s.gifs.open(on, ""); s.typing = on && s.gifs.keyed }
+        .GifPage(page) => s.gifs.ask(s.query, page)
+        .Choose(gif) => { s.typing = false; s.gifs.chosen = gif }
+    }
+    .Nothing
+}
+
+/// The arrow of the open panel, or the phone's own way back.
+pub fn Shelf.close(mut s: Shelf, ms: u64) { let _ = s.mind(.Close, ms) }
+
+/// Which of Hyvel's own GIFs are on this phone now, by their files.
+pub fn Shelf.have(mut s: Shelf, move gifs: Vec<str>) {
+    s.gifs.here = move gifs
+    if s.open == .Gifs && !s.gifs.online { s.gifs.look(s.query) }
+}
+
+/// The emoji there are, once Android has read them, and the ones used last.
+pub fn Shelf.stock(mut s: Shelf, move all: Catalogue, move recents: Recents) {
+    s.catalogue = move all
+    s.recents = move recents
+    if s.open == .Emoji { s.searched() }
+}
+
+/// What Android must do since the last time.
+pub fn Shelf.take_orders(mut s: Shelf) -> Vec<Order> {
+    for o in s.clips.orders { s.orders.push(.Store(o.clone())) }
+    s.clips.orders.clear()
+    for f in s.gifs.fetches { s.orders.push(.Fetch(f.clone())) }
+    s.gifs.fetches.clear()
+    std.mem.replace(mut s.orders, [])
+}

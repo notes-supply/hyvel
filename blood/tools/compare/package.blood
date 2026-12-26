@@ -1,0 +1,7 @@
+/// Asks the board what `old/` asks the old core; `run.sh` compares the answers.
+Package {
+    name: "compare"
+    entry: "compare.main"
+    caps: [.Stdio, .Clock]
+    deps: [Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }]
+}

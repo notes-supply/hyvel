@@ -1,0 +1,212 @@
+/// A dictionary of Japanese or Chinese, in the form of `convert/kana.blood`. It is no use pressed, for it is read where it
+/// lies. So whoever types in one of these gets it whole, once, as a file of their own.
+namespace press
+
+pub fn press_dictionary(file: [u8]) -> Vec<u8> {
+    let t = Signs {}
+    let counted = Coder { way: .Counts }
+    let _ = counted.dictionary(file, mut t)
+    let c = Coder { way: .Writes }
+    let _ = c.dictionary(file, mut t)
+    c.done()
+}
+
+/// The same file again, to the byte. Nothing when this one is damaged.
+pub fn open_dictionary(file: [u8]) -> Option<Vec<u8>> {
+    let c = Coder.reads(file)?
+    let t = Signs {}
+    .Some(c.dictionary([], mut t))
+}
+
+struct Signs {
+    usual: Tree = Tree.new(2)
+    joins: Tree = Tree.new(256)
+    keys: Tree = Tree.new(256)
+    classes: Tree = Tree.new(16384)
+    costs: Tree = Tree.new(256)
+    texts: Tree = Tree.new(16384)
+    steps: Tree = Tree.new(24)
+}
+
+/// A word: its class of grammar and its characters by their place among all there are.
+struct Said { class: u64, cost: u64, text: Vec<u64> }
+
+/// Writes or reads `file`, and returns it either way.
+fn Coder.dictionary(mut c: Coder, file: [u8], mut t: Signs) -> Vec<u8> {
+    let reads = c.way is .Reads
+    let size = c.flat(32, file.len())
+    let grammar = c.flat(32, number(file, 4))
+    let count = c.flat(32, number(file, 8))
+    let index = 12 + grammar * grammar
+    let rows = index + 4 * (count + 1)
+    let (classes, letters): (Vec<u64>, Vec<u64>) = ([], [])
+    if !reads { gather(file, rows, count, mut classes, mut letters) }
+    c.tree(mut t.steps)
+    c.list(mut t.steps, mut classes)
+    c.list(mut t.steps, mut letters)
+    c.tree(mut t.usual)
+    c.tree(mut t.joins)
+    c.tree(mut t.keys)
+    c.tree(mut t.classes)
+    c.tree(mut t.costs)
+    c.tree(mut t.texts)
+    let m = Mixer.of(16384, 21)
+    let out = Vec.with_capacity<u8>(size)
+    out.push_bytes(b"KAN1")
+    out.push_u32_le(grammar.to_u32())
+    out.push_u32_le(count.to_u32())
+    c.joins(mut m, mut t, file, grammar, mut out)
+    for _ in 0..=count { out.push_u32_le(0) }
+    let s = Spelling.new()
+    let ahead: Vec<u64> = []
+    let at = rows
+    for row in 0..count {
+        out.put_u32_le(index + 4 * row, (out.len() - rows).to_u32())
+        let end = rows + number(file, index + 4 * row + 4)
+        let key: [u8] = if reads { [] } else { file[at + 1..at + 1 + file[at].to_u64()] }
+        c.spelling(mut m, mut t.keys, mut s, key)
+        at += 1 + key.len()
+        out.push((s.letters.len() - 8).to_u8())
+        out.push_bytes(s.word())
+        let before = Said { class: 0, cost: 0, text: [] }
+        let n: u64 = 0
+        loop {
+            let w = Said { class: 0, cost: 0, text: [] }
+            if !reads && at < end {
+                let (class, cost, text, next) = word(file, at)
+                w = Said { class: place(classes, class), cost, text: [place(letters, l.to_u64()) for l in text.chars()] }
+                at = next
+            }
+            // Class 0 ends the row.
+            w.class = c.mixed(mut m, mut t.classes, [1 << 56 | before.class, 2 << 56 | s.last(2), 3 << 56 | s.last(1) << 8 | s.word().len()], w.class)
+            if w.class == 0 { break }
+            w.cost = c.mixed(mut m, mut t.costs, [4 << 56 | before.cost << 1 | std.num.min(n, 1), 5 << 56 | w.class, 6 << 56 | s.word().len() << 2 | std.num.min(n, 3)], w.cost)
+            c.sounds(mut m, mut t.texts, s.word(), if grammar > 1 { 0 } else { classes[w.class - 1] }, ahead, n, letters, mut w)
+            out.push_u32_le(classes[w.class - 1].to_u32())
+            out.push(w.cost.to_u8())
+            let text = std.text.join([std.text.from_scalar(letters[l - 1].to_u32()) for l in w.text], "")
+            out.push(text.len().to_u8())
+            out.push_str(text)
+            ahead = w.text.clone()
+            before = move w
+            n += 1
+        }
+    }
+    out.put_u32_le(rows - 4, (out.len() - rows).to_u32())
+    out
+}
+
+/// Where `x` is in the list, from 1. 0 stands for the end of a row or a word.
+priv fn place(list: Vec<u64>, x: u64) -> u64 { (list.binary_search(x) ?? 0) + 1 }
+
+/// A word's text, each character by the letters that it may sound like, and by what stood there in the word ahead: words
+/// with the same start sound alike and are written alike. `starts` has a bit for each letter that starts a syllable, one a
+/// character, or is 0 where only kana say how they sound.
+fn Coder.sounds(mut c: Coder, mut m: Mixer, mut t: Tree, key: [u8], starts: u64, ahead: Vec<u64>, n: u64, letters: Vec<u64>, mut w: Said) {
+    let out: Vec<u64> = []
+    let (at, last, alike): (u64, u64, u64) = (0, 0, 1)
+    loop {
+        let i = out.len()
+        let sound: u64 = 0
+        for k in 0u64..3 { sound = sound << 8 | if at + k < key.len() { key[at + k].to_u64() } else { 0 } }
+        let there = if i < ahead.len() { ahead[i] } else { 0 }
+        let before = [7 << 56 | sound, 8 << 56 | last << 16 | sound >> 8, 9 << 56 | there << 2 | alike << 1 | std.num.min(n, 1)]
+        last = c.mixed(mut m, mut t, before, if i < w.text.len() { w.text[i] } else { 0 })
+        if last == 0 { break }
+        if last != there { alike = 0 }
+        out.push(last)
+        at += 1
+        if starts > 0 { while at < 32 && starts >> at & 1 == 0 { at += 1 } } else {
+            let kana = kana(letters[last - 1])
+            for k in at - 1..key.len() { if key[k].to_u64() == kana { at = k + 1; break } }
+        }
+    }
+    w.text = move out
+}
+
+/// A kana as `convert/kana.blood` has it in keys; 0 for anything else.
+priv fn kana(c: u64) -> u64 {
+    if c >= 0x30A1 && c <= 0x30F6 { c - 0x30A0 } else if (c >= 0x3041 && c <= 0x3096) || c == 0x30FC { c - 0x3040 } else { 0 }
+}
+
+/// What it costs when one class of grammar follows another. Most that never do cost the same after the same class.
+fn Coder.joins(mut c: Coder, mut m: Mixer, mut t: Signs, file: [u8], grammar: u64, mut out: Vec<u8>) {
+    // Of each class to follow: how far it lies from what its row makes likely, in 256ths, and how often it costs the usual.
+    let far = Vec.filled<i64>(grammar, 0)
+    let often = Vec.filled<i64>(grammar, 512)
+    for i in 0..grammar {
+        let row: [u8] = if c.way is .Reads { [] } else { file[12 + i * grammar..12 + (i + 1) * grammar] }
+        let usual = c.flat(8, commonest(row))
+        let (base, known, same): (i64, i64, i64) = (90 * 256, 0, 512)
+        let (left, was): (u64, u64) = (0, 0)
+        for j in 0..grammar {
+            let v = if row.is_empty() { 0 } else { row[j].to_u64() }
+            let before = [1 << 56 | j << 1 | was & 1, 2 << 56 | i << 2 | was & 3, 3 << 56 | (often[j] / 51 * 32 + same / 51).to_u64()]
+            let is_usual = c.mixed(mut m, mut t.usual, before, if v == usual { 1 } else { 0 })
+            was = was << 1 | is_usual
+            let flag = is_usual.to_i64() * 1024
+            often[j] += (flag - often[j]) / (std.num.min(i.to_i64(), 30) + 2)
+            same += (flag - same) / (std.num.min(j.to_i64(), 60) + 2)
+            if is_usual == 1 { out.push(usual.to_u8()); continue }
+            let guess = base + far[j]
+            let near = (std.num.max<i64>(guess, 0) / 256).to_u64()
+            v = c.mixed(mut m, mut t.joins, [4 << 56 | near / 4, 5 << 56 | left / 8 << 8 | near / 12, 6 << 56 | i], v)
+            out.push(v.to_u8())
+            left = v
+            known += 1
+            let off = v.to_i64() * 256 - guess
+            base += off / (known + 2)
+            far[j] += off / (std.num.min(i.to_i64(), 30) + 2)
+        }
+    }
+}
+
+priv fn commonest(row: [u8]) -> u64 {
+    let times = [0u64; 256]
+    for v in row { times[v.to_u64()] += 1 }
+    let best: u64 = 0
+    for v in 0u64..256 { if times[v] > times[best] { best = v } }
+    best
+}
+
+/// Numbers in order, by the halves of 16 bits: a class of grammar often comes after itself and before itself.
+fn Coder.list(mut c: Coder, mut t: Tree, mut all: Vec<u64>) {
+    let n = c.flat(32, all.len())
+    if c.way is .Reads { all = Vec.filled(n, 0) }
+    let chances = Vec.filled<u32>(2 * NUMBER, EVEN)
+    let last: u64 = 0
+    for i in 0..n {
+        let high = (last >> 16) + c.number(mut t, mut chances, 0, if c.way is .Reads { 0 } else { (all[i] >> 16) - (last >> 16) })
+        let like = if high > 0 { high } else { last & 0xFFFF }
+        last = high << 16 | (c.number(mut t, mut chances, NUMBER, all[i] & 0xFFFF ^ like) ^ like)
+        all[i] = last
+    }
+}
+
+/// The word of `file` at `at`: its class, cost and text, and where the next one starts.
+priv fn word(file: [u8], at: u64) -> (u64, u64, str, u64) {
+    let end = at + 6 + file[at + 5].to_u64()
+    (number(file, at), file[at + 4].to_u64(), std.text.from_utf8_lossy(file[at + 6..end]), end)
+}
+
+/// All classes and characters there are, in order.
+fn gather(file: [u8], rows: u64, count: u64, mut classes: Vec<u64>, mut letters: Vec<u64>) {
+    let (some, others): (Set<u64>, Set<u64>) = (Set.new(), Set.new())
+    let at = rows
+    for row in 0..count {
+        let end = rows + number(file, rows - 4 * (count - row))
+        at += 1 + file[at].to_u64()
+        while at < end {
+            let (class, _, text, next) = word(file, at)
+            some.insert(class)
+            for letter in text.chars() { others.insert(letter.to_u64()) }
+            at = next
+        }
+    }
+    classes = some.items()
+    classes.sort()
+    letters = others.items()
+    letters.sort()
+}
+
+priv fn number(file: [u8], at: u64) -> u64 { if at + 4 <= file.len() { std.bytes.load_u32_le(file, at).to_u64() } else { 0 } }

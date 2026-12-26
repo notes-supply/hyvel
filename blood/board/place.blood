@@ -1,0 +1,145 @@
+/// Where the keys are. Lengths are dp, measured from the keyboard's top left corner.
+namespace board
+
+/// Where the keyboard is shown.
+@derive(Copy, Eq, Show)
+pub struct Screen {
+    width: f32
+    /// 0: as tall as the keys like to be.
+    height: f32 = 0.0
+    /// The phone's smallest width, which with `sideways` decides how tall a row is. 0: the same as `width`.
+    smallest: f32 = 0.0
+    sideways: bool = false
+    /// Room over the keys that a hold menu may cover.
+    above: f32 = 0.0
+}
+
+/// Row heights as Gboard has them (measured by hex): from a row to the next and between keycaps; under the last row; and
+/// a split half's widest key.
+@derive(Copy, Eq, Show)
+struct Steps { digits: f32, letters: f32, gap: f32, bottom: f32, thumb: f32 }
+
+const SIDE: f32 = 1.9
+const TOP: f32 = 2.0
+const GAP: f32 = 5.33
+/// From here on there is room for two halves, this far apart at least, with keys a thumb can reach.
+const WIDE: f32 = 600.0
+const MIDDLE: f32 = 96.0
+const THUMB: f32 = 52.0
+
+/// A phone turned sideways is wide too, but isn't held like an open fold.
+fn Screen.splits(at: Screen) -> bool { at.width >= WIDE && (!at.sideways || at.smallest >= WIDE) }
+
+priv fn steps(s: Setup, at: Screen, split: bool) -> Steps {
+    let smallest = if at.smallest == 0.0 { at.width } else { at.smallest }
+    let row: (f32, f32) = if at.sideways { (43.0, 39.0) }
+        else if split { (THUMB, THUMB - GAP) }
+        else if smallest >= 400.0 { (58.9, 47.0) }
+        else if smallest >= 360.0 { (50.3, 40.3) }
+        else { (48.0, 37.7) }
+    let scale = std.num.clamp(s.height, 75, 125).to_f32() / 100.0
+    let step = row.0 * scale
+    let gap = row.0 - row.1
+    let bottom: f32 = if at.sideways { 2.0 } else { 6.25 }
+    if !s.numbers { return Steps { digits: step, letters: step, gap, bottom, thumb: THUMB * scale } }
+    // The letters close up for the number row, but keep their keycaps.
+    let letters = step * 0.956
+    Steps {
+        digits: step * (if at.sideways { 0.814 } else { 0.892 })
+        letters
+        gap: (letters - step + gap).max(2.0)
+        bottom: bottom + step - letters
+        thumb: THUMB * scale
+    }
+}
+
+/// Every page has the same rows, so turning a page never resizes the keyboard.
+fn Steps.natural(s: Steps, numbers: bool) -> f32 { TOP + (if numbers { s.digits } else { 0.0 }) + 4.0 * s.letters + s.bottom }
+
+priv fn units(row: [Key]) -> f32 {
+    let sum: f32 = 0.0
+    for k in row { sum += k.units }
+    sum
+}
+
+/// Where the row ends that starts at `from`.
+priv fn end_of(keys: [Key], from: u64) -> u64 {
+    let end = from
+    while end < keys.len() && keys[end].row == keys[from].row { end += 1 }
+    end
+}
+
+/// Rows share one key width and are centred; halves go to the edges. Rows stretch to the height there is.
+priv fn place(page: Page, mut keys: Vec<Key>, s: Steps, at: Screen, split: bool, numbers: bool) {
+    let most: f32 = 1.0
+    let from: u64 = 0
+    while from < keys.len() {
+        let end = end_of(keys, from)
+        most = most.max(units(keys[from..end]))
+        from = end
+    }
+    let width = at.width - 2.0 * SIDE
+    let unit = if split { s.thumb.min((width - MIDDLE) / most) } else { width / most }
+    let stretch = (at.height - TOP - s.bottom).max(1.0) / (s.natural(numbers) - TOP - s.bottom)
+    let last = keys[keys.len() - 1].row
+    let y = TOP
+    from = 0
+    while from < keys.len() {
+        let end = end_of(keys, from)
+        let r = keys[from].row
+        let h = stretch * (if r == 0 && numbers { s.digits } else { s.letters })
+        let total = units(keys[from..end])
+        // A sits half a key in from Q, as on the whole keyboard.
+        let inset = if split && r + 2 == last && page is .Letters | .Latin { unit / 2.0 } else { 0.0 }
+        let left = SIDE + inset + (if split { 0.0 } else { (most - total) / 2.0 * unit })
+        let right = at.width - SIDE - inset - total * unit
+        let half = if split { from + middle(keys[from..end], total) } else { end }
+        let before: f32 = 0.0
+        for i in from..end {
+            let w = keys[i].units
+            keys[i].at = paint.Rect { x: before * unit + (if i < half { left } else { right }), y, w: w * unit, h }
+            before += w
+        }
+        y += h
+        from = end
+    }
+}
+
+/// The key that starts nearest the row's middle begins the right half.
+priv fn middle(row: [Key], total: f32) -> u64 {
+    let best: u64 = 0
+    let least = total
+    let start: f32 = 0.0
+    for i in 0..row.len() {
+        let off = (start - total / 2.0).abs()
+        if off < least {
+            least = off
+            best = i
+        }
+        start += row[i].units
+    }
+    best
+}
+
+/// The key a touch means: between keys the nearest, and out to the screen's edges. The middle of a split keyboard, more
+/// than half a key from either side, is nobody's.
+priv fn hit(keys: [Key], on: Screen, x: f32, y: f32) -> Option<u64> {
+    if keys.len() == 0 || x < 0.0 || x >= on.width || y < 0.0 || y >= on.height { return .None }
+    let row: u64 = 0
+    for k in keys { if y >= k.at.y { row = k.row } }
+    let best: Option<u64> = .None
+    let least = std.f32.MAX
+    let ends = (std.f32.MAX, std.f32.MIN)
+    for i in 0..keys.len() {
+        let at = keys[i].at
+        if keys[i].row != row { continue }
+        ends = (ends.0.min(at.x), ends.1.max(at.right()))
+        let off = (at.x - x).max(x - at.right()).max(0.0)
+        if off <= least {
+            least = off
+            best = .Some(i)
+        }
+    }
+    let k = keys[best?]
+    if x > ends.0 && x < ends.1 && least > k.at.w / k.units / 2.0 { .None } else { best }
+}

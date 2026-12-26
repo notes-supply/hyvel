@@ -1,0 +1,36 @@
+namespace dictate
+
+test "a casual style keeps punctuation, initials and capitals inside words" {
+    let casual = Options { capitals: false, period: false }
+    let cases: [(str, str)] = [
+        ("Are we there?", "are we there?"), ("Great! I’ll tell Jo.", "great! I’ll tell Jo"), ("Wait... What?", "wait... what?")
+        ("Keep going…", "keep going…"), ("“Sounds good.”", "“sounds good”"), ("NASA called. Meet at HQ.", "NASA called. meet at HQ")
+        ("OpenAI. iOS. PhD.", "OpenAI. iOS. PhD"), ("Visit the U.S.", "visit the U.S."), ("Ask J. R.", "ask J. R.")
+        ("J. R. called.", "J. R. called"), ("Ask J.\u{a0}R. Smith.", "ask J.\u{a0}R. Smith"), ("Ask J. R. Then go.", "ask J. R. Then go")
+        ("Talk to Dr. Smith tomorrow.", "talk to Dr. Smith tomorrow"), ("We flew to St. Louis.", "we flew to St. Louis")
+        ("The U.S. Army called.", "the U.S. Army called"), ("Dr. Lee went to Mt. Fuji.", "dr. Lee went to Mt. Fuji")
+        ("She said no. We left.", "she said no. we left"), ("Wait 10 ms. Try again.", "wait 10 ms. try again"), ("Go. Stop. Run!", "go. stop. run!")
+        ("Visit the U.S.\nSee Boston.", "visit the U.S.\nsee Boston"), ("Ship 1.2.3.", "ship 1.2.3"), ("今天见。", "今天见"), ("好的！", "好的！")
+        ("¿Qué pasa?", "¿qué pasa?"), ("İyi günler.", "iyi günler"), ("I can't. I'm sure.", "I can't. I'm sure"), ("你好。你好。", "你好。你好")
+        ("Åk hem.\nSes imorgon.", "åk hem.\nses imorgon"), ("...", "..."), (".", ".")
+    ]
+    for (spoken, written) in cases { assert shaped(spoken, casual) == written }
+    assert shaped(" See you in five. ", Options { period: false }) == "See you in five"
+    assert shaped(" See you in five. ", Options { capitals: false }) == "see you in five."
+    assert shaped(" See you. Now. ", Options {}) == "See you. Now."
+}
+
+test "an insertion is spaced for what stands on both sides" {
+    let cases: [(str, str, str, str)] = [
+        ("今", "天", "见", "天"), ("𠀀", "好", "啊", "好"), ("あ", "り", "がとう", "り"), ("「", "OK", "」。", "OK"), ("明天，", "OK", "！", "OK")
+        ("发", "email", "给我", " email "), ("go", "now", "please", " now "), ("go ", "now", " please", "now"), ("(", "hello", ")", "hello")
+        ("wait", ", really", "?", ", really"), ("tomorrow", "“yes”", "again", " “yes” "), ("He said \"hello", "there", "\"", " there")
+        ("He said 'hello", "there", "' today", " there"), ("He said \"", "hello", "\"", "hello"), ("He said \"hello\"", "again", "today", " again ")
+        ("He said \"Go!\"", "Then left.", "", " Then left."), ("She asked 'Why?'", "I knew.", "", " I knew."), ("She said 'No.'", "Fine.", "", " Fine.")
+        ("He said:", "\"Go!\"", "Then left.", " \"Go!\" "), ("He said:\"", "Go!", "\"", "Go!"), ("('", "hello", "')", "hello"), ("He said \"", "Go!", "\" today", "Go!")
+        ("He said \"Hi 🙂\"", "and left", "", " and left"), ("say", "\"yes\"", "again", " \"yes\" "), ("say", "hello", "\"there\"", " hello ")
+        ("", "Jack", "'s car", "Jack"), ("", "we", "'ll go", "we"), ("", "they", "'re sure it's fine", "they"), ("", "Jack", "'s car is 'new'", "Jack")
+        ("", "Jack", "’s car", "Jack"), ("say", "hello", "'there'", " hello "), ("say", "hello", "'we'll talk later'", " hello ")
+    ]
+    for (before, text, after, written) in cases { assert spaced(before, text, after) == written }
+}

@@ -1,0 +1,316 @@
+package supply.notes.hyvel;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Insets;
+import android.graphics.RecordingCanvas;
+import android.graphics.Rect;
+import android.graphics.RenderNode;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.Choreographer;
+import android.view.InputDevice;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeProvider;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Shows what a keyboard draws, in layers that Blood says are old or have moved, and reports fingers. It decides nothing. */
+final class Surface extends ViewGroup implements Choreographer.FrameCallback {
+    private static final int BARS = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
+
+    private final Keys keys;
+    /** It reaches to the edges of the screen, so the phone's own bars lie over it. */
+    private final boolean whole;
+    private final float density = getResources().getDisplayMetrics().density;
+    private final Choreographer frames = Choreographer.getInstance();
+    private final Player player;
+    private final Gifs gifs;
+    final Reader reader;
+    private final List<Layer> layers = new ArrayList<>();
+    /** What Blood says of all layers, and the marks of one. */
+    private final ByteBuffer list = room(1 << 14);
+    private ByteBuffer marks = room(1 << 16);
+    private Insets bars = Insets.NONE;
+    private boolean asked, moving;
+    /** What the last frame was for (`Doing`), and at what rate something in it wants to move. */
+    private int doing;
+    private float rate, asks = REQUESTED_FRAME_RATE_CATEGORY_DEFAULT;
+    private final View pulse;
+
+    /** `gifs` may be null: then there are no pictures. */
+    Surface(Context c, Keys keys, boolean whole, Gifs gifs) {
+        super(c);
+        this.gifs = gifs;
+        player = new Player(gifs);
+        this.keys = keys;
+        this.whole = whole;
+        keys.surface = this;
+        reader = new Reader(this, keys);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        addView(pulse = new View(c));
+    }
+
+    static ByteBuffer room(int bytes) { return ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN); }
+
+    // The bars are asked for while measuring: padding set later loses a race with the window's new size after a fold.
+
+    @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        requestLayout();
+        return insets;
+    }
+
+    @Override protected void onMeasure(int width, int height) {
+        int w = MeasureSpec.getSize(width), h = MeasureSpec.getMode(height) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE : MeasureSpec.getSize(height);
+        if (whole) {
+            WindowInsets now = getRootWindowInsets();
+            if (now != null) bars = now.getInsets(BARS);
+            var screen = getContext().getSystemService(WindowManager.class).getMaximumWindowMetrics();
+            h = screen.getBounds().height() - screen.getWindowInsets().getInsetsIgnoringVisibility(BARS).top;
+        }
+        float tall = Core.fit(keys.core, (w - bars.left - bars.right) / density, (h - bars.bottom) / density);
+        setMeasuredDimension(w, Math.round(tall * density) + bars.bottom);
+    }
+
+    // Frames.
+
+    /** One part of the screen. Android keeps what was drawn here, so that moving it costs nothing, and only what changed is drawn again. */
+    private final class Layer {
+        private final int number;
+        private final RenderNode node = new RenderNode("layer");
+        /** Where what can be seen of it is, and whether that matters. */
+        private final Rect room = new Rect();
+        private boolean cut;
+
+        Layer(int number) { this.number = number; }
+
+        /** Takes its place from Blood's list, and is drawn again if that says so. True if it looks different now. */
+        boolean place() {
+            boolean old = list.getInt() == 1;
+            float wants = list.getFloat(), x = f(), y = f(), w = f(), h = f();
+            int left = (int) Math.floor(x), top = (int) Math.floor(y);
+            boolean moves = node.setPosition(left + bars.left, top, (int) Math.ceil(x + w) + bars.left, (int) Math.ceil(y + h));
+            // Whole pixels: words between two would shimmer as they move.
+            int right = Math.round(f()), down = Math.round(f());
+            moves |= node.setTranslationX(right) | node.setTranslationY(down);
+            x = f();
+            y = f();
+            w = f();
+            h = f();
+            cut = w >= 0;
+            room.set(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
+            room.offset(-left - right, -top - down);
+            moves |= node.setClipRect(cut ? room : null);
+            if (old || !node.hasDisplayList()) record();
+            if (moves || old) rate = Math.max(rate, wants);
+            return moves || old;
+        }
+
+        private void record() {
+            play(node.beginRecording());
+            node.endRecording();
+        }
+
+        private float f() { return list.getFloat() * density; }
+
+        void draw(Canvas on) {
+            if (on.isHardwareAccelerated()) {
+                // Android throws them all away when the keyboard is hidden.
+                if (!node.hasDisplayList()) record();
+                ((RecordingCanvas) on).drawRenderNode(node);
+                return;
+            }
+            on.save();
+            on.translate(node.getLeft() + node.getTranslationX(), node.getTop() + node.getTranslationY());
+            on.clipRect(0, 0, node.getWidth(), node.getHeight());
+            if (cut) on.clipRect(room);
+            play(on);
+            on.restore();
+        }
+
+        private void play(Canvas c) {
+            int n = Core.marks(keys.core, number, marks);
+            if (n > marks.capacity()) {
+                marks = room(2 * n);
+                n = Core.marks(keys.core, number, marks);
+            }
+            c.translate(bars.left - node.getLeft(), -node.getTop());
+            c.scale(density, density);
+            player.play(c, marks, n);
+        }
+    }
+
+    /** All layers. Once this has run, Android has them, and nothing here is drawn again: they change and move by themselves. */
+    @Override protected void dispatchDraw(Canvas c) {
+        for (Layer l : layers) l.draw(c);
+        super.dispatchDraw(c);
+    }
+
+    /**
+     * Has Android show what changed. That takes a view that is to be drawn again, and Android then draws all that is under or
+     * over it: so this is one of a single pixel, with nothing on it.
+     */
+    private void beat() {
+        // To Android a number is film: it fits the screen to that, and may leave out what it does for a finger. So this never asks for one.
+        asks = rate == 0 ? REQUESTED_FRAME_RATE_CATEGORY_DEFAULT : rate >= FAST ? REQUESTED_FRAME_RATE_CATEGORY_HIGH : REQUESTED_FRAME_RATE_CATEGORY_NORMAL;
+        if (Build.VERSION.SDK_INT >= 35) pulse.setRequestedFrameRate(asks);
+        pulse.invalidate();
+    }
+
+    /** `paint.FAST`: as many frames as there are. */
+    private static final float FAST = 120;
+
+    /** Something may look different: draws in the next frame. */
+    void ask() {
+        if (asked || !isShown()) return;
+        asked = true;
+        frames.postFrameCallback(this);
+    }
+
+    @Override public void doFrame(long began) {
+        if (!asked) return;
+        frame(began / 1_000_000);
+        // The keyboard to try in the settings isn't measured.
+        if (whole) Times.frame(began, doing, asks);
+    }
+
+    /** With another size everything is drawn before it is seen. */
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        pulse.layout(0, 0, 1, 1);
+        frame(SystemClock.uptimeMillis());
+        invalidate();
+    }
+
+    private void frame(long ms) {
+        // After a fold there is another surface. What is old by now is for that one to draw.
+        if (keys.surface != this) return;
+        long began = Times.begin();
+        // This may ask for the frame that is being made.
+        asked = true;
+        keys.tick(ms);
+        asked = false;
+        Times.busy(Times.DRAWS);
+        Core.draw(keys.core, ms, list);
+        Times.busy(Times.PAINTS);
+        list.position(0);
+        doing = list.getInt();
+        int count = list.getInt();
+        if (layers.size() < count) invalidate();
+        while (layers.size() < count) layers.add(new Layer(layers.size()));
+        boolean changed = false;
+        rate = 0;
+        for (int i = 0; i < count; i++) changed |= layers.get(i).place();
+        if (changed) beat();
+        Times.busy(Times.ELSE);
+        // What moves asks for its next frame while it is drawn, or just before.
+        keys.obey();
+        if (keys.due) ask();
+        if (whole) Times.add(Times.FRAME, Times.done("a frame", began));
+    }
+
+    /** What nobody sees stops moving. */
+    @Override public void onVisibilityAggregated(boolean seen) {
+        super.onVisibilityAggregated(seen);
+        if (keys.surface != this) return;
+        if (whole) Times.seen(seen);
+        keys.tell(Core.SEEN, seen ? 1 : 0, 0, "");
+    }
+
+    // Fingers.
+
+    /** A finger is in the middle of a word. */
+    boolean swipes() { return moving && doing == Times.SWIPING; }
+
+    /** They are all for Blood, and none for the layers. */
+    @Override public boolean onInterceptTouchEvent(MotionEvent e) { return true; }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        long began = Times.begin();
+        int action = e.getActionMasked(), at = e.getActionIndex(), n = e.getPointerCount();
+        boolean lifts = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP, key = false;
+        if (whole) Times.touched();
+        moving = action == MotionEvent.ACTION_MOVE;
+        if (whole && moving) Times.moved(began);
+        if (!moving) keys.read();
+        if (action == MotionEvent.ACTION_CANCEL) finger(e, at, 3);
+        else {
+            // Every point there was, and what the other fingers did before this one lands or lifts.
+            for (int h = 0; h < e.getHistorySize(); h++) for (int i = 0; i < n; i++) {
+                feel(e, i, h);
+                finger(e.getPointerId(i), 1, e.getHistoricalX(i, h), e.getHistoricalY(i, h), e.getHistoricalEventTime(h));
+            }
+            for (int i = 0; i < n; i++) if (action == MotionEvent.ACTION_MOVE || i != at) finger(e, i, 1);
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) finger(e, at, 0);
+            else if (lifts) key = finger(e, at, 2);
+        }
+        keys.obey();
+        if (!whole) return true;
+        int what = moving ? Times.MOVE : !lifts ? Times.TOUCH : !key ? Times.BUTTON : doing == Times.SWIPING ? Times.WORD : Times.KEY;
+        long took = Times.done(what == Times.MOVE ? "a finger's move" : what == Times.TOUCH ? "a finger landing" : what == Times.BUTTON ? "a button" : what == Times.WORD ? "a swiped word" : "a key", began);
+        Times.add(Times.TOUCH, took);
+        if (what != Times.TOUCH) Times.add(what, took);
+        if (what == Times.KEY) Times.typed();
+        Times.add(Times.WAIT, (SystemClock.uptimeMillis() - e.getEventTime()) * 1_000_000);
+        return true;
+    }
+
+    private boolean finger(MotionEvent e, int i, int phase) { feel(e, i, -1); return finger(e.getPointerId(i), phase, e.getX(i), e.getY(i), e.getEventTime()); }
+
+    private boolean finger(int id, int phase, float x, float y, long ms) {
+        int was = Times.busy(Times.READS);
+        boolean key = Core.touch(keys.core, id, phase, (x - bars.left) / density, y / density, ms);
+        Times.busy(was);
+        return key;
+    }
+
+    static final int[] AXES = {MotionEvent.AXIS_PRESSURE, MotionEvent.AXIS_SIZE, MotionEvent.AXIS_TOUCH_MAJOR, MotionEvent.AXIS_TOUCH_MINOR, MotionEvent.AXIS_TOOL_MAJOR, MotionEvent.AXIS_TOOL_MINOR, MotionEvent.AXIS_ORIENTATION};
+    private final float[] how = new float[3 + AXES.length];
+
+    /** How it touches, for the typing log and only while that wants to know: point `h` of those that came late, or the last. */
+    private void feel(MotionEvent e, int i, int h) {
+        if (!keys.feels) return;
+        int was = Times.busy(Times.LOGS);
+        InputDevice d = e.getDevice();
+        how[0] = e.getDeviceId();
+        how[1] = e.getToolType(i);
+        how[2] = h < 0 ? 0 : 1;
+        for (int a = 0; a < AXES.length; a++) how[3 + a] = d == null || d.getMotionRange(AXES[a], e.getSource()) == null ? Float.NaN : h < 0 ? e.getAxisValue(AXES[a], i) : e.getHistoricalAxisValue(AXES[a], i, h);
+        Core.feel(keys.core, how);
+        Times.busy(was);
+    }
+
+    /** A picture that moves has its next frame. */
+    @Override protected boolean verifyDrawable(Drawable d) { return gifs != null && gifs.has(d) || super.verifyDrawable(d); }
+
+    // For a screen reader.
+
+    Rect pixels(float x, float y, float w, float h) {
+        return new Rect(Math.round(x * density) + bars.left, Math.round(y * density), Math.round((x + w) * density) + bars.left, Math.round((y + h) * density));
+    }
+
+    @Override public AccessibilityNodeProvider getAccessibilityNodeProvider() { return reader; }
+
+    @Override public boolean dispatchHoverEvent(MotionEvent e) {
+        Boolean taken = reader.hover(e);
+        return taken == null ? super.dispatchHoverEvent(e) : taken;
+    }
+
+    /** A length and that many UTF-8 bytes, padded to a whole word. */
+    static String text(ByteBuffer from) {
+        int n = from.getInt();
+        if (n == 0) return "";
+        byte[] bytes = new byte[n];
+        from.get(bytes);
+        from.position(from.position() + 3 & ~3);
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+}

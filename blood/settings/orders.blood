@@ -1,0 +1,256 @@
+/// What Android must do, in order, and how it crosses: a number, an amount and texts. `SettingsActivity.java` reads the
+/// same numbers; what comes of an order comes back as `News`.
+namespace settings
+
+@derive(Eq, Show)
+pub enum Order {
+    /// Words at the bottom of the page for a moment, or for a screen reader.
+    Say(str)
+    /// Replaces settings.json.
+    Save(str)
+    /// The words' file, or the copy kept of it before an import: read it, or replace it.
+    Words { copy: bool }
+    Write { copy: bool, text: str }
+    /// Throws away what typing taught about where someone lands on the keys.
+    ForgetTouch
+    /// Asks where the words are to be exported to; `Place` answers.
+    ExportWords
+    /// Fills a file the person chose.
+    Give { to: str, text: str }
+    /// Play the vibration and sound as they are now set.
+    Feel
+    /// Another app's screen, and what to say when there is none.
+    Open { action: str, data: str, sorry: str }
+    /// Android's list of keyboards to change to.
+    Keyboards
+    /// `secret` keeps it out of previews.
+    Copy { text: str, secret: bool, say: str }
+    Paste
+    /// `pressed`: a person asked for it just now. Then it leads to Android's page for it where Android no longer asks.
+    Allow { right: str, pressed: bool }
+    Share { title: str, text: str }
+    /// Back to the app before this one, with a word about it; or to dictate there.
+    Close(str)
+    Speak
+    /// A file a person picks: a model, or words.
+    PickModel, PickWords
+    /// A text shipped with the app.
+    Read(str)
+    /// Files only this phone can open, each bound to `with`: an API key opens for its own address alone.
+    /// `tell` brings back what is in it, and not only whether it is there.
+    Seal { name: str, with: str, text: str }
+    Unseal { name: str, with: str, tell: bool }
+    Forget(str)
+    /// GitHub's list of releases.
+    Releases(str)
+    /// Whether the installed app's signer signed `text`.
+    Prove { text: str, signature: str }
+    /// An update, or stop getting it.
+    Fetch { url: str, name: str, size: u64, digest: str }
+    Stop
+    /// A model, from where an earlier try stopped, and try what it `runs` with. Or give it up, with what is here of it.
+    Get { url: str, name: str, size: u64, digest: str, runs: str }
+    Quit
+    /// One of `config.FILES` that couldn't be had, now.
+    Again
+    /// What to call the model just picked; empty throws it away.
+    Keep(str)
+    Remove(str)
+    Install(str)
+    /// Look for updates in the background, or stop.
+    Watch(bool)
+    /// What the last look came to: an `Offer.saved`, or "". Android keeps it, and tells it again as `Watch`.
+    Found { saved: str, notes: str }
+    /// The person sees the offer, so nothing needs to tell them of it.
+    Seen
+    /// The typing log: record it or don't, put it in a file a person makes, or delete it.
+    Record(bool)
+    Export { hex: bool, type: str, name: str, ending: str }
+    ClearLog
+}
+
+/// A screen of Android's own settings about Hyvel. Android fills in the app's name where `data` is "package:".
+fn settings_page(action: str) -> Order {
+    .Open {
+        action: action.clone()
+        data: if action.contains("UNKNOWN") { "package:" } else { "" }
+        sorry: "Android couldn’t open this action"
+    }
+}
+fn browse(url: str) -> Msg { .Send(.Open { action: "android.intent.action.VIEW", data: url.clone(), sorry: "No browser available" }) }
+
+const MICROPHONE: str = "android.permission.RECORD_AUDIO"
+
+/// Texts are parted by this.
+const NEXT: str = "\0"
+
+priv fn yes(on: bool) -> u64 { if on { 1 } else { 0 } }
+
+pub fn Order.sent(o: Order) -> (u32, u64, str) {
+    match o {
+        .Say(words) => (1, yes(words.starts_with("Not")), words.clone())
+        .Save(text) => (2, 0, text.clone())
+        .Write { copy, text } => (3, yes(copy), text.clone())
+        .Feel => (4, 0, "")
+        .Open { action, data, sorry } => (5, 0, std.text.join([action.clone(), data.clone(), sorry.clone()], NEXT))
+        .Keyboards => (6, 0, "")
+        .Copy { text, secret, say } => (7, yes(secret), "$say$NEXT$text")
+        .Paste => (8, 0, "")
+        .Allow { right, pressed } => (9, yes(pressed), right.clone())
+        .Share { title, text } => (10, 0, "$title$NEXT$text")
+        .PickModel => (11, 0, "")
+        .PickWords => (11, 1, "")
+        .Read(name) => (12, 0, name.clone())
+        .Seal { name, with, text } => (13, 0, std.text.join([name.clone(), with.clone(), text.clone()], NEXT))
+        .Unseal { name, with, tell } => (14, yes(tell), "$name$NEXT$with")
+        .Forget(name) => (15, 0, name.clone())
+        .Releases(url) => (16, 0, url.clone())
+        .Prove { text, signature } => (17, 0, "$signature$NEXT$text")
+        .Fetch { url, name, size, digest } => (18, 0, std.text.join([url.clone(), name.clone(), "$size", digest.clone()], NEXT))
+        .Stop => (19, 0, "")
+        .Keep(name) => (20, 0, name.clone())
+        .Remove(name) => (21, 0, name.clone())
+        .Install(offer) => (22, 0, offer.clone())
+        .Words { copy } => (23, yes(copy), "")
+        .ExportWords => (24, 0, "")
+        .Give { to, text } => (25, 0, "$to$NEXT$text")
+        .Close(words) => (26, 0, words.clone())
+        .Speak => (33, 0, "")
+        .Watch(on) => (27, yes(on), "")
+        .Found { saved, notes } => (28, 0, "$saved$NEXT$notes")
+        .Seen => (29, 0, "")
+        .ForgetTouch => (30, 0, "")
+        .Get {
+            url
+            name
+            size
+            digest
+            runs
+        } => (31, 0, std.text.join([url.clone(), name.clone(), "$size", digest.clone(), runs.clone()], NEXT))
+        .Quit => (32, 0, "")
+        .Again => (34, 0, "")
+        .Record(on) => (40, yes(on), "")
+        .Export { hex, type, name, ending } => (41, yes(hex), std.text.join([type.clone(), name.clone(), ending.clone()], NEXT))
+        .ClearLog => (42, 0, "")
+    }
+}
+
+/// No size or count of a phone's is larger, and pages may add to these.
+const MOST: u64 = 1 << 53
+
+/// Everything Android says, by number. 1 is a row that was used: its id and what it has now.
+pub fn App.told(mut a: App, what: u32, number: u64, bytes: [u8]) {
+    let n = std.num.min(number, MOST)
+    let text = std.text.from_utf8_lossy(bytes)
+    let part = text.split(NEXT)
+    if part.len() < 3 { part.append_move(Vec.filled(3 - part.len(), "")) }
+    a.hear(match what {
+        1 => return a.did(part[0], part[1], n == 1)
+        2 => return a.back()
+        3 => .Phone(std.json.decode<Phone>(text) ?? Phone {})
+        4 => .Stored { json: part[0].clone(), toml: part[1].clone(), language: part[2].clone() }
+        5 => .Open(text)
+        6 => return a.return_to(text)
+        7 => .Pasted(text)
+        8 => .Unsaved(text)
+        9 => .Wrote(n == 1)
+        10 => .Releases(text)
+        11 => .Proven(n == 1)
+        12 => .Fetching(n)
+        13 => .Fetched(n == 1)
+        14 => .Copied(text)
+        15 => .Picked(text)
+        16 => .Sealed { name: text, ok: n == 1 }
+        17 => .Found { name: part[0].clone(), is: match n { 0 => .Nothing, 1 => .Secret, _ => .Other }, text: part[1].clone() }
+        18 => .Forgot { name: text, ok: n == 1 }
+        19 => .Read { name: part[0].clone(), text: part[1].clone() }
+        20 => .Words { copy: n == 1, text }
+        21 => .Place(text)
+        22 => .Shared { text, edit: n == 1 }
+        23 => .Watch { on: n & 1 == 1, blocked: n & 2 == 2, last: part[0].clone(), saved: part[1].clone(), notes: part[2].clone() }
+        24 => return a.recheck()
+        25 => .Importing(n)
+        26 => {
+            a.hearing = Hearing { waits: a.hearing.waits }
+            .Say(text)
+        }
+        27 => .Getting { name: text, bytes: n }
+        28 => .Got { name: text, how: ended(n) }
+        40 => .Log(std.json.decode<dataset.Stored>(text) ?? dataset.Stored {})
+        41 => .Exported { ok: n == 1, words: text }
+        _ => .Say(text)
+    })
+}
+
+struct Out { bytes: std.bytes.Bytes }
+
+priv fn Out.number(mut o: Out, n: i64) { o.bytes.push_u32_le(n.to_u32()) }
+priv fn Out.text(mut o: Out, s: str) {
+    o.number(s.len().to_i64())
+    o.bytes.push_str(s)
+    while o.bytes.len() % 4 != 0 { o.bytes.push_byte(0) }
+}
+
+priv fn Out.row(mut o: Out, r: Row, t: paint.Theme) {
+    let flags: i64 = 0
+    let all = [r.on, r.live, r.beside, r.under, r.wide, r.news, r.rich, r.mono]
+    for i in 0..all.len() { if all[i] { flags |= 1i64 << i.to_i64() } }
+    // "Kind.Switch", without its type.
+    let kind = "${r.kind}"
+    o.text(kind[5..].clone())
+    o.text(r.id)
+    o.text(r.title)
+    o.text(r.about)
+    o.text(r.value)
+    o.text(r.wrong)
+    o.text(r.name())
+    let ink = if r.icon == "trash" { t.danger } else { t.control }
+    for n in [flags, r.now, r.least, r.most, r.step, r.fill.to_i64(), (if r.ink == 0 && r.kind == .Action { ink } else { r.ink }).to_i64()] { o.number(n) }
+    // An icon is a picture too.
+    let pen = r.picture.clone()
+    if r.icon != "" {
+        let ink = if r.icon == "back" || r.kind is .Switch | .Words { t.page_text } else if r.kind == .Field { t.page_hint } else { ink }
+        pen.icon(r.icon, 11.0, 11.0, 22.0, ink, 0, paint.mix(t.card, t.accent, 0.35))
+    }
+    for n in [r.across, r.high, r.shown] { o.number(if r.icon != "" { 22 } else { n }) }
+    o.picture(pen)
+}
+
+/// As `Player.java` plays it.
+priv fn Out.picture(mut o: Out, p: paint.Pen) {
+    let list = std.bytes.Bytes.new()
+    list.push_bytes(p.bytes())
+    o.number(list.len().to_i64())
+    o.bytes.push_bytes(list.view_of())
+}
+
+priv fn Out.rows(mut o: Out, rows: Vec<Row>, t: paint.Theme) {
+    o.number(rows.len().to_i64())
+    for r in rows { o.row(r, t) }
+}
+
+/// The page as `Page.java` reads it.
+pub fn Page.write(p: Page, t: paint.Theme, mut out: std.bytes.Bytes) {
+    let o = Out { bytes: std.bytes.Bytes.new() }
+    for argb in [t.page, t.card, t.card_rim, t.page_text, t.page_hint, t.danger, t.control, paint.mix(t.card, t.page_hint, 0.24), paint.mix(t.card, t.control, 0.10)] {
+        o.number(argb.to_i64())
+    }
+    // The arrow at the end of a link, against the right edge of 20 dp.
+    let arrow = paint.Pen.new()
+    arrow.icon("chevron_right", 16.0, 12.0, 24.0, t.page_text)
+    o.picture(arrow)
+    for on in [t.dark, p.back, p.keys != .No, p.keys == .Real, p.sample.is_some(), p.sheet.is_some()] { o.number(if on { 1 } else { 0 }) }
+    o.text(p.lit)
+    o.text(p.key)
+    o.text(p.title)
+    o.text(p.sample ?? "")
+    o.rows(p.index, t)
+    o.rows(p.bar, t)
+    o.rows(p.rows, t)
+    if p.sheet is .Some(f) {
+        o.text(f.title)
+        o.rows(f.rows, t)
+        o.rows(f.buttons, t)
+    }
+    out.push_bytes(o.bytes.view_of())
+}

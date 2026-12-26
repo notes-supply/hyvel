@@ -1,0 +1,59 @@
+/// Anything Java might say to the settings app, between what a person does there. A trap would end it, so a test that gets
+/// to its end is all there is to see: `blood test settings -k "ends the settings" --release --seeds 2000`.
+namespace settings
+
+const STEPS: u64 = 300
+
+struct Vandal { a: App, rng: std.rand.Rng }
+
+const NUMBERS: [u64; 8] = [0, 1, 2, 3, 100, 0x7FFF_FFFF, std.i64.MAX.to_u64(), std.u64.MAX]
+
+const SAYINGS: [str; 24] = [
+    "", "\0", "hello ", "1", "-1", "9223372036854775807", "120", "f0a", "ff8800", "hyvel-theme:dark,accent=ff0000", "Page.Files", "Page.Search", "Page.EditTheme", "Page.Words", "voice", "about", "->", "vocabulary-format.txt", "giphy"
+    "{\"version\":\"0.7.66\",\"build\":126,\"tones\":[1],\"width\":18446744073709551615,\"text\":0,\"arm\":true,\"files\":[\"tiny-818710568da3=32152673\",\"hyvel-0.7.99-alpha-999.apk=5\"]}"
+    "{\"theme\":\"dynamic\",\"languages\":[\"en\",\"ja\",\"zh\"],\"shortcuts\":{\"base:q\":\"->\"},\"keyboard_height\":99999,\"clipboard_history\":true,\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}"
+    "{\"version\":2,\"accepted\":{\"cat\":{\"display\":\"Cat\",\"count\":18446744073709551615}},\"suppressed\":[\"dog\"]}", "hyvel-0.7.99-alpha-999.apk 5 sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "[{\"tag_name\":\"v0.7.99-alpha\",\"draft\":false,\"body\":\"- more\\n<!-- hyvel-android-v1:x -->\",\"assets\":[{\"name\":\"hyvel-0.7.99-alpha-999.apk\",\"size\":5}]}]"
+]
+
+/// One of those or several, sometimes cut or with a byte that is wrong.
+priv fn Vandal.text(mut v: Vandal) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..v.rng.below(4) {
+        if i > 0 { out.push(0) }
+        out.push_bytes(std.bytes.of_str(SAYINGS[v.rng.below(SAYINGS.len())]))
+    }
+    if v.rng.below(6) == 0 { out.truncate(v.rng.below(out.len() + 1)) }
+    if !out.is_empty() && v.rng.below(6) == 0 {
+        let i = v.rng.below(out.len())
+        out[i] = v.rng.below(256).to_u8()
+    }
+    out
+}
+
+/// Uses a row that is there: with nothing, with words, or with a slider still in the hand.
+priv fn Vandal.press(mut v: Vandal) {
+    let rows = [r.id.clone() for r in v.a.show().all() if r.live]
+    if rows.is_empty() { return }
+    let id = rows[v.rng.below(rows.len())].clone()
+    let value = if v.rng.below(2) == 0 { "" } else { SAYINGS[v.rng.below(SAYINGS.len())].clone() }
+    v.a.did(id, value, v.rng.below(4) == 0)
+}
+
+@tag("edge")
+test "whatever Java says, nothing of it ends the settings app" (seed: u64) {
+    let v = Vandal { a: phone("{}"), rng: std.rand.seeded(seed) }
+    let page = std.bytes.Bytes.new()
+    for _ in 0..STEPS {
+        if v.rng.below(3) > 0 { v.press() } else {
+            let (what, n, bytes) = (v.rng.below(44).to_u32(), NUMBERS[v.rng.below(NUMBERS.len())], v.text())
+            v.a.told(what, n, bytes)
+        }
+        page.clear()
+        v.a.show().write(v.a.theme, mut page)
+        let sent: u64 = 0
+        for o in std.mem.take(mut v.a.orders) { sent += o.sent().2.len() }
+        let _ = sent.black_box()
+        assert !page.is_empty()
+    }
+}

@@ -1,0 +1,532 @@
+/// The whole keyboard. What happens goes to the one part that owns it, and what that part says is turned into calls on
+/// the others. It keeps nothing that a part already knows.
+namespace keyboard
+
+/// What Android must do, in order. `wire.blood` has how they cross.
+@derive(Eq, Show)
+pub enum Order {
+    /// A change to the app's text. When the app refuses one, the rest of that batch is dropped, and `refused` says so.
+    Edit(edit.Change)
+    Shelf(shelf.Order)
+    Dictate(dictate.Order)
+    /// `strength` is in percent; `click` is the phone's own key sound.
+    Buzz { feel: board.Feel, style: str, strength: u64, click: bool }
+    Redraw
+    /// Call `tick` at this time (ms), instead of any asked for before; a past time is the next frame.
+    Wake(u64)
+    /// The keyboard has another height: `fit` it again.
+    Resize
+    /// Whether the phone's way back closes a panel here, and whether the screen must stay on.
+    Hold { back: bool, awake: bool, keys: bool }
+    /// For a screen reader to say.
+    Say(str)
+    /// For everyone to read: something went wrong that no button can show.
+    Warn(str)
+    /// Autofill's own buttons go here; nowhere while something else has the strip.
+    Chips(paint.Rect)
+    /// Hyvel's settings, at the page of that name.
+    Settings(str)
+    /// Another keyboard's turn.
+    Switch
+    /// A menu over this place, whose items are named for `chosen`.
+    Menu { x: f32, y: f32, title: str, items: Vec<Item> }
+    /// Read the clipboard, for this.
+    Clipboard(Want)
+    /// sharing.sh's choices for this address.
+    Preview(str)
+    /// The password manager.
+    Manager
+    Gif { source: str, share: bool }
+    /// Read the emoji, for `stock`.
+    Emoji
+    /// Read these typing models, for `equip`, and get the dictionaries of Japanese and Chinese ready for `convert`: those that
+    /// are here, and again once another arrives.
+    Load(Vec<str>)
+    /// Bring this language's dictionary, for `convert`, before anything else happens; and again if it wasn't there yet.
+    Convert(str)
+    /// Keep these words of the person's, for `know`.
+    Words(str)
+    /// Keep where the person lands on the keys, for `remember`.
+    Touch(Vec<u8>)
+    /// What the person agreed to lose is gone, so the settings needn't ask for it any more.
+    Discarded
+    /// A new spelling for Android's own dictionary.
+    Share { word: str, language: str }
+    /// Store what the typing log has now: `log.take`.
+    Keep
+    /// Say with each touch how hard and wide it is, or don't.
+    Feel(bool)
+    /// Call `ponder` whenever no frame waits, until it has no more to do.
+    Ponder
+}
+
+@derive(Eq, Show)
+pub struct Item { id: str, label: str, on: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum Want { Copied(shelf.Source), Share { choices: bool }, Paste }
+
+/// What only Android knows. It is told again whenever it changes.
+@derive(Eq, Show, std.Json)
+pub struct Phone {
+    night: bool = false
+    /// Its own colours now, as `config.theme` takes them.
+    tones: Vec<u32> = []
+    /// Its smallest width in dp, and whether it is held sideways.
+    smallest: f64 = 0.0, sideways: bool = false
+    /// Its pixels in a dp.
+    density: f64 = 1.0
+    /// Animations are off.
+    still: bool = false
+    /// Dictation models that are here, as "name=size", and whether Hyvel may use the microphone.
+    files: Vec<str> = []
+    microphone: bool = true
+}
+
+/// What was asked of the app, which doesn't say whether it did it. It has until then to show.
+@derive(Copy)
+struct Asked { tool: shelf.Tool, until: u64 }
+const PATIENCE: u64 = 500
+
+/// Their file can be read, or it can't and is left as it is.
+@derive(Copy, Eq, Show)
+enum Kept { Unread, Read, Broken }
+
+pub struct Keyboard {
+    board: board.Board = board.Board.new()
+    field: edit.Field = edit.Field {}
+    languages: typing.Languages = typing.Languages {}
+    /// The keys as the engine reads taps on them.
+    keys: typing.Keys = typing.Keys {}
+    /// Where the person lands on them, and when they last tapped a letter.
+    touch: typing.Touch = typing.Touch.new()
+    tapped: u64 = 0
+    guess: Guess = Guess {}
+    /// The models that Android was last asked for.
+    asked: Vec<str> = []
+    shelf: shelf.Shelf = shelf.Shelf {}
+    dictation: dictate.Dictation = dictate.Dictation {}
+    bar: dictate.Bar = dictate.Bar {}
+    /// The app whose microphone key led to setting dictation up, and when that was done.
+    setup: Option<(str, u64)> = .None
+    config: config.Config = config.read("")
+    /// What the settings said of languages. While they still do, a language that was switched to stays.
+    tongues: Vec<str> = []
+    /// Words for the models on the phone, which are sealed and not with the settings.
+    hints: str = ""
+    phone: Phone = Phone {}
+    theme: paint.Theme = paint.Theme.of(paint.Look {}, false)
+    /// What follows from the settings and the phone, and is asked for in every frame: `dress` works it out. What the space
+    /// bar says of the languages, and whether there is something to dictate with.
+    space: (str, str)
+    voice: dictate.Voice = .Off
+    /// The room there is, in dp.
+    room: (f32, f32)
+    /// Counts the fields; none is open while `here` is false. The app that has it, by package.
+    visits: u64 = 0
+    here: bool = false
+    app: str = ""
+    /// When the person's words are due to be kept. Not before they were read.
+    keep_at: Option<u64> = .None
+    kept: Kept = .Unread
+    /// What went wrong while nobody could read of it.
+    warnings: Vec<str> = []
+    asked_app: Option<Asked> = .None
+    /// The tool that was used, if nothing else was since.
+    last: Option<shelf.Tool> = .None
+    /// The keyboard is on the screen (`appear`), and something changed that can be seen there.
+    seen: bool = false
+    stale: bool = true
+    /// The latest time that anything was told. A frame can have begun a little before that.
+    ms: u64 = 0
+    /// Autofill has something to offer.
+    fills: bool = false
+    /// What Android last heard: the wake-up, the height, what it holds, where the chips go and what was said.
+    alarm: Option<u64> = .None
+    tall: f32 = 0.0
+    held: (bool, bool, bool)
+    chips: paint.Rect
+    said: str = "Letters"
+    orders: Vec<Order> = []
+    /// The person's own record of their typing, if they want one, and what the screen says of the next touch.
+    log: dataset.Log = dataset.Log.new()
+    contact: dataset.Contact = dataset.Contact {}
+}
+
+pub fn Keyboard.new() -> Keyboard {
+    let k = Keyboard { room: (411.0, 800.0), held: (false, false, false), chips: NOWHERE, space: ("", "") }
+    k.dress()
+    k
+}
+
+/// The latest time (ms) that `android` lets through. Whatever is added to one fits, whatever clock Java read.
+pub const LATEST: u64 = 1 << 53
+
+const NOWHERE: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+/// A line of the app stays in sight above the keyboard, however short the screen is.
+const LINE: f32 = 48.0
+
+// Its place.
+
+fn Keyboard.screen(k: Keyboard) -> board.Screen {
+    let above = k.shelf.height()
+    let s = board.Screen { width: k.room.0, smallest: k.phone.smallest.to_f32(), sideways: k.phone.sideways, above }
+    let left = (k.room.1 - above).max(1.0)
+    board.Screen { height: k.board.height(s).min(left - (left / 4.0).min(LINE)), ..s }
+}
+
+pub fn Keyboard.height(k: Keyboard) -> f32 { let s = k.screen(); s.above + s.height }
+
+/// No screen is smaller or larger (dp). Android also measures views at nothing, before they have a place.
+const LEAST_ROOM: f32 = 120.0
+const MOST_ROOM: f32 = 10_000.0
+
+/// A length from Android, from `least` to the most there can be. What isn't a number is the least.
+priv fn length(v: f32, least: f32) -> f32 { v.max(least).min(MOST_ROOM) }
+
+/// There is this much room for it, in dp. Says how tall it is in there.
+pub fn Keyboard.fit(mut k: Keyboard, width: f32, height: f32) -> f32 {
+    k.room = (length(width, LEAST_ROOM), length(height, 0.0))
+    k.tall = k.height()
+    if k.board.lay(k.screen()) { k.place_keys(); k.shelf.now = k.now(); k.stale = true }
+    k.tall
+}
+
+// What the app says of its field.
+
+/// The person went to a field, or the app started the one they were in `again`. `takes` has the kinds of content it takes.
+pub fn Keyboard.enter(mut k: Keyboard, place: edit.Place, report: edit.Report, again: bool, takes: str, app: str, ms: u64) {
+    if !again { k.close(ms); k.visits += 1; k.fills = false }
+    k.here = true
+    k.app = app.clone()
+    // Whether the log may hear of this field is only known once it is entered, and it asks before it listens.
+    k.field.watched = k.log.run != ""
+    k.field.enter_field(place, report, again)
+    k.shelf.gifs.takes = shelf.takes_gifs(takes)
+    k.moved(ms)
+    if again { k.board.drop() } else { k.board.open(k.marks()); k.aimed(.Field) }
+    k.finish(ms)
+}
+
+/// There is no field any more.
+pub fn Keyboard.leave(mut k: Keyboard, ms: u64) {
+    k.close(ms)
+    k.log_left()
+    k.moved(ms)
+    k.finish(ms)
+}
+
+priv fn Keyboard.close(mut k: Keyboard, ms: u64) {
+    k.log.at(ms)
+    k.field.leave()
+    k.pass_edits()
+    // What the last word taught belongs to this field.
+    k.learn(ms)
+    k.store_touch(true)
+    k.here = false
+    k.asked_app = .None
+    k.shelf.settle()
+    k.board.drop()
+    if k.keep_at.is_some() { k.keep_at = .Some(ms) }
+}
+
+/// The keyboard is out of sight, but its field may still be there.
+pub fn Keyboard.hide(mut k: Keyboard, ms: u64) {
+    k.board.drop()
+    k.shelf.show(.Keys)
+    k.dictation.left()
+    k.finish(ms)
+}
+
+/// The field or its privacy is another one.
+fn Keyboard.moved(mut k: Keyboard, ms: u64) {
+    k.shelf.enter(if k.here { .Some(shelf.Place { password: k.field.place.kind == .Password, private: k.field.hidden || k.field.place.private }) } else { .None })
+    k.dictation.moved(k.around(ms))
+    k.stale = true
+}
+
+// What an app says after its field was left is about text that is none of our business any more.
+pub fn Keyboard.saw(mut k: Keyboard, start: u64, end: u64, word: Option<(u64, u64)>, ms: u64) {
+    if !k.here { return }
+    if k.field.saw(start, end, word) && k.asked_app is .Some(a) && a.tool is .Undo | .Redo { k.asked_app = .None }
+    k.finish(ms)
+}
+pub fn Keyboard.read(mut k: Keyboard, report: edit.Report, ms: u64) { if k.here { k.field.read(report); k.finish(ms) } }
+pub fn Keyboard.refused(mut k: Keyboard, adopting: bool, ms: u64) { if k.here { k.field.refused(adopting); k.finish(ms) } }
+
+// Fingers and time.
+
+pub fn Keyboard.touch(mut k: Keyboard, id: u32, phase: board.Phase, x: f32, y: f32, ms: u64) {
+    k.finger(id, phase, length(x, -MOST_ROOM), length(y, -MOST_ROOM), ms)
+}
+
+/// A finger belongs to the part it went down on, which is the only one that then listens to it.
+priv fn Keyboard.finger(mut k: Keyboard, id: u32, phase: board.Phase, x: f32, y: f32, ms: u64) {
+    let top = k.shelf.height()
+    let down = phase == .Down
+    if down { k.last = .None }
+    let on_keys = y >= top && !k.shelf.covers_keys()
+    let on_bar = down && k.shelf.covered && k.shelf.row.holds(x, y)
+    if !down || on_keys {
+        k.log_touch(id, phase, x, y - top, ms)
+        let events = k.board.touch(id, phase, x, y - top, ms)
+        k.follow(events, ms)
+    }
+    if on_bar { k.bar.press(id, x, y, k.shelf.row, k.dictation.look(k.around(ms))) }
+    if phase == .Up { let act = k.bar.lift(id, x, y, k.shelf.row); k.dictation.act(act, k.around(ms)) } else if phase == .Cancel { k.bar.lose(id) }
+    if k.shelf.covered { k.stale = true }
+    if !down && k.shelf.fingers.contains(id) || down && !on_keys && !on_bar {
+        let did = k.shelf.touch(id, phase, x, y, ms)
+        k.stale = true
+        k.did(did, ms)
+    }
+    k.finish(ms)
+}
+
+/// A key of a real keyboard, while `Hold` has them for a panel's search. The other panels let the app have them.
+pub fn Keyboard.typed(mut k: Keyboard, key: board.Does, ms: u64) {
+    if k.shelf.takes_typing() || k.shelf.search() { k.press(board.Press { does: key.clone(), mods: board.Mods {} }, ms); k.stale = true }
+    k.finish(ms)
+}
+
+/// Call it at the last `Wake`, or in the first frame after that.
+pub fn Keyboard.tick(mut k: Keyboard, began: u64) {
+    let ms = std.num.max(began, k.ms)
+    k.alarm = .None
+    k.log.at(ms)
+    if k.log.paused is .Some(until) && ms >= until { k.pause_log(false, ms) }
+    if k.asked_app is .Some(a) && ms >= a.until { k.unanswered(a.tool, ms) }
+    let events = k.board.tick(ms)
+    k.follow(events, ms)
+    let did = k.shelf.step(ms)
+    if did is .Hold(_) | .WordMenu(_) { k.feel(.Hold) }
+    k.did(did, ms)
+    k.dictation.tick(k.around(ms))
+    if k.keep_at is .Some(at) && ms >= at { k.keep_at = .None; k.order(.Words(k.field.words.send())) }
+    k.stale = true
+    k.finish(ms)
+}
+
+/// When something here is due.
+pub fn Keyboard.wake(k: Keyboard, ms: u64) -> Option<u64> {
+    let first = std.u64.MAX
+    let bar = if k.shelf.covered && k.seen { k.bar.wake(k.dictation.look(k.around(ms)), k.phone.still) } else { Option<u64>.None }
+    let swells = if k.shelf.covered && k.seen { k.bar.swells(ms, k.phone.still) } else { Option<u64>.None }
+    let left = if k.here && k.seen { k.log_minute(ms) } else { Option<u64>.None }
+    for at in [k.board.wake(), k.shelf.wake(ms), k.dictation.due(), k.keep_at, k.log.wake(), left, swells, bar, if k.asked_app is .Some(a) { .Some(a.until) } else { .None }] {
+        if at is .Some(t) { first = std.num.min(first, t) }
+    }
+    if first == std.u64.MAX { .None } else { .Some(first) }
+}
+
+fn Keyboard.follow(mut k: Keyboard, events: Vec<board.Event>, ms: u64) {
+    for e in events {
+        match e {
+            .By(finger) => k.log_by(finger)
+            .Key(p) => {
+                // Holding Backspace says itself what it does.
+                if p.does != .Backspace || p.held == 0 { k.log_act(p.does, if p.held > 0 { .Some(.Repeat) } else { .None }) }
+                k.press(p, ms)
+            }
+            .Felt(feel) => k.feel(feel)
+            .Words(_) if k.shelf.takes_typing() => {}
+            .Words(n) => {
+                let was = k.field.slid.len()
+                let _ = k.field.slide(n)
+                if k.field.slid.len() != was { k.feel(.Tick) }
+            }
+            .DeleteWords => { k.log_act(.Backspace, .Some(.Slide)); k.field.end_slide(true) }
+            .Cursor { .. } if k.shelf.takes_typing() => {}
+            .Cursor { steps, mods } => for _ in 0..steps.abs() {
+                k.log_act(.Go(if steps < 0 { .Left } else { .Right }), .Some(.Scrub))
+                k.field.press(if steps < 0 { .Left } else { .Right }, meta(mods))
+            }
+            .Lower => k.field.start_lower()
+            .Swiping => k.wants_guess()
+            .Swiped { capital } => {
+                let read = k.read_swipe()
+                // That the word before it has ended is told on its own.
+                if !read.is_empty() { k.field.settle(); k.pass_edits() }
+                k.log.act("swipe", .Some(.Swipe))
+                k.field.swipe(read, capital)
+                k.shelf.typed(ms)
+            }
+        }
+    }
+}
+
+fn Keyboard.feel(mut k: Keyboard, feel: board.Feel) { if buzz(k.config, feel) is .Some(order) { k.order(order) } }
+
+priv fn meta(m: board.Mods) -> u32 { (if m.shift { edit.SHIFT } else { 0 }) | (if m.ctrl { edit.CTRL } else { 0 }) | (if m.alt { edit.ALT } else { 0 }) }
+
+// Keys.
+
+priv fn Keyboard.press(mut k: Keyboard, p: board.Press, ms: u64) {
+    k.last = .None
+    if k.shelf.takes_typing() {
+        match p.does {
+            .Type(t) => return k.shelf.write(t), .Space => return k.shelf.write(" "), .Backspace => return k.shelf.erase(), .Enter => return k.shelf.submit()
+            .Emoji | .Clipboard | .Settings | .OtherKeyboard => {}
+            _ => return
+        }
+    }
+    let meta = meta(p.mods)
+    let chord = p.mods.ctrl || p.mods.alt
+    let tap: Option<typing.Tap> = if p.at is .Some(at) { .Some(typing.Tap { x: at.0, y: at.1, haste: typing.haste(ms.saturating_sub(k.tapped)) }) } else { .None }
+    if p.does is .Type(_) { k.tapped = ms }
+    match p.does {
+        .Type(t) if p.mods.ctrl && std.text.lower(t) == "v" && k.shelf.state(.Paste) == .Locked => { k.shelf.refuses(.Paste, ms); return }
+        .Type(t) if chord && t.len() == 1 && std.text.is_ascii_alnum(t.byte(0)) => k.field.press(.Letter(std.text.lower(t).byte(0)), meta)
+        .Type(t) => k.field.letter(t, tap)
+        .Space if chord => k.field.insert(" ", .Typing)
+        // Right after the person moved the cursor, Shift and space select the word there.
+        .Space if p.mods.shift && k.field.moved == .ByPerson && k.field.selected == 0 => k.field.select_word()
+        .Space => k.field.space(ms, tap)
+        .Backspace if p.held > 0 => k.hold_backspace(p.held, ms)
+        .Backspace => k.field.backspace(meta)
+        .Delete => k.field.press(.Delete, meta)
+        .Enter => k.field.enter(meta)
+        .Tab => k.field.press(.Tab, meta)
+        .Escape => k.field.press(.Escape, meta)
+        .Go(way) => match way {
+            .Left => k.field.press(.Left, meta), .Right => k.field.press(.Right, meta), .Up => k.field.press(.Up, meta), .Down => k.field.press(.Down, meta)
+            .Home => k.field.press(.Home, meta), .End => k.field.press(.End, meta), .PageUp => k.field.press(.PageUp, meta), .PageDown => k.field.press(.PageDown, meta)
+            .WordLeft => k.field.press(.Left, meta | edit.CTRL), .WordRight => k.field.press(.Right, meta | edit.CTRL)
+        }
+        .SelectWord => return k.run(.SelectWord, ms)
+        .SelectAll => k.field.menu(.SelectAll)
+        .Cut => return k.run(.Cut, ms)
+        .Copy => return k.run(.Copy, ms)
+        .Paste => return k.run(.Paste, ms)
+        .Undo => return k.run(.Undo, ms)
+        .Redo => return k.run(.Redo, ms)
+        .Settings => return k.order(.Settings(""))
+        .OtherKeyboard => return k.order(.Switch)
+        .Emoji => return k.show(.Emoji)
+        .Clipboard => return if !k.shelf.refuses(.Clipboard, ms) { k.show(.Clips) }
+        // Letters and kana don't write one word together.
+        .Kana => return k.field.settle()
+        .Turn(_) | .Hold(_) => return
+    }
+    // What a search put in by mistake can be taken out again, and another one picked.
+    if !(k.shelf.found && p.does == .Backspace) { k.shelf.typed(ms) }
+}
+
+/// The board repeats letters. After a while whole words go, after a pause, at a speed of their own.
+priv fn Keyboard.hold_backspace(mut k: Keyboard, held: u64, ms: u64) {
+    let after = k.config.number(.WordDeleteMs).to_u64()
+    let took = k.field.hold_backspace(after > 0 && held >= after)
+    k.log_act(.Backspace, .Some(if took == .Word { .WordRepeat } else { .Repeat }))
+    match took {
+        .Letter => {}
+        .LastLetter => k.board.pace(ms + 1000 / k.config.number(.DeleteRate).to_u64() + k.config.number(.WordPauseMs).to_u64())
+        .Word => { k.feel(.Tick); k.board.pace(ms + 1000 / k.config.number(.WordDeleteRate).to_u64()) }
+    }
+}
+
+// What the parts must hear of each other.
+
+/// After what the field has ordered so far.
+fn Keyboard.order(mut k: Keyboard, move o: Order) {
+    k.pass_edits()
+    k.orders.push(o)
+}
+
+/// What the keys show of the field, or of the query that is typed instead.
+priv fn Keyboard.marks(k: Keyboard) -> board.Field {
+    let (space, language) = k.space.clone()
+    if k.shelf.takes_typing() { return board.Field { searches: true, space, language } }
+    let kind = k.field.place.kind
+    board.Field {
+        comma: match kind { .Email => "@", .Url => "/", _ => "" }, searches: kind == .Search && k.field.place.enter == .Act
+        converts: k.field.converts(), converting: k.field.converts() && k.field.word != ""
+        swipes: k.field.rules.reads && k.config.on(.Swipe) && kind.is_prose(), capital: k.field.sentence() == .Start, space, language
+        tools: if k.board.shown() == .Editing { [board.Tool { word: t.face(), state: k.shelf.state(t), say: k.shelf.name(t) } for t in [shelf.Tool.Undo, .Redo, .Cut, .Copy, .Paste, .Clipboard, .SelectWord]] } else { [] }
+    }
+}
+
+/// What the shelf shows of the rest.
+fn Keyboard.now(k: Keyboard) -> shelf.Now {
+    let private = k.field.is_private()
+    let editing = k.board.shown() == .Editing
+    shelf.Now {
+        takes: !private && k.field.place.kind == .Text, undo: k.field.can_undo(), redo: k.field.can_redo()
+        // Some apps don't say, and neither does a terminal.
+        selected: k.field.selected > 0 || !k.field.known && k.field.place.kind != .Password, word: editing && k.field.word_here().is_some()
+        secrecy: if !private { .No } else if !(k.field.place.private || k.field.place.kind == .Password) { .Chosen } else { .Own }
+        editing, language: k.config.badge(), split: k.board.is_split(), fills: k.fills
+    }
+}
+
+/// The end of every call.
+fn Keyboard.finish(mut k: Keyboard, ms: u64) {
+    k.ms = std.num.max(k.ms, ms)
+    k.field.caps = k.board.caps()
+    k.log.at(ms)
+    k.learn(ms)
+    k.listen(ms)
+    // The log hears what was done before it hears what is offered for it.
+    k.pass_edits()
+    if k.think() && k.shelf.suggest(k.field.offers()) { k.stale = true; k.log_strip() }
+    k.log_rest(ms)
+    let now = k.now()
+    if now != k.shelf.now { k.shelf.now = now; k.stale = true }
+    let marks = k.marks()
+    if marks != k.board.field { k.board.field = marks; k.stale = true }
+    if k.orders.find_index({ o => o is .Edit(.No(_)) }) is .Some(i) && k.orders[i] is .Edit(.No(words)) { let why = words.clone(); k.refuse(why, ms) }
+    k.orders.retain { o => !(o is .Edit(.No(_))) }
+    k.pass_shelf()
+    if k.here { for text in std.mem.take(mut k.warnings) { k.orders.push(.Warn(text.clone())) } }
+    let held = (k.shelf.open != .Keys, k.dictation.look(k.around(ms)).awake(), k.shelf.takes_typing() || k.shelf.open == .Gifs)
+    if held != k.held { k.held = held; k.orders.push(.Hold { back: held.0, awake: held.1, keys: held.2 }) }
+    let said = k.situation(ms)
+    if said != k.said { k.said = said.clone(); if said != "" { k.orders.push(.Say(said)) } }
+    if k.tall != 0.0 && k.height() != k.tall { k.tall = 0.0; k.orders.push(.Resize) }
+    if k.seen && (k.stale || k.board.stale) { k.stale = false; k.board.stale = false; k.orders.push(.Redraw) }
+    let due = k.wake(ms)
+    if due is .Some(at) && due != k.alarm { k.orders.push(.Wake(at)); k.alarm = due }
+}
+
+priv fn Keyboard.pass_shelf(mut k: Keyboard) {
+    for o in k.shelf.take_orders() {
+        let .Told { answer, words } = o else { k.orders.push(.Shelf(o.clone())); continue }
+        if answer == .No { k.feel(.No) }
+        k.tell(words)
+        k.stale = true
+    }
+}
+
+/// Whether the keyboard is on the screen. What nobody sees doesn't move.
+pub fn Keyboard.appear(mut k: Keyboard, seen: bool, ms: u64) { k.seen = seen; k.stale = true; k.finish(ms) }
+
+/// What the frames now are for, to know which of them come late.
+@derive(Copy, Eq, Show)
+pub enum Doing { Typing, Swiping, Scrolling, Dictating }
+
+pub fn Keyboard.doing(k: Keyboard) -> Doing {
+    if !k.board.path.is_empty() { .Swiping } else if k.shelf.moves() { .Scrolling } else if k.shelf.covered && k.held.1 { .Dictating } else { .Typing }
+}
+
+/// Draws a frame as of `began`. If something is due by then, `tick` first, and do what that orders: it may have an answer that
+/// belongs in this frame.
+pub fn Keyboard.draw(mut k: Keyboard, mut pen: paint.Pen, began: u64) {
+    let ms = std.num.max(began, k.ms)
+    pen.clear()
+    let s = k.screen()
+    // Also under the phone's own bars, beside and below it.
+    pen.fill(paint.Rect { x: -200.0, y: 0.0, w: s.width + 400.0, h: s.above + s.height + 200.0 }, k.theme.background, 0.0)
+    k.shelf.draw(mut pen, k.theme, s.width, s.height, ms)
+    if k.shelf.covered { k.bar.draw(mut pen, k.shelf.row, k.dictation, k.around(ms), k.theme, k.phone.still) }
+    // A hold menu may cover the shelf.
+    if !k.shelf.covers_keys() { k.board.draw(mut pen, k.theme, mut k.shelf.faces, s.above, ms) }
+    pen.finish()
+    // Whatever changed until now has been drawn.
+    if k.seen { k.stale = false; k.board.stale = false; k.orders.retain { o => o != .Redraw } }
+    // Drawing finds out which pictures are in sight, and where there is room in the strip.
+    k.pass_shelf()
+    let chips = if k.shelf.now.fills && k.shelf.open == .Keys && !k.shelf.covered { k.shelf.strip.slots.deck.room } else { NOWHERE }
+    if chips != k.chips { k.chips = chips; k.orders.push(.Chips(chips)) }
+    // And what moves may want its next frame sooner than was asked.
+    if k.wake(ms) is .Some(at) && at < (k.alarm ?? std.u64.MAX) { k.orders.push(.Wake(at)); k.alarm = .Some(at) }
+}

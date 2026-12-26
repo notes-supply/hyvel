@@ -1,0 +1,167 @@
+/// What the text around the cursor says about the word at it.
+namespace typing
+
+/// Small letters and straight apostrophes, as the models spell.
+pub fn plain(text: str) -> str { std.text.lower(text).replace("’", "'") }
+
+fn is_word(c: u32) -> bool { c == '\'' || c == 0x2019 || std.text.is_alphabetic(std.text.Char(c)) }
+
+fn char_at(s: str, at: u64) -> u32 { std.text.decode_char(s, at).c }
+
+fn is_letter(s: str, at: u64) -> bool { std.text.is_alphabetic(std.text.Char(char_at(s, at))) }
+
+/// Where the last character of `s` starts.
+fn last(s: str) -> u64 { if s.is_empty() { 0 } else { std.text.char_start_before(s, s.len()) } }
+
+fn last_char(s: str) -> u32 { if s.is_empty() { 0 } else { char_at(s, last(s)) } }
+
+/// `text` without the spaces that end it.
+fn trimmed(text: str) -> view str {
+    let end = text.len()
+    while end > 0 {
+        let at = std.text.char_start_before(text, end)
+        if !is_blank(char_at(text, at)) { break }
+        end = at
+    }
+    text[..end]
+}
+
+/// The letters and apostrophes that end `text`.
+fn tail(text: str) -> view str {
+    let from = text.len()
+    while from > 0 {
+        let at = std.text.char_start_before(text, from)
+        if !is_word(char_at(text, at)) { break }
+        from = at
+    }
+    text[from..]
+}
+
+/// The last word of `before`, as the models spell it.
+pub fn word_before(before: str) -> str {
+    let word = plain(tail(trimmed(before)))
+    while word.ends_with("'") { word = word[..word.len() - 1].clone() }
+    word
+}
+
+/// A small letter without its accent, for the languages we read.
+fn unaccented(c: u32) -> u32 {
+    let at = 0u64
+    for a in "àáâãäåçèéêëìíîïñòóôõöùúûüýÿ".chars() {
+        if a == c { return "aaaaaaceeeeiiiinooooouuuuyy".byte(at).to_u32() }
+        at += 1
+    }
+    c
+}
+
+/// Capitals; "ß" becomes "SS".
+pub fn upper(text: str) -> str { std.text.upper(text).replace("ß", "SS") }
+
+fn is_upper(c: u32) -> bool { std.text.lower_char(std.text.Char(c)) != c }
+
+fn starts_upper(text: str) -> bool { !text.is_empty() && is_upper(char_at(text, 0)) }
+
+/// A capital past the first letter: "iPhone" keeps its own.
+fn inner_capital(text: str) -> bool {
+    let first = true
+    for c in text.chars() {
+        if !first && is_upper(c) { return true }
+        first = false
+    }
+    false
+}
+
+/// Two letters or more, all capitals.
+fn is_shouted(text: str) -> bool {
+    for c in text.chars() { if !is_upper(c) { return false } }
+    std.text.char_count(text) >= 2
+}
+
+/// With a capital first letter.
+pub fn capital(text: str) -> str {
+    if text.is_empty() { return "" }
+    let end = std.text.decode_char(text, 0).len
+    "${upper(text[..end])}${text[end..]}"
+}
+
+/// `word` with the capitals `typed` has: all of them, or the first.
+fn cased_as(typed: str, word: str) -> str {
+    if is_shouted(typed) { return upper(word) }
+    if starts_upper(typed) && !inner_capital(word) { capital(word) } else { word.clone() }
+}
+
+/// `text` without its last `n` characters.
+fn without(text: str, n: u64) -> view str {
+    let end = text.len()
+    for _ in 0..n { if end > 0 { end = std.text.char_start_before(text, end) } }
+    text[..end]
+}
+
+fn is_blank(c: u32) -> bool { std.text.is_whitespace(std.text.Char(c)) }
+
+/// Whether the next word starts a sentence: at the start, on a new line, or after . ! ? and a space.
+pub fn starts_sentence(before: str) -> bool {
+    before.is_empty() || (is_blank(last_char(before)) && ends_sentence(before, false))
+}
+
+/// Whether `before` is where a sentence ends, spaces and closing quotes aside. In `english` a period after "vs" or "Dr"
+/// ends none.
+pub fn ends_sentence(before: str, english: bool) -> bool {
+    let end = before.len()
+    // A French quote can hold a hard space inside.
+    let closing = false
+    while end > 0 {
+        let at = std.text.char_start_before(before, end)
+        let c = char_at(before, at)
+        if c == '\n' { return !closing }
+        if !is_blank(c) {
+            if c == '.' { return !(english && goes_on(before[..at])) }
+            if !"\"')]}”’»›".contains(before[at..end]) { return c == '!' || c == '?' }
+            closing = true
+        }
+        end = at
+    }
+    !closing
+}
+
+/// Abbreviations that introduce what comes next; "etc." can end a sentence.
+const GOES_ON: str = " vs e.g eg i.e ie cf fig approx pp vol mr mrs ms mx dr prof rev hon sgt capt lt col gen "
+
+/// Whether what ends `text` is such an abbreviation. After a number on the same line "ms" is a duration.
+fn goes_on(text: str) -> bool {
+    let from = text.len()
+    let start = from
+    while start > 0 && !is_blank(last_char(text[..start])) {
+        start = last(text[..start])
+        if is_letter(text, start) { from = start }
+    }
+    let end = from
+    while end > 0 && is_blank(last_char(text[..end])) && last_char(text[..end]) != '\n' { end = last(text[..end]) }
+    let digit = last_char(text[..end])
+    let word = std.text.lower(text[from..])
+    listed(GOES_ON, word) && !(word == "ms" && digit >= '0' && digit <= '9')
+}
+
+/// Whether a letter typed after `before` starts a word: at the start, or after a space or an opening mark.
+fn starts_word(before: str) -> bool {
+    let c = before[last(before)..]
+    before.is_empty() || is_blank(last_char(before)) || "([{“‘\",;!?".contains(c)
+}
+
+/// The word right before the cursor; `None` inside a handle, a path, an address or a number.
+fn word_at(before: str) -> Option<str> {
+    let from = before.len()
+    while from > 0 {
+        let at = std.text.char_start_before(before, from)
+        // An apostrophe belongs to the word only between letters.
+        let inside = from < before.len() && at > 0 && is_word(char_at(before, at)) && is_letter(before, last(before[..at]))
+        if !is_letter(before, at) && !inside { break }
+        from = at
+    }
+    if from == before.len() { return .None }
+    if from > 0 {
+        let at = std.text.char_start_before(before, from)
+        if "@/.#_-:".contains(before[at..from]) || std.text.is_alphanumeric(std.text.Char(char_at(before, at))) { return .None }
+    }
+    .Some(before[from..].clone())
+}

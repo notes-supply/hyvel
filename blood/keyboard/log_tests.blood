@@ -1,0 +1,208 @@
+/// The typing log with the whole keyboard and the shipped models.
+namespace keyboard
+
+/// A keyboard that keeps a log.
+fn logging(settings: str = "{}") -> Stage needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    let s = Stage.new(shipped()?, settings)
+    s.k.meet(Phone { smallest: 411.0, density: 2.625 }, s.ms)
+    s.keep_log(1, "run-a")
+    s.open(edit.Place {}, "")
+    s
+}
+
+fn Stage.keep_log(mut s: Stage, what: i64, run: str) { s.k.keep_log(what, 1, run, s.ms); s.obey() }
+
+/// Everything that was stored and is on its way there, as the lines of a file.
+fn Stage.stored(mut s: Stage) -> str {
+    s.keep()
+    let out = std.bytes.Bytes.new()
+    for b in s.log { for r in b.records() { r.write(mut out) } }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// What a reader gets: each passage's keys and text.
+fn passages(lines: str) -> Vec<(str, str)> {
+    let r = dataset.Reading.new()
+    let all = dataset.Lines.new()
+    all.feed(std.bytes.of_str(lines)) { line => r.read(line) }
+    let out = std.bytes.Bytes.new()
+    r.write(mut out)
+    let found: Vec<(str, str)> = []
+    for line in std.text.from_utf8_lossy(out.view_of()).lines() {
+        let v = std.json.Cursor.new(std.bytes.of_str(line))
+        if (v.str_or("type", "") ?? "") == "passage" { found.push((v.str_or("typed", "") ?? "", v.str_or("text", "") ?? "")) }
+    }
+    found
+}
+
+test "a log tells how something was written, and that it was put right by whom" {
+    provide { std.sys.Host } {
+        let s = logging()?
+        s.types("I saw teh <cat.\nits fine ")
+        s.press("Undo")
+        s.press("Redo")
+        s.types("keybo")
+        s.press("Suggestion keyboard")
+        s.keep_log(0, "")
+        assert passages(s.stored()) == [("I saw teh ⌫cat.\nits fine keybo«keyboard »", "I saw teh cat.\nit's fine keyboard ")]
+        assert s.text() == "I saw teh cat.\nit's fine keyboard "
+        s.types("more ")
+        assert !s.stored().contains("more")
+    }
+}
+
+fn Stage.kinds(mut s: Stage) -> Vec<str> { [std.json.Cursor.new(std.bytes.of_str(l)).str_or("type", "") ?? "" for l in s.stored().lines()] }
+
+test "the word that is open goes with its field where that is left, and is forgotten where the next one is private" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        for kind in [edit.Kind.Password, .Terminal, .Number, .Email, .Url, .Address, .Plain] {
+            for left in [false, true] {
+                let s = Stage.new(move languages, "{}")
+                s.keep_log(1, "r")
+                s.open(edit.Place {}, "")
+                s.types("hun")
+                let a = s.key("a")
+                s.finger(9, .Down, a.0, a.1)
+                if left { s.k.leave(s.ms); s.obey() }
+                s.open(edit.Place { kind }, "")
+                assert s.k.log.state() == .Elsewhere
+                assert passages(s.stored()) == (if left { [("hun", "hun")] } else { [] })
+                s.log.clear()
+                s.tap(if kind == .Number { "1" } else { "p" })
+                s.k.leave(s.ms)
+                s.obey()
+                assert s.kinds().is_empty()
+                languages = s.close()
+            }
+        }
+    }
+}
+
+test "a pause ends by itself or by a tap, and nothing written in it or taken over from it is told" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        for tapped in [false, true] {
+            let s = Stage.new(move languages, "{}")
+            s.keep_log(1, "r")
+            s.open(edit.Place {}, "")
+            s.types("ab vel")
+            s.press("Typing log recording", true)
+            assert s.k.log.state() == .Paused && s.said[s.said.len() - 1] == "Typing log paused for 15 minutes" && s.k.shelf.strip.log == .Paused(15)
+            s.types("vet pin")
+            s.frame()
+            if tapped { s.pass(6000); s.press("Typing log paused, resumes in 15 min") } else { s.pass(15 * 60_000) }
+            assert s.k.log.state() == .Recording
+            // The word it goes on with was begun out of sight.
+            s.types("s ok ")
+            let all = s.stored()
+            let kinds = s.kinds()
+            assert kinds[(kinds.find_index({ k => k == "pause" }) ?? 0) + 1] == "context" && all.contains("\"committed\":\"ok\"")
+            for secret in ["\"vel", "vet\"", "\"pin"] { assert !all.contains(secret) }
+            languages = s.close()
+        }
+    }
+}
+
+test "undo tells its text again only within the stretch it was recorded in" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        for way in 0u64..5 {
+            for redo in [false, true] {
+                let s = Stage.new(move languages, "{}")
+                s.keep_log(1, "r")
+                s.open(edit.Place {}, "")
+                s.types("teh ")
+                if redo { s.press("Undo") }
+                match way {
+                    0 => {}
+                    1 => { s.k.keep_log(2, 2, "s", s.ms); s.obey() }
+                    2 => { s.keep_log(0, ""); s.keep_log(1, "s") }
+                    3 => { s.press("Private mode, off"); s.press("Private mode, on") }
+                    _ => { s.press("Typing log", true); s.press("Typing log paused, resumes") }
+                }
+                let _ = s.stored()
+                s.log.clear()
+                if redo { s.press("Redo"); assert s.text() == "the " } else { s.types("<"); assert s.text() == "teh " }
+                let told = s.stored()
+                assert told.contains(if redo { "\"op\":\"redo\"" } else { "\"op\":\"revert_autocorrect\"" })
+                assert told.lines().any({ l => l.contains("\"edit\"") && (l.contains("teh") || l.contains("\"the")) }) == (way == 0)
+                languages = s.close()
+            }
+        }
+    }
+}
+
+test "what is held back is bounded, and what is lost is counted without a word of it" {
+    provide { std.sys.Host } {
+        let s = logging("{\"autocorrect\":false}")?
+        let a = s.key("a")
+        s.finger(1, .Down, a.0, a.1)
+        for _ in 0u64..300 { s.pass(8); s.finger(1, .Move, a.0 + 1.0, a.1) }
+        s.finger(1, .Up, a.0, a.1)
+        s.types(" ")
+        let drawn = s.stored()
+        assert drawn.contains("\"samples_truncated\":46") && drawn.contains("\"size\":[null")
+        s.log.clear()
+        // Two records a letter, and a word that never ends.
+        for _ in 0u64..600 { s.tap_at(a) }
+        s.types(" b ")
+        let told = s.stored()
+        assert told.contains("\"stage\":\"staging\"") && !told.contains("aaaa") && passages(told).any({ p => p.1.ends_with("b ") })
+    }
+}
+
+test "turning it off keeps an unfinished word and says what was held back" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        for resting in [false, true] {
+            let s = Stage.new(move languages, "{}")
+            s.keep_log(1, "r")
+            s.open(edit.Place {}, "")
+            s.types("ab cd")
+            let at = s.key("backspace")
+            if resting { s.finger(1, .Down, at.0, at.1); s.pass(380) }
+            s.keep_log(0, "")
+            let lines = s.stored().lines()
+            let last = lines[lines.len() - 1].clone()
+            assert last.contains("\"type\":\"stop\",\"discarded\":$resting,\"unfinished\":2") && !s.stored().contains("compose_delete")
+            assert passages(s.stored()) == [("ab cd", "ab ")]
+            s.finger(1, .Up, at.0, at.1)
+            s.types("more ")
+            assert s.stored().lines().len() == lines.len()
+            languages = s.close()
+        }
+    }
+}
+
+test "a conversion, a pack's word and a screen reader's press are told, and a real keyboard's search is not" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"languages\":[\"ja\",\"en\"],\"language\":\"ja\"}")
+        s.kana = std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?
+        s.keep_log(1, "r")
+        s.open(edit.Place {}, "")
+        s.types("nihongo")
+        s.press("Space accepts")
+        let told = s.stored()
+        assert passages(told) == [("nihongo«日本語»", "日本語")] && told.contains("\"typed\":\"にほんご\",\"picked\":\"日本語\",\"kind\":\"conversion\"")
+        s.log.clear()
+        s.k.reload(config.read("{\"word_packs\":[\"infra\"]}"), s.ms)
+        s.obey()
+        s.types("kubernetes ")
+        let nodes = s.k.nodes(s.ms)
+        s.k.choose_node(nodes[nodes.find_index({ n => n.say == "h" }) ?? 0].id, false, s.ms)
+        s.obey()
+        s.tap("space")
+        s.k.show(.Emoji)
+        s.k.finish(s.ms)
+        s.obey()
+        s.press("Search")
+        for key in [board.Does.Type("q"), .Type("x")] { s.k.typed(key, s.ms); s.obey() }
+        assert s.k.shelf.query == "qx"
+        s.k.back(s.ms)
+        s.obey()
+        let told = s.stored()
+        assert passages(told) == [("kubernetes h ", "kubernetes h ")] && told.contains("\"source\":\"accessibility\"")
+        assert !told.contains("\"action\":\"text:q\"},") && !told.contains("qx")
+    }
+}

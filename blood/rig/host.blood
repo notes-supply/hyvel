@@ -1,0 +1,174 @@
+/// The app, the field and a canned engine together, as Android and the keyboard will join them.
+namespace rig
+
+/// Android's own dictionary, the same as `PHRASES` in `old/src/main.rs`.
+const PHRASES: [(str, str, str); 5] = [
+    ("on my way", "omw", "en_US"), ("be right back", "br", ""), ("see you soon", "s.o", "en"), ("Quivora", "", "en"), ("hej", "omw", "sv")
+]
+
+pub fn phrases() -> edit.Phrases { edit.Phrases.from_rows([p.clone() for p in PHRASES]) }
+
+pub struct Row { typed: str, fix: str, unknown: bool, more: Vec<str> }
+
+pub struct Host {
+    field: edit.Field = edit.Field {}
+    app: App = App {}
+    rows: Vec<Row> = []
+    said: Vec<str> = []
+    lessons: Vec<edit.Lesson> = []
+    /// The time of the last space, if nobody says otherwise.
+    clock: u64 = 0
+    /// The person is deleting, and how often something else went than a character or whole words.
+    deleting: bool = false
+    lost: u64 = 0
+    /// How often the app refused a change.
+    refused: u64 = 0
+    /// Reports from the app wait, or answers from the engine do.
+    late: bool = false
+    slow: bool = false
+}
+
+pub fn read_rows(text: str) -> Vec<Row> {
+    let rows: Vec<Row> = []
+    for line in text.lines() {
+        let c = line.split("\t")
+        if c.len() < 3 { continue }
+        let more = if c.len() > 3 && c[3] != "" { c[3].split(",") } else { [] }
+        rows.push(Row { typed: c[0].clone(), fix: c[1].clone(), unknown: c[2] == "unknown", more })
+    }
+    rows
+}
+
+pub fn Host.open(mut h: Host, place: edit.Place, before: str, after: str, mute: bool) {
+    h.field.leave()
+    h.obey()
+    h.app = App.open(before, after, mute)
+    h.enter(place, false)
+}
+
+pub fn Host.enter(mut h: Host, place: edit.Place, again: bool) {
+    let report = h.app.around()
+    h.app.unseen = false
+    h.field.enter_field(place, report, again)
+    h.obey()
+}
+
+/// Whether deleting `gone` takes one character or whole words of what the app really has. The old one is held to the same.
+priv fn is_piece(app: App, gone: str) -> bool {
+    let before = app.part(0, app.a)
+    if !before.ends_with(gone) { return true } // It will be refused.
+    if before[std.text.prev_grapheme(before, before.len())..] == gone { return true }
+    let f = edit.Field.open(.Plain, before)
+    let words: u64 = 0
+    while f.slid.len() < gone.len() { words += 1; if f.slide(words) < words { break } }
+    f.slid == gone
+}
+
+/// Does what the field ordered: one batch, then a refusal or a read, until nothing is left.
+pub fn Host.obey(mut h: Host) {
+    while !h.field.changes.is_empty() {
+        let changes = std.mem.take(mut h.field.changes)
+        let read = false
+        let refused: Option<bool> = .None
+        for c in changes {
+            if c is .Read { read = true; continue }
+            if c is .No(t) { h.said.push(t.clone()); continue }
+            if h.deleting && refused is .None && c is .Replace { gone, put } && put == "" && !is_piece(h.app, gone) { h.lost += 1 }
+            if refused is .None && !h.app.apply(c) { refused = .Some(c is .Adopt { .. }); h.said.push("refused $c at ${h.app.a}") }
+        }
+        h.app.report()
+        if refused is .Some(adopting) { if !adopting { h.refused += 1 }; h.field.refused(adopting) }
+        else if read && !h.app.mute { h.app.unseen = false; h.field.read(h.app.around()) }
+    }
+    for l in std.mem.take(mut h.field.lessons) { h.lessons.push(l.clone()) }
+}
+
+/// Everything still on its way arrives, reports before answers.
+pub fn Host.arrive(mut h: Host, answers: bool) {
+    loop {
+        if h.app.reports.try_remove(0) is .Some(r) {
+            let trail = "${h.field.trail}"
+            h.field.saw(r.a, r.b, r.word)
+            if h.field.changes.contains(.Read) { h.said.push("unexpected ${r.a} ${r.b} ${r.word} on $trail") }
+            h.obey()
+        } else {
+            let reads = h.field.rules.reads || h.field.draft.keys != "" && h.field.rules.script.converts() || h.field.word != "" && !h.field.phrases.phrases.is_empty() && h.field.place.kind == .Text && !h.field.is_private()
+            if answers && reads && h.field.asked.is_none() && h.field.question(false) is .Some(q) {
+                let answer = h.engine(q)
+                h.field.reply(answer)
+            }
+            break
+        }
+    }
+}
+
+/// After every step.
+pub fn Host.settle(mut h: Host, flush: bool) {
+    h.obey()
+    if !h.late || flush { h.arrive(!h.slow || flush) }
+}
+
+/// Always the same answer to the same question. The old session is asked the same way in `old/src/main.rs`.
+pub fn Host.engine(h: Host, q: typing.Moment) -> typing.Answer {
+    let yours = typing.Words.of([])
+    let (hidden, left) = h.field.words.barred()
+    for w in hidden { yours.hidden.insert(w.clone()) }
+    for w in left { yours.kept.insert(w.clone()) }
+    let a = h.answer(q)
+    a.strip.retain { c => c.kind == .Typed || !yours.hides(c.text) }
+    if a.fix is .Some(f) && !yours.allows(f, q) { a.fix = .None; for c in mut a.strip { if c.kind == .Fix { c.kind = .Word } } }
+    a
+}
+
+priv fn Host.answer(h: Host, q: typing.Moment) -> typing.Answer {
+    if q.typed == "" { return typing.Answer { strip: [typing.Choice { text: t.clone(), kind: .Next } for t in ["the", "going", "fine"]] } }
+    if h.field.rules.script.converts() && h.field.draft.keys != "" { return conversions(h.field.rules.script, h.field.draft.keys, q.typed) }
+    let a = typing.Answer { strip: [typing.Choice { text: q.typed.clone(), kind: .Typed }] }
+    let fix = ("", "")
+    let more: Vec<str> = []
+    let end: view str = if q.before == "" { " " } else { q.before[std.text.char_start_before(q.before, q.before.len())..] }
+    let starts = end.trim() == "" || "([{“‘\",;!?".contains(end)
+    if h.row(q.typed) is .Some(r) {
+        a.known = !r.unknown
+        if !starts { return a }
+        more = r.more.clone()
+        if r.fix != "" { fix = (q.typed.clone(), r.fix.clone()) }
+    }
+    if q.last is .Some(l) && h.row("${l.typed} ${q.typed}") is .Some(r) {
+        // What stands there now may be a correction of what was typed. If it has other letters it is another word, as in `typing`.
+        let end = q.before.len() - 1
+        let from = end
+        while from > 0 && !" ,.:;!?\n(\"".contains(q.before[std.text.char_start_before(q.before, from)..from]) { from = std.text.char_start_before(q.before, from) }
+        let stands = q.before[from..end].clone()
+        if std.text.char_count(stands.replace("'", "")) == std.text.char_count(l.typed) { fix = ("$stands ${q.typed}", r.fix.clone()) }
+    }
+    if q.corrects && fix.1 != "" && fix.0 != fix.1 && !q.refused.contains(typing.plain(fix.0)) && !q.refused.contains(typing.plain(q.typed)) {
+        a.strip.push(typing.Choice { text: fix.1.clone(), kind: .Fix })
+        a.fix = .Some(typing.Fix { gone: fix.0.clone(), put: fix.1.clone() })
+    }
+    for w in more { if !a.strip.any({ c => c.text == w }) { a.strip.push(typing.Choice { text: w.clone(), kind: .Word }) } }
+    a
+}
+
+/// Readings, and how much of the text each uses up.
+const READINGS: [(str, str, u64); 5] = [("かんじ", "漢字", 9), ("かんじ", "感", 6), ("がっこう", "学校", 12), ("nihao", "你好", 5), ("nihao", "你", 2)]
+
+priv fn conversions(script: edit.Script, typed: str, word: str) -> typing.Answer {
+    let breaks: Vec<(u64, u64)> = []
+    if script == .Kana { let _ = edit.kana(typed, mut breaks) }
+    let a = typing.Answer { strip: [] }
+    for (reading, text, n) in READINGS {
+        if reading != word { continue }
+        let keys = if n == reading.len() { 0 } else if script == .Pinyin { n } else {
+            breaks.find({ b => b.0 == n }).map({ move b => b.1 }) ?? 0
+        }
+        a.strip.push(typing.Choice { text: text.clone(), kind: .Reading(keys) })
+    }
+    a.strip.push(typing.Choice { text: word.clone(), kind: .Typed })
+    a
+}
+
+priv fn Host.row(h: Host, typed: str) -> Option<view Row> {
+    for i in 0..h.rows.len() { if h.rows[i].typed == typed { return h.rows.get_view(i) } }
+    .None
+}

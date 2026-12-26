@@ -1,0 +1,18 @@
+/// Words developers type in any language, authored for Hyvel. They are known from the start, so never corrected.
+namespace typing
+
+/// For `Languages.keep`, wherever a model reads: without one, nothing would be corrected anyway.
+pub const TECH: str = """
+     adb Android apk API apt argv async auth aws awk backend backoff bash BEAM bool boolean Bun bytecode cargo CDN cd
+     changelog chmod chown CI CLI clippy cmake codegen commit config const cron crontab CSS CSV curl Dart dd deno dev
+     devops df diff dir distro Django DNS Docker dockerfile dotfiles du enum env eslint etcd exe fd FFI fn frontend
+     fsck fstab func fzf gcc gdb GitHub git GitLab gitignore gnupg Go Golang GPG Gradle grep gzip hashmap Haskell HTML
+     HTTP HTTPS i18n IDE impl init inline iptables iOS JavaScript JDK jq JSON JSX JVM JWT kbd Kotlin kubectl Kubernetes
+     lambda LaTeX ldap lib libc linter Linux LLM localhost lockfile ls lsof Lua macOS make makefile malloc markdown
+     middleware mise mkdir monorepo mutex MySQL namespace nano netcat nginx Nix nixpkgs nmap Node npm npx nullable
+     OAuth OCaml OpenAPI pacman params PDF Perl PHP ping pip pnpm PostgreSQL Postgres println proc proto protobuf PR ps
+     pwd Python README realloc refactor regex repo REST rm rsync Ruby runtime rustc rustfmt rustup Rust scp SDK sed
+     serde shell SQL SQLite ssh sshd stderr stdin stdlib stdout struct sudo svg Swift symlink syscall systemctl systemd
+     tar TCP Terraform tmux TOML toolchain tsconfig TypeScript UDP uint unwrap upstream URL usize UTF-8 UUID vim VM VPN
+     vscode WASM WebAssembly webhook WebSocket wget WSL XML YAML yarn Zig zsh
+    """

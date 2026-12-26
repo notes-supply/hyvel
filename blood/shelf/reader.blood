@@ -1,0 +1,155 @@
+/// The shelf for a screen reader: everything on it that can be pressed, with its name. Pressing one is a tap in its middle,
+/// so it does what a finger would.
+namespace shelf
+
+/// Where a thing's own numbers start. Each bar has a hundred, and the cells of a panel come after them.
+const PER_BAR: u32 = 100
+const IN_PANEL: u32 = 10_000
+
+pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
+    let out: Vec<board.Node> = []
+    if s.open == .Emoji && s.emoji.tones is .Some(t) {
+        for i in 0..t.menu.cells.len() { out.push(board.Node { role: .Cell, id: IN_PANEL + i.to_u32(), at: t.menu.cells[i], say: s.catalogue.all[t.base + i].name.clone(), picked: t.menu.pick == .Some(i) }) }
+        return out
+    }
+    if s.tooled() || s.compact && s.open == .Keys && s.revealed { s.bar(mut out, s.tools, 0) }
+    if s.compact && s.open == .Keys { s.bar(mut out, s.arrow, 1) }
+    if s.open == .Keys {
+        if s.covered || s.unfolded(now) == 1.0 { return out }
+        s.bar(mut out, s.strip.before, 2)
+        s.bar(mut out, s.strip.slots, 3)
+        s.bar(mut out, s.strip.after, 4)
+        return out
+    }
+    s.bar(mut out, s.header, 5)
+    match s.open {
+        .Clips => { s.cards(mut out); if s.clip_panel.message != "" { out.push(board.Node { id: 901, at: s.body, say: s.clip_panel.message.clone(), held: true }) } }
+        .Emoji => {
+            for i in shown(s.emoji.deck) {
+                let e = s.catalogue.all[s.emoji.cells[i]]
+                out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.emoji.deck, i), say: e.name.clone(), menu: if e.variants > 0 { "Skin tones" } else { "" } })
+            }
+            if !s.typing { s.bar(mut out, s.emoji.tabs, 6) }
+        }
+        .Gifs => {
+            if s.gifs.chosen is .Some(i) { out.push(board.Node { id: 902, at: s.gifs.deck.room, say: "${s.gifs.gifs[i].title}. Tap to go back" }) }
+            else { for i in shown(s.gifs.deck) { out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.gifs.deck, i), say: "Preview ${s.gifs.gifs[i].title}" }) } }
+            if s.gifs.words() != "" { out.push(board.Node { id: 903, at: s.gifs.deck.room, say: s.gifs.words() }) }
+            if !s.typing && s.gifs.lacks() { out.push(board.Node { id: 904, at: s.gifs.under(), say: s.gifs.more(), held: true }) }
+            if !s.typing { s.bar(mut out, s.gifs.foot, 7) }
+        }
+        _ => s.bar(mut out, s.conversions, 8)
+    }
+    out
+}
+
+/// Where the button is that does this, for a menu to open over.
+pub fn Shelf.place_of(s: Shelf, did: Did) -> paint.Rect {
+    if s.tools.buttons.find_index({ k => k.does == did }) is .Some(i) { return within(s.tools.deck, i) }
+    if s.strip.slots.buttons.find_index({ k => k.does == did }) is .Some(i) { return within(s.strip.slots.deck, i) }
+    s.row
+}
+
+priv fn shown(d: Deck) -> Vec<u64> { let (from, to) = d.visible(); [i for i in from..to] }
+
+/// The part of a cell that is in sight.
+priv fn within(d: Deck, i: u64) -> paint.Rect {
+    let (r, c) = (d.room, d.at(i))
+    let (x, y) = (c.x.max(r.x), c.y.max(r.y))
+    paint.Rect { x, y, w: (c.right().min(r.right()) - x).max(0.0), h: (c.bottom().min(r.bottom()) - y).max(0.0) }
+}
+
+priv fn Shelf.bar(s: Shelf, mut out: Vec<board.Node>, b: Bar, n: u32) {
+    for i in shown(b.deck) {
+        let k = b.buttons[i]
+        let say = s.says(k)
+        if say == "" { continue }
+        out.push(board.Node { id: n * PER_BAR + i.to_u32(), at: within(b.deck, i), say, menu: held(k.held), picked: k.tone == .On || k.state.on(), held: k.does == .Nothing })
+    }
+}
+
+/// What holding does.
+priv fn held(did: Did) -> str {
+    match did { .Hold(.Paste) => "Paste as a sharing.sh link", .Hold(_) => "Choose a language", .WordMenu(_) => "Word options", .PauseLog => "Pause", .Paste { .. } => "Preview options", _ => "" }
+}
+
+/// A button's name: what it says, or what its picture means.
+priv fn Shelf.says(s: Shelf, k: Button) -> str {
+    match k.does {
+        .Tool(t) => s.name(t)
+        .Pick(i) => {
+            let w = s.strip.words[i]
+            let of = if s.strip.words.len() > 3 { ", ${i + 1} of ${s.strip.words.len()}" } else { "" }
+            let kind = match w.kind {
+                .Typed => "Keep as typed ", .Reading(n) if n > 0 => "Convert first part to ", .Next => "Next word ", .Fix | .Phrase => "Auto-correction "
+                _ => if i == 0 && s.strip.converts() { "Space accepts " } else { "Suggestion " }
+            }
+            "$kind${w.text}$of"
+        }
+        .Voice => if s.now.secrecy != .No { "Dictate, not in private fields" } else { "Dictate" }
+        .Log => match s.strip.log {
+            .Recording => "Typing log recording. Open controls"
+            .Paused(minutes) => "Typing log paused, resumes in $minutes min. Tap to resume now"
+            _ => "Typing log on, not recording in this field. Open controls"
+        }
+        .Manager => "Open ${k.label}"
+        .Erase => "Delete previous character in app"
+        .Settings(_) => "Settings"
+        .Share(false) => "Paste as a sharing.sh link"
+        .Share(true) => "Preview options for a sharing.sh link"
+        .Paste { what: .Text, from: .Chip, .. } => "Paste what you copied: ${k.label}"
+        .Paste { .. } => "Paste ${k.label}"
+        .Here(inner) => match inner {
+            .Close => "Back"
+            .Reveal => if s.revealed { "Hide tools" } else { "Show tools${match k.state { .Guarded => ", private mode on", .News => ", new copy", _ => "" }}" }
+            .Clips(.Pinned) if k.badge != "" => "Pinned, full"
+            .Pin(_) if k.state.refuses() => "Pin, all $MOST are taken"
+            .Open(.Conversions) => "Show all ${s.strip.words.len()} conversions"
+            .Open(.Keys) => "Letters"
+            .Query => if s.query == "" { k.label.clone() } else { "Search: ${s.query}" }
+            .ClearQuery => "Clear search"
+            .Results => "Show results"
+            .Options => if k.icon == "close" { "Close options" } else { "Clipboard options" }
+            .Choices(_) => "Close options"
+            .Emoji(tab) => if tab == 0 { "Recent emoji" } else { "Emoji category ${s.catalogue.categories.get_cloned(tab - 1) ?? k.label}" }
+            .GifPage(page) => if page < s.gifs.page { "Previous page" } else { "Next page" }
+            _ => k.label.clone()
+        }
+        _ => k.label.clone()
+    }
+}
+
+/// A card is one thing, and so is each button at its end. A card with its choices open is only those.
+priv fn Shelf.cards(s: Shelf, mut out: Vec<board.Node>) {
+    let p = s.clip_panel
+    for i in shown(p.deck) {
+        let k = p.cards[i]
+        let at = within(p.deck, i)
+        if p.opened == .Some(k.id) { s.bar(mut out, p.choices, 9); continue }
+        let id = IN_PANEL + 10 * i.to_u32()
+        let sides = k.sides()
+        let words = "${if k.spoken.is_some() { "Insert dictation" } else { "Paste" }} ${std.text.join(k.lines, " ")}${if k.note == "" { "" } else { ". ${k.note}" }}"
+        out.push(board.Node { id, at: paint.Rect { w: (at.w - SIDE * sides.to_f32()).max(1.0), ..at }, say: words, menu: if k.spoken.is_none() { "Options" } else { "" } })
+        for n in 0..sides {
+            let say = match k.side(n) { "more" => "Options", "close" => "Dismiss", "copy" => "Copy", "undo" => "Use the original words", _ => "Use the cleaned-up text" }
+            out.push(board.Node { id: id + 1 + n.to_u32(), at: paint.Rect { x: at.right() - SIDE * (n + 1).to_f32(), w: SIDE, ..at }, say })
+        }
+    }
+}
+
+/// Moves what scrolls on by most of what is in sight. False if there is no more.
+pub fn Shelf.page(mut s: Shelf, forward: bool) -> bool {
+    match s.open {
+        .Clips => turn(mut s.clip_panel.deck, forward), .Gifs => turn(mut s.gifs.deck, forward), .Conversions => turn(mut s.conversions.deck, forward)
+        .Emoji => s.emoji.tones.is_none() && turn(mut s.emoji.deck, forward)
+        .Keys => turn(mut s.strip.slots.deck, forward) || turn(mut s.tools.deck, forward)
+    }
+}
+
+priv fn turn(mut d: Deck, forward: bool) -> bool {
+    let from = d.scroll.at
+    let by = (if d.sideways { d.room.w } else { d.room.h }) * 0.9
+    d.scroll.motion = .Rest
+    d.scroll.move_to(if forward { from + by } else { from - by })
+    d.scroll.at != from
+}

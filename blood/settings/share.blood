@@ -1,0 +1,149 @@
+/// "Clean link": what can be done with one link that was shared with Hyvel, or edited from a copy. `shelf` knows links; this
+/// shows what it finds and keeps what the person chose.
+namespace settings
+
+pub struct Share {
+    text: str = ""
+    /// Which of two addresses is meant: said, or never a question.
+    sure: bool = false
+    /// Chosen for the preview: languages in order, or its first and last line. Until then it has what the link says.
+    codes: Option<Vec<str>> = .None
+    lines: Option<(str, str)> = .None
+}
+
+pub enum ShareMsg { Only(str), Whole, Mark(str), Codes(Vec<str>), Lines, File }
+
+const TWO: str = "Choose up to 2 languages in order. When a chat requests a translation, sharing.sh sends public preview text to Google Translate."
+
+priv fn App.shared(a: App) -> Option<shelf.Sheet> { shelf.sheet(a.share.text, a.share.codes, a.share.lines) }
+
+/// `edit` goes straight to what can be chosen.
+fn App.take(mut a: App, text: str, edit: bool) {
+    a.go(.Link)
+    a.share = Share { text: text.clone() }
+    let .Some(s) = a.shared() else {
+        a.orders.push(.Close("Share one web link at a time"))
+        return
+    }
+    a.share.sure = s.bare.is_none()
+    if !edit { return }
+    if s.lines is .Some(l) {
+        a.open(.Lines(l.0.clone(), l.1.clone()))
+    } else if s.languages is .Some(codes) {
+        a.open(.Preview(codes.clone()))
+    }
+}
+
+fn App.share_page(a: App, mut out: Vec<Row>) {
+    let .Some(s) = a.shared() else { return }
+    card(mut out)
+    if !a.share.sure && s.bare is .Some(only) {
+        // The words after an address may belong to its file's name. Both are shown whole.
+        out.push(link("only", "Use link only", only, .Share(.Only(only.clone()))))
+        out.push(link("whole", "Use filename with spaces", s.clean, .Share(.Whole)))
+        return
+    }
+    let both = [("clean link", s.clean.clone()), ("public preview", s.embed ?? "")]
+    // Whoever shares a preview has the preview in mind.
+    if s.wrapped { both.swap(0, 1) }
+    for (name, url) in both {
+        if url == "" { continue }
+        if name == "public preview" { if s.lines.is_some() || s.languages.is_some() { next_card(mut out, "preview") } }
+        let copy = Order.Copy { text: url.clone(), secret: false, say: "" }
+        let share = Order.Share { title: "", text: url.clone() }
+        out.push(link("copy $name", "Copy $name", url, .Then([.Send(copy), .Send(.Close("Link copied"))])))
+        out.push(link("share $name", "Share $name", "", .Then([.Send(share), .Send(.Close(""))])))
+        if s.lines is .Some(l) {
+            out.push(link("lines", "Choose lines", if l.0 == "" { "Whole file" } else if l.1 == "" { "Line ${l.0}" } else { "Lines ${l.0}–${l.1}" }, .Ask(.Lines(l.0.clone(), l.1.clone()))))
+        }
+        if s.languages is .Some(codes) {
+            out.push(link("languages", "Translate preview", spoken(codes), .Ask(.Preview(codes.clone()))))
+        }
+    }
+}
+
+/// A language's own name.
+priv fn own_name(code: str) -> str {
+    for l in shelf.LANGUAGES.split("|") { if l.starts_with("$code ") { return l[3..].clone() } }
+    code.clone()
+}
+priv fn spoken(codes: Vec<str>) -> str {
+    if codes.is_empty() { "Original language" } else { std.text.join([own_name(c) for c in codes], ", ") }
+}
+
+fn App.share_did(mut a: App, m: ShareMsg) {
+    match m {
+        .Only(url) => a.take(url, false)
+        .Whole => a.share.sure = true
+        .Mark(code) => if a.sheet is .Some(.Preview(chosen)) {
+            let next = chosen.clone()
+            if next.contains(code) {
+                next.retain { c => c != code }
+            } else if next.len() < 2 {
+                next.push(code.clone())
+            } else {
+                a.say("Deselect a language first")
+            }
+            a.sheet = .Some(.Preview(move next))
+        }
+        .Codes(codes) => {
+            a.share.codes = .Some(codes.clone())
+            a.shut()
+        }
+        .File => {
+            a.share.lines = .Some(("", ""))
+            a.shut()
+        }
+        .Lines => {
+            let before = a.share.lines.clone()
+            a.share.lines = .Some((a.draft("from"), a.draft("to")))
+            if a.shared().is_none() {
+                a.share.lines = before
+                a.refused = .Some(("to", "Start at line 1 or higher. End on that line or later."))
+                return
+            }
+            a.refused = .None
+            a.shut()
+        }
+    }
+}
+
+/// The sheets of this page: their title, rows and buttons.
+fn App.share_lines(a: App, from: str, to: str, mut f: Front) -> Vec<(str, Msg)> {
+    f.title = "Choose lines"
+    f.rows.push(note("how", "Leave the end blank for one line."))
+    f.rows.push(Row {
+        id: "from"
+        kind: .Field
+        title: "From line"
+        value: a.drafts.get_cloned_str("from") ?? from.clone()
+        now: Writes.Digits.number()
+        does: .Write
+    })
+    f.rows.push(Row {
+        id: "to"
+        kind: .Field
+        title: "To line"
+        value: a.drafts.get_cloned_str("to") ?? to.clone()
+        now: Writes.Digits.number()
+        wrong: if a.refused is .Some(r) && r.0 == "to" { r.1.clone() } else { "" }
+        does: .Write
+    })
+    [("Cancel", .Shut), ("Whole file", .Share(.File)), ("Apply", .Share(.Lines))]
+}
+
+fn App.share_languages(_a: App, chosen: Vec<str>, mut f: Front) -> Vec<(str, Msg)> {
+    f.title = "Translate preview"
+    f.rows.push(Row { news: true, ..heading("chosen", spoken(chosen), 18) })
+    f.rows.push(note("how", TWO))
+    for l in shelf.LANGUAGES.split("|") {
+        f.rows.push(Row {
+            id: "= ${l[..2]}"
+            kind: .Check
+            title: l[3..].clone()
+            on: chosen.any({ c => l.starts_with(c) })
+            does: .Share(.Mark(l[..2].clone()))
+        })
+    }
+    [("Cancel", .Shut), ("Original", .Share(.Codes([]))), ("Apply", .Share(.Codes(chosen.clone())))]
+}

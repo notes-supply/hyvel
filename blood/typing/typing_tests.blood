@@ -1,0 +1,280 @@
+/// Whole sentences typed against small models made here. The shipped models and their answers against the old keyboard's
+/// are `tools/parity/parity.sh`'s job.
+namespace typing
+
+/// A model of `words` (`word:cost`) and `pairs` (`first+second:cost`, second words in order), as the file has it.
+priv fn made(language: str, words: str, pairs: str) -> Files {
+    let list: Vec<str> = []
+    let costs: Vec<u8> = []
+    let sorted = words.split(" ")
+    sorted.sort_by { a, b => a.replace(":", " ").cmp(b.replace(":", " ")) }
+    for w in sorted {
+        let p = w.split(":")
+        list.push(p[0].clone())
+        costs.push(std.num.parse_u8(p[1]) ?? 0)
+    }
+    let letters: Vec<u32> = []
+    let alphabet: Vec<u8> = []
+    for c in "'abcdefghijklmnopqrstuvwxyzäåö".chars() {
+        let letter: u32 = c
+        letters.push(letter)
+        let code = letters.len().to_u8()
+        alphabet.push_u32_le(c)
+        let base = if c == 0xE4 || c == 0xE5 { 2 } else if c == 0xF6 { 16 } else { code }
+        for b in [code, base, 0, 0] { alphabet.push(b) }
+    }
+    let seconds: Vec<u8> = []
+    let nats: Vec<u8> = []
+    let rows: Vec<u8> = []
+    rows.push_u32_le(0)
+    for w in list {
+        for p in pairs.split(" ") {
+            let at = p.find("+") ?? 0
+            let end = p.find(":") ?? 0
+            if at == 0 || p[..at] != w { continue }
+            seconds.push_u32_le((list.index_of(p[at + 1..end]) ?? 0).to_u32())
+            nats.push(std.num.parse_u8(p[end + 1..]) ?? 0)
+        }
+        rows.push_u32_le(nats.len().to_u32())
+    }
+    let starts: Vec<u8> = []
+    let spelled: Vec<u8> = []
+    for w in list {
+        starts.push_u32_le(spelled.len().to_u32())
+        for c in w.chars() {
+            let letter: u32 = c
+            spelled.push((letters.index_of(letter) ?? 0).to_u8() + 1)
+        }
+    }
+    starts.push_u32_le(spelled.len().to_u32())
+    let out: Vec<u8> = []
+    for n in [0x4d54_5848u64, 3, list.len(), nats.len(), spelled.len(), letters.len()] { out.push_u32_le(n.to_u32()) }
+    out.push_bytes(std.bytes.of_str(language))
+    out.push_bytes([0, 0])
+    for part in [alphabet, starts, costs] { out.push_bytes(part) }
+    while out.len() % 4 != 0 { out.push(0) }
+    for part in [rows, seconds, nats, spelled] { out.push_bytes(part) }
+    Files { language: language.clone(), model: out }
+}
+
+priv fn english() -> Files {
+    let f = made("en",
+        "a:20 and:22 ate:70 cat:60 deli:110 delicate:85 don't:40 fine:55 good:45 hell:70 i:18 i'd:60 is:22 it:22 it's:45 its:50 know:44 look:50 london:70 mat:75 on:26 sat:70 stad:120 the:16 think:45 to:18 very:44 want:46",
+        "and+i:10 don't+know:12 i+don't:20 i+think:14 i+want:14 is+fine:22 it+is:8 look+on:30 the+cat:20 the+deli:9 think+it:12 think+its:30 to+the:9")
+    f.capitals = b"london\t100\n"
+    f.valid = b"dotes\nmatte\n"
+    f
+}
+
+priv fn swedish() -> Files {
+    made("sv", "bor:50 en:20 i:18 ja:40 jag:20 liten:50 sa:60 så:26 stad:50 tack:40 är:20", "bor+i:6 en+liten:12 i+en:8 jag+är:14 liten+stad:14 tack+så:10")
+}
+
+/// Someone typing in one field, on hex's keys: 39.5 by 56, with the bar below.
+struct Typist { languages: Languages, keys: Keys, in_use: Vec<InUse>, text: str = "", last: Option<Ended> = .None, refused: Vec<str> = [] }
+
+priv const ROWS: [str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+
+priv fn centre(letter: u32) -> Tap {
+    for r in 0..3u64 {
+        for i in 0..ROWS[r].len() {
+            if ROWS[r].byte(i) == letter {
+                return Tap { x: 201.0 + (i.to_f32() - (ROWS[r].len() - 1).to_f32() / 2.0) * 39.5, y: 66.5 + 56.0 * r.to_f32() }
+            }
+        }
+    }
+    Tap { x: 184.0, y: 234.5 }
+}
+
+fn Typist.new(files: Vec<Files>) -> Typist fails { BadModel } {
+    let all: Vec<Key> = [Key { letter: ' ', x: 65.0, y: 212.0, w: 238.0, h: 45.0 }]
+    for row in ROWS {
+        for c in row.chars() {
+            let at = centre(c)
+            all.push(Key { letter: c, x: at.x - 19.75, y: at.y - 28.0, w: 39.5, h: 56.0 })
+        }
+    }
+    let l = Languages {}
+    let in_use: Vec<InUse> = []
+    for f in files {
+        in_use.push(InUse { language: f.language.clone() })
+        l.load(f.clone(), "*\tswear\thell\nen\tslur\tthe deli\n")?
+    }
+    Typist { languages: move l, keys: Keys.of(all), in_use: move in_use }
+}
+
+/// The word being typed, tapped on its keys; ä, å and ö come from their hold menus.
+fn Typist.moment(t: Typist, word: str) -> Moment {
+    let taps: Vec<Option<Tap>> = []
+    for c in std.text.lower(word).chars() { taps.push(if c > 127 || c == '\'' { .None } else { .Some(centre(c)) }) }
+    Moment { typed: word.clone(), taps, before: t.text.clone(), last: t.last.clone(), in_use: t.in_use.clone(), refused: t.refused.clone() }
+}
+
+fn Typist.shows(t: Typist, word: str) -> Vec<str> { t.languages.read(t.keys, t.moment(word)).strip.map { c => c.text.clone() } }
+
+/// Types each word and a space, tapped at `space`, and lets the space do what it does.
+fn Typist.types(mut t: Typist, words: str, space: Tap) {
+    for word in words.split(" ") {
+        let m = t.moment(word)
+        let a = t.languages.read(t.keys, m)
+        t.text.push(word)
+        if a.fix is .Some(f) {
+            assert t.text.ends_with(f.gone)
+            t.text = "${t.text[..t.text.len() - f.gone.len()]}${f.put}"
+        }
+        t.text.push(" ")
+        t.last = .Some(Ended { typed: word.clone(), taps: m.taps.clone(), space: .Some(space), left: t.text.clone() })
+    }
+}
+
+priv fn typed(files: Vec<Files>, words: str) -> str fails { BadModel } {
+    let t = Typist.new(files)?
+    t.types(words, centre(' '))
+    t.text
+}
+
+test "slips, missing apostrophes, missed spaces and names" {
+    assert typed([english()], "i dont knwo")? == "I don't know "
+    assert typed([english()], "teh car sat on teh nat")? == "the cat sat on the mat "
+    assert typed([english()], "iwant to look")? == "I want to look "
+    assert typed([english()], "to london")? == "to London "
+    assert typed([english()], "matte zzyzx")? == "matte zzyzx "
+}
+
+test "the next word shows what the one before was" {
+    assert typed([english()], "i think its")? == "I think its "
+    assert typed([english()], "i think its fine")? == "I think it's fine "
+    // The space between them was tapped on the edge of the row above.
+    let t = Typist.new([english()])?
+    t.types("deli ate", Tap { x: 162.0, y: 206.0 })
+    assert t.text == "delicate "
+}
+
+test "both languages read every word, and the one before it tells them apart" {
+    let both: Vec<Files> = [english(), swedish()]
+    assert typed(both, "jag bor i en liten stad")? == "jag bor i en liten stad "
+    assert typed(both, "tack sa")? == "tack så "
+    assert typed(both, "the cat and i")? == "the cat and I "
+    assert typed([swedish()], "jag är")? == "jag är "
+    // Words of one language make it surer; "i" is both's.
+    let t = Typist.new(both)?
+    for word in ["bor", "liten", "i"] { t.languages.hear(mut t.in_use, word) }
+    assert t.in_use[0].sure == 0.0 && t.in_use[1].sure > 0.3
+    // A language that isn't loaded but likelier keeps its words.
+    let t = Typist.new([english()])?
+    t.in_use.push(InUse { language: "fi", sure: 0.2 })
+    t.types("teh", centre(' '))
+    assert t.text == "teh "
+}
+
+test "the strip has the word as typed, what a space puts in, and completions" {
+    let t = Typist.new([english()])?
+    assert t.shows("teh") == ["teh", "the"]
+    assert t.shows("thin")[1] == "think"
+    assert t.shows("Lo").contains("Look")
+    // A swear stays as typed but is never offered.
+    assert t.shows("hel") == ["hel"]
+    assert t.shows("hell")[0] == "hell" && t.languages.read(t.keys, t.moment("hell")).fix.is_none()
+    t.text = "see a/"
+    assert t.shows("teh") == ["teh"]
+}
+
+test "between words" {
+    let t = Typist.new([english()])?
+    assert t.shows("") == ["I", "the", "I'm"]
+    t.text = "i "
+    assert t.shows("")[..2] == ["think", "want"][..]
+    t.text = "fine, "
+    assert t.shows("") == ["I", "but", "and"]
+    t.text = "to the "
+    assert t.shows("")[0] == "cat" && !t.shows("").contains("deli")
+    for text in ["mail a@b ", "at 10:the ", "the #to ", "x_the ", "a/the "] {
+        t.text = text.clone()
+        assert t.shows("") == []
+    }
+}
+
+test "a period ends a sentence, but not after an English abbreviation" {
+    for before in ["", "No. ", "He said “no.” ", "pens, etc. ", "Two\n", "took 250 ms. ", "took 250ms."] {
+        assert ends_sentence(before, true)
+    }
+    for before in ["No, ", "cats vs. ", "Interview 2\nMs. ", "“Dr. "] { assert !ends_sentence(before, true) }
+    assert ends_sentence("katter vs. ", false)
+}
+
+test "your words, and what you turned down" {
+    let t = Typist.new([english()])?
+    t.languages.keep(["Zork", "GitHub"], ["think"], ["dont"])
+    t.types("zork github dont", centre(' '))
+    assert t.text == "Zork GitHub dont "
+    assert !t.shows("thin").contains("think")
+    // A hidden word you typed yourself doesn't stand in the way of a fix beside it.
+    t.languages.keep([], ["fine"], [])
+    t.types("think its fine", centre(' '))
+    assert t.text.ends_with("think it's fine ")
+    t.refused.push("teh")
+    t.types("teh knwo", centre(' '))
+    assert t.text.ends_with("teh know ")
+}
+
+test "damaged files are refused" {
+    let spelled = std.bytes.load_u32_le(english().model, 16).to_u64()
+    for spoil in 0..6u64 {
+        let f = english()
+        match spoil {
+            0 => f.model.truncate(200)
+            1 => f.model[4] = 2
+            2 => f.model[f.model.len() - 1] = 99
+            3 => f.language = "sv"
+            // "a" is now "z", ahead of the rest.
+            4 => f.model[f.model.len() - spelled] = 27
+            _ => f.capitals = b"london\t100"
+        }
+        let l = Languages {}
+        assert (try l.load(f, "")).is_err()
+    }
+}
+
+@tag("edge")
+test "files with wrong bytes in them are refused, or read as other words" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let path = [Spot { x: at.x, y: at.y, at: 90 } for at in [centre('t'), centre('h'), centre('e')]]
+    for i in 0..path.len() { path[i].at *= i }
+    for _ in 0u64..40 {
+        let f = english()
+        for _ in 0..rng.below(3) + 1 {
+            let (i, wrong) = (rng.below(f.model.len()), rng.below(256).to_u8())
+            f.model[i] = wrong
+            if rng.below(4) == 0 {
+                let at = rng.below(f.capitals.len() - 1)
+                f.capitals[at] = wrong
+            }
+            if rng.below(4) == 0 {
+                let at = rng.below(f.valid.len() - 1)
+                f.valid[at] = wrong
+            }
+        }
+        let t = Typist.new([swedish()])?
+        let known = (try t.languages.load(move f, "en\tslur\tthe deli\n")).is_ok()
+        t.in_use.push(InUse { language: "en" })
+        t.types("teh deli ate i dont fien", centre(' '))
+        assert !t.shows("lodnon").is_empty() && t.languages.swipe(t.keys, path, t.moment("")).len() <= CHOICES
+        assert t.languages.models.len() == if known { 2 } else { 1 }
+    }
+}
+
+test "a word list has its words, long tails and all, and no others" {
+    let words: Vec<Vec<u8>> = [[1], [1, 2, 3], [1, 2, 3, 4], [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], [2, 62], [3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
+    let l = Lexicon.of(words)
+    for i in 0..words.len() {
+        let w = words[i]
+        assert l.find(w) == .Some(i)
+        assert l.under(w).lo == i
+        for n in 0..w.len() { assert l.find(w[..n]) == words.find_index({ o => o == w[..n].to_vec() }) }
+        let longer = w.clone()
+        longer.push(1)
+        assert l.find(longer).is_none() && l.under(longer) == Span { lo: 0, hi: 0 }
+    }
+    assert l.under([1, 2]) == Span { lo: 1, hi: 4 } && l.under([]) == Span { lo: 0, hi: 6 } && l.under([2]) == Span { lo: 4, hi: 5 }
+    assert Lexicon.of([[4, 5]]).find([4, 5]) == .Some(0) && Lexicon.of([]).find([4]).is_none()
+}

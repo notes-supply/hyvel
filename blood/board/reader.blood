@@ -1,0 +1,104 @@
+/// Every key and menu cell as something with a name that can be pressed without touching it: for a screen reader.
+namespace board
+
+/// A finger that explores by touch types a key by lifting off it. A button wants two taps, or a slip would press it.
+@derive(Copy, Eq, Show)
+pub enum Role { Button, Key, Cell }
+
+pub struct Node {
+    role: Role = .Button
+    /// Stays the same while the key does. A menu's cells are other ids for every key's menu.
+    id: u32
+    at: paint.Rect
+    say: str
+    /// What holding it does, if anything: "Alternatives: …" for a key with a menu to `unroll`.
+    menu: str = ""
+    /// A space bar: in place of the drag, offer the page with the editing keys (`turn`).
+    drags: bool = false
+    /// A menu cell that is picked, or a button that is on; and one that can only be read, such as a cell of a menu that a
+    /// finger holds.
+    picked: bool = false
+    held: bool = false
+}
+
+const PAGE_IDS: u32 = 256
+/// Menu cells are numbered from here.
+const CELLS: u32 = 0x10000
+
+pub fn Page.name(p: Page) -> str {
+    match p {
+        .Letters => "Letters"
+        .Symbols => "Symbols"
+        .More => "More symbols"
+        .Editing => "Text editing"
+        .Numbers => "Number pad"
+        .Kana => "Japanese kana"
+        .Latin => "Latin letters"
+    }
+}
+
+pub fn Board.nodes(b: Board) -> Vec<Node> {
+    if b.layers.is_empty() { return [] }
+    let page = b.shown()
+    let first = b.layer(page).to_u32() * PAGE_IDS
+    let keys = b.keys()
+    let out: Vec<Node> = []
+    for i in 0..keys.len() {
+        let k = keys[i]
+        let menu = ""
+        for n in 0..std.num.min(k.menu.len(), 7) {
+            menu.push(if n == 0 { "Alternatives: " } else { ", " })
+            menu.push(if n < 6 { meaning(k.menu[n]).say.clone() } else { "…" })
+        }
+        let drags = meaning(k.word).does == .Space && page != .Editing
+        out.push(Node { role: .Key, id: first + i.to_u32(), at: k.at, say: b.says(k), menu: move menu, drags })
+    }
+    if b.menu is .Some(m) {
+        for i in 0..m.items.len() {
+            let id = CELLS + m.key.to_u32() * PAGE_IDS + i.to_u32()
+            let say = meaning(m.items[i]).say.clone()
+            out.push(Node { role: .Cell, id, at: m.cells[i], say, picked: m.pick == .Some(i), held: m.finger.is_some() })
+        }
+    }
+    out
+}
+
+/// The key a node stands for, if it is still there.
+fn Board.key_of(b: Board, id: u32) -> Option<u64> {
+    let i = (id % PAGE_IDS).to_u64()
+    if id / PAGE_IDS == b.layer(b.shown()).to_u32() && i < b.keys().len() { .Some(i) } else { .None }
+}
+
+/// Presses a key, or a cell of a menu that `unroll` opened. Nothing happens if it is gone.
+pub fn Board.press(mut b: Board, id: u32, ms: u64) -> Vec<Event> {
+    if id >= CELLS {
+        let .Some(m) = std.mem.take(mut b.menu) else { return [] }
+        let i = (id % PAGE_IDS).to_u64()
+        let there = m.finger.is_none() && (id - CELLS) / PAGE_IDS == m.key.to_u32() && i < m.items.len()
+        if there { m.pick = .Some(i) }
+        b.menu = .Some(move m)
+        if !there || !b.choose() { return [] }
+    } else {
+        b.menu = .None
+        let .Some(i) = b.key_of(id) else { return [] }
+        let does = b.does(b.keys()[i])
+        if does is .Hold(m) { b.tap_mod(m, ms) } else { b.act(does, .None, 0) }
+    }
+    b.did.push(.Felt(.Press))
+    b.stale = true
+    std.mem.take(mut b.did)
+}
+
+/// Opens a key's menu, to press its cells.
+pub fn Board.unroll(mut b: Board, id: u32) {
+    b.drop()
+    if b.key_of(id) is .Some(i) && !b.keys()[i].menu.is_empty() { b.menu = .Some(b.menu_of(i, .None)) }
+}
+
+/// Closes the menu. False if none was open.
+pub fn Board.close(mut b: Board) -> bool {
+    if b.menu.is_none() { return false }
+    b.fold()
+    b.stale = true
+    true
+}

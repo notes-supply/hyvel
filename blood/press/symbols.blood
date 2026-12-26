@@ -1,0 +1,130 @@
+/// Symbols, common ones in fewer choices, and numbers.
+namespace press
+
+/// The symbols of one kind as a tree of choices, for the common ones a short way.
+struct Tree {
+    counts: Vec<u32>
+    /// Two for each node, the root first: the node that a 0 or a 1 leads to, or `LEAF` and a symbol.
+    next: Vec<u16> = []
+    /// Writing: the choices that lead to each symbol, the first one highest, with a 1 before them.
+    ways: Vec<u64> = []
+}
+priv const LEAF: u16 = 0x8000
+
+fn Tree.new(symbols: u64) -> Tree { Tree { counts: Vec.filled<u32>(symbols, 0) } }
+
+/// Sends how long the way to each symbol is, which makes the tree.
+fn Coder.tree(mut c: Coder, mut t: Tree) {
+    if c.way is .Counts { return }
+    let lengths = if c.way is .Writes { depths(t.counts) } else { Vec.filled<u8>(t.counts.len(), 0) }
+    let chances = Vec.filled<u32>(32 * 32, EVEN)
+    let last: u64 = 0
+    for length in mut lengths {
+        let bits: u64 = 1
+        for i in 0u64..5 { bits = bits << 1 | c.bit(mut chances[32 * last + bits], length.to_u64() >> 4 - i & 1) }
+        last = bits & 31
+        length = last.to_u8()
+    }
+    t.ways = Vec.filled(lengths.len(), 0)
+    let open: Vec<u64> = [1]
+    let nodes: u64 = 1
+    for length in 1u8..32 {
+        let ways: Vec<u64> = []
+        for way in open { ways.push(2 * way); ways.push(2 * way + 1) }
+        open.clear()
+        let at: u64 = 0
+        for s in 0..lengths.len() {
+            if lengths[s] != length || at == ways.len() { continue }
+            t.ways[s] = ways[at]
+            t.next.push(LEAF | s.to_u16())
+            at += 1
+        }
+        for i in at..ways.len() {
+            t.next.push(nodes.to_u16())
+            nodes += 1
+            open.push(ways[i])
+        }
+    }
+}
+
+/// How long each symbol's way is in Huffman's tree. The rarest two become one, until one is left.
+priv fn depths(counts: Vec<u32>) -> Vec<u8> {
+    let leaves = [counts[i].to_u64() << 32 | i for i in 0..counts.len() if counts[i] > 0]
+    // A way has at least one choice.
+    while leaves.len() < 2 { leaves.push(1u64 << 32 | (if leaves.len() == 1 && leaves[0] & 0xFFFF_FFFF == 0 { 1 } else { 0 })) }
+    leaves.sort()
+    let sums: Vec<u64> = []
+    let above = Vec.filled<u64>(2 * leaves.len(), 0)
+    let (leaf, sum): (u64, u64) = (0, 0)
+    for made in 0..leaves.len() - 1 {
+        let all: u64 = 0
+        for _ in 0..2 {
+            if leaf < leaves.len() && (sum == sums.len() || leaves[leaf] >> 32 <= sums[sum]) {
+                all += leaves[leaf] >> 32
+                above[leaf] = leaves.len() + made
+                leaf += 1
+            } else {
+                all += sums[sum]
+                above[leaves.len() + sum] = leaves.len() + made
+                sum += 1
+            }
+        }
+        sums.push(all)
+    }
+    let deep = Vec.filled<u8>(2 * leaves.len(), 0)
+    let out = Vec.filled<u8>(counts.len(), 0)
+    let root = 2 * leaves.len() - 2
+    for i in 1..=root { deep[root - i] = deep[above[root - i]] + 1 }
+    for i in 0..leaves.len() { out[leaves[i] & 0xFFFF_FFFF] = deep[i] }
+    out
+}
+
+/// A symbol by itself; `chances` from `at` on has one for each symbol.
+@inline(always)
+@overflow(wrap)
+fn Coder.symbol(mut c: Coder, mut t: Tree, mut chances: [u32], at: u64, symbol: u64) -> u64 {
+    if !(c.way is .Reads) { return c.say(mut t, mut chances, at, symbol) }
+    let node: u64 = 0
+    let (low, range) = (c.low, c.range)
+    let out = loop {
+        let chance = chances[at + node]
+        let bit = c.split(mut low, mut range, true, (chance >> 16 | 1).to_u64(), 0)
+        learn(mut chance, bit)
+        chances[at + node] = chance
+        let next = t.next[2 * node + bit]
+        if next >= LEAF { break (next ^ LEAF).to_u64() }
+        node = next.to_u64()
+    }
+    c.low = low
+    c.range = range
+    out
+}
+
+@inline(never)
+fn Coder.say(mut c: Coder, mut t: Tree, mut chances: [u32], at: u64, symbol: u64) -> u64 {
+    if c.way is .Counts { t.counts[symbol] += 1; return symbol }
+    let node: u64 = 0
+    let way = t.ways[symbol]
+    for i in 0..63 - way.leading_zeros() {
+        let bit = way >> 62 - way.leading_zeros() - i & 1
+        let _ = c.bit(mut chances[at + node], bit)
+        node = t.next[2 * node + bit].to_u64()
+    }
+    symbol
+}
+
+/// How many chances `number` takes: how many digits, and below each length the first two after the leading 1.
+const NUMBER: u64 = 128
+
+/// A number of up to 24 digits. `t` is the tree of how many.
+@inline(always)
+@overflow(wrap)
+fn Coder.number(mut c: Coder, mut t: Tree, mut chances: [u32], at: u64, n: u64) -> u64 {
+    let digits = c.symbol(mut t, mut chances, at, 63 - (n + 1).leading_zeros())
+    if c.way is .Counts { return n }
+    let out: u64 = 1
+    let known = std.num.min(digits, 2)
+    for i in 1..=known { out = out << 1 | c.bit(mut chances[at + 24 + 4 * digits + out], n + 1 >> digits - i & 1) }
+    let rest = digits - known
+    (out << rest | c.flat(rest, n + 1 & (1u64 << rest) - 1)) - 1
+}

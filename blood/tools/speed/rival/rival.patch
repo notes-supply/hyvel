@@ -1,0 +1,2176 @@
+diff --git a/crates/core/src/predict/language.rs b/crates/core/src/predict/language.rs
+index 1f3ddd0..c79d85e 100644
+--- a/crates/core/src/predict/language.rs
++++ b/crates/core/src/predict/language.rs
+@@ -22,3 +22,3 @@ pub struct WeightedLanguage {
+     pub model: &'static str,
+-    pub(crate) confidence: f32,
++    pub confidence: f32,
+ }
+diff --git a/crates/core/src/predict/mod.rs b/crates/core/src/predict/mod.rs
+index f0a15f4..3ac3e5b 100644
+--- a/crates/core/src/predict/mod.rs
++++ b/crates/core/src/predict/mod.rs
+@@ -23,3 +23,3 @@ pub const DEV_VOCAB: &str = include_str!("../../data/dev-vocab.txt");
+ 
+-pub use language::LangMode;
++pub use language::{LangMode, WeightedLanguage};
+ 
+diff --git a/crates/core/src/typing/adaptive.rs b/crates/core/src/typing/adaptive.rs
+index 2e4a1f3..aca50d3 100644
+--- a/crates/core/src/typing/adaptive.rs
++++ b/crates/core/src/typing/adaptive.rs
+@@ -863,2 +863,4 @@ pub struct FastTaps {
+     gain: f32,
++    /// Over 1, as recorded.
++    extra: [f64; super::MAX_LENGTH],
+ }
+@@ -876,3 +878,11 @@ impl FastTaps {
+     pub(crate) fn spread(&self, i: usize) -> f64 {
+-        1.0 + f64::from(self.gain) * f64::from(self.speeds[i]) / 240.0
++        1.0 + self.extra[i]
++    }
++
++    pub fn of(spreads: &[f64]) -> FastTaps {
++        let mut f = FastTaps::default();
++        for (e, s) in f.extra.iter_mut().zip(spreads) {
++            *e = s - 1.0;
++        }
++        f
+     }
+diff --git a/crates/core/src/typing/beam.rs b/crates/core/src/typing/beam.rs
+new file mode 100644
+index 0000000..2fc7a20
+--- /dev/null
++++ b/crates/core/src/typing/beam.rs
+@@ -0,0 +1,90 @@
++//! The prefixes a search follows, as in `blood/typing/beam.blood`: for each length the cheapest 48, and of equals the
++//! ones found first.
++
++pub(crate) const BEAM: usize = 48;
++
++/// One prefix: where it is in the word list, the next tap, and what it cost so far.
++#[derive(Clone, Copy, Default)]
++pub(crate) struct State {
++    pub cost: f64,
++    pub node: u32,
++    pub tap: u16,
++    pub slips: u16,
++}
++
++/// The prefixes of one length, in the order they were found; once there are more than [`BEAM`], the cheapest in the
++/// order of their cost.
++pub(crate) struct Layer {
++    /// Each of them may also leave out a tap without a new letter, hence twice the room.
++    states: [State; 96],
++    count: usize,
++    /// What a prefix must stay under to be followed. Until a layer overflows it must be told of every one.
++    pub limit: f64,
++}
++
++impl Layer {
++    #[inline]
++    pub fn get(&self, i: usize) -> Option<State> {
++        (i < self.count).then(|| self.states[i])
++    }
++
++    /// Adds a prefix without asking for room.
++    #[inline]
++    pub fn push(&mut self, s: State) {
++        self.states[self.count] = s;
++        self.count += 1;
++    }
++
++    /// Follows `s`, which costs less than the limit.
++    #[inline]
++    pub fn add(&mut self, s: State) {
++        if self.count < BEAM { self.push(s) } else { self.squeeze(s) }
++    }
++
++    /// Puts `s` in a full layer in place of the dearest prefix.
++    #[inline(never)]
++    fn squeeze(&mut self, s: State) {
++        if self.limit == f64::INFINITY {
++            for n in 1..BEAM {
++                let s = self.states[n];
++                sink(&mut self.states, n, s);
++            }
++            self.limit = self.states[BEAM - 1].cost;
++            if s.cost >= self.limit {
++                return;
++            }
++        }
++        sink(&mut self.states, BEAM - 1, s);
++        self.limit = self.states[BEAM - 1].cost;
++    }
++}
++
++/// Puts `s` among the sorted states before place `n`, after its equals.
++#[inline]
++fn sink(states: &mut [State; 96], n: usize, s: State) {
++    assert!(n < 96);
++    let mut at = n;
++    while at > 0 && states[at - 1].cost > s.cost {
++        states[at] = states[at - 1];
++        at -= 1;
++    }
++    states[at] = s;
++}
++
++/// Room for every search of one word, a layer for each length: the taps, a slip, and two free apostrophes.
++pub(crate) struct Beam(pub Vec<Layer>);
++
++impl Beam {
++    pub fn new(taps: usize) -> Beam {
++        let layer = || Layer { states: [State::default(); 96], count: 0, limit: f64::INFINITY };
++        Beam((0..taps + 4).map(|_| layer()).collect())
++    }
++
++    pub fn start(&mut self, deepest: usize, tap: usize) {
++        for layer in &mut self.0[..=deepest] {
++            layer.count = 0;
++            layer.limit = f64::INFINITY;
++        }
++        self.0[0].push(State { tap: tap as u16, ..State::default() });
++    }
++}
+diff --git a/crates/core/src/typing/decoder.rs b/crates/core/src/typing/decoder.rs
+index 897d99e..c9b62dc 100644
+--- a/crates/core/src/typing/decoder.rs
++++ b/crates/core/src/typing/decoder.rs
+@@ -20,3 +20,5 @@ use unicode_normalization::UnicodeNormalization;
+ 
+-use super::model::{Lexicon, TypingModel};
++use super::beam::{Beam, Layer, State};
++use super::model::TypingModel;
++use super::tree::{Node, Tree};
+ use super::user::UserWords;
+@@ -24,2 +26,3 @@ use super::user::UserWords;
+ const EDIT_COST: f64 = 7.0;
++const SWAP_COST: f64 = 5.0;
+ const KNOWN_MARGIN: f64 = 6.5;
+@@ -265,4 +268,6 @@ impl KeyGrid {
+ pub(crate) struct Tap {
+-    cost: Vec<f64>,
+-    choices: Vec<usize>,
++    cost: [f64; 64],
++    /// The letters in reach, likeliest first, and what the tap costs as each.
++    near: [Near; 64],
++    count: usize,
+     below_letters: bool,
+@@ -295,3 +300,3 @@ pub struct Decision {
+ 
+-#[derive(Clone, Copy, Debug)]
++#[derive(Clone, Copy, Debug, Default)]
+ struct Found {
+@@ -301,14 +306,135 @@ struct Found {
+ 
+-fn spatial_sorted(mut v: Vec<Found>) -> Vec<Found> {
+-    v.sort_by(|a, b| a.cost.total_cmp(&b.cost).then(a.word.cmp(&b.word)));
+-    v
++/// A letter in reach of a tap, and what the tap costs as that letter.
++#[derive(Clone, Copy, Debug, Default)]
++struct Near {
++    cost: f64,
++    code: usize,
++}
++
++impl Tap {
++    #[inline]
++    fn near(&self) -> &[Near] {
++        &self.near[..self.count]
++    }
+ }
+ 
++/// Taps to read as one word.
+ #[derive(Clone, Copy)]
+-struct State {
+-    lo: usize,
+-    hi: usize,
+-    tap: usize,
+-    edits: u32,
+-    cost: f64,
++struct Stretch {
++    from: usize,
++    end: usize,
++    previous: i32,
++    /// Letters that may be missing, extra or swapped.
++    slips: u16,
++    /// How many words are wanted, and of how many letters at least.
++    most: usize,
++    least: usize,
++}
++
++impl Stretch {
++    fn of(from: usize, end: usize, previous: i32) -> Stretch {
++        Stretch { from, end, previous, slips: 1, most: 3, least: 0 }
++    }
++}
++
++/// The five cheapest words at most, in order.
++#[derive(Clone, Copy, Default)]
++struct Few {
++    all: [Found; 5],
++    count: usize,
++}
++
++impl std::ops::Deref for Few {
++    type Target = [Found];
++    fn deref(&self) -> &[Found] {
++        &self.all[..self.count]
++    }
++}
++
++impl Few {
++    fn retain(&mut self, keep: impl Fn(&Found) -> bool) {
++        let mut kept = Few::default();
++        for f in self.iter().filter(|f| keep(f)) {
++            kept.all[kept.count] = *f;
++            kept.count += 1;
++        }
++        *self = kept;
++    }
++
++    /// Keeps the `most` cheapest words, each at its cheapest; of equals the commoner list position first.
++    fn best(&mut self, f: Found, most: usize) {
++        let mut end = self.count;
++        if let Some(i) = self.iter().position(|o| o.word == f.word) {
++            if self.all[i].cost <= f.cost {
++                return;
++            }
++            end = i;
++        } else if self.count < most {
++            self.count += 1;
++        } else if !less(&f, &self.all[most - 1]) {
++            return;
++        } else {
++            end = most - 1;
++        }
++        while end > 0 && less(&f, &self.all[end - 1]) {
++            self.all[end] = self.all[end - 1];
++            end -= 1;
++        }
++        self.all[end] = f;
++    }
++}
++
++fn less(a: &Found, b: &Found) -> bool {
++    a.cost < b.cost || (a.cost == b.cost && a.word < b.word)
++}
++
++impl Layer {
++    /// Follows `s` from `here` to every letter `tap` may have meant.
++    #[inline]
++    fn tapped(&mut self, s: State, here: Node, tap: &Tap) {
++        for n in tap.near() {
++            let cost = s.cost + n.cost;
++            // The letters come likeliest first, so no later one has room either.
++            if cost >= self.limit {
++                break;
++            }
++            if here.goes_on(n.code) {
++                self.add(State { cost, node: here.child(n.code), tap: s.tap + 1, slips: s.slips });
++            }
++        }
++    }
++
++    /// Follows `s` from `here` to every letter but the apostrophe, which is free elsewhere: one nobody tapped.
++    #[inline]
++    fn missed(&mut self, s: State, here: Node, mark: usize) {
++        let skip = if mark != 0 && here.goes_on(mark) { here.child(mark) } else { 0 };
++        for node in here.children() {
++            if s.cost >= self.limit {
++                break;
++            }
++            if node != skip {
++                self.add(State { node, ..s });
++            }
++        }
++    }
++
++    /// Follows `s` from `here` through two taps in the wrong order.
++    #[inline]
++    fn swapped(&mut self, s: State, here: Node, half: impl Fn(u32) -> Node, first: &Tap, second: &Tap) {
++        for one in first.near().iter().take(3) {
++            if s.cost + one.cost + SWAP_COST >= self.limit {
++                break;
++            }
++            if !here.goes_on(one.code) {
++                continue;
++            }
++            let half = half(here.child(one.code));
++            for two in second.near().iter().take(3) {
++                let cost = s.cost + one.cost + two.cost + SWAP_COST;
++                if two.code != one.code && half.goes_on(two.code) && cost < self.limit {
++                    self.add(State { cost, node: half.child(two.code), ..s });
++                }
++            }
++        }
++    }
+ }
+@@ -361,5 +487,6 @@ impl<'a> Reader<'a> {
+         let n = model.alphabet() + 1;
+-        let mut costs = vec![f64::INFINITY; n];
++        let mut costs = [f64::INFINITY; 64];
+         let sx = grid.spread_x() * spread;
+         let sy = grid.vertical_spread() * spread;
++        let mut min = f64::INFINITY;
+         for &(c, p) in &grid.centres {
+@@ -371,24 +498,35 @@ impl<'a> Reader<'a> {
+             let dy = (y - p.y) / sy;
+-            costs[code] = 0.5 * (dx * dx + dy * dy);
++            let cost = 0.5 * (dx * dx + dy * dy);
++            costs[code] = cost;
++            min = if cost < min { cost } else { min };
+         }
+-        let min = costs.iter().copied().fold(f64::INFINITY, f64::min);
+-        // An accented letter also comes from its base letter's key, even when
+-        // it has a key of its own (ä from a, ñ from n): whichever is cheaper.
+-        let raw = costs.clone();
+-        for i in 1..n {
+-            let base = model.base(i);
+-            if base != i && raw[base].is_finite() {
+-                costs[i] = raw[i].min(raw[base] + ACCENT_COST);
++        let mut near = [Near::default(); 64];
++        let mut count = 0;
++        if min < f64::INFINITY {
++            // An accented letter also comes from its base letter's key, even when
++            // it has a key of its own (ä from a, ñ from n): whichever is cheaper.
++            for i in 1..n {
++                let base = model.base(i);
++                if base != i && costs[base] + ACCENT_COST < costs[i] {
++                    costs[i] = costs[base] + ACCENT_COST;
++                }
+             }
+-        }
+-        if min.is_finite() {
+-            for c in costs.iter_mut().skip(1) {
+-                *c -= min;
++            for i in 1..n {
++                costs[i] -= min;
++                if costs[i] > MAX_TAP_COST {
++                    continue;
++                }
++                let mut at = count;
++                while at > 0 && near[at - 1].cost > costs[i] {
++                    near[at] = near[at - 1];
++                    at -= 1;
++                }
++                near[at] = Near { cost: costs[i], code: i };
++                count += 1;
+             }
+         }
+-        let mut choices: Vec<usize> = (1..n).filter(|&i| costs[i] <= MAX_TAP_COST).collect();
+-        choices.sort_by(|&a, &b| costs[a].total_cmp(&costs[b]));
+         Tap {
+             cost: costs,
+-            choices,
++            near,
++            count,
+             below_letters: y > grid.bottom_y,
+@@ -405,5 +543,7 @@ impl<'a> Reader<'a> {
+         let code = self.model.code(c);
+-        let mut cost = vec![f64::INFINITY; self.model.alphabet() + 1];
++        let mut cost = [f64::INFINITY; 64];
++        let mut near = [Near::default(); 64];
+         if code != 0 {
+             cost[code] = 0.0;
++            near[0].code = code;
+         }
+@@ -411,3 +551,4 @@ impl<'a> Reader<'a> {
+             cost,
+-            choices: if code != 0 { vec![code] } else { Vec::new() },
++            near,
++            count: usize::from(code != 0),
+             below_letters: false,
+@@ -484,3 +625,4 @@ impl<'a> Reader<'a> {
+         // reading ("i dkdnt" is "I didn't").
+-        let reading = |spelling: &[char], from: usize, before: i32, valid: bool| -> (f64, i32) {
++        let mut beam = Beam::new(taps.len());
++        let mut reading = |spelling: &[char], from: usize, before: i32, valid: bool| -> (f64, i32) {
+             let s: String = spelling.iter().collect();
+@@ -495,14 +637,4 @@ impl<'a> Reader<'a> {
+             let mut word = typed.map_or(-1, |t| t as i32);
+-            for f in spatial_sorted(self.search(
+-                &taps,
+-                from,
+-                from + spelling.len(),
+-                1,
+-                before,
+-                model,
+-                true,
+-            ))
+-            .into_iter()
+-            .take(3)
+-            {
++            let stretch = Stretch::of(from, from + spelling.len(), before);
++            for &f in self.search(&mut beam, &taps, stretch, None).iter() {
+                 let cost = f.cost + self.lm(model.language_cost(before, f.word), 1);
+@@ -522,6 +654,3 @@ impl<'a> Reader<'a> {
+         let mut best_cost = f64::INFINITY;
+-        for f in spatial_sorted(self.search(&taps, 0, taps.len(), 1, previous, model, true))
+-            .into_iter()
+-            .take(3)
+-        {
++        for &f in self.search(&mut beam, &taps, Stretch::of(0, taps.len(), previous), None).iter() {
+             if model.length(f.word) <= first.len().max(second.len())
+@@ -546,134 +675,81 @@ impl<'a> Reader<'a> {
+ 
++    // What leaving out each tap costs: more for a clearly aimed, distinct
++    // one than for a repeat or one between keys. Accents share their key.
++    fn extra(&self, taps: &[Tap], from: usize, end: usize) -> [f64; 32] {
++        let model = self.model;
++        let mut out = [EDIT_COST; 32];
++        let first_key = |t: usize| model.base(taps[t].near[0].code);
++        for t in from..end {
++            let near = taps[t].near();
++            if near.is_empty() {
++                continue;
++            }
++            let key = first_key(t);
++            if (t > from && first_key(t - 1) == key) || (t + 1 < end && first_key(t + 1) == key) {
++                continue;
++            }
++            let gap = near[1..].iter().find(|n| model.base(n.code) != key).map_or(MAX_TAP_COST, |n| n.cost);
++            out[t - from] = EDIT_COST + if gap < 4.0 { gap } else { 4.0 };
++        }
++        out
++    }
++
+     // Keep at most 48 promising prefixes at each spelling depth. One extra,
+     // missing or transposed letter is possible; an untyped apostrophe costs
+-    // nothing. The words of `lexicon` the taps from..end read as. Only the
+-    // model's own words (`own`) are checked against the never-suggest list:
++    // nothing. The words of the model, or of `yours`, the taps read as.
++    // Only the model's own words are checked against the never-suggest list:
+     // your own words are yours to offer.
+-    #[allow(clippy::too_many_arguments)]
+-    fn search<L: Lexicon + ?Sized>(
+-        &self,
+-        taps: &[Tap],
+-        from: usize,
+-        end: usize,
+-        edits: u32,
+-        previous: i32,
+-        lexicon: &L,
+-        own: bool,
+-    ) -> Vec<Found> {
++    fn search(&self, beam: &mut Beam, taps: &[Tap], s: Stretch, yours: Option<&Tree>) -> Few {
++        let Stretch { from, end, previous, slips, most, least } = s;
+         let model = self.model;
+-        let depth_limit = end - from + edits as usize + 2;
++        let deepest = end - from + usize::from(slips) + 2;
+         let context = model.never.restricted_context(previous);
+-        let apostrophe = model.apostrophe();
+-        let mut layers: Vec<Vec<State>> = vec![Vec::new(); depth_limit + 1];
+-        layers[0].push(State {
+-            lo: 0,
+-            hi: lexicon.size(),
+-            tap: from,
+-            edits: 0,
+-            cost: 0.0,
+-        });
+-        let mut found: HashMap<usize, f64> = HashMap::new();
+-        // Dropping a clearly aimed, distinct tap needs more evidence than
+-        // dropping a repeat or a tap between keys. Accents share their key.
+-        let first_choice = |t: usize| taps[t].choices.first().copied();
+-        let extra_tap: Vec<f64> = (0..end - from)
+-            .map(|i| {
+-                let t = from + i;
+-                let Some(code) = first_choice(t) else {
+-                    return EDIT_COST;
+-                };
+-                let key = model.base(code);
+-                for n in [t.wrapping_sub(1), t + 1] {
+-                    if (from..end).contains(&n)
+-                        && first_choice(n).is_some_and(|c| model.base(c) == key)
+-                    {
+-                        return EDIT_COST;
+-                    }
+-                }
+-                let gap = taps[t]
+-                    .choices
+-                    .iter()
+-                    .find(|&&c| model.base(c) != key)
+-                    .map_or(MAX_TAP_COST, |&c| taps[t].cost[c]);
+-                EDIT_COST + gap.min(4.0)
+-            })
+-            .collect();
+-        for d in 0..=depth_limit {
+-            let mut layer = std::mem::take(&mut layers[d]);
+-            if layer.len() > 48 {
+-                layer.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+-                layer.truncate(48);
+-            }
++        let mark = model.apostrophe();
++        let tree = yours.unwrap_or(&model.tree);
++        let extra = self.extra(taps, from, end);
++        beam.start(deepest, from);
++        let mut found = Few::default();
++        for d in 0..=deepest {
++            // This length, the next one and the one after, as far as there are any.
++            let [this, longer @ ..] = &mut beam.0[d..=deepest] else {
++                break;
++            };
++            let (mut next, mut after) = match longer {
++                [next, after, ..] => (Some(next), Some(after)),
++                [next] => (Some(next), None),
++                [] => (None, None),
++            };
+             let mut i = 0;
+-            while i < layer.len() {
+-                let s = layer[i];
++            while let Some(s) = this.get(i) {
+                 i += 1;
+-                if s.tap == end
+-                    && lexicon.length(s.lo) == d
+-                    && (!own || !model.never.blocks(s.lo, self.swears, context))
+-                    && s.cost < found.get(&s.lo).copied().unwrap_or(f64::INFINITY)
+-                {
+-                    found.insert(s.lo, s.cost);
++                let here = tree.here(s.node, d);
++                let tap = usize::from(s.tap);
++                if tap == end && d >= least && here.ends() {
++                    let word = here.word as usize;
++                    if yours.is_some() || !model.never.blocks(word, self.swears, context) {
++                        found.best(Found { word, cost: s.cost }, most);
++                    }
+                 }
+-                if d == depth_limit {
++                let Some(next) = &mut next else {
+                     continue;
+-                }
+-                let mut push = |c: usize, next: usize, e: u32, cost: f64| {
+-                    if let Some((lo, hi)) = lexicon.child(s.lo, s.hi, d, c) {
+-                        layers[d + 1].push(State {
+-                            lo,
+-                            hi,
+-                            tap: next,
+-                            edits: e,
+-                            cost,
+-                        });
+-                    }
+                 };
+-                let t = s.tap;
+-                if t < end {
+-                    for &c in &taps[t].choices {
+-                        push(c, t + 1, s.edits, s.cost + taps[t].cost[c]);
+-                    }
++                if tap < end {
++                    next.tapped(s, here, &taps[tap]);
+                 }
+-                if d > 0 && apostrophe != 0 {
+-                    push(apostrophe, t, s.edits, s.cost);
++                if d > 0 && mark != 0 && here.goes_on(mark) && s.cost < next.limit {
++                    next.add(State { node: here.child(mark), ..s });
+                 }
+-                if s.edits >= edits {
++                if s.slips >= slips {
+                     continue;
+                 }
+-                for c in 1..=model.alphabet() {
+-                    if c != apostrophe {
+-                        push(c, t, s.edits + 1, s.cost + EDIT_COST);
+-                    }
++                let slipped = State { slips: s.slips + 1, cost: s.cost + EDIT_COST, ..s };
++                next.missed(slipped, here, mark);
++                if tap < end {
++                    this.push(State { tap: s.tap + 1, cost: s.cost + extra[tap - from], ..slipped });
+                 }
+-                if t < end {
+-                    layer.push(State {
+-                        tap: t + 1,
+-                        edits: s.edits + 1,
+-                        cost: s.cost + extra_tap[t - from],
+-                        ..s
+-                    });
+-                }
+-                if t + 1 >= end || d + 2 > depth_limit {
+-                    continue;
+-                }
+-                let (first, second) = (&taps[t + 1], &taps[t]);
+-                for &a in first.choices.iter().take(3) {
+-                    let Some((rlo, rhi)) = lexicon.child(s.lo, s.hi, d, a) else {
+-                        continue;
+-                    };
+-                    for &b in second.choices.iter().take(3) {
+-                        if b == a {
+-                            continue;
+-                        }
+-                        if let Some((lo, hi)) = lexicon.child(rlo, rhi, d + 1, b) {
+-                            layers[d + 2].push(State {
+-                                lo,
+-                                hi,
+-                                tap: t + 2,
+-                                edits: s.edits + 1,
+-                                cost: s.cost + first.cost[a] + second.cost[b] + 5.0,
+-                            });
+-                        }
+-                    }
++                if tap + 1 < end
++                    && let Some(after) = &mut after
++                {
++                    let swapped = State { tap: s.tap + 2, slips: s.slips + 1, ..s };
++                    after.swapped(swapped, here, |n| tree.here(n, d + 1), &taps[tap + 1], &taps[tap]);
+                 }
+@@ -682,5 +758,2 @@ impl<'a> Reader<'a> {
+         found
+-            .into_iter()
+-            .map(|(word, cost)| Found { word, cost })
+-            .collect()
+     }
+@@ -743,2 +816,5 @@ impl<'a> Reader<'a> {
+         inflected: bool,
++        beam: &mut Beam,
++        // Readings that cost this much or more can't win and are left out.
++        most: f64,
+         out: &mut Vec<Reading>,
+@@ -747,10 +823,9 @@ impl<'a> Reader<'a> {
+         // iOS applies the language score only to the five best spatial readings.
+-        for f in spatial_sorted(self.search(taps, 0, taps.len(), 1, previous, model, true))
+-            .into_iter()
+-            .take(5)
+-        {
+-            if Some(f.word) != literal {
++        let whole = Stretch::of(0, taps.len(), previous);
++        for &f in self.search(beam, taps, Stretch { most: 5, ..whole }, None).iter() {
++            let cost = f.cost + self.lm(model.language_cost(previous, f.word), 1);
++            if Some(f.word) != literal && cost < most {
+                 out.push(Reading {
+                     text: model.text(f.word),
+-                    cost: f.cost + self.lm(model.language_cost(previous, f.word), 1),
++                    cost,
+                     frequency: model.frequency_cost(f.word),
+@@ -763,9 +838,7 @@ impl<'a> Reader<'a> {
+             let lexicon = user.lexicon(model);
+-            for f in spatial_sorted(self.search(taps, 0, taps.len(), 1, previous, &lexicon, false))
+-                .into_iter()
+-                .take(3)
+-            {
+-                if Some(f.word) != yours {
++            for &f in self.search(beam, taps, whole, Some(&lexicon.tree)).iter() {
++                let word = lexicon.ids[f.word];
++                if Some(word) != yours {
+                     out.push(Reading {
+-                        text: user.text(f.word).to_string(),
++                        text: user.text(word).to_string(),
+                         cost: f.cost + self.lm_weight * USER_WORD_COST,
+@@ -786,18 +859,21 @@ impl<'a> Reader<'a> {
+             };
+-            let stems: Vec<Found> =
+-                spatial_sorted(self.search(taps, 0, stem_end, 1, previous, model, true))
+-                    .into_iter()
+-                    .filter(|f| model.length(f.word) >= MIN_STEM)
+-                    .take(3)
+-                    .collect();
+-            for ending in endings(model.language())
++            // Each ending of this length that can win, and what its taps cost.
++            let tails: Vec<(&str, f64)> = endings(model.language())
+                 .iter()
+-                .filter(|e| e.chars().count() == len)
+-            {
+-                let spelled: Vec<char> = ending.chars().collect();
+-                if !self.reads(&spelled) {
+-                    continue;
+-                }
+-                let tail = self.spelled_cost(taps, stem_end, &spelled);
+-                for f in &stems {
++                .filter(|e| e.len() == len && e.chars().all(|c| c != '\'' && model.code(c) != 0))
++                .map(|e| (*e, e.chars().enumerate().map(|(i, c)| taps[stem_end + i].cost[model.code(c)]).sum()))
++                .filter(|(_, tail): &(_, f64)| tail + self.lm(KNOWN_COST, 1) < most)
++                .collect();
++            if tails.is_empty() {
++                continue;
++            }
++            let stretch = Stretch { least: MIN_STEM, ..Stretch::of(0, stem_end, previous) };
++            let stems = self.search(beam, taps, stretch, None);
++            for (ending, tail) in tails {
++                for f in stems.iter() {
++                    let lm = KNOWN_COST.max(model.language_cost(previous, f.word) + ENDING_COST);
++                    let cost = f.cost + tail + self.lm(lm, 1);
++                    if cost >= most {
++                        continue;
++                    }
+                     let text = format!("{}{ending}", model.text(f.word));
+@@ -806,9 +882,3 @@ impl<'a> Reader<'a> {
+                             text,
+-                            cost: f.cost
+-                                + tail
+-                                + self.lm(
+-                                    KNOWN_COST
+-                                        .max(model.language_cost(previous, f.word) + ENDING_COST),
+-                                    1,
+-                                ),
++                            cost,
+                             frequency: (KNOWN_COST * 8.0) as i32,
+@@ -823,8 +893,6 @@ impl<'a> Reader<'a> {
+         let alone = |f: &Found| self.can_stand_alone(f.word);
+-        let half = |a: usize, b: usize, prev: i32| -> Vec<Found> {
+-            spatial_sorted(self.search(taps, a, b, 0, prev, model, true))
+-                .into_iter()
+-                .take(3)
+-                .filter(alone)
+-                .collect()
++        let mut half = |a: usize, b: usize, prev: i32| -> Few {
++            let mut found = self.search(beam, taps, Stretch { slips: 0, ..Stretch::of(a, b, prev) }, None);
++            found.retain(alone);
++            found
+         };
+@@ -858,5 +926,9 @@ impl<'a> Reader<'a> {
+                         + model.language_cost(l.word as i32, r.word);
++                    let cost = l.cost + r.cost + extra + self.lm(lm, 2);
++                    if cost >= most {
++                        continue;
++                    }
+                     out.push(Reading {
+                         text: format!("{} {}", model.text(l.word), model.text(r.word)),
+-                        cost: l.cost + r.cost + extra + self.lm(lm, 2),
++                        cost,
+                         frequency: model.frequency_cost(l.word) + model.frequency_cost(r.word),
+@@ -867,3 +939,6 @@ impl<'a> Reader<'a> {
+         for k in 1..taps.len() {
+-            let left = half(0, k, previous);
++            let mut left = half(0, k, previous);
++            left.retain(|l| {
++                l.cost + taps[k].missed_space_cost + self.lm(model.language_cost(previous, l.word), 2) < most
++            });
+             if !left.is_empty() {
+@@ -897,2 +972,3 @@ impl<'a> Reader<'a> {
+         &self,
++        beam: &mut Beam,
+         taps: &[Tap],
+@@ -906,3 +982,3 @@ impl<'a> Reader<'a> {
+         };
+-        let slipped = affordable(self.slipped_second_word(taps, typed, previous));
++        let slipped = affordable(self.slipped_second_word(beam, taps, typed, previous));
+         let segmented = affordable(self.exact_segmentation(taps, typed, previous));
+@@ -918,3 +994,9 @@ impl<'a> Reader<'a> {
+     // already is the ordinary split's; the first word is two letters or more.
+-    fn slipped_second_word(&self, taps: &[Tap], typed: &[char], previous: i32) -> Option<Reading> {
++    fn slipped_second_word(
++        &self,
++        beam: &mut Beam,
++        taps: &[Tap],
++        typed: &[char],
++        previous: i32,
++    ) -> Option<Reading> {
+         let model = self.model;
+@@ -937,6 +1019,4 @@ impl<'a> Reader<'a> {
+             let left_cost = left_spatial + self.lm(model.language_cost(previous, left), 1);
+-            for f in spatial_sorted(self.search(taps, k, n, 1, left as i32, model, true))
+-                .into_iter()
+-                .take(5)
+-            {
++            let stretch = Stretch { most: 5, ..Stretch::of(k, n, left as i32) };
++            for &f in self.search(beam, taps, stretch, None).iter() {
+                 if model
+@@ -987,10 +1067,11 @@ impl<'a> Reader<'a> {
+             let mut ends = Vec::new();
+-            let (mut lo, mut hi) = (0, model.size());
++            let mut node = 0;
+             for end in start + 1..=n {
+-                let Some((a, b)) = model.child(lo, hi, end - start - 1, model.code(typed[end - 1]))
+-                else {
++                let Some(next) = model.tree.step(node, end - 1 - start, model.code(typed[end - 1])) else {
+                     break;
+                 };
+-                (lo, hi) = (a, b);
+-                if model.length(lo) == end - start
++                node = next;
++                let here = model.tree.here(node, end - start);
++                let lo = here.word as usize;
++                if here.ends()
+                     && self.can_stand_alone(lo)
+@@ -1067,2 +1148,3 @@ impl<'a> Reader<'a> {
+         &self,
++        beam: &mut Beam,
+         taps: &[Tap],
+@@ -1101,6 +1183,3 @@ impl<'a> Reader<'a> {
+                     let before = if s == 0 { previous } else { -1 };
+-                    spatial_sorted(self.search(taps, s, e, 1, before, model, true))
+-                        .into_iter()
+-                        .take(3)
+-                        .collect()
++                    self.search(beam, taps, Stretch::of(s, e, before), None).to_vec()
+                 } else {
+@@ -1250,2 +1329,3 @@ struct Scored {
+     langs: Vec<usize>,
++    beam: Beam,
+ }
+@@ -1326,2 +1406,4 @@ fn scored(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> Option<Scored
+     let mut langs = Vec::new();
++    let most = literals.iter().map(|l| l.cost).fold(0.0, f64::max);
++    let mut beam = Beam::new(n);
+     // Your own words are read once, against the likeliest language's taps.
+@@ -1335,2 +1417,4 @@ fn scored(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> Option<Scored
+             inflected,
++            &mut beam,
++            most,
+             &mut readings,
+@@ -1354,2 +1438,3 @@ fn scored(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> Option<Scored
+         langs,
++        beam,
+     })
+@@ -1383,5 +1468,6 @@ pub(crate) fn replaces(
+ pub(crate) fn decide(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> Decision {
+-    let Some(scored) = scored(typed, inputs, words) else {
++    let Some(mut scored) = scored(typed, inputs, words) else {
+         return Decision::default();
+     };
++    let mut beam = std::mem::replace(&mut scored.beam, Beam(Vec::new()));
+     let live: Vec<&Input> = inputs
+@@ -1424,3 +1510,3 @@ pub(crate) fn decide(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> De
+                 i.reader
+-                    .missed_space_reading(i.taps, chars, i.previous, base)
++                    .missed_space_reading(&mut beam, i.taps, chars, i.previous, base)
+             })
+@@ -1445,3 +1531,3 @@ pub(crate) fn decide(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> De
+             .zip(&scored.thresholds)
+-            .filter_map(|(i, &base)| i.reader.bar_reading(i.taps, chars, i.previous, base))
++            .filter_map(|(i, &base)| i.reader.bar_reading(&mut beam, i.taps, chars, i.previous, base))
+             .min_by(|a, b| a.cost.total_cmp(&b.cost));
+@@ -1458,5 +1544,2 @@ pub(crate) fn decide(typed: &str, inputs: &[Input], words: Vocabulary<'_>) -> De
+     }
+-    if readings.is_empty() && replace.is_none() {
+-        return Decision::default();
+-    }
+     shown.truncate(3);
+@@ -1546,3 +1629,6 @@ fn inflects_known(typed: &str, models: &[&TypingModel], user: Option<&UserWords>
+ pub(crate) fn same_word(a: &str, b: &str) -> bool {
+-    a.to_lowercase() == b.to_lowercase()
++    if a.is_ascii() && b.is_ascii() {
++        return a.eq_ignore_ascii_case(b);
++    }
++    a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
+ }
+diff --git a/crates/core/src/typing/english.rs b/crates/core/src/typing/english.rs
+index 2ef0ef1..14efea7 100644
+--- a/crates/core/src/typing/english.rs
++++ b/crates/core/src/typing/english.rs
+@@ -292,145 +292,144 @@ pub(crate) fn capitalize_first(s: &str) -> String {
+ pub(crate) fn fix(lower: &str) -> Option<&'static str> {
+-    FIXES.iter().find(|(k, _)| *k == lower).map(|(_, v)| *v)
++    Some(match lower {
++        "i" => "I",
++        "im" => "I'm",
++        "ive" => "I've",
++        "dont" => "don't",
++        "cant" => "can't",
++        "wont" => "won't",
++        "didnt" => "didn't",
++        "doesnt" => "doesn't",
++        "isnt" => "isn't",
++        "arent" => "aren't",
++        "wasnt" => "wasn't",
++        "werent" => "weren't",
++        "hasnt" => "hasn't",
++        "havent" => "haven't",
++        "hadnt" => "hadn't",
++        "wouldnt" => "wouldn't",
++        "couldnt" => "couldn't",
++        "shouldnt" => "shouldn't",
++        "mustnt" => "mustn't",
++        "neednt" => "needn't",
++        "youre" => "you're",
++        "youve" => "you've",
++        "youd" => "you'd",
++        "youll" => "you'll",
++        "theyre" => "they're",
++        "theyve" => "they've",
++        "theyd" => "they'd",
++        "theyll" => "they'll",
++        "weve" => "we've",
++        "shes" => "she's",
++        "hes" => "he's",
++        "itll" => "it'll",
++        "thats" => "that's",
++        "theres" => "there's",
++        "heres" => "here's",
++        "wheres" => "where's",
++        "whos" => "who's",
++        "whats" => "what's",
++        "hows" => "how's",
++        "whens" => "when's",
++        "whys" => "why's",
++        "aint" => "ain't",
++        "yall" => "y'all",
++        "oclock" => "o'clock",
++        "maam" => "ma'am",
++        "cmon" => "c'mon",
++        "wouldve" => "would've",
++        "couldve" => "could've",
++        "shouldve" => "should've",
++        "mightve" => "might've",
++        "mustve" => "must've",
++        "itd" => "it'd",
++        "thatd" => "that'd",
++        "whod" => "who'd",
++        "thered" => "there'd",
++        "whatd" => "what'd",
++        "howd" => "how'd",
++        "hed" => "he'd",
++        "thatll" => "that'll",
++        "wholl" => "who'll",
++        "therell" => "there'll",
++        "whatll" => "what'll",
++        "shant" => "shan't",
++        "mightnt" => "mightn't",
++        "teh" => "the",
++        "hte" => "the",
++        "taht" => "that",
++        "thta" => "that",
++        "adn" => "and",
++        "nad" => "and",
++        "wiht" => "with",
++        "iwth" => "with",
++        "waht" => "what",
++        "hwat" => "what",
++        "wich" => "which",
++        "whcih" => "which",
++        "thier" => "their",
++        "theri" => "their",
++        "recieve" => "receive",
++        "definately" => "definitely",
++        "seperate" => "separate",
++        "occured" => "occurred",
++        "untill" => "until",
++        "abotu" => "about",
++        "baout" => "about",
++        "becuase" => "because",
++        "beacuse" => "because",
++        "jsut" => "just",
++        "jstu" => "just",
++        "knwo" => "know",
++        "konw" => "know",
++        "tiem" => "time",
++        "tmie" => "time",
++        "shoudl" => "should",
++        "hsould" => "should",
++        "woudl" => "would",
++        "owuld" => "would",
++        "coudl" => "could",
++        "oculd" => "could",
++        "ahve" => "have",
++        "hvae" => "have",
++        "maek" => "make",
++        "mkae" => "make",
++        "thign" => "thing",
++        "hting" => "thing",
++        "peopel" => "people",
++        "poeple" => "people",
++        "workign" => "working",
++        "goign" => "going",
++        "doign" => "doing",
++        "runnign" => "running",
++        "comign" => "coming",
++        "thnaks" => "thanks",
++        "htanks" => "thanks",
++        "plase" => "please",
++        "pleaes" => "please",
++        "yuor" => "your",
++        "yoru" => "your",
++        "yuo" => "you",
++        "oyu" => "you",
++        "fomr" => "from",
++        "verry" => "very",
++        "evrey" => "every",
++        "realyl" => "really",
++        "realy" => "really",
++        "actualyl" => "actually",
++        "probalby" => "probably",
++        "tomorow" => "tomorrow",
++        "tommorow" => "tomorrow",
++        "tonihgt" => "tonight",
++        "tongiht" => "tonight",
++        "mesasge" => "message",
++        "messgae" => "message",
++        "keybaord" => "keyboard",
++        "keboard" => "keyboard",
++        "iphnoe" => "iPhone",
++        "ipohne" => "iPhone",
++        _ => return None,
++    })
+ }
+ 
+-const FIXES: &[(&str, &str)] = &[
+-    ("i", "I"),
+-    ("im", "I'm"),
+-    ("ive", "I've"),
+-    ("dont", "don't"),
+-    ("cant", "can't"),
+-    ("wont", "won't"),
+-    ("didnt", "didn't"),
+-    ("doesnt", "doesn't"),
+-    ("isnt", "isn't"),
+-    ("arent", "aren't"),
+-    ("wasnt", "wasn't"),
+-    ("werent", "weren't"),
+-    ("hasnt", "hasn't"),
+-    ("havent", "haven't"),
+-    ("hadnt", "hadn't"),
+-    ("wouldnt", "wouldn't"),
+-    ("couldnt", "couldn't"),
+-    ("shouldnt", "shouldn't"),
+-    ("mustnt", "mustn't"),
+-    ("neednt", "needn't"),
+-    ("youre", "you're"),
+-    ("youve", "you've"),
+-    ("youd", "you'd"),
+-    ("youll", "you'll"),
+-    ("theyre", "they're"),
+-    ("theyve", "they've"),
+-    ("theyd", "they'd"),
+-    ("theyll", "they'll"),
+-    ("weve", "we've"),
+-    ("shes", "she's"),
+-    ("hes", "he's"),
+-    ("itll", "it'll"),
+-    ("thats", "that's"),
+-    ("theres", "there's"),
+-    ("heres", "here's"),
+-    ("wheres", "where's"),
+-    ("whos", "who's"),
+-    ("whats", "what's"),
+-    ("hows", "how's"),
+-    ("whens", "when's"),
+-    ("whys", "why's"),
+-    ("aint", "ain't"),
+-    ("yall", "y'all"),
+-    ("oclock", "o'clock"),
+-    ("maam", "ma'am"),
+-    ("cmon", "c'mon"),
+-    ("wouldve", "would've"),
+-    ("couldve", "could've"),
+-    ("shouldve", "should've"),
+-    ("mightve", "might've"),
+-    ("mustve", "must've"),
+-    ("itd", "it'd"),
+-    ("thatd", "that'd"),
+-    ("whod", "who'd"),
+-    ("thered", "there'd"),
+-    ("whatd", "what'd"),
+-    ("howd", "how'd"),
+-    ("hed", "he'd"),
+-    ("thatll", "that'll"),
+-    ("wholl", "who'll"),
+-    ("therell", "there'll"),
+-    ("whatll", "what'll"),
+-    ("shant", "shan't"),
+-    ("mightnt", "mightn't"),
+-    ("teh", "the"),
+-    ("hte", "the"),
+-    ("taht", "that"),
+-    ("thta", "that"),
+-    ("adn", "and"),
+-    ("nad", "and"),
+-    ("wiht", "with"),
+-    ("iwth", "with"),
+-    ("waht", "what"),
+-    ("hwat", "what"),
+-    ("wich", "which"),
+-    ("whcih", "which"),
+-    ("thier", "their"),
+-    ("theri", "their"),
+-    ("recieve", "receive"),
+-    ("definately", "definitely"),
+-    ("seperate", "separate"),
+-    ("occured", "occurred"),
+-    ("untill", "until"),
+-    ("abotu", "about"),
+-    ("baout", "about"),
+-    ("becuase", "because"),
+-    ("beacuse", "because"),
+-    ("jsut", "just"),
+-    ("jstu", "just"),
+-    ("knwo", "know"),
+-    ("konw", "know"),
+-    ("tiem", "time"),
+-    ("tmie", "time"),
+-    ("shoudl", "should"),
+-    ("hsould", "should"),
+-    ("woudl", "would"),
+-    ("owuld", "would"),
+-    ("coudl", "could"),
+-    ("oculd", "could"),
+-    ("ahve", "have"),
+-    ("hvae", "have"),
+-    ("maek", "make"),
+-    ("mkae", "make"),
+-    ("thign", "thing"),
+-    ("hting", "thing"),
+-    ("peopel", "people"),
+-    ("poeple", "people"),
+-    ("workign", "working"),
+-    ("goign", "going"),
+-    ("doign", "doing"),
+-    ("runnign", "running"),
+-    ("comign", "coming"),
+-    ("thnaks", "thanks"),
+-    ("htanks", "thanks"),
+-    ("plase", "please"),
+-    ("pleaes", "please"),
+-    ("yuor", "your"),
+-    ("yoru", "your"),
+-    ("yuo", "you"),
+-    ("oyu", "you"),
+-    ("fomr", "from"),
+-    ("verry", "very"),
+-    ("evrey", "every"),
+-    ("realyl", "really"),
+-    ("realy", "really"),
+-    ("actualyl", "actually"),
+-    ("probalby", "probably"),
+-    ("tomorow", "tomorrow"),
+-    ("tommorow", "tomorrow"),
+-    ("tonihgt", "tonight"),
+-    ("tongiht", "tonight"),
+-    ("mesasge", "message"),
+-    ("messgae", "message"),
+-    ("keybaord", "keyboard"),
+-    ("keboard", "keyboard"),
+-    ("iphnoe", "iPhone"),
+-    ("ipohne", "iPhone"),
+-];
+-
+ const WE_ARE: &str = "we're";
+@@ -456,4 +455,6 @@ pub(crate) fn alternate_spelling(lower: &str) -> Option<&'static str> {
+ pub(crate) fn is_shorthand(lower: &str) -> bool {
+-    const SHORTHAND: &str = "ok okay ty thx pls plz tmrw tbh idk imo imho lol lmao omg brb btw afaik fyi nvm rn irl jk np yw smh ikr ngl fr gg dm pr prs ci ui ux ios macos api apis url urls json sql ssh cli gpu cpu ram sdk hex wisp seer rune kit gonna wanna gotta kinda sorta yeah yep nope nah hey yo";
+-    SHORTHAND.split(' ').any(|w| w == lower)
++    matches!(
++        lower,
++        "ok" | "okay" | "ty" | "thx" | "pls" | "plz" | "tmrw" | "tbh" | "idk" | "imo" | "imho" | "lol" | "lmao" | "omg" | "brb" | "btw" | "afaik" | "fyi" | "nvm" | "rn" | "irl" | "jk" | "np" | "yw" | "smh" | "ikr" | "ngl" | "fr" | "gg" | "dm" | "pr" | "prs" | "ci" | "ui" | "ux" | "ios" | "macos" | "api" | "apis" | "url" | "urls" | "json" | "sql" | "ssh" | "cli" | "gpu" | "cpu" | "ram" | "sdk" | "hex" | "wisp" | "seer" | "rune" | "kit" | "gonna" | "wanna" | "gotta" | "kinda" | "sorta" | "yeah" | "yep" | "nope" | "nah" | "hey" | "yo"
++    )
+ }
+diff --git a/crates/core/src/typing/mod.rs b/crates/core/src/typing/mod.rs
+index 0cf190d..ba14d7d 100644
+--- a/crates/core/src/typing/mod.rs
++++ b/crates/core/src/typing/mod.rs
+@@ -25,2 +25,3 @@
+ pub mod adaptive;
++mod beam;
+ pub(crate) mod conversion;
+@@ -37,2 +38,3 @@ mod romaji;
+ pub mod swipe;
++mod tree;
+ mod user;
+diff --git a/crates/core/src/typing/model.rs b/crates/core/src/typing/model.rs
+index c6f1733..ad3543f 100644
+--- a/crates/core/src/typing/model.rs
++++ b/crates/core/src/typing/model.rs
+@@ -28,11 +28,5 @@ use std::path::Path;
+ 
+-/// A word list sorted by letter codes, searched letter by letter: the
+-/// model's, or the user's own (hex `Lexicon`).
+-pub(crate) trait Lexicon {
+-    fn size(&self) -> usize;
+-    fn length(&self, word: usize) -> usize;
+-    /// The words in `[lo, hi)`, which share their first `depth` letters,
+-    /// whose next letter is `code`; `None` when there are none.
+-    fn child(&self, lo: usize, hi: usize, depth: usize, code: usize) -> Option<(usize, usize)>;
+-}
++use super::tree::{Fnv, Seen, Tree, Words, below};
++
++type FastMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<Fnv>>;
+ 
+@@ -48,4 +42,5 @@ pub struct TypingModel {
+     chars: Vec<char>,
+-    bases: Vec<usize>,
+-    codes: HashMap<char, usize>,
++    bases: Vec<u8>,
++    /// Code by scalar.
++    codes: Vec<u8>,
+     starts: usize,
+@@ -56,6 +51,4 @@ pub struct TypingModel {
+     blob: usize,
+-    /// hex caches the first three levels of the sorted list's boundaries
+-    /// lazily; here they are computed at load (immutable, shared by threads).
+-    shallow: HashMap<(usize, usize), Box<[u32]>>,
+-    valid: Option<Box<[u8]>>,
++    pub(crate) tree: Tree,
++    valid: Option<(Box<[u8]>, Seen)>,
+     capitals: Option<Sidecar>,
+@@ -156,4 +149,4 @@ impl TypingModel {
+         let mut chars = vec!['\0'; alphabet + 1];
+-        let mut bases = vec![0usize; alphabet + 1];
+-        let mut codes = HashMap::new();
++        let mut bases = vec![0u8; 64.max(alphabet + 1)];
++        let mut codes = Vec::new();
+         for i in 0..alphabet {
+@@ -171,4 +164,7 @@ impl TypingModel {
+             chars[code] = c;
+-            codes.insert(c, code);
+-            bases[code] = base;
++            if codes.len() <= scalar {
++                codes.resize(scalar + 1, 0);
++            }
++            codes[scalar] = code as u8;
++            bases[code] = base as u8;
+         }
+@@ -217,9 +213,9 @@ impl TypingModel {
+             blob,
+-            shallow: HashMap::new(),
+-            valid: files.valid.map(Vec::into_boxed_slice),
+-            capitals: files.capitals.map(|d| Sidecar(d.into_boxed_slice())),
+-            spellings: files.spellings.map(|d| Sidecar(d.into_boxed_slice())),
++            tree: Tree::default(),
++            valid: files.valid.map(|d| (Seen::of(&d), d)).map(|(s, d)| (d.into_boxed_slice(), s)),
++            capitals: files.capitals.map(Sidecar::new),
++            spellings: files.spellings.map(Sidecar::new),
+             never,
+         };
+-        model.shallow = model.shallow_bounds();
++        model.tree = Tree::grow(words, &model);
+         model.never = NeverSuggest::parse(&model, &files.never_suggest)?;
+@@ -238,3 +234,3 @@ impl TypingModel {
+     pub(crate) fn base(&self, code: usize) -> usize {
+-        self.bases[code]
++        usize::from(self.bases[code])
+     }
+@@ -252,3 +248,3 @@ impl TypingModel {
+     pub(crate) fn code(&self, c: char) -> usize {
+-        self.codes.get(&c).copied().unwrap_or(0)
++        self.codes.get(c as usize).map_or(0, |&c| usize::from(c))
+     }
+@@ -260,15 +256,7 @@ impl TypingModel {
+     }
+-    /// The code at `depth` of `word`, or -1 past its end.
+-    fn byte(&self, word: usize, depth: usize) -> i32 {
+-        let pos = self.start(word) + depth;
+-        if pos < self.start(word + 1) {
+-            self.u8(self.blob + pos) as i32
+-        } else {
+-            -1
+-        }
++    pub(crate) fn length(&self, word: usize) -> usize {
++        self.start(word + 1) - self.start(word)
+     }
+     pub(crate) fn text(&self, word: usize) -> String {
+-        (self.start(word)..self.start(word + 1))
+-            .map(|at| self.chars[self.u8(self.blob + at)])
+-            .collect()
++        self.spelled(word).iter().map(|&c| self.chars[usize::from(c)]).collect()
+     }
+@@ -286,4 +274,3 @@ impl TypingModel {
+     pub(crate) fn starting_with(&self, code: usize) -> std::ops::Range<usize> {
+-        let lo = self.bound(0, self.words, 0, code as i32);
+-        lo..self.bound(lo, self.words, 0, code as i32 + 1)
++        self.tree.under([code]).map_or(0..0, |(lo, hi)| lo..hi)
+     }
+@@ -347,58 +334,4 @@ impl TypingModel {
+     }
+-    fn bound(&self, lo: usize, hi: usize, depth: usize, target: i32) -> usize {
+-        let (mut a, mut b) = (lo, hi);
+-        while a < b {
+-            let m = (a + b) / 2;
+-            if self.byte(m, depth) < target {
+-                a = m + 1;
+-            } else {
+-                b = m;
+-            }
+-        }
+-        a
+-    }
+-    fn bounds(&self, lo: usize, hi: usize, depth: usize) -> Box<[u32]> {
+-        let mut result = vec![0u32; self.alphabet + 2];
+-        let mut at = lo;
+-        for (i, slot) in result.iter_mut().enumerate().skip(1) {
+-            at = self.bound(at, hi, depth, i as i32);
+-            *slot = at as u32;
+-        }
+-        result.into_boxed_slice()
+-    }
+-    // Every prefix range above eight words at depths 0–2, as hex's `shallow`
+-    // cache fills it.
+-    fn shallow_bounds(&self) -> HashMap<(usize, usize), Box<[u32]>> {
+-        let mut out = HashMap::new();
+-        let mut stack = vec![(0usize, self.words, 0usize)];
+-        while let Some((lo, hi, depth)) = stack.pop() {
+-            if depth >= 3 || hi - lo <= 8 {
+-                continue;
+-            }
+-            let b = self.bounds(lo, hi, depth);
+-            for c in 1..=self.alphabet {
+-                let (a, e) = (b[c] as usize, b[c + 1] as usize);
+-                if a < e {
+-                    stack.push((a, e, depth + 1));
+-                }
+-            }
+-            out.insert((lo, depth), b);
+-        }
+-        out
+-    }
+-
+     fn range(&self, prefix: &str) -> Option<(usize, usize)> {
+-        let (mut a, mut b) = (0, self.words);
+-        for (i, ch) in prefix.chars().enumerate() {
+-            let c = self.code(ch) as i32;
+-            if c == 0 {
+-                return None;
+-            }
+-            a = self.bound(a, b, i, c);
+-            b = self.bound(a, b, i, c + 1);
+-            if a == b {
+-                return None;
+-            }
+-        }
+-        Some((a, b))
++        self.tree.under(prefix.chars().map(|c| self.code(c)))
+     }
+@@ -407,4 +340,3 @@ impl TypingModel {
+     pub(crate) fn index(&self, word: &str) -> Option<usize> {
+-        let (a, _) = self.range(word)?;
+-        (self.length(a) == word.chars().count()).then_some(a)
++        self.tree.find(word.chars().map(|c| self.code(c)))
+     }
+@@ -427,16 +359,16 @@ impl TypingModel {
+         let mut best: Vec<usize> = Vec::with_capacity(4);
+-        for at in self.int(self.rows + 4 * p)..self.int(self.rows + 4 * (p + 1)) {
+-            if self
+-                .never
+-                .blocks(self.int(self.seconds + 4 * at), swears, previous)
+-            {
+-                continue;
++        let (mut at, end) = (self.int(self.rows + 4 * p), self.int(self.rows + 4 * (p + 1)));
++        loop {
++            let bar = best.get(2).map_or(256, |&b| self.u8(self.bi + b) as u32);
++            at += below(&self.data[self.bi + at..self.bi + end], bar);
++            if at >= end {
++                break;
+             }
+             let cost = self.u8(self.bi + at);
+-            match best.iter().position(|&b| self.u8(self.bi + b) > cost) {
+-                Some(i) => best.insert(i, at),
+-                None if best.len() < 3 => best.push(at),
+-                None => {}
++            if !self.never.blocks(self.int(self.seconds + 4 * at), swears, previous) {
++                let i = best.iter().position(|&b| self.u8(self.bi + b) > cost).unwrap_or(best.len());
++                best.insert(i, at);
++                best.truncate(3);
+             }
+-            best.truncate(3);
++            at += 1;
+         }
+@@ -485,46 +417,43 @@ impl TypingModel {
+         let context = self.never.restricted_context(previous);
+-        let mut best = [usize::MAX; 2];
+-        let mut ranks = [i64::MAX; 2];
+-        let mut costs = [0i32; 2];
+-        let mut next = if link < end {
+-            self.int(self.seconds + 4 * link)
+-        } else {
+-            hi
++        // What a word costs that doesn't follow `previous`: 0.92 nats of unigram backoff, in eighths of a nat.
++        let alone = |unigram: u32| (unigram + 7) * 256 + unigram;
++        let completes = |word: usize| {
++            (plen + 1..=plen + 8).contains(&self.length(word)) && !self.never.blocks(word, swears, context)
+         };
+-        for i in lo..hi {
+-            let unigram = self.u8(self.uni + i) as i64;
+-            let mut cost = unigram + 7; // 0.92 nats of unigram backoff, in eighths of a nat.
+-            if i == next {
+-                cost = cost.min(self.u8(self.bi + link) as i64);
+-                link += 1;
+-                next = if link < end {
+-                    self.int(self.seconds + 4 * link)
+-                } else {
+-                    hi
+-                };
++        let mut best: Vec<(u32, usize)> = Vec::with_capacity(3);
++        let bar = |best: &Vec<(u32, usize)>| best.get(1).map_or(u32::MAX, |b| b.0);
++        let keep = |best: &mut Vec<(u32, usize)>, new: (u32, usize)| {
++            let i = best.iter().position(|b| *b > new).unwrap_or(best.len());
++            best.insert(i, new);
++            best.truncate(2);
++        };
++        for at in link..end {
++            let word = self.int(self.seconds + 4 * at);
++            if word >= hi {
++                break;
+             }
+-            let rank = cost * 256 + unigram;
+-            if self.length(i) <= plen || self.length(i) > plen + 8 || rank >= ranks[1] {
++            let pair = self.u8(self.bi + at) as u32 * 256;
++            if pair >= bar(&best) {
+                 continue;
+             }
+-            if self.never.blocks(i, swears, context) {
+-                continue;
++            let unigram = self.u8(self.uni + word) as u32;
++            let cost = alone(unigram).min(pair + unigram);
++            if cost < bar(&best) && completes(word) {
++                keep(&mut best, (cost, word));
+             }
+-            if rank < ranks[0] {
+-                best[1] = best[0];
+-                ranks[1] = ranks[0];
+-                costs[1] = costs[0];
+-                best[0] = i;
+-                ranks[0] = rank;
+-                costs[0] = cost as i32;
+-            } else {
+-                best[1] = i;
+-                ranks[1] = rank;
+-                costs[1] = cost as i32;
++        }
++        let mut word = lo;
++        loop {
++            // An equal cost still counts here: the pairs came first, but not in the list.
++            let bar = bar(&best).saturating_sub(alone(0)) / 257 + 1;
++            word += below(&self.data[self.uni + word..self.uni + hi], bar);
++            if word >= hi {
++                break;
++            }
++            if !best.iter().any(|b| b.1 == word) && completes(word) {
++                keep(&mut best, (alone(self.u8(self.uni + word) as u32), word));
+             }
++            word += 1;
+         }
+-        (0..2)
+-            .filter(|&k| best[k] != usize::MAX)
+-            .map(|k| (best[k], costs[k]))
+-            .collect()
++        best.into_iter().map(|(cost, word)| (word, (cost / 256) as i32)).collect()
+     }
+@@ -538,19 +467,18 @@ impl TypingModel {
+         };
+-        let mut best: [Option<usize>; 3] = [None; 3];
+-        for word in lo..hi {
+-            if self.never.blocks(word, swears, context) {
+-                continue;
++        let mut best: Vec<usize> = Vec::with_capacity(4);
++        let mut word = lo;
++        loop {
++            let bar = best.get(2).map_or(256, |&b| self.frequency_cost(b) as u32);
++            word += below(&self.data[self.uni + word..self.uni + hi], bar);
++            if word >= hi {
++                return best;
+             }
+-            let f = self.frequency_cost(word);
+-            for i in 0..best.len() {
+-                if best[i].is_none_or(|b| f < self.frequency_cost(b)) {
+-                    for j in (i + 1..best.len()).rev() {
+-                        best[j] = best[j - 1];
+-                    }
+-                    best[i] = Some(word);
+-                    break;
+-                }
++            if !self.never.blocks(word, swears, context) {
++                let f = self.frequency_cost(word);
++                let i = best.iter().position(|&b| self.frequency_cost(b) > f).unwrap_or(best.len());
++                best.insert(i, word);
++                best.truncate(3);
+             }
++            word += 1;
+         }
+-        best.into_iter().flatten().collect()
+     }
+@@ -562,6 +490,6 @@ impl TypingModel {
+     fn valid_entry(&self, word: &str) -> i32 {
+-        let Some(data) = self.valid.as_deref() else {
++        let bytes = word.as_bytes();
++        let Some((data, _)) = self.valid.as_ref().filter(|(_, seen)| seen.may_have(bytes)) else {
+             return -1;
+         };
+-        let bytes = word.as_bytes();
+         let (mut lo, mut hi) = (0usize, data.len());
+@@ -647,29 +575,6 @@ impl TypingModel {
+ 
+-impl Lexicon for TypingModel {
+-    fn size(&self) -> usize {
+-        self.words
+-    }
+-    fn length(&self, word: usize) -> usize {
+-        self.start(word + 1) - self.start(word)
+-    }
+-    fn child(&self, lo: usize, hi: usize, depth: usize, c: usize) -> Option<(usize, usize)> {
+-        let c = c as i32;
+-        if hi - lo == 1 {
+-            return (self.byte(lo, depth) == c).then_some((lo, hi));
+-        }
+-        let (a, b);
+-        if depth < 3
+-            && hi - lo > 8
+-            && let Some(bounds) = self.shallow.get(&(lo, depth))
+-        {
+-            a = bounds[c as usize] as usize;
+-            b = bounds[c as usize + 1] as usize;
+-        } else {
+-            a = self.bound(lo, hi, depth, c);
+-            if a == hi || self.byte(a, depth) != c {
+-                return None;
+-            }
+-            b = self.bound(a + 1, hi, depth, c + 1);
+-        }
+-        (a < b).then_some((a, b))
++impl Words for TypingModel {
++    #[inline]
++    fn spelled(&self, word: usize) -> &[u8] {
++        &self.data[self.blob + self.start(word)..self.blob + self.start(word + 1)]
+     }
+@@ -679,5 +584,9 @@ impl Lexicon for TypingModel {
+ /// `Spellings` and their `find`).
+-struct Sidecar(Box<[u8]>);
++struct Sidecar(Box<[u8]>, Seen);
+ 
+ impl Sidecar {
++    fn new(text: Vec<u8>) -> Sidecar {
++        let seen = Seen::of(&text);
++        Sidecar(text.into_boxed_slice(), seen)
++    }
+     /// The value bytes of `word`'s line.
+@@ -686,2 +595,5 @@ impl Sidecar {
+         let key = word.as_bytes();
++        if !self.1.may_have(key) {
++            return None;
++        }
+         let (mut lo, mut hi) = (0usize, data.len());
+@@ -725,2 +637,4 @@ const SWEAR: u8 = 1;
+ const SLUR: u8 = 2;
++/// The word starts a pair that is flagged.
++const STARTS: u8 = 4;
+ 
+@@ -731,5 +645,5 @@ pub(crate) struct NeverSuggest {
+     word_flags: Vec<u8>,
+-    spellings: HashMap<String, u8>,
+-    following: HashMap<i32, Following>,
+-    unknown_starts: HashMap<String, i32>,
++    spellings: FastMap<String, u8>,
++    following: FastMap<i32, Following>,
++    unknown_starts: FastMap<String, i32>,
+ }
+@@ -738,4 +652,4 @@ pub(crate) struct NeverSuggest {
+ struct Following {
+-    ids: HashMap<usize, u8>,
+-    spellings: HashMap<String, u8>,
++    ids: FastMap<usize, u8>,
++    spellings: FastMap<String, u8>,
+ }
+@@ -746,5 +660,5 @@ impl NeverSuggest {
+             word_flags: vec![0; words],
+-            spellings: HashMap::new(),
+-            following: HashMap::new(),
+-            unknown_starts: HashMap::new(),
++            spellings: FastMap::default(),
++            following: FastMap::default(),
++            unknown_starts: FastMap::default(),
+         }
+@@ -776,3 +690,3 @@ impl NeverSuggest {
+                     if let Some(id) = model.index(spelling) {
+-                        n.word_flags[id] = flag;
++                        n.word_flags[id] = n.word_flags[id] & STARTS | flag;
+                     }
+@@ -782,3 +696,6 @@ impl NeverSuggest {
+                     let id = match model.index(start) {
+-                        Some(i) => i as i32,
++                        Some(i) => {
++                            n.word_flags[i] |= STARTS;
++                            i as i32
++                        }
+                         None => {
+@@ -803,3 +720,3 @@ impl NeverSuggest {
+     pub(crate) fn restricted_context(&self, previous: i32) -> i32 {
+-        if self.following.contains_key(&previous) {
++        if self.starts(previous) {
+             previous
+@@ -809,7 +726,11 @@ impl NeverSuggest {
+     }
++    #[inline]
++    fn starts(&self, previous: i32) -> bool {
++        previous < -1 || usize::try_from(previous).is_ok_and(|p| self.word_flags[p] & STARTS != 0)
++    }
+     fn denied(flag: u8, swears: bool) -> bool {
+-        flag == SLUR || (!swears && flag == SWEAR)
++        flag & SLUR != 0 || (!swears && flag & SWEAR != 0)
+     }
+     pub(crate) fn blocks_following(&self, word: usize, swears: bool, previous: i32) -> bool {
+-        previous != -1
++        self.starts(previous)
+             && Self::denied(
+@@ -828,3 +749,3 @@ impl NeverSuggest {
+         Self::denied(self.spellings.get(spelling).copied().unwrap_or(0), swears)
+-            || (previous != -1
++            || (self.starts(previous)
+                 && Self::denied(
+diff --git a/crates/core/src/typing/query.rs b/crates/core/src/typing/query.rs
+index f9f0761..0787f3f 100644
+--- a/crates/core/src/typing/query.rs
++++ b/crates/core/src/typing/query.rs
+@@ -104,3 +104,3 @@ pub fn read(
+     let suppressed = |text: &str| {
+-        text.split(' ').any(|w| {
++        !personal.suppressed.is_empty() && text.split(' ').any(|w| {
+             let lower = w.to_lowercase();
+diff --git a/crates/core/src/typing/tree.rs b/crates/core/src/typing/tree.rs
+new file mode 100644
+index 0000000..d6f1ea3
+--- /dev/null
++++ b/crates/core/src/typing/tree.rs
+@@ -0,0 +1,217 @@
++//! A word list as a tree of letters, as in `blood/typing/lexicon.blood`: a step is a bit test, not a binary search.
++
++/// Words as letter codes, sorted.
++pub(crate) trait Words {
++    fn spelled(&self, word: usize) -> &[u8];
++}
++
++/// The words that start alike. Its children lie together, in the order of their letters.
++#[derive(Clone, Copy, Default)]
++pub(crate) struct Node {
++    /// A bit for each letter that goes on; bit 0 when a word ends here. Where one word is left with few letters to go,
++    /// [`TAIL`] and those letters instead: [`Tree::here`] unfolds them.
++    pub next: u64,
++    /// Its first child; of a tail, how many letters came before it.
++    pub child: u32,
++    /// Its first word.
++    pub word: u32,
++}
++
++/// Marks a tail. Up to nine letters of six bits lie under it, the first one lowest.
++const TAIL: u64 = 1 << 63;
++const TAIL_LETTERS: usize = 9;
++
++impl Node {
++    #[inline]
++    pub fn ends(self) -> bool {
++        self.next & 1 == 1
++    }
++    #[inline]
++    pub fn goes_on(self, code: usize) -> bool {
++        self.next.wrapping_shr(code as u32) & 1 == 1
++    }
++    /// Where a letter leads that this goes on with.
++    #[inline]
++    pub fn child(self, code: usize) -> u32 {
++        self.child + ((self.next & (1u64.wrapping_shl(code as u32) - 1)) >> 1).count_ones()
++    }
++    /// All of its children.
++    #[inline]
++    pub fn children(self) -> std::ops::Range<u32> {
++        self.child..self.child + (self.next >> 1).count_ones()
++    }
++}
++
++#[derive(Debug, Default)]
++pub(crate) struct Tree {
++    pub nodes: Vec<Node>,
++    words: usize,
++}
++
++impl std::fmt::Debug for Node {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        write!(f, "{:b} {} {}", self.next, self.child, self.word)
++    }
++}
++
++impl Tree {
++    /// The tree of the `words` words of `list`.
++    pub fn grow(words: usize, list: &impl Words) -> Tree {
++        let spelled = |w: usize| list.spelled(w);
++        // Room for just the nodes there are: a word's letters that the next word shares and the one ahead didn't, and
++        // one for what is left of it.
++        let (mut count, mut ahead) = (1, 0);
++        for w in 0..words {
++            let next = match w + 1 {
++                n if n < words => spelled(w).iter().zip(spelled(n)).take_while(|(a, b)| a == b).count(),
++                _ => 0,
++            };
++            let rest = spelled(w).len() - ahead.max(next);
++            count += next.saturating_sub(ahead);
++            count += if rest > TAIL_LETTERS + 1 { rest - TAIL_LETTERS } else { rest.min(1) };
++            ahead = next;
++        }
++        let mut nodes = Vec::with_capacity(count);
++        nodes.push(Node::default());
++        let mut ends = vec![words];
++        let (mut depth, mut level, mut i) = (0, 1, 0);
++        while i < nodes.len() {
++            if i == level {
++                depth += 1;
++                level = nodes.len();
++            }
++            let (mut word, end) = (nodes[i].word as usize, ends[i]);
++            // A tail is its own child, which the root can't be.
++            if i > 0 && end - word == 1 && spelled(word).len() - depth <= TAIL_LETTERS {
++                let letters = spelled(word)[depth..].iter().rev().fold(0, |t, &c| t << 6 | u64::from(c));
++                nodes[i] = Node { next: TAIL | letters, child: depth as u32, word: word as u32 };
++                i += 1;
++                continue;
++            }
++            let mut n = Node { next: 0, child: nodes.len() as u32, word: word as u32 };
++            if word < end && spelled(word).len() == depth {
++                n.next = 1;
++                word += 1;
++            }
++            while word < end {
++                let code = spelled(word)[depth];
++                n.next |= 1 << code;
++                nodes.push(Node { word: word as u32, ..Node::default() });
++                while word < end && spelled(word)[depth] == code {
++                    word += 1;
++                }
++                ends.push(word);
++            }
++            nodes[i] = n;
++            i += 1;
++        }
++        Tree { nodes, words }
++    }
++
++    /// `node` after `depth` letters. A tail is its own child: past its last letter comes a 0, and bit 0 is where a word
++    /// ends.
++    #[inline]
++    pub fn here(&self, node: u32, depth: usize) -> Node {
++        let n = self.nodes[node as usize];
++        if n.next < TAIL {
++            return n;
++        }
++        let code = n.next.wrapping_shr(6 * (depth as u32 - n.child)) & 63;
++        Node { next: 1 << code, child: node, word: n.word }
++    }
++
++    /// `node`, which is `depth` letters deep, and one more letter; code 0 is a letter the alphabet lacks.
++    #[inline]
++    pub fn step(&self, node: u32, depth: usize, code: usize) -> Option<u32> {
++        let n = self.here(node, depth);
++        (code != 0 && n.goes_on(code)).then(|| n.child(code))
++    }
++
++    /// The word of exactly these letters.
++    pub fn find(&self, codes: impl IntoIterator<Item = usize>) -> Option<usize> {
++        let (mut node, mut depth) = (0, 0);
++        for code in codes {
++            node = self.step(node, depth, code)?;
++            depth += 1;
++        }
++        let n = self.here(node, depth);
++        n.ends().then_some(n.word as usize)
++    }
++
++    /// The words that start with these letters.
++    pub fn under(&self, codes: impl IntoIterator<Item = usize>) -> Option<(usize, usize)> {
++        let (mut node, mut end) = (0, self.words);
++        for (depth, code) in codes.into_iter().enumerate() {
++            let child = self.step(node, depth, code)?;
++            if self.here(node, depth).next >> code > 1 {
++                end = self.nodes[child as usize + 1].word as usize;
++            }
++            node = child;
++        }
++        Some((self.nodes[node as usize].word as usize, end))
++    }
++}
++
++/// FNV-1a.
++#[derive(Clone)]
++pub(crate) struct Fnv(u64);
++
++impl Default for Fnv {
++    fn default() -> Fnv {
++        Fnv(0xcbf2_9ce4_8422_2325)
++    }
++}
++
++impl std::hash::Hasher for Fnv {
++    #[inline]
++    fn write(&mut self, bytes: &[u8]) {
++        for &b in bytes {
++            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
++        }
++    }
++    #[inline]
++    fn finish(&self) -> u64 {
++        self.0 ^ self.0 >> 32
++    }
++}
++
++/// A bit for the hash of each word of a list, among as many as its text has bytes: a word it lacks, as most asked for
++/// are, is seldom looked for.
++#[derive(Default)]
++pub(crate) struct Seen(Vec<u64>);
++
++impl Seen {
++    pub fn of(list: &[u8]) -> Seen {
++        let mut seen = Seen(vec![0; list.len() / 64 + 1]);
++        for line in list.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
++            let bit = seen.bit(line.split(|&b| b == b'\t').next().unwrap_or(line));
++            seen.0[bit / 64] |= 1 << (bit % 64);
++        }
++        seen
++    }
++    #[inline]
++    fn bit(&self, word: &[u8]) -> usize {
++        let mut h = Fnv::default();
++        std::hash::Hasher::write(&mut h, word);
++        std::hash::Hasher::finish(&h) as usize % (64 * self.0.len())
++    }
++    #[inline]
++    pub fn may_have(&self, word: &[u8]) -> bool {
++        let bit = self.bit(word);
++        self.0[bit / 64] >> (bit % 64) & 1 == 1
++    }
++}
++
++/// The first place in `bytes` that holds less than `than`, 32 at a time.
++#[inline]
++pub(crate) fn below(bytes: &[u8], than: u32) -> usize {
++    let Ok(than) = u8::try_from(than) else { return 0 };
++    let (blocks, _) = bytes.as_chunks::<32>();
++    for (i, block) in blocks.iter().enumerate() {
++        if block.iter().fold(false, |any, &b| any | (b < than)) {
++            return i * 32 + block.iter().position(|&b| b < than).unwrap_or(0);
++        }
++    }
++    let from = blocks.len() * 32;
++    from + bytes[from..].iter().position(|&b| b < than).unwrap_or(bytes.len() - from)
++}
+diff --git a/crates/core/src/typing/user.rs b/crates/core/src/typing/user.rs
+index 4076100..f00b517 100644
+--- a/crates/core/src/typing/user.rs
++++ b/crates/core/src/typing/user.rs
+@@ -11,3 +11,6 @@ use std::collections::HashMap;
+ 
+-use super::model::{Lexicon, TypingModel};
++use std::sync::{Arc, RwLock};
++
++use super::model::TypingModel;
++use super::tree::{Tree, Words};
+ 
+@@ -16,3 +19,3 @@ use super::model::{Lexicon, TypingModel};
+ /// the strip and capitalised as you wrote them ("github" -> "GitHub").
+-#[derive(Clone, Debug, Default)]
++#[derive(Debug, Default)]
+ pub struct UserWords {
+@@ -21,3 +24,5 @@ pub struct UserWords {
+     texts: Vec<String>,
+-    lookup: HashMap<String, usize>,
++    lookup: HashMap<String, usize, std::hash::BuildHasherDefault<super::tree::Fnv>>,
++    /// By language.
++    trees: RwLock<Vec<(String, Arc<UserLexicon>)>>,
+ }
+@@ -59,2 +64,3 @@ impl UserWords {
+             lookup,
++            trees: RwLock::default(),
+         }
+@@ -68,3 +74,3 @@ impl UserWords {
+         self.lookup
+-            .get(&spelling.to_lowercase().replace('\u{2019}', "'"))
++            .get(&*super::word::plain(spelling))
+             .copied()
+@@ -98,5 +104,20 @@ impl UserWords {
+     }
+-    /// These words read through `model`'s letter codes.
+-    pub(crate) fn lexicon<'a>(&'a self, model: &'a TypingModel) -> UserLexicon<'a> {
+-        UserLexicon { words: self, model }
++    /// These words in `model`'s letter codes, made once.
++    pub(crate) fn lexicon(&self, model: &TypingModel) -> Arc<UserLexicon> {
++        let known = self.trees.read().unwrap_or_else(|e| e.into_inner());
++        if let Some((_, l)) = known.iter().find(|(name, _)| name == model.language()) {
++            return l.clone();
++        }
++        drop(known);
++        let (mut spelled, mut ids) = (Vec::new(), Vec::new());
++        for (i, word) in self.letters.iter().enumerate() {
++            let codes: Vec<u8> = word.iter().map(|&c| model.code(c) as u8).collect();
++            if !codes.contains(&0) {
++                spelled.push(codes);
++                ids.push(i);
++            }
++        }
++        let l = Arc::new(UserLexicon { tree: Tree::grow(spelled.len(), &spelled), ids });
++        self.trees.write().unwrap_or_else(|e| e.into_inner()).push((model.language().to_string(), l.clone()));
++        l
+     }
+@@ -104,21 +125,13 @@ impl UserWords {
+ 
+-pub(crate) struct UserLexicon<'a> {
+-    words: &'a UserWords,
+-    model: &'a TypingModel,
++#[derive(Debug)]
++pub(crate) struct UserLexicon {
++    pub tree: Tree,
++    /// Which of [`UserWords`] each word is.
++    pub ids: Vec<usize>,
+ }
+ 
+-impl Lexicon for UserLexicon<'_> {
+-    fn size(&self) -> usize {
+-        self.words.size()
+-    }
+-    fn length(&self, word: usize) -> usize {
+-        self.words.letters[word].len()
+-    }
+-    fn child(&self, lo: usize, hi: usize, depth: usize, code: usize) -> Option<(usize, usize)> {
+-        let c = Some(self.model.character(code));
+-        // Words that end at `depth` sort first (`None` < `Some`).
+-        let letters = &self.words.letters;
+-        let start = lo + letters[lo..hi].partition_point(|w| w.get(depth).copied() < c);
+-        let end = start + letters[start..hi].partition_point(|w| w.get(depth).copied() == c);
+-        (start < end).then_some((start, end))
++impl Words for Vec<Vec<u8>> {
++    #[inline]
++    fn spelled(&self, word: usize) -> &[u8] {
++        &self[word]
+     }
+diff --git a/crates/core/src/typing/word.rs b/crates/core/src/typing/word.rs
+index 1eacbeb..4f3a4be 100644
+--- a/crates/core/src/typing/word.rs
++++ b/crates/core/src/typing/word.rs
+@@ -14,2 +14,3 @@
+ 
++use std::borrow::Cow;
+ use std::sync::Arc;
+@@ -91,3 +92,3 @@ pub struct TypingWord {
+     literal_only: bool,
+-    /// Per language (in `langs` order), one tap per letter.
++    /// Per language (in `langs` order), one tap per letter; empty while they are the drawn keys' own.
+     taps: Vec<Vec<Tap>>,
+@@ -97,2 +98,4 @@ pub struct TypingWord {
+     decision: Option<Decision>,
++    /// What space puts in for this word alone, once worked out.
++    alone: Option<Option<String>>,
+     before: String,
+@@ -119,5 +122,6 @@ impl TypingWord {
+             taps: vec![Vec::new(); n],
+-            drawn: vec![Vec::new(); n],
++            drawn: (0..n).map(|_| Vec::with_capacity(12)).collect(),
+             personalized: false,
+             decision: None,
++            alone: None,
+             before: String::new(),
+@@ -138,2 +142,3 @@ impl TypingWord {
+         self.decision = None;
++        self.alone = None;
+     }
+@@ -156,2 +161,3 @@ impl TypingWord {
+         self.decision = None;
++        self.alone = None;
+         self.literal_only = false;
+@@ -205,5 +211,6 @@ impl TypingWord {
+         self.decision = None;
++        self.alone = None;
+         if self.spatial
+             && !self.literal_only
+-            && self.taps.first().is_some_and(|t| t.len() < MAX_LENGTH)
++            && self.drawn.first().is_some_and(|t| t.len() < MAX_LENGTH)
+         {
+@@ -214,4 +221,5 @@ impl TypingWord {
+                 let drawn = r.score(grid, at.x, at.y, spread);
+-                let tap = own.as_deref().map(|g| r.score(g, at.x, at.y, spread));
+-                self.taps[i].push(tap.unwrap_or_else(|| drawn.clone()));
++                if let Some(g) = own.as_deref() {
++                    self.taps[i].push(r.score(g, at.x, at.y, spread));
++                }
+                 self.drawn[i].push(drawn);
+@@ -234,2 +242,3 @@ impl TypingWord {
+         self.decision = None;
++        self.alone = None;
+         let c = text.chars().next().unwrap_or(' ');
+@@ -238,3 +247,3 @@ impl TypingWord {
+             && text.chars().count() == 1
+-            && self.taps.first().is_some_and(|t| t.len() < MAX_LENGTH)
++            && self.drawn.first().is_some_and(|t| t.len() < MAX_LENGTH)
+         {
+@@ -243,3 +252,5 @@ impl TypingWord {
+                 let tap = Reader::new(&self.langs.list[i], 0.0, self.swears).certain(grid, lower);
+-                self.taps[i].push(tap.clone());
++                if self.personal.is_some() {
++                    self.taps[i].push(tap.clone());
++                }
+                 self.drawn[i].push(tap);
+@@ -258,2 +269,3 @@ impl TypingWord {
+         self.decision = None;
++        self.alone = None;
+         self.literal_only = true;
+@@ -266,3 +278,3 @@ impl TypingWord {
+     pub(super) fn familiar(&self, text: &str) -> bool {
+-        let lower = lookup(&text.to_lowercase());
++        let lower = plain(text);
+         self.user.owns(&lower)
+@@ -279,7 +291,11 @@ impl TypingWord {
+ 
+-    fn decision(&mut self) -> Decision {
+-        if let Some(d) = &self.decision {
+-            return d.clone();
++    fn decision(&mut self) -> &Decision {
++        if self.decision.is_none() {
++            self.decision = Some(self.decide());
+         }
+-        let typed = lookup(&self.token.to_lowercase());
++        self.decision.get_or_insert_default()
++    }
++
++    fn decide(&self) -> Decision {
++        let typed = plain(&self.token);
+         let readers = self.readers();
+@@ -293,3 +309,4 @@ impl TypingWord {
+         };
+-        let mut d = decoder::decide(&typed, &inputs(&readers, &self.taps, &previous), words);
++        let taps = if self.personalized { &self.taps } else { &self.drawn };
++        let mut d = decoder::decide(&typed, &inputs(&readers, taps, &previous), words);
+         // Adaptive touch's centres rank the readings, but space corrects a
+@@ -312,3 +329,2 @@ impl TypingWord {
+         }
+-        self.decision = Some(d.clone());
+         d
+@@ -384,3 +400,3 @@ impl TypingWord {
+     fn blocked(&self, spelling: &str) -> bool {
+-        let lower = lookup(&spelling.to_lowercase());
++        let lower = plain(spelling);
+         self.langs.active().any(|(_, m, _)| {
+@@ -394,3 +410,3 @@ impl TypingWord {
+     pub fn knows(&self, spelling: &str) -> bool {
+-        let s = lookup(&spelling.to_lowercase());
++        let s = plain(spelling);
+         self.langs
+@@ -405,3 +421,3 @@ impl TypingWord {
+         self.token.chars().skip(1).any(char::is_uppercase)
+-            || (english::is_shorthand(&self.token.to_lowercase())
++            || (english::is_shorthand(&plain(&self.token))
+                 && self.langs.active().any(|(_, m, _)| m.language() == "en"))
+@@ -421,3 +437,3 @@ impl TypingWord {
+     fn capitalised(&self, word: &str) -> Option<String> {
+-        if word.chars().count() < 2 || word != word.to_lowercase() {
++        if word.chars().count() < 2 || plain(word) != word {
+             return None;
+@@ -467,3 +483,3 @@ impl TypingWord {
+     fn ordinary(&self, word: &str) -> bool {
+-        let lower = word.to_lowercase();
++        let lower = plain(word);
+         self.langs
+@@ -485,2 +501,9 @@ impl TypingWord {
+     pub fn replacement(&mut self) -> Option<String> {
++        if self.alone.is_none() {
++            self.alone = Some(self.replacement_anew());
++        }
++        self.alone.clone().flatten()
++    }
++
++    fn replacement_anew(&mut self) -> Option<String> {
+         let fix = self.with_capitals()?;
+@@ -498,3 +521,3 @@ impl TypingWord {
+         // Your own word: never corrected into another, and spelled your way.
+-        if let Some(i) = self.user.index(&lookup(&self.token)) {
++        if let Some(i) = self.user.index(&self.token) {
+             let yours = self.yours(self.user.text(i));
+@@ -521,3 +544,3 @@ impl TypingWord {
+         }
+-        let lower = lookup(&self.token.to_lowercase());
++        let lower = plain(&self.token).into_owned();
+         let all_caps =
+@@ -561,3 +584,3 @@ impl TypingWord {
+         // a word with a spelling of its own takes it ("github" -> "GitHub").
+-        let Some(replace) = self.decision().replace else {
++        let Some(replace) = self.decision().replace.clone() else {
+             return if self.pack == Spelling::CaseVariant {
+@@ -641,3 +664,3 @@ impl TypingWord {
+                 .iter()
+-                .any(|s| english::is_shorthand(&s.to_lowercase()) || self.user.owns(s))
++                .any(|s| english::is_shorthand(&plain(s)) || self.user.owns(s))
+         {
+@@ -678,3 +701,3 @@ impl TypingWord {
+                 .as_ref()
+-                .filter(|w| !lookup(&w.typed).contains('\''))
++                .filter(|w| !w.typed.contains(['\'', '\u{2019}']))
+                 .and_then(|w| self.revision(&w.text, &now));
+@@ -704,3 +727,3 @@ impl TypingWord {
+             let prev = Some(previous_word(rest)).filter(|p| !p.is_empty());
+-            let next = lookup(&next.split(' ').next().unwrap_or("").to_lowercase());
++            let next = plain(next.split(' ').next().unwrap_or(""));
+             return self
+@@ -832,3 +855,3 @@ impl TypingWord {
+         };
+-        let lower = lookup(&self.token.to_lowercase());
++        let lower = plain(&self.token).into_owned();
+         let show_typed =
+@@ -902,3 +925,3 @@ impl TypingWord {
+         if readings && len >= 3 {
+-            for r in self.decision().readings {
++            for r in self.decision().readings.clone() {
+                 add(self, &mut pool, reading(self, &r.text));
+@@ -920,4 +943,4 @@ impl TypingWord {
+         }
+-        if readings && len < 3 {
+-            for r in self.decision().readings {
++        if readings && len < 3 && pool.len() < size {
++            for r in self.decision().readings.clone() {
+                 add(self, &mut pool, reading(self, &r.text));
+@@ -977,9 +1000,2 @@ impl TypingWord {
+         use crate::predict::{Candidate, Kind as PKind, Prediction};
+-        let lower = lookup(&self.token.to_lowercase());
+-        let known_in: Vec<String> = self
+-            .langs
+-            .active()
+-            .filter(|(_, m, _)| m.index(&lower).is_some() || m.known(&lower))
+-            .map(|(_, m, _)| m.language().to_string())
+-            .collect();
+         let candidate = |text: String, kind: PKind| Candidate {
+@@ -996,6 +1012,3 @@ impl TypingWord {
+             }
+-            let completes = s.text.chars().count() > self.token.chars().count()
+-                && s.text
+-                    .to_lowercase()
+-                    .starts_with(&self.token.to_lowercase());
++            let completes = s.text.len() > self.token.len() && plain(&s.text).starts_with(&*plain(&self.token));
+             if s.kind == Kind::Fix {
+@@ -1010,18 +1023,2 @@ impl TypingWord {
+         }
+-        let d = self.decision();
+-        let decoded = crate::dataset::Decoded {
+-            readings: d
+-                .readings
+-                .iter()
+-                .take(4)
+-                .map(|r| crate::dataset::Scored {
+-                    text: r.text.clone(),
+-                    cost: r.cost as f32,
+-                })
+-                .collect(),
+-            typed_cost: d.typed_cost.map(|c| c as f32),
+-            typed_known: Some(self.knows(&self.token)),
+-            known_in: known_in.clone(),
+-            decode_us: None,
+-        };
+         Prediction {
+@@ -1032,5 +1029,6 @@ impl TypingWord {
+             autocorrect: fix,
+-            known_in,
++            // The word evidence and the dataset's record are not asked for here, as in Blood.
++            known_in: Vec::new(),
+             fix: None,
+-            decoded: Some(decoded),
++            decoded: None,
+         }
+@@ -1077,3 +1075,3 @@ impl TypingWord {
+             };
+-            let previous = lookup(&finished.to_lowercase());
++            let previous = plain(finished);
+             let mut next: Vec<(String, f64)> = Vec::new();
+@@ -1089,3 +1087,3 @@ impl TypingWord {
+                 .filter(|w| {
+-                    let l = w.to_lowercase();
++                    let l = plain(w);
+                     l != previous
+@@ -1163,2 +1161,8 @@ fn inputs<'a, 'b>(
+ 
++/// `text` in small letters with straight apostrophes, as the models store it. Most of it already is.
++pub(crate) fn plain(text: &str) -> Cow<'_, str> {
++    let small = |c: char| c != '\u{2019}' && if c.is_ascii() { !c.is_ascii_uppercase() } else { c.to_lowercase().eq([c]) };
++    if text.chars().all(small) { Cow::Borrowed(text) } else { Cow::Owned(lookup(&text.to_lowercase())) }
++}
++
+ pub(crate) fn lookup(text: &str) -> String {
+@@ -1270,10 +1274,5 @@ pub fn previous_word(before: &str) -> String {
+     let trimmed = before.trim_end();
+-    let mut v: Vec<char> = trimmed
+-        .chars()
+-        .rev()
+-        .take_while(|&c| c.is_alphabetic() || c == '\'' || c == '\u{2019}')
+-        .collect();
+-    v.reverse();
+-    let s: String = v.into_iter().collect();
+-    lookup(&s.to_lowercase()).trim_end_matches('\'').to_string()
++    let word = |c: char| c.is_alphabetic() || c == '\'' || c == '\u{2019}';
++    let from = trimmed.trim_end_matches(word).len();
++    plain(&trimmed[from..]).trim_end_matches('\'').to_string()
+ }

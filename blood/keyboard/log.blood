@@ -1,0 +1,117 @@
+/// The typing log hears here, and nowhere else, what the parts say happened. What may be kept of it is `dataset`'s to say.
+namespace keyboard
+
+const MINUTE: u64 = 60_000
+
+/// Where the person writes ordinary text, which is all a log may ever hold. A query isn't the app's text. What is told
+/// of a field as it closes waits until the next one is known: this one then decides whether any of it may be kept.
+priv fn Keyboard.may_log(k: Keyboard) -> bool { k.here && k.field.place.kind.is_prose() && !k.field.is_private() && !k.shelf.takes_typing() }
+
+/// The person turned it on (1), off (0) or cleared it (2). `run` names what is recorded from here on.
+pub fn Keyboard.keep_log(mut k: Keyboard, what: i64, epoch: u64, run: str, ms: u64) {
+    k.log.at(ms)
+    k.name_settings()
+    if what == 2 { k.log.clear(run, epoch) } else { k.log.start(if what == 1 { run.clone() } else { "" }, epoch) }
+    if k.log.is_due(true) { k.order(.Keep) }
+    k.finish(ms)
+}
+
+fn Keyboard.name_settings(mut k: Keyboard) {
+    k.log.settings = k.config.describe()
+    k.log.config = dataset.content_id(k.log.settings)
+}
+
+/// A field was left for none. Its last word has ended, and no other field can turn it into a secret any more.
+fn Keyboard.log_left(mut k: Keyboard) { if k.log.listens() { k.log.hands(k.board.which(), []); k.log.settle() } }
+
+/// Its mark: held, it pauses the log for a while. Tapped, it goes on at once, or opens its page.
+fn Keyboard.pause_log(mut k: Keyboard, held: bool, ms: u64) {
+    if held { k.log.pause(.Some(ms + shelf.BREAK * MINUTE)); return k.tell("Typing log paused for ${shelf.BREAK} minutes") }
+    if k.log.paused is .None { return k.order(.Settings("dataset")) }
+    k.log.pause(.None)
+    k.tell("Typing log recording again")
+}
+
+/// When its mark has a minute less to show.
+fn Keyboard.log_minute(k: Keyboard, ms: u64) -> Option<u64> { if k.log.paused is .Some(until) && until > ms { .Some(ms + (until - ms - 1) % MINUTE + 1) } else { .None } }
+
+/// Whether the log may hear of what comes next. A place where it may not makes it forget at once.
+priv fn Keyboard.look_around(mut k: Keyboard) {
+    let heard = k.log.listens()
+    k.log.allow(k.visits, if k.may_log() { .Some(k.context()) } else { .None }, k.field.word != "")
+    k.field.watched = k.log.listens()
+    k.board.watched = k.field.watched
+    if k.field.watched != heard { k.orders.push(.Feel(k.field.watched)) }
+    // What the strip shows was there before.
+    if k.field.watched && !heard { k.log_strip() }
+}
+
+priv fn Keyboard.context(k: Keyboard) -> dataset.Context {
+    let language = k.config.word(.Language)
+    let on = k.config.on(.LearnTouch)
+    let (in_use, taps, fields) = k.touch.standing(k.keys)
+    dataset.Context {
+        field: 0, editor_kind: "text", multiline: k.field.place.enter == .Line, enter_action: k.field.place.enter == .Act, language, content_profile: "prose"
+        window_profile: if k.room.0 >= 600.0 { "wide" } else { "narrow" }, config_id: k.log.config.clone(), settings: k.log.settings.clone()
+        adaptive: .Some(dataset.Adaptive { on, in_use: in_use && on, labelled: taps.to_u32(), fields: fields.to_u32() })
+    }
+}
+
+/// Hands on what the field ordered, to Android and to the log.
+fn Keyboard.pass_edits(mut k: Keyboard) {
+    if k.log.run != "" || k.field.watched { k.look_around() }
+    for c in std.mem.take(mut k.field.changes) { if c is .Did(did) { k.log.edit(did) } else { k.orders.push(.Edit(c.clone())) } }
+}
+
+/// A finger on the keys, before anything comes of it.
+fn Keyboard.log_touch(mut k: Keyboard, id: u32, phase: board.Phase, x: f32, y: f32, ms: u64) {
+    if !k.log.listens() { return }
+    k.log.at(ms)
+    let how = std.mem.replace(mut k.contact, dataset.Contact {})
+    if phase == .Down && !k.log.has_keys(k.board.which()) { k.log.show_keys(k.board.which(), k.board.geometry(k.log.density)) }
+    let over = if phase == .Up { k.board.number_at(x, y) } else { Option<u32>.None }
+    k.log.touch(id, match phase { .Down => "down", .Move => "move", .Up => "up", .Cancel => "cancel" }, x, y, over, how)
+}
+
+/// What is told next is this finger's doing, or what it does.
+fn Keyboard.log_by(mut k: Keyboard, finger: u32) { k.pass_edits(); k.log.whose(finger) }
+fn Keyboard.log_act(mut k: Keyboard, does: board.Does, via: Option<dataset.Via> = .None) { if k.log.listens() { k.log.act(does.name(), via) } }
+
+fn Keyboard.log_tool(mut k: Keyboard, tool: shelf.Tool) {
+    let name = match tool { .Language => "language", .Edit => "text-edit", .Private => "private", _ => tool.face() }
+    k.log.press(.Toolbar, "toolbar", .None, .Some(name))
+}
+
+/// A screen reader pressed a key, or asked for what holding it does.
+fn Keyboard.log_node(mut k: Keyboard, id: u32, use: Use) {
+    if !k.log.listens() { return }
+    if !k.log.has_keys(k.board.which()) { k.log.show_keys(k.board.which(), k.board.geometry(k.log.density)) }
+    let .Some(on) = k.board.hit(id) else { return }
+    let (kind, action): (str, Option<str>) = if on.item != "" { ("pick_alternative", .Some(on.item.clone())) } else {
+        match use { .Press => ("activate_key", .Some(on.key.action.clone())), .Arrows => ("activate_hold", .Some("text-edit")), .Unroll => ("open_alternatives", .None) }
+    }
+    k.log.press(.Accessibility, kind, .Some(on.key.clone()), action)
+}
+
+fn Keyboard.log_strip(mut k: Keyboard) {
+    if !k.log.listens() { return }
+    let offers = k.field.offers()
+    k.log.offer([(o.text.clone(), k.field.name(o)) for o in offers], offers.find_index { o => o.kind is .Fix | .Phrase })
+}
+
+/// What its mark shows, and says to a screen reader.
+fn Keyboard.mark_log(mut k: Keyboard, ms: u64) {
+    let left = ((k.log.paused ?? 0).saturating_sub(ms) + MINUTE - 1) / MINUTE
+    let state: shelf.Log = match k.log.state() { .Off => .Off, .Recording => .Recording, .Paused => .Paused(std.num.max<u64>(1, left)), .Elsewhere => .Elsewhere }
+    if state != k.shelf.strip.log { k.shelf.strip.log = state; k.stale = true }
+}
+
+/// The end of a call: what was told is complete, and what need not wait goes.
+fn Keyboard.log_rest(mut k: Keyboard, ms: u64) {
+    k.mark_log(ms)
+    if k.log.run == "" { return }
+    if k.log.listens() { k.log.hands(k.board.which(), k.board.hands(k.log.density)) }
+    k.log.settle()
+    // Whoever left may not come back.
+    if k.log.is_due(!k.here) { k.orders.push(.Keep) }
+}

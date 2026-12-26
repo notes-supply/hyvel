@@ -1,0 +1,213 @@
+/// English's own rules: slips with one meaning ("dont", "teh"), and words the ones around them decide ("its" or "it's").
+/// Lists, rules and numbers from hex (`ContextWords.kt`, `EnglishFixes.kt`, `TypingWord.kt` at b174c41f), MIT,
+/// (c) 2026 Christopher Langton and the hex authors: licenses/hex-MIT.txt. "were" and "its" before a predicate are Hyvel's.
+namespace typing
+
+/// `slip:meant`, each between spaces.
+const SLIPS: str = """
+     i:I im:I'm ive:I've dont:don't cant:can't wont:won't didnt:didn't doesnt:doesn't isnt:isn't arent:aren't
+     wasnt:wasn't werent:weren't hasnt:hasn't havent:haven't hadnt:hadn't wouldnt:wouldn't couldnt:couldn't
+     shouldnt:shouldn't mustnt:mustn't neednt:needn't youre:you're youve:you've youd:you'd youll:you'll
+     theyre:they're theyve:they've theyd:they'd theyll:they'll weve:we've shes:she's hes:he's itll:it'll
+     thats:that's theres:there's heres:here's wheres:where's whos:who's whats:what's hows:how's whens:when's
+     whys:why's aint:ain't yall:y'all oclock:o'clock maam:ma'am cmon:c'mon wouldve:would've couldve:could've
+     shouldve:should've mightve:might've mustve:must've itd:it'd thatd:that'd whod:who'd thered:there'd
+     whatd:what'd howd:how'd hed:he'd thatll:that'll wholl:who'll therell:there'll whatll:what'll shant:shan't
+     mightnt:mightn't teh:the hte:the taht:that thta:that adn:and nad:and wiht:with iwth:with waht:what hwat:what
+     wich:which whcih:which thier:their theri:their recieve:receive definately:definitely seperate:separate
+     occured:occurred untill:until abotu:about baout:about becuase:because beacuse:because jsut:just jstu:just
+     knwo:know konw:know tiem:time tmie:time shoudl:should hsould:should woudl:would owuld:would coudl:could
+     oculd:could ahve:have hvae:have maek:make mkae:make thign:thing hting:thing peopel:people poeple:people
+     workign:working goign:going doign:doing runnign:running comign:coming thnaks:thanks htanks:thanks
+     plase:please pleaes:please yuor:your yoru:your yuo:you oyu:you fomr:from verry:very evrey:every
+     realyl:really realy:really actualyl:actually probalby:probably tomorow:tomorrow tommorow:tomorrow
+     tonihgt:tonight tongiht:tonight mesasge:message messgae:message keybaord:keyboard keboard:keyboard
+     iphnoe:iPhone ipohne:iPhone
+    """
+
+/// Contractions with the word they start with, by how common they are in chats: like a word around the 300th, the 1,500th
+/// and the 10,000th, in nats. After another word one is as much likelier as its first word is.
+const CONTRACTIONS: [(str, f64); 3] = [
+    ("i'm=i don't=do it's=it i'll=i can't=can that's=that didn't=did you're=you i've=i doesn't=does", 6.0)
+    ("isn't=is there's=there let's=let won't=will what's=what he's=he she's=she wasn't=was i'd=i we're=we they're=they haven't=have couldn't=could wouldn't=would aren't=are you'll=you we'll=we shouldn't=should you've=you", 7.5)
+    ("weren't=were hasn't=has hadn't=had mustn't=must needn't=need you'd=you they've=they they'd=they they'll=they we've=we it'll=it here's=here where's=where who's=who how's=how when's=when why's=why ain't y'all=you o'clock ma'am c'mon would've=would could've=could should've=should might've=might must've=must it'd=it that'd=that who'd=who there'd=there what'd=what how'd=how he'd=he that'll=that who'll=who there'll=there what'll=what shan't=shall mightn't=might we'd=we he'll=he she'll=she", 9.5)
+]
+
+/// Where the apostrophe alone tells two words apart: offered, never put in without the words around.
+const APART: str = " ill:I'll id:I'd were:we're wed:we'd well:we'll its:it's lets:let's hell:he'll shell:she'll "
+
+/// Chat and tech words left as typed.
+const SHORTHAND: str = """
+     ok okay ty thx pls plz tmrw tbh idk imo imho lol lmao omg brb btw afaik fyi nvm rn irl jk np yw smh ikr ngl fr
+     gg dm pr prs ci ui ux ios macos api apis url urls json sql ssh cli gpu cpu ram sdk hex wisp seer rune kit gonna
+     wanna gotta kinda sorta yeah yep nope nah hey yo
+    """
+
+/// A period after these makes an abbreviation, never a slip.
+const ABBREVIATIONS: str = """
+     approx appt apt assn asst ave blvd cf co corp dept dr eg est etc fig govt ie inc jr lb lbs ltd misc mr mrs ms mt
+     no nr oz pp prof pt rd sr st vol vs wk yr
+    """
+
+/// Words that are easily taken for one another.
+const GROUPS: str = """
+     id I'd , ill I'll , hell he'll , shell she'll , wed we'd , well we'll , lets let's , its it's , your you're
+     , there their they're , then than
+    """
+
+/// The books split "I'd" into "I" and "'d", so a contraction is priced as the words it stands for.
+const EXPANDED: str = """
+     i'd:i+would,i+had i'll:i+will he'll:he+will she'll:she+will we'd:we+would,we+had we'll:we+will
+     let's:let+us it's:it+is,it+has you're:you+are they're:they+are
+    """
+
+/// Thousands of words follow these, so one that never does is evidence against the contraction.
+const RICH: str = " will would had us "
+
+const DETERMINERS: str = " i the my our his her its their your any some each either which what whose "
+
+/// Whether `list` has `word`. Each word in it stands between blanks.
+fn listed(list: str, word: str) -> bool {
+    if word == "" { return false }
+    let at: u64 = 0
+    loop {
+        at = list.find_from(word, at) catch { NotFound {} => return false }
+        let end = at + word.len()
+        if list.byte(at - 1) <= ' ' && (end == list.len() || list.byte(end) <= ' ') { return true }
+        at = end
+    }
+}
+
+/// What stands beside `key` in a list of `key:value`.
+fn beside(list: str, key: str) -> Option<str> {
+    let at = list.find(" $key:") catch { NotFound {} => return .None }
+    let (from, end) = std.text.next_word(list, at + key.len() + 2)
+    .Some(list[from..end].clone())
+}
+
+/// Whether a period after `word` ends an abbreviation, which it then never corrects.
+pub fn is_abbreviation(word: str) -> bool { listed(ABBREVIATIONS, std.text.lower(word)) }
+
+/// What `word` costs after `before`, in nats, or a word the model lacks; "" is nothing before.
+fn Model.cost_of(m: Model, before: str, word: str) -> f64 {
+    if m.word(word) is .Some(w) { m.cost(m.before(before), w) } else { 15.0 }
+}
+
+/// What `word` costs between its neighbours; `next` is "" while it isn't known.
+fn between(m: Model, word: str, before: str, next: str, starts: bool) -> f64 {
+    let expanded = beside(EXPANDED, word)
+    let best = std.f64.INFINITY
+    for phrase in (expanded ?? word).split(",") {
+        let cost = 0.0
+        let last = before.clone()
+        for w in phrase.split("+") {
+            cost += m.cost_of(last, w)
+            last = w.clone()
+        }
+        if next != "" {
+            cost += m.cost_of(last, next)
+            if listed(RICH, last) && !m.follows(last, next) { cost += 5.0 }
+        }
+        best = std.f64.min(best, cost)
+    }
+    // Sentences start with "I'd" and "It's" far more often than the word list alone says.
+    if expanded.is_some() && starts { best - 3.0 } else { best }
+}
+
+/// The word of `word`'s group that its neighbours make clearly likelier, with its capital, or `None` to keep it.
+/// `before` and `next` are plain, "" when there is none or it isn't known.
+fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<str> {
+    let lower = std.text.lower(word)
+    let around = Around { m, before: before.clone(), next: next.clone() }
+    if lower == "were" {
+        if next == "" || inner_capital(word) || !(starts || around.lacks_subject()) || !around.has_predicate() { return .None }
+        return .Some(with_capital(word, "we're"))
+    }
+    if next != "" && !inner_capital(word) && beside(SLIPS, lower) is .Some(meant) && meant.contains("'") {
+        // The word's own fix was turned down or missed: only the next word can still show it.
+        let verbs = match meant[(meant.find("'") ?? 0) + 1..] {
+            "m" => "am be"
+            "re" => "are be"
+            "ve" => "have"
+            "ll" => "will"
+            _ => return .None
+        }
+        if m.follows(lower, next) || !around.after(verbs) { return .None }
+        return .Some(with_capital(word, meant))
+    }
+    let shown = capital(lower)
+    if !listed(GROUPS, lower) && !listed(GROUPS, shown) { return .None }
+    let groups = GROUPS.split(",")
+    let .Some(g) = groups.find_index({ g => listed(g, lower) || listed(g, shown) }) else { return .None }
+    let clause = starts
+    if !starts && lower == "its" && !inner_capital(word) && next != "" {
+        match around.its() {
+            .Possessive => return .None
+            .Clause => clause = true
+            .Unclear => {}
+        }
+    }
+    let best = ""
+    let least = std.f64.INFINITY
+    for other in groups[g].trim().split(" ") {
+        let plain = std.text.lower(other)
+        if plain == lower { continue }
+        let cost = between(m, plain, before, next, clause)
+        if cost < least {
+            least = cost
+            best = other.clone()
+        }
+    }
+    // Changing letters takes more than adding an apostrophe, and guessing without the next word more than with it.
+    let margin: f64 = if next == "" { 3.0 } else { 1.5 }
+    if std.text.lower(best.replace("'", "")) != lower.replace("'", "") { margin *= 2.0 }
+    if between(m, lower, before, next, clause) - least < margin { return .None }
+    .Some(with_capital(word, best))
+}
+
+/// Keeps a sentence's first capital, but not the I of "I'd".
+fn with_capital(word: str, best: str) -> str {
+    let is_i = word.starts_with("I'") && !inner_capital(word)
+    if starts_upper(word) && !is_i { capital(best) } else { best.clone() }
+}
+
+/// A model and the words on either side.
+struct Around { m: view Model, before: str, next: str }
+
+/// Whether the books have any of `words` after the word before, or before the next one.
+fn Around.ahead(a: Around, words: str) -> bool { words.split(" ").any { w => a.m.follows(a.before, w) } }
+fn Around.after(a: Around, words: str) -> bool { words.split(" ").any { w => a.m.follows(w, a.next) } }
+
+@derive(Copy)
+enum Its { Possessive, Clause, Unclear }
+
+/// Whether "its" owns the next word or starts a clause. The books can lack both "its chaotic" and "is chaotic", so other
+/// words in the same role count too.
+fn Around.its(a: Around) -> Its {
+    // A past tense alone ("was young") is weak when the word before could be a verb with an object ("to rear").
+    let be = a.after("is") || (a.after("was") && !a.m.follows("to", a.before))
+    // "fine" follows both "its" and "is": the same word after "so" and "very" shows an adjective.
+    let predicate = !a.after("its") || (a.after("so") && a.after("very"))
+    if a.ahead("its his their") {
+        // "broke it" is common, but there "it" is an object. After a word a subject also follows, a verb must show.
+        let subject = a.ahead("he she")
+        let verb = (be || a.after("has")) && predicate
+        return if subject && verb { .Clause } else if subject || verb { .Unclear } else { .Possessive }
+    }
+    if a.ahead("the") || a.before.ends_with("ed") || a.before.ends_with("ing") { return .Unclear }
+    if be { return if predicate { .Clause } else { .Unclear } }
+    // A rare adjective shows by its adverb: "chaotically".
+    let adverb = if a.next.ends_with("ic") { "${a.next}ally" } else { "${a.next}ly" }
+    if !a.after("its his their") && a.m.word(a.next).is_some() && a.m.word(adverb).is_some() { .Clause } else { .Unclear }
+}
+
+fn Around.lacks_subject(a: Around) -> bool {
+    a.ahead("we") && !a.ahead("were are") && a.ahead("they he she") && (a.m.follows("i", a.before) || !a.ahead("is was"))
+}
+
+fn Around.has_predicate(a: Around) -> bool {
+    if listed(DETERMINERS, a.next) { return false }
+    if a.m.follows(a.next, "were") || a.m.follows(a.next, "are") { return a.after("am") && !a.m.follows(a.next, "of") }
+    a.after("am are be were") || (a.after("was") && a.after("we")) || (a.after("very") && a.after("so"))
+        || ((a.next.ends_with("ing") || a.next.ends_with("ed")) && a.m.word(a.next).is_some())
+}

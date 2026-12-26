@@ -23,6 +23,9 @@ jobs:
     name: Rust and repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # `mise run` installs whatever mise.toml names. These are the new app's.
+      MISE_DISABLE_TOOLS: java,github:anomalyco/blood
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +55,9 @@ jobs:
     name: Android
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      # `mise run` installs whatever mise.toml names. Rust is the old app's.
+      MISE_DISABLE_TOOLS: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,48 +65,44 @@ jobs:
       - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
         with:
           version: 2026.10.3
-          install_args: --locked python rust
-          cache_key_prefix: mise-android-v1
+          install_args: --locked python java github:anomalyco/blood
+          cache_key_prefix: mise-android-v2
           cache_save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           cache_save_post: true
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      # Robolectric's jars and Cactus's library. The scripts check the SHA-256 of each in every run. What is built is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: fetched
         with:
-          shared-key: android-ndk28-workspace-v2
-          cache-workspace-crates: true
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-        with:
-          cache-provider: basic
-          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
-          dependency-graph: disabled
+          path: ~/.cache/hyvel
+          key: fetched-v1-${{ hashFiles('blood/android/jars.txt', 'blood/android/speech.sh') }}
+      - run: sudo apt-get update -o Acquire::Retries=3
+      - run: mise run setup
       - run: mise run setup:android
+      - run: mise run lint
+      - run: mise run test
       - run: mise run android
         env:
           HYVEL_GIPHY_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.HYVEL_GIPHY_API_KEY || '' }}
-      - run: mise run apk:collect
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: unsigned-apks
-          path: |
-            .reports/apks/*-unsigned.apk
+          path: blood/android/out/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.fetched.outputs.cache-hit != 'true' }}
         with:
-          name: android-reports
-          path: |
-            android/app/build/reports/tests/
-            android/app/build/reports/lint-results-release.*
-          if-no-files-found: warn
-          retention-days: 7
+          path: ~/.cache/hyvel
+          key: ${{ steps.fetched.outputs.cache-primary-key }}
 
   performance:
     name: Performance
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
+      # `mise run` installs whatever mise.toml names. These are the new app's.
+      MISE_DISABLE_TOOLS: java,github:anomalyco/blood
       RUSTFLAGS: -Clinker-features=-lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

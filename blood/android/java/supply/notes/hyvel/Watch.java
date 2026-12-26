@@ -1,0 +1,151 @@
+package supply.notes.hyvel;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.text.format.DateUtils;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Looks for an update once a day, for a person who asked for it, and tells them of each one once. It also keeps what any
+ * look found, so that the settings app has it at once. Main thread only.
+ */
+public class Watch extends JobService {
+    /** A person's choices in Android's settings hang on the channel's name. The number is the job's and the notification's. */
+    private static final String CHANNEL = "hyvel-updates";
+    private static final int ID = 115;
+    /** `App.told` calls these so. */
+    private static final int PHONE = 3, KEPT = 23, LOOK = 24;
+    /** Looks without a screen. Blood decides what is an update, here too. */
+    private static long looking;
+    private JobParameters running;
+
+    private static SharedPreferences kept(Context c) { return c.getSharedPreferences("hyvel-updates", MODE_PRIVATE); }
+
+    static boolean mustAsk(Context c) { return Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED; }
+
+    private static boolean allowed(Context c) {
+        var all = c.getSystemService(NotificationManager.class);
+        NotificationChannel ours = all.getNotificationChannel(CHANNEL);
+        return !mustAsk(c) && all.areNotificationsEnabled() && (ours == null || ours.getImportance() != NotificationManager.IMPORTANCE_NONE);
+    }
+
+    /** Null, or why nothing changed. */
+    static String turn(Context c, boolean on) {
+        // Asked for and refused: the page then says where Android's own switch is.
+        kept(c).edit().putBoolean("refused", on && !allowed(c)).apply();
+        if (on && !allowed(c)) return null;
+        if (on && !schedule(c)) return "Couldn’t schedule update checks";
+        kept(c).edit().putBoolean("alerts", on).apply();
+        if (on) return null;
+        c.getSystemService(JobScheduler.class).cancel(ID);
+        dismiss(c);
+        return null;
+    }
+
+    private static boolean schedule(Context c) {
+        c.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Hyvel updates", NotificationManager.IMPORTANCE_LOW));
+        try {
+            return c.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(ID, new ComponentName(c, "supply.notes.devkeyboard.UpdateJob"))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(TimeUnit.DAYS.toMillis(1)).setPersisted(true).build()) == JobScheduler.RESULT_SUCCESS;
+        } catch (IllegalStateException | SecurityException e) { return false; }
+    }
+
+    private static long build(Context c) {
+        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); }
+        catch (PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
+    }
+
+    /** Tells the settings app what is kept, and puts right what an update or Android changed meanwhile. */
+    static void tell(Context c, long app) {
+        SharedPreferences kept = kept(c);
+        // What was found was for the build before this one.
+        if (kept.getLong("installed", -1) != build(c)) found(c, "", "", 0);
+        boolean on = kept.getBoolean("alerts", false), can = allowed(c);
+        // Android drops the schedule when it stops an app for good.
+        if (on && c.getSystemService(JobScheduler.class).getPendingJob(ID) == null) schedule(c);
+        if (on && !can) dismiss(c);
+        long at = kept.getLong("checked", 0);
+        String last = at == 0 ? "" : DateUtils.formatDateTime(c, at, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME);
+        Core.told(app, KEPT, (on ? 1 : 0) | (!can && (on || kept.getBoolean("refused", false)) ? 2 : 0), Errands.bytes(last + '\0' + kept.getString("offer", "") + '\0' + kept.getString("notes", "")));
+    }
+
+    /** `offer` is `Offer.saved`, or "" when there is nothing newer. Files of other offers go. */
+    static void found(Context c, String offer, String notes, long at) {
+        SharedPreferences kept = kept(c);
+        if (!offer.equals(kept.getString("offer", ""))) dismiss(c);
+        kept.edit().putLong("checked", at).putLong("installed", build(c)).putString("offer", offer).putString("notes", notes).apply();
+        File[] all = new File(c.getCacheDir(), "updates").listFiles();
+        if (all != null) for (File f : all) if (!offer.startsWith(f.getName().replace(".part", "") + " ")) f.delete();
+    }
+
+    /** The person has the offer in front of them. */
+    static void seen(Context c) {
+        dismiss(c);
+        kept(c).edit().putLong("seen", code(kept(c).getString("offer", ""))).apply();
+    }
+
+    /** The build in "hyvel-0.7.66-alpha-126.apk 41000000 sha256:…". */
+    private static long code(String offer) { return offer.isEmpty() ? 0 : Long.parseLong(offer.substring(offer.lastIndexOf('-', offer.indexOf(".apk ")) + 1, offer.indexOf(".apk "))); }
+
+    private static void dismiss(Context c) { c.getSystemService(NotificationManager.class).cancel(ID); }
+
+    // The job.
+
+    @Override public boolean onStartJob(JobParameters job) {
+        if (!kept(this).getBoolean("alerts", false) || !allowed(this)) return false;
+        running = job;
+        if (looking == 0) looking = Core.settings();
+        try { Core.told(looking, PHONE, 0, Errands.bytes(new JSONObject().put("build", build(this)).toString())); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+        Core.told(looking, LOOK, 0, new byte[0]);
+        obey();
+        return running != null;
+    }
+
+    /** Android ended this one. What is still on its way is heard all the same. */
+    @Override public boolean onStopJob(JobParameters job) { running = null; return false; }
+
+    private void obey() {
+        Errands errands = new Errands(this, (what, n, text) -> getMainExecutor().execute(() -> { Core.told(looking, what, n, Errands.bytes(text)); obey(); }));
+        boolean[] waits = {false};
+        Errands.asks(looking, (what, n, text) -> {
+            // GitHub's list, and the proof that an offer is ours. Words are for a screen.
+            if (what == 16 || what == 17) { waits[0] = true; errands.run(what, n, text.split("\0", -1)); }
+            if (what == 28) announce(text.substring(0, text.indexOf('\0')), text.substring(text.indexOf('\0') + 1));
+        });
+        if (waits[0] || running == null) return;
+        jobFinished(running, false);
+        running = null;
+    }
+
+    private void announce(String offer, String notes) {
+        found(this, offer, notes, System.currentTimeMillis());
+        long code = code(offer);
+        if (code <= kept(this).getLong("seen", 0) || !kept(this).getBoolean("alerts", false) || !allowed(this)) return;
+        Intent about = new Intent(this, SettingsActivity.class).putExtra("page", "about").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getSystemService(NotificationManager.class).notify(ID, new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_update)
+                .setContentTitle("Hyvel " + offer.substring("hyvel-".length(), offer.indexOf("-" + code + ".apk")) + " is available")
+                .setContentText("Review build " + code + " and choose when to download.")
+                .setContentIntent(PendingIntent.getActivity(this, ID, about, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .setOnlyAlertOnce(true).setAutoCancel(true).build());
+        kept(this).edit().putLong("seen", code).apply();
+    }
+}

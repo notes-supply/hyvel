@@ -1,0 +1,18 @@
+# The old typing log, held against Blood's. Outside the old crates and never part of them.
+[package]
+name = "old-logs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+hyvel-core = { path = "../../../../crates/core" }
+serde_json = "1"
+
+# As the app is built.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[workspace]

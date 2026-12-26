@@ -1,0 +1,7 @@
+/// Holds the typing log against the old one: the same records read, and the same typing recorded. `run.sh` reads and `typing.sh` types.
+Package {
+    name: "logs"
+    entry: "logs.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "dataset", caps: [] }, Dep { name: "edit", caps: [] }]
+}

@@ -1,0 +1,146 @@
+/// The row above the keys: suggestions, what was just copied, and the marks at its end. Only dictation covers it.
+namespace shelf
+
+/// Quotes say these are your own letters, and an ellipsis that more follows.
+fn worded_as(c: typing.Choice) -> str { match c.kind { .Typed => "“${c.text}”", .Reading(n) if n > 0 => "${c.text}…", _ => c.text.clone() } }
+
+/// What the typing log does; one that is paused goes on by itself in so many minutes, of `BREAK`.
+@derive(Copy, Eq, Show)
+pub enum Log { Off, Recording, Paused(u64), Elsewhere }
+
+/// How long holding its mark pauses it.
+pub const BREAK: u64 = 15
+
+priv fn Log.state(g: Log) -> paint.State { match g { .Paused(left) => .Paused(left.to_f32() / BREAK.to_f32()), .Elsewhere => .Cant, _ => .Rest } }
+
+pub struct Strip {
+    words: Vec<typing.Choice> = []
+    slots: Bar = Bar { size: 16.0, ruled: true }
+    /// The chips before the words, and the marks after them.
+    before: Bar = Bar {}
+    after: Bar = Bar {}
+    chips: Chips = Chips {}
+    /// In a password field, the app to open. `offer_manager` sets it.
+    manager: str = ""
+    log: Log = .Off
+}
+
+const WORD: f32 = 16.0
+const SMALL: f32 = 12.0
+const SHOWN: u64 = 8
+
+/// New suggestions. A finger still on an old one picks nothing.
+pub fn Strip.suggest(mut s: Strip, move words: Vec<typing.Choice>) {
+    s.words = words
+    s.slots.deck.room = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    s.slots.deck.top()
+}
+
+pub fn Strip.offer_manager(mut s: Strip, app: str) { s.manager = app.clone(); s.chips = Chips { copy: std.u64.MAX } }
+
+pub fn Strip.converts(s: Strip) -> bool { s.words.any { w => w.kind is .Reading(_) } }
+
+/// Which chips stand before the words. Their labels are only made again when this changes.
+@derive(Copy, Eq, Show)
+priv struct Chips { copy: u64 = 0, brief: bool = false, open: bool = false, private: bool = false, fills: bool = false }
+
+pub fn Strip.lay(mut s: Strip, room: paint.Rect, clips: Clips, now: Now) {
+    let private = clips.here.private
+    // Copies may be offered here.
+    let open = clips.barred().is_none()
+    let chips = if clips.offer is .Some(o) && !now.fills { Chips { copy: o.clip.id, brief: o.brief, open, private } } else { Chips { open, private, fills: now.fills } }
+    let other = chips != s.chips
+    if other { s.chips = chips; s.offer(clips.offer) }
+
+    s.after.clear()
+    if s.converts() && s.words.len() > 3 { s.after.add(Button { does: .Here(.Open(.Conversions)), icon: "list", w: 44.0 }) }
+    if s.log != .Off { s.after.add(Button { group: 1, does: .Log, held: .PauseLog, icon: "record", face: "record", state: s.log.state(), tone: if s.log == .Recording { .Lit } else { .Plain }, w: 44.0 }) }
+    s.after.add(Button { group: 1, does: .Voice, icon: "mic", face: "mic", state: if now.secrecy == .No { .Rest } else { .Cant }, w: 44.0 })
+
+    let first: f32 = 0.0
+    for b in s.before.buttons { first += b.w }
+    let last: f32 = 0.0
+    for b in s.after.buttons { last += b.w }
+    s.before.lay(paint.Rect { w: first, ..room })
+    s.after.lay(paint.Rect { x: room.right() - last, w: last, ..room })
+    let middle = paint.Rect { x: room.x + first, w: std.f32.max(room.w - first - last, 0.0), ..room }
+    if s.slots.deck.room != middle || other { s.arrange(middle) }
+}
+
+priv fn Strip.offer(mut s: Strip, offer: Option<Offer>) {
+    s.before.forget()
+    if s.chips.fills { return }
+    let private = s.chips.private
+    if s.chips.copy == 0 || !s.chips.open {
+        if s.manager != "" { s.before.add(Button { does: .Manager, icon: "key", label: s.manager.clone(), tone: .Chip, w: worded(s.manager, 14.0, true, 208.0) }) }
+    } else if offer is .Some(o) {
+        let id = o.clip.id
+        if !o.brief {
+            let label = if o.clip.secret { "Sensitive copy" } else { upto(preview_of(o.clip.text), "\n") }
+            let w = worded(label, 14.0, true, if o.clip.shortcut.is_some() { 116.0 } else { 208.0 })
+            s.before.add(Button { does: .Paste { from: .Chip, id, what: .Text }, icon: "paste", label, tone: .Chip, w })
+        }
+        if o.clip.shortcut is .Some(link) {
+            let label = link.name()
+            let held: Did = if link is .Sharing(_) { .Paste { from: .Chip, id, what: .Preview } } else { .Nothing }
+            if !private { s.before.add(Button { does: .Paste { from: .Chip, id, what: .Shortcut }, held, w: worded(label, 14.0, false, 120.0), label, tone: .Lit }) }
+        }
+    }
+}
+
+/// The first three words share the room by how wide they are; the rest scroll.
+priv fn Strip.arrange(mut s: Strip, room: paint.Rect) {
+    let converts = s.converts()
+    let tap: f32 = if converts { 48.0 } else { 56.0 }
+    let widths: Vec<f32> = []
+    let least: Vec<f32> = []
+    s.slots.clear()
+    for i in 0..(if s.chips.fills { 0 } else { std.num.min<u64>(s.words.len(), SHOWN) }) {
+        let label = worded_as(s.words[i])
+        widths.push(std.f32.max(width(label, WORD) + 20.0, tap))
+        least.push(std.f32.max(width(label, SMALL) + 20.0, tap))
+        // What a space puts in.
+        let chosen = s.words[i].kind is .Fix | .Phrase || converts && i == 0
+        s.slots.add(Button { does: .Pick(i), held: if converts || s.chips.private { .Nothing } else { .WordMenu(i) }, label, tone: if chosen { .Chip } else { .Plain } })
+    }
+    let count = std.num.min<u64>(widths.len(), 3)
+    if !converts { fit(room.w, mut widths, least, count) }
+    for i in 0..widths.len() { s.slots.buttons[i].w = widths[i] }
+    s.slots.lay(room)
+}
+
+/// Shares `room` among the first `count` widths: a short word leaves what a long one needs, down to `least`. Words that
+/// can't fit even then keep their widths and scroll.
+fn fit(room: f32, mut widths: [f32], least: [f32], count: u64) {
+    let natural: f32 = 0.0
+    let needed: f32 = 0.0
+    for i in 0..count { natural += widths[i]; needed += least[i] }
+    if room < needed || count == 0 { return }
+    let shrink = room < natural
+    for i in 0..count {
+        let floor = if shrink { least[i] } else { 0.0 }
+        let all = if shrink { natural - needed } else { natural }
+        widths[i] = floor + (room - if shrink { needed } else { 0.0 }) * (widths[i] - floor) / std.f32.max(all, 0.001)
+    }
+}
+
+/// Up to three lines that aren't blank and 160 characters, runs of space as one, `…` for what is left out.
+fn preview_of(text: str) -> str {
+    let out = ""
+    let lines: u64 = 1
+    let count: u64 = 0
+    let gap = ""
+    for c in text.chars() {
+        if std.text.is_whitespace(c) || is_control(c) {
+            if out != "" && (c == '\n' || gap == "") { gap = if c == '\n' { "\n" } else { " " } }
+            continue
+        }
+        if gap == "\n" { lines += 1 }
+        count += gap.len() + 1
+        if lines > 3 || count > 160 { out.push("…"); return out }
+        out.push(gap)
+        out.push_char(c)
+        gap = ""
+    }
+    out
+}

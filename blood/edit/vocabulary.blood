@@ -1,0 +1,112 @@
+/// The file a person's words are kept in. They can export, change and import it too.
+namespace edit
+
+/// The file of versions 1 and 2, which the old keyboard wrote. Its counts have 32 bits, so there is always room to count on.
+@derive(std.Json)
+struct File {
+    version: u64 = 2
+    accepted: Map<str, Accepted> = Map.new()
+    preferred: Map<str, str> = Map.new()
+    never_correct: Vec<str> = []
+    suppressed: Vec<str> = []
+    pending: Map<str, u32> = Map.new()
+    undone: Vec<Undone> = []
+}
+
+@derive(std.Json)
+struct Accepted { display: str, count: u32, origin: str = "saved" }
+
+@derive(Copy)
+pub struct NotWords {}
+
+/// All or nothing: a file with one wrong entry isn't ours.
+pub fn Words.from_json(text: str) -> Words fails { NotWords } {
+    let file = std.json.decode<File>(text) catch { std.json.Bad { .. } => fail NotWords {} }
+    let w = Words { undone: file.undone }
+    let good = file.version == 1 || file.version == 2
+    file.accepted.for_each { k, a =>
+        let familiar: Familiar = if a.origin == "learned" { .Learned } else { .Saved }
+        good = good && typing.plain(k) == typing.plain(a.display) && change(mut w, a.display) { mut e =>
+            e.form = a.display.clone()
+            e.familiar = familiar
+            e.count = a.count.to_u64()
+        }
+    }
+    file.pending.for_each { k, n => good = good && change(mut w, k) { mut e => count(mut e, n.to_u64()) } }
+    file.preferred.for_each { k, form => good = good && w.prefer(k, form) }
+    for k in file.never_correct { good = good && w.leave(k, true) }
+    for k in file.suppressed { good = good && w.hide(k, true) }
+    if !good { fail NotWords {} }
+    w.fresh.clear()
+    w
+}
+
+pub fn Words.to_json(w: Words) -> str {
+    let file = File { undone: w.undone.clone() }
+    w.entries.for_each { k, e =>
+        match e.familiar {
+            .Saved | .Learned => file.accepted.insert(k.clone(), Accepted {
+                display: e.form.clone(), count: e.count.to_u32(), origin: if e.familiar == .Saved { "saved" } else { "learned" }
+            })
+            .Seen => file.pending.insert(k.clone(), e.count.to_u32())
+            .No => {}
+        }
+        if e.preferred != "" { file.preferred.insert(k.clone(), e.preferred.clone()) }
+        if e.left { file.never_correct.push(k.clone()) }
+        if e.hidden { file.suppressed.push(k.clone()) }
+    }
+    std.json.encode(file)
+}
+
+/// For a person to read and change: from A to Z, and spread over lines.
+pub fn Words.written(w: Words) -> str {
+    let sorted = Words { undone: w.undone.clone() }
+    for e in w.all() { sorted.entries.insert(typing.plain(e.form), e.clone()) }
+    let text = sorted.to_json()
+    std.json.format_pretty(text) ?? text
+}
+
+/// What `text` has that reading it would lose without a word: a field by another name, or entries that contradict others.
+/// An import replaces everything, so that must not go unseen.
+pub fn Words.loses(w: Words, text: str) -> Option<str> {
+    let all = std.json.decode_value_bytes(text, 8) catch { std.json.Bad { .. } => return .None }
+    if stranger(all, ["version", "accepted", "preferred", "never_correct", "suppressed", "pending", "undone"]) is .Some(name) {
+        return .Some("“$name” isn’t part of the format")
+    }
+    let accepted = names(all, "accepted")
+    for k in accepted {
+        let .Some(entry) = (all.get_view("accepted") ?? return .None).get_view(k) else { continue }
+        if stranger(entry, ["display", "count", "origin"]) is .Some(name) { return .Some("“$name”, in “$k”, isn’t part of the format") }
+        if entry.get_view("origin") is .Some(o) && !["saved", "learned"].any({ x => x == (o.as_str() ?? "") }) { return .Some("the origin of “$k” is neither saved nor learned") }
+    }
+    let read = w.entries.values()
+    for (list, kept) in [
+        ("pending", read.count { e => e.familiar == .Seen })
+        ("accepted", read.count { e => e.familiar >= .Learned })
+        ("preferred", read.count { e => e.preferred != "" })
+        ("never_correct", read.count { e => e.left }), ("suppressed", read.count { e => e.hidden })
+    ] {
+        let said: Set<str> = Set.new()
+        for name in names(all, list) { said.insert(typing.plain(name)) }
+        if said.len() != kept { return .Some("“$list” has words that can’t be there") }
+    }
+    .None
+}
+
+/// The first field of `v` that none of `known` names.
+priv fn stranger(v: std.json.Value, known: Vec<str>) -> Option<str> {
+    for name in fields(v) { if !known.contains(name) { return .Some(name.clone()) } }
+    .None
+}
+
+/// The words of one of the lists.
+priv fn names(all: std.json.Value, list: str) -> Vec<str> {
+    let v = all.get_view(list) ?? return []
+    if v is .Object { .. } { fields(v) } else { [(v.at_view(i) ?? return []).as_str() ?? "" for i in 0..v.len()] }
+}
+
+priv fn fields(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .Object { keys, .. } { for i in 0..keys.len() { out.push(keys.get(i).clone()) } }
+    out
+}

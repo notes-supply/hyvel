@@ -1,0 +1,329 @@
+/// Fingers. Each does one thing at a time; times come from the caller, and nothing here waits.
+namespace board
+
+@derive(Copy, Eq, Show)
+enum Doing {
+    /// Types when it lifts or the next finger lands, unless the key's menu opens first, at this time.
+    Tap(Option<u64>)
+    /// Picks the kana in the middle (0), left, up, right or down of it; none once it is too far.
+    Flick(Option<u64>)
+    /// Slides over the menu it opened.
+    Choose
+    /// On the space bar: how far the cursor has gone, once it moves.
+    Drag(Option<i32>)
+    /// On Backspace: when it next deletes, if it holds still; how far left it has been; whether it has deleted; and the
+    /// words it selected, once it slides.
+    Erase { next: Option<u64>, far: f32, again: bool, words: Option<u64> }
+    /// Acts again at this time.
+    Repeat(u64)
+    Held { m: Mod, used: bool }
+    /// Turned the page when it landed. Sliding on to a key types that and turns back.
+    Turned { from: Page }
+    /// Writes a word; so much was added to the path since it was last read.
+    Swipe(f32)
+    Done
+}
+
+@derive(Eq, Show)
+struct Finger { id: u32, page: Page, key: u64, x: f32, y: f32, since: u64, doing: Doing = .Done }
+
+const REPEAT_AFTER: u64 = 100
+const REPEAT_EVERY: u64 = 60
+/// A key held this long clicks again when it lifts.
+const LONG: u64 = 200
+// Backspace: a finger is still within STILL; past NO_TAP it no longer deletes a letter; words go from ERASE on.
+const STILL: f32 = 8.0
+const NO_TAP: f32 = 32.0
+const ERASE: f32 = 53.0
+const ERASE_WORD: f32 = 36.0
+// The space bar: a drag starts this far out, and not in the first moment, so that a quick tap is always a space.
+const DRAG: f32 = 17.0
+const DRAG_STEP: f32 = 12.6
+const DRAG_AFTER: u64 = 180
+const FLICK: f32 = 15.0
+const FLICK_LOST: f32 = 140.0
+// Swiping, in keys: a finger that lands soon after a tap must go further, since fast typing rolls into the next key.
+const SWIPE: f32 = 0.5
+const SWIPE_SOON: f32 = 1.0
+const SOON: u64 = 350
+const SWIPE_STEP: f32 = 0.05
+const SWIPE_READ: f32 = 0.7
+const SPOTS: u64 = 512
+
+/// A finger at `x`, `y`. A move that several fingers share is one call for each, before the next finger's `Down`; a
+/// batched move is one call for each point.
+pub fn Board.touch(mut b: Board, id: u32, phase: Phase, x: f32, y: f32, ms: u64) -> Vec<Event> {
+    if b.layers.is_empty() { return [] }
+    match phase {
+        .Down => b.land(id, x, y, ms)
+        .Cancel => {
+            if b.fingers.any({ f => f.doing is .Erase { words: .Some(_), .. } }) { b.did.push(.Words(0)) }
+            b.drop()
+        }
+        _ => {
+            if b.fingers.find_index({ f => f.id == id }) is .Some(i) {
+                b.whose(id)
+                if phase == .Move { b.slide(i, x, y, ms) } else {
+                    b.lift(i, x, y, ms)
+                    b.fingers.retain { f => f.id != id }
+                    b.stale = true
+                }
+            }
+        }
+    }
+    std.mem.take(mut b.did)
+}
+
+/// When something that was due `at` is due again. It keeps its pace where the frames of an animation call a little late, but
+/// never makes up for a time when nobody called.
+priv fn next(at: u64, every: u64, ms: u64) -> u64 { if at + every > ms { at + every } else { ms + every } }
+
+/// Does what is due by now: holds, repeats and the fading trail. Call it at `wake`.
+pub fn Board.tick(mut b: Board, ms: u64) -> Vec<Event> {
+    for i in 0..b.fingers.len() {
+        let f = b.fingers[i].clone()
+        b.whose(f.id)
+        match f.doing {
+            .Tap(.Some(at)) if ms >= at => b.unfold(i)
+            .Repeat(at) if ms >= at => {
+                b.fingers[i].doing = .Repeat(next(at, REPEAT_EVERY, ms))
+                b.act(b.does(b.key(f)), .None, past(f.since, ms))
+                b.stale = true
+            }
+            .Erase { next: .Some(at), far, words, .. } if ms >= at => {
+                b.fingers[i].doing = .Erase { next: .Some(next(at, 1000 / std.num.max(b.setup.delete_rate, 1), ms)), far, again: true, words }
+                b.act(.Backspace, .None, past(f.since, ms))
+                b.stale = true
+            }
+            _ => {}
+        }
+    }
+    if !b.path.is_empty() && !b.swiping() {
+        b.stale = true
+        if ms >= b.swiped + FADE { b.path.clear() }
+    }
+    std.mem.take(mut b.did)
+}
+
+/// When to call `tick`: at once if that has passed.
+pub fn Board.wake(b: Board) -> Option<u64> {
+    let next = std.u64.MAX
+    if !b.path.is_empty() && !b.swiping() { next = 0 }
+    for f in b.fingers {
+        if f.doing is .Tap(.Some(at)) | .Repeat(at) | .Erase { next: .Some(at), .. } { next = std.num.min(next, at) }
+    }
+    if next == std.u64.MAX { .None } else { .Some(next) }
+}
+
+/// A held Backspace deletes next at `ms`: for whoever deletes whole words, and pauses before the first.
+pub fn Board.pace(mut b: Board, ms: u64) {
+    for f in mut b.fingers {
+        if f.doing is .Erase { next: .Some(_), far, again, words } { f.doing = .Erase { next: .Some(ms), far, again, words } }
+    }
+}
+
+priv fn Board.whose(mut b: Board, finger: u32) { if b.watched { b.did.push(.By(finger)) } }
+
+/// Time gone by. Phones have been known to send events out of order, and a clock that runs back is no reason to stop.
+fn past(from: u64, to: u64) -> u64 { std.num.max(from, to) - from }
+
+/// Whether this finger went down on a key, and is still there.
+pub fn Board.has(b: Board, finger: u32) -> bool { b.fingers.any { f => f.id == finger } }
+
+pub fn Board.swiping(b: Board) -> bool { b.fingers.any { f => f.doing is .Swipe(_) } }
+
+fn Board.key(b: Board, f: Finger) -> view Key { b.layers[b.layer(f.page)].keys[f.key] }
+
+priv fn Board.land(mut b: Board, id: u32, x: f32, y: f32, ms: u64) {
+    if b.swiping() { return }
+    b.path.clear()
+    b.stale = true
+    b.fold()
+    let page = b.shown()
+    // The keys already down are typed first, in the order they were touched.
+    for i in 0..b.fingers.len() {
+        if i >= b.fingers.len() { break }
+        let f = b.fingers[i].clone()
+        match f.doing {
+            .Tap(_) | .Drag(.None) | .Flick(_) | .Erase { .. } => { b.fingers[i].doing = .Done; b.whose(f.id); b.finish(f) }
+            .Turned { .. } => b.fingers[i].doing = .Done
+            _ => {}
+        }
+    }
+    // One of them changed the keys under this finger, which aimed for the old ones.
+    if b.shown() != page { return }
+    let .Some(key) = b.key_at(x, y) else { return }
+    let f = Finger { id, page, key, x, y, since: ms }
+    let k = b.key(f).clone()
+    let does = b.does(k)
+    let hold = ms + b.setup.hold_ms
+    f.doing = if b.flicks(k) { .Flick(.Some(0)) }
+        else if does == .Space && page != .Editing { .Drag(.None) }
+        else if !k.menu.is_empty() { .Tap(.Some(hold)) }
+        else {
+            match does {
+                .Hold(m) => .Held { m, used: false }
+                .Turn(_) => .Turned { from: b.page }
+                .Backspace => .Erase { next: .Some(hold + REPEAT_AFTER), far: 0.0, again: false, words: .None }
+                d if d.repeats() => .Repeat(hold + REPEAT_AFTER)
+                _ => .Tap(.None)
+            }
+        }
+    b.whose(id)
+    if f.doing is .Turned { .. } | .Repeat(_) { b.act(does, .None, 0) }
+    b.fingers.push(f)
+    b.did.push(.Felt(.Press))
+}
+
+priv fn Board.slide(mut b: Board, i: u64, x: f32, y: f32, ms: u64) {
+    let f = b.fingers[i].clone()
+    match f.doing {
+        .Flick(was) => {
+            let now = flicked(x - f.x, y - f.y)
+            if now != was { b.fingers[i].doing = .Flick(now); b.stale = true }
+        }
+        .Tap(_) => if b.starts(f, x, y) {
+            b.path.push(Spot { x: f.x, y: f.y, at: f.since })
+            b.guess = ""
+            b.fingers[i].doing = .Swipe(0.0)
+            b.trace(i, x, y, ms)
+        }
+        .Swipe(_) => b.trace(i, x, y, ms)
+        .Choose => b.point(x, y)
+        .Drag(steps) => {
+            let .Some(to) = b.dragged(f, x, ms) else { return }
+            b.fingers[i].doing = .Drag(.Some(to))
+            let by = to - (steps ?? 0)
+            if by == 0 { return }
+            b.did.push(.Cursor { steps: by, mods: b.mods() })
+            b.did.push(.Felt(.Tick))
+            b.spend()
+        }
+        .Erase { next, far, again, words } => {
+            let left = f.x - x
+            let want = if left < ERASE { 0u64 } else { ((left - ERASE) / ERASE_WORD).to_u64() + 1 }
+            let slides = words.is_some() || (want > 0 && !again)
+            if slides && want != (words ?? 0) { b.did.push(.Words(want)) }
+            b.fingers[i].doing = .Erase {
+                next: if left.abs() < STILL { next } else { .None }
+                far: far.max(left)
+                again
+                words: if slides { .Some(want) } else { .None }
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn Board.lift(mut b: Board, i: u64, x: f32, y: f32, ms: u64) {
+    // Where it lifts is the end of the slide.
+    b.slide(i, x, y, ms)
+    let f = b.fingers[i].clone()
+    let types = match f.doing {
+        .Tap(_) | .Flick(.Some(_)) | .Drag(.None) | .Turned { .. } => true
+        .Erase { far, again: false, words: .None, .. } => far < NO_TAP
+        _ => false
+    }
+    match f.doing {
+        .Turned { from } => if b.onto(f, x, y) is .Some(does) { b.act(does, .Some((x, y)), 0); b.page = from }
+        .Held { m, used } => {
+            // Typing with it down was its use.
+            if used { b.release(m) }
+            else if m == .Shift && b.onto(f, x, y) is .Some(does) { b.act(does, .Some((x, y)), 0); b.release(m) }
+            else { b.tap_mod(m, ms) }
+        }
+        .Choose => types = b.choose()
+        .Swipe(_) => {
+            let end = b.path[b.path.len() - 1]
+            if end.x != x || end.y != y { b.path.push(Spot { x, y, at: ms }) }
+            b.swiped = ms
+            b.guess = ""
+            b.did.push(.Swiped { capital: b.capitals() })
+            b.spend()
+        }
+        _ => b.finish(f)
+    }
+    if types && !(f.doing is .Choose) { b.typed = ms }
+    if types && past(f.since, ms) >= LONG { b.did.push(.Felt(.Lift)) }
+}
+
+/// What a finger was going to type, it types.
+priv fn Board.finish(mut b: Board, f: Finger) {
+    let k = b.key(f).clone()
+    let at = Option.Some(b.twin(f))
+    match f.doing {
+        .Tap(_) => b.act(b.does(k), at, 0)
+        .Drag(.None) => b.act(.Space, at, 0)
+        .Flick(.Some(way)) => b.act(if way == 0 { b.does(k) } else { meaning(k.menu[way - 1]).does }, at, 0)
+        .Erase { words: .Some(_), .. } => b.did.push(.DeleteWords)
+        .Erase { far, again: false, .. } if far < NO_TAP => b.act(.Backspace, .None, 0)
+        _ => {}
+    }
+}
+
+/// The text key a finger slid on to from a page switch or Shift.
+priv fn Board.onto(b: Board, f: Finger, x: f32, y: f32) -> Option<Does> {
+    let to = b.key_at(x, y)?
+    // Both ends are looked up on the page now in view: a tap that turned the page hasn't slid on to what it uncovered.
+    if b.key_at(f.x, f.y) == .Some(to) { return .None }
+    let does = b.does(b.keys()[to])
+    if does is .Type(_) { .Some(does) } else { .None }
+}
+
+/// The touch, moved to the same place on the page's first key with that letter: a split keyboard has some twice, and
+/// whoever reads the touches knows each letter once.
+priv fn Board.twin(b: Board, f: Finger) -> (f32, f32) {
+    let k = b.key(f)
+    let first = b.layers[b.layer(f.page)].keys.find_index({ o => o.word == k.word }) ?? f.key
+    let to = b.layers[b.layer(f.page)].keys[first].at
+    (to.x + (f.x - k.at.x) / k.at.w * to.w, to.y + (f.y - k.at.y))
+}
+
+priv fn flicked(dx: f32, dy: f32) -> Option<u64> {
+    let far = dx.abs().max(dy.abs())
+    if far > FLICK_LOST { return .None }
+    if far < FLICK { return .Some(0) }
+    .Some(if dx.abs() > dy.abs() { if dx < 0.0 { 1 } else { 3 } } else if dy < 0.0 { 2 } else { 4 })
+}
+
+/// Measured from where the finger landed, so going back takes the cursor back.
+priv fn Board.dragged(b: Board, f: Finger, x: f32, ms: u64) -> Option<i32> {
+    let far = (x - f.x).abs()
+    if f.doing == .Drag(.None) && (far < DRAG || ms < f.since + DRAG_AFTER) { return .None }
+    if far < DRAG { return .Some(0) }
+    let steps = ((far - DRAG) / (DRAG_STEP * 100.0 / b.setup.cursor_speed.to_f32())).to_i32() + 1
+    .Some(if x < f.x { -steps } else { steps })
+}
+
+/// Only a finger alone on a letter, among letters, can start a word.
+priv fn Board.starts(b: Board, f: Finger, x: f32, y: f32) -> bool {
+    let k = b.key(f)
+    let alone = b.fingers.len() == 1 && b.menu.is_none() && !b.on(.Ctrl) && !b.on(.Alt)
+    let letter = f.page is .Letters | .Latin && f.page == b.shown() && is_letter(k.word)
+    if !b.field.swipes || !alone || !letter { return false }
+    let far = ((x - f.x) / b.pitch()).hypot((y - f.y) / k.at.h)
+    far >= (if b.typed > 0 && f.since < b.typed + SOON { SWIPE_SOON } else { SWIPE })
+}
+
+priv fn is_letter(word: str) -> bool { std.text.char_count(word) == 1 && std.text.is_alphabetic(std.text.decode_char(word, 0).c) }
+
+/// How wide a letter key is.
+priv fn Board.pitch(b: Board) -> f32 { b.keys()[b.keys().find_index({ k => is_letter(k.word) }) ?? 0].at.w }
+
+priv fn Board.trace(mut b: Board, i: u64, x: f32, y: f32, ms: u64) {
+    let last = b.path[b.path.len() - 1]
+    let step = (x - last.x).hypot(y - last.y) / b.pitch()
+    b.tip = Spot { x, y, at: ms }
+    b.stale = true
+    if step < SWIPE_STEP { return }
+    b.path.push(b.tip)
+    if b.path.len() > SPOTS {
+        // Too long: every other point is enough.
+        let thin = [b.path[2 * n] for n in 0..b.path.len() / 2]
+        thin.push(b.path[b.path.len() - 1])
+        b.path = move thin
+    }
+    let grown = step + (if b.fingers[i].doing is .Swipe(g) { g } else { 0.0 })
+    if grown >= SWIPE_READ { b.did.push(.Swiping) }
+    b.fingers[i].doing = .Swipe(if grown >= SWIPE_READ { 0.0 } else { grown })
+}

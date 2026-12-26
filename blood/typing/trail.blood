@@ -1,0 +1,234 @@
+/// A finger's path over the letters, measured in keys: how it runs, where it turned or slowed, and which letters it passes.
+/// Method and numbers from hex (`SwipeDecoder.kt` at b174c41f), after SHARK2 (Kristensson and Zhai, 2004), MIT,
+/// (c) 2026 Christopher Langton and the hex authors: licenses/hex-MIT.txt.
+namespace typing
+
+/// Where a swiping finger was, and when (ms).
+@derive(Copy, Eq, Show)
+pub struct Spot { x: f32, y: f32, at: u64 }
+
+/// A place in key widths and row heights, and when the finger was there, in seconds.
+@derive(Copy)
+struct Dot { x: f64 = 0.0, y: f64 = 0.0, at: f64 = 0.0 }
+
+@inline
+fn distance(x: f64, y: f64) -> f64 { std.f64.sqrt(x * x + y * y) }
+
+@inline
+fn Dot.far(a: Dot, b: Dot) -> f64 { distance(b.x - a.x, b.y - a.y) }
+
+/// Paths are compared at this many dots, evenly spaced.
+const DOTS: u64 = 32
+
+/// The shortest path that is a swipe.
+priv const SHORTEST: f64 = 0.6
+
+struct Trail {
+    length: f64
+    dots: [Dot; 32]
+    /// `dots` around their middle, the longer side of their box 1.
+    shape: [Dot; 32]
+    bends: Vec<Bend>
+    /// The times tell something.
+    timed: bool
+    stops: Vec<Stop>
+}
+
+/// Where the finger turned or slowed down, and how clearly: from 0 to 1.
+@derive(Copy)
+struct Bend { x: f64, y: f64, clear: f64 }
+
+/// A letter's key as the path passes it. A split keyboard has some twice: then the one nearer to the path, and for a
+/// word's first and last letter the one nearer to that end.
+struct Stop {
+    letter: u32
+    key: Dot
+    /// The square of how far the path is from it.
+    off: f64
+    first: Tip = Tip {}
+    last: Tip = Tip {}
+    /// How far it is to the nearest key a word can end on.
+    home: f64 = std.f64.INFINITY
+}
+
+/// A letter's key at an end of the path, how far off the path it is (squared), and what it costs, in nats, that the finger
+/// went down or lifted beside it.
+@derive(Copy)
+struct Tip { key: Dot = Dot {}, off: f64 = 0.0, cost: f64 = std.f64.INFINITY }
+
+fn Trail.of(k: Keys, path: [Spot]) -> Option<Trail> {
+    let line: Vec<Dot> = []
+    let length: f64 = 0.0
+    for s in path {
+        let d = Dot { x: s.x.to_f64() / k.pitch_x, y: s.y.to_f64() / k.pitch_y, at: s.at.to_f64() / 1000.0 }
+        if line.len() > 0 {
+            let before = line[line.len() - 1]
+            // A finger that stays gives its time to its next step.
+            let step = before.far(d)
+            if step <= 0.0001 { continue }
+            length += step
+            d.at = std.f64.max(d.at, before.at)
+        }
+        line.push(d)
+    }
+    if k.centres.len() < 2 || !(length >= SHORTEST) { return .None }
+    let timed = line[line.len() - 1].at - line[0].at > 0.02
+    let dots = [Dot {}; 32]
+    evenly(line, length, mut dots)
+    let shape = dots
+    let box = Box.around(dots)
+    for d in mut shape {
+        d.x = (d.x - box.x) * box.scale
+        d.y = (d.y - box.y) * box.scale
+    }
+    .Some(Trail { length, dots, shape, bends: bends(line, length, timed), timed, stops: stops(k, line) })
+}
+
+/// A walk along a line.
+@derive(Copy)
+struct Walk { at: u64 = 0, done: f64 = 0.0, span: f64 }
+
+/// The place `far` along `line`, which is no nearer than the one before.
+@inline
+fn Walk.to(mut w: Walk, line: [Dot], far: f64) -> Dot {
+    while w.done + w.span < far && w.at + 2 < line.len() {
+        w.done += w.span
+        w.at += 1
+        w.span = line[w.at].far(line[w.at + 1])
+    }
+    let a = line[w.at]
+    let b = line[w.at + 1]
+    let share: f64 = if far >= w.done + w.span { 1.0 } else { (far - w.done) / w.span }
+    Dot { x: a.x + share * (b.x - a.x), y: a.y + share * (b.y - a.y), at: a.at + share * (b.at - a.at) }
+}
+
+/// Fills `out` with places along `line`, evenly spaced from end to end.
+fn evenly(line: [Dot], length: f64, mut out: [Dot]) {
+    let w = Walk { span: line[0].far(line[1]) }
+    let step = length / (out.len() - 1).to_f64()
+    for i in 0..out.len() { out[i] = w.to(line, step * i.to_f64()) }
+}
+
+/// The middle of some dots, and what makes the longer side of their box 1.
+@derive(Copy)
+struct Box { x: f64, y: f64, scale: f64 }
+
+@inline
+fn Box.around(dots: [Dot]) -> Box {
+    let least = dots[0]
+    let most = dots[0]
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    for d in dots {
+        x += d.x
+        y += d.y
+        if d.x < least.x { least.x = d.x }
+        if d.y < least.y { least.y = d.y }
+        if d.x > most.x { most.x = d.x }
+        if d.y > most.y { most.y = d.y }
+    }
+    let wide = most.x - least.x
+    let tall = most.y - least.y
+    let side = if wide > tall { wide } else { tall }
+    let n = dots.len().to_f64()
+    Box { x: x / n, y: y / n, scale: if side > 0.000001 { 1.0 / side } else { 1.0 } }
+}
+
+/// The path is read at steps of a tenth of a key: a turn over two of them, a pause over one.
+priv const STEP: f64 = 0.1
+/// Bends this many steps from an end say nothing, and two are at least so far apart.
+priv const ENDS: u64 = 7
+priv const APART_BY: u64 = 8
+/// A turn counts from this many degrees and is a full one at that many; a pause from so many times the usual time.
+priv const TURNS: (f64, f64) = (35.0, 120.0)
+priv const PAUSES: (f64, f64) = (1.3, 4.0)
+priv const DEGREE: f64 = 57.29577951308232
+
+/// Where the path turns, and where the finger took its time compared with the rest of the way. The clearest count first,
+/// and keep others off.
+priv fn bends(line: [Dot], length: f64, timed: bool) -> Vec<Bend> {
+    let count = (length / STEP).to_u64() + 1
+    if count < 2 * ENDS + 2 { return [] }
+    let dots = Vec.filled(count, Dot {})
+    evenly(line, length, mut dots)
+    let inside = ENDS..count - ENDS
+    let step = length / (count - 1).to_f64()
+    // Seconds for each key.
+    let took: Vec<f64> = [(dots[i + 1].at - dots[i - 1].at) / (step * 2.0) for i in inside]
+    let usual = took.clone()
+    usual.sort_by { a, b => a.cmp(b) }
+    let median = usual[usual.len() / 2]
+    let clear: Vec<f64> = []
+    for i in inside {
+        let ax = dots[i].x - dots[i - 2].x
+        let ay = dots[i].y - dots[i - 2].y
+        let bx = dots[i + 2].x - dots[i].x
+        let by = dots[i + 2].y - dots[i].y
+        let angle = std.f64.atan2(std.f64.abs(ax * by - ay * bx), ax * bx + ay * by) * DEGREE
+        let turned = (angle - TURNS.0) / (TURNS.1 - TURNS.0)
+        let slow = took[i - ENDS] / median
+        if timed && median > 0.0 && slow > 0.0 {
+            turned = std.f64.max(turned, (std.f64.ln(slow) - std.f64.ln(PAUSES.0)) / (std.f64.ln(PAUSES.1) - std.f64.ln(PAUSES.0)))
+        }
+        clear.push(std.f64.clamp(turned, 0.0, 1.0))
+    }
+    let order = [i for i in 0..clear.len() if clear[i] >= 0.1]
+    order.sort_by { a, b => clear[b].cmp(clear[a]) }
+    let taken: Vec<u64> = []
+    for i in order { if taken.all({ t => i >= t + APART_BY || t >= i + APART_BY }) { taken.push(i) } }
+    taken.sort()
+    [Bend { x: dots[i + ENDS].x, y: dots[i + ENDS].y, clear: clear[i] } for i in taken]
+}
+
+/// The letters the path may go through. A word starts on one of the four keys nearest to where the finger went down, and
+/// ends on one of the eight nearest to where it lifted.
+priv fn stops(k: Keys, line: [Dot]) -> Vec<Stop> {
+    let keys = [Dot { x: c.x / k.pitch_x, y: c.y / k.pitch_y } for c in k.centres]
+    let off = [from_line(key, line) for key in keys]
+    let out: Vec<Stop> = []
+    for i in 0..keys.len() {
+        let s = Stop { letter: k.centres[i].letter, key: keys[i], off: off[i] }
+        if out.find_index({ o => o.letter == s.letter }) is .Some(j) { if s.off < out[j].off { out[j] = s } } else { out.push(s) }
+    }
+    for (i, cost) in ends(keys, line[0], 1.6, 4, 0.8) {
+        for s in mut out { if s.letter == k.centres[i].letter && cost < s.first.cost { s.first = Tip { key: keys[i], off: off[i], cost } } }
+    }
+    for (i, cost) in ends(keys, line[line.len() - 1], 2.1, 8, 0.9) {
+        for s in mut out { if s.letter == k.centres[i].letter && cost < s.last.cost { s.last = Tip { key: keys[i], off: off[i], cost } } }
+        for s in mut out { s.home = std.f64.min(s.home, s.key.far(keys[i])) }
+    }
+    out
+}
+
+/// The square of how far `d` is from `line`.
+priv fn from_line(d: Dot, line: [Dot]) -> f64 {
+    let least = std.f64.INFINITY
+    for i in 1..line.len() {
+        let a = line[i - 1]
+        let dx = line[i].x - a.x
+        let dy = line[i].y - a.y
+        let share = std.f64.clamp(((d.x - a.x) * dx + (d.y - a.y) * dy) / (dx * dx + dy * dy), 0.0, 1.0)
+        let x = d.x - (a.x + share * dx)
+        let y = d.y - (a.y + share * dy)
+        let off = x * x + y * y
+        if off < least { least = off }
+    }
+    least
+}
+
+/// The keys within `reach` of an end of the path, at most `most` of them but always two, and what that end costs on each.
+/// Three of four fingers land within 0.3 of a key, the others stray up to `stray`: one standard deviation each.
+priv fn ends(keys: Vec<Dot>, end: Dot, reach: f64, most: u64, stray: f64) -> Vec<(u64, f64)> {
+    let all = [(i, keys[i].far(end)) for i in 0..keys.len()]
+    all.sort_by { a, b => a.1.cmp(b.1) }
+    let sure = 0.75 / 0.09
+    let rest = 0.25 / (stray * stray)
+    let out: Vec<(u64, f64)> = []
+    for i in 0..std.num.min(most, all.len()) {
+        let off = all[i].1 * all[i].1
+        if i > 1 && all[i].1 > reach { break }
+        let chance = sure * std.f64.exp(-off / 0.18) + rest * std.f64.exp(-off / (2.0 * stray * stray))
+        out.push((all[i].0, std.f64.ln((sure + rest) / std.f64.max(chance, std.f64.MIN_POSITIVE))))
+    }
+    out
+}

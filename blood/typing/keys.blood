@@ -1,0 +1,196 @@
+/// The keys as taps are read against them, and what a tap costs as each letter.
+/// Numbers from hex (`SpatialDecoder.kt` at b174c41f and 05f2229f), MIT: licenses/hex-MIT.txt.
+namespace typing
+
+/// Where a letter was tapped, and in what haste, from 0 to 1. A hasty tap strays further from its key.
+@derive(Copy, Eq, Show)
+pub struct Tap { x: f32, y: f32, haste: f64 = 0.0 }
+
+/// The haste of a tap so many ms after the one before.
+pub fn haste(ms: u64) -> f64 { (350 - std.num.clamp<u64>(ms, 110, 350)).to_f64() / 240.0 }
+
+/// A key and the small letter it types; the space bar's is a space. A split keyboard has some letters twice: taps are read
+/// on the first, where the caller moves those on the other, and swipes on both.
+@derive(Copy)
+pub struct Key { letter: u32, x: f32, y: f32, w: f32, h: f32 }
+
+@derive(Copy)
+struct Centre {
+    letter: u32
+    x: f64
+    y: f64
+    w: f64
+    h: f64
+    /// A letter's second key.
+    twin: bool
+    /// How far from the middle someone lands, once that is learned.
+    dx: f64 = 0.0
+    dy: f64 = 0.0
+}
+
+@derive(Copy)
+struct Bar { left: f64, right: f64, y: f64 }
+
+/// The letter keys' centres and how far taps stray from them. Without two rows of letters it reads no taps.
+pub struct Keys {
+    centres: Vec<Centre> = []
+    /// The same for the same keys in the same places.
+    id: u64 = 0
+    /// `Touch` has moved the centres.
+    learned: bool = false
+    /// How much further the hastiest tap strays: 1 is twice as far.
+    hurry: f32 = HURRY
+    /// The space bar, or one on each half of a split keyboard.
+    bars: Vec<Bar> = []
+    pitch_x: f64 = 0.0
+    pitch_y: f64 = 0.0
+    /// One standard deviation, sideways and up or down.
+    stray_x: f64 = 0.0
+    stray_y: f64 = 0.0
+    /// The bottom row's centre.
+    bottom: f64 = 0.0
+    /// What a space nobody tapped costs, in nats.
+    gap: f64 = 0.0
+}
+
+/// Until it is learned.
+const HURRY: f32 = 0.2
+
+pub fn Keys.of(keys: [Key]) -> Keys {
+    let k = Keys {}
+    let name: Vec<u8> = []
+    let rows: Vec<f64> = []
+    for key in keys {
+        let x = key.x.to_f64() + key.w.to_f64() / 2.0
+        let y = key.y.to_f64() + key.h.to_f64() / 2.0
+        if key.letter == ' ' {
+            if key.w > 0.0 { k.bars.push(Bar { left: key.x.to_f64(), right: (key.x + key.w).to_f64(), y }) }
+        } else if key.letter < 0x110000 && std.text.is_alphabetic(std.text.Char(key.letter)) {
+            let twin = k.centres.any { c => c.letter == key.letter }
+            k.centres.push(Centre { letter: key.letter, x, y, w: key.w.to_f64(), h: key.h.to_f64(), twin })
+            for part in [key.letter, key.x.to_bits(), key.y.to_bits(), key.w.to_bits(), key.h.to_bits()] { name.push_u32_le(part) }
+            if !rows.any({ r => std.f64.abs(r - y) < 1.0 }) { rows.push(y) }
+        }
+    }
+    rows.sort()
+    let across: Vec<f64> = []
+    for y in rows {
+        let xs: Vec<f64> = []
+        for c in k.centres { if std.f64.abs(c.y - y) < 1.0 { xs.push(c.x) } }
+        xs.sort()
+        gaps(xs, mut across)
+    }
+    let down: Vec<f64> = []
+    gaps(rows, mut down)
+    if across.is_empty() || down.is_empty() { return Keys {} }
+    across.sort()
+    down.sort()
+    k.pitch_x = across[across.len() / 2]
+    k.pitch_y = down[down.len() / 2]
+    // hex measured on keys 39.5 by 56. Shorter rows keep its spread, but the way down to the bar is shorter too.
+    let tall = k.pitch_x * (56.0 / 39.5)
+    let scale = std.f64.min(k.pitch_y / tall, 1.0)
+    k.stray_x = k.pitch_x * 0.29
+    k.stray_y = 0.26 * std.f64.max(k.pitch_y, tall)
+    k.gap = std.f64.max(3.9, 6.0 * scale * scale)
+    k.bottom = rows[rows.len() - 1]
+    k.id = std.hash.xxh64(name, 0)
+    k
+}
+
+priv fn gaps(sorted: Vec<f64>, mut out: Vec<f64>) { for i in 1..sorted.len() { out.push(sorted[i] - sorted[i - 1]) } }
+
+/// How many nats likelier the bar is than the bottom row for a tap here, less than nothing when the row is;
+/// `None` when it isn't above the bar.
+fn Keys.lean(k: Keys, t: Tap) -> Option<f64> {
+    let x = t.x.to_f64()
+    for b in k.bars {
+        if x >= b.left - k.pitch_x / 2.0 && x <= b.right + k.pitch_x / 2.0 {
+            let bar = (t.y.to_f64() - b.y) / k.stray_y
+            let row = (t.y.to_f64() - k.bottom) / k.stray_y
+            return .Some(0.5 * (row * row - bar * bar))
+        }
+    }
+    .None
+}
+
+/// What reading a tap on the space bar as a letter above it costs.
+pub fn Keys.off_bar(k: Keys, t: Tap) -> f64 { if k.lean(t) is .Some(l) { std.f64.max(l, 0.0) } else { std.f64.INFINITY } }
+
+/// A letter in reach of a tap, and what the tap costs as that letter.
+@derive(Copy)
+struct Near { cost: f64 = 0.0, code: u64 = 0 }
+
+/// A tap against one alphabet, in nats.
+struct Aim {
+    /// By letter code, nothing for the likeliest.
+    cost: [f64; 64]
+    /// The letters in reach, likeliest first.
+    near: [Near; 64]
+    count: u64 = 0
+    /// Under the letters, where only a space could be meant.
+    below: bool = false
+    /// As a space the thumb missed: on the bottom row's upper half, and on its lower half.
+    upper: f64 = std.f64.INFINITY
+    lower: f64 = std.f64.INFINITY
+}
+
+/// Further from a key than this and it wasn't meant.
+priv const REACH: f64 = 9.0
+/// An accented letter typed on its plain letter's key.
+priv const ACCENT: f64 = 1.0
+
+/// What a tap costs as each letter of `m`, by the learned centres if they are `own`, or else by those drawn.
+fn Keys.aim(k: Keys, m: Model, t: Tap, own: bool) -> Aim {
+    let a = Aim { cost: [std.f64.INFINITY; 64], near: [Near {}; 64] }
+    let x = t.x.to_f64()
+    let y = t.y.to_f64()
+    let spread = 1.0 + k.hurry.to_f64() * t.haste
+    let sx = k.stray_x * spread
+    let sy = k.stray_y * spread
+    let least = std.f64.INFINITY
+    for c in k.centres {
+        let code = m.code(c.letter)
+        if code == 0 || c.twin { continue }
+        let dx = (x - c.x - (if own { c.dx } else { 0.0 })) / sx
+        let dy = (y - c.y - (if own { c.dy } else { 0.0 })) / sy
+        let cost = 0.5 * (dx * dx + dy * dy)
+        a.cost[code.to_u64()] = cost
+        if cost < least { least = cost }
+    }
+    if least < std.f64.INFINITY {
+        for i in 1..=m.alphabet {
+            let base = m.bases[i].to_u64()
+            if base != i && a.cost[base] + ACCENT < a.cost[i] { a.cost[i] = a.cost[base] + ACCENT }
+        }
+        for i in 1..=m.alphabet {
+            a.cost[i] -= least
+            if a.cost[i] > REACH { continue }
+            let at = a.count
+            while at > 0 && a.near[at - 1].cost > a.cost[i] {
+                a.near[at] = a.near[at - 1]
+                at -= 1
+            }
+            a.near[at] = Near { cost: a.cost[i], code: i }
+            a.count += 1
+        }
+    }
+    a.below = y > k.bottom
+    if k.lean(t) is .Some(l) {
+        let high = std.f64.max(0.0 - l, 0.0)
+        if a.below { a.lower = k.gap + 3.0 * high }
+        else if y > k.bottom - k.pitch_y / 2.0 && m.tongue.low_spaces { a.upper = 5.0 + 0.25 * high }
+    }
+    a
+}
+
+/// A letter picked from a hold menu: that letter and no other.
+priv fn picked(code: u8) -> Aim {
+    let a = Aim { cost: [std.f64.INFINITY; 64], near: [Near {}; 64] }
+    if code != 0 {
+        a.cost[code.to_u64()] = 0.0
+        a.near[0] = Near { code: code.to_u64() }
+        a.count = 1
+    }
+    a
+}

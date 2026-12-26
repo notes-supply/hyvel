@@ -1,0 +1,103 @@
+/// What the engine is asked about the text, and what the strip shows of its answer.
+namespace edit
+
+/// What the engine should read now, if anything: a phrase needs no reading. `capital` means that Shift is on. The caller
+/// adds the languages in use.
+pub fn Field.question(mut f: Field, capital: bool) -> Option<typing.Moment> {
+    f.asked = .Some(capital)
+    if !f.place.kind.composes() || f.selected > 0 || f.draft.swiped != .No || utf16(f.word) > 48 || f.answer.fix is .Some(_) {
+        return .None
+    }
+    let starts = f.before == "" || ends_in(f.before, { c => is_space(c) })
+    if f.word == "" && !(f.place.kind.is_prose() && sees(f) && starts) { return .None }
+    // What was put back here stays, and so does what was put back often enough anywhere.
+    let refused = f.kept.clone()
+    for u in f.words.undone { if u.times > 1 { refused.push(u.from.clone()) } }
+    .Some(typing.Moment {
+        tells: f.watched
+        typed: f.word.clone(), before: f.before.clone(), taps: f.draft.taps.clone(), last: last_word(f), refused
+        corrects: may_correct(f) && f.rules.corrects && f.draft.was != Option<str>.Some(f.word.clone()) && !in_code(f)
+        capital: capital || f.sentence() == .Start || f.rules.style == .Standard && starts && typing.ends_sentence(f.before, f.rules.english)
+    })
+}
+
+/// The engine's answer to the last question.
+pub fn Field.reply(mut f: Field, move answer: typing.Answer) {
+    answer.strip = steady(f.shown, answer.strip)
+    f.shown = answer.strip.clone()
+    f.answer = answer
+}
+
+/// The strip. Until the engine answers it has the word as typed.
+pub fn Field.offers(f: Field) -> Vec<typing.Choice> {
+    if f.answer.strip.is_empty() && f.word != "" { return [typing.Choice { text: f.word.clone(), kind: .Typed }] }
+    f.answer.strip.clone()
+}
+
+/// `words` or the engine's changed. A swipe's other words can't be asked for again, so they stay, but for what may no longer be offered.
+pub fn Field.review(mut f: Field) {
+    let strip = std.mem.take(mut f.answer.strip)
+    ask(mut f)
+    if f.draft.swiped == .No { return }
+    strip.retain { c => c.kind == .Typed || !f.words.hides(c.text) }
+    f.answer.strip = strip
+}
+
+/// `strip` with every word that was already there left in its place while the same word is being written, so that it
+/// stays where a finger is going.
+priv fn steady(shown: Vec<typing.Choice>, strip: Vec<typing.Choice>) -> Vec<typing.Choice> {
+    if !same_word(shown, strip) { return strip.clone() }
+    let slots: Vec<Option<typing.Choice>> = Vec.from_fn<Option<typing.Choice>>(strip.len()) { _ => Option<typing.Choice>.None }
+    let rest: Vec<typing.Choice> = []
+    slots[0] = .Some(strip[0].clone())
+    for i in 1..strip.len() {
+        let text = std.text.lower(strip[i].text)
+        let was = shown.find_index { c => c.kind != .Typed && std.text.lower(c.text) == text } ?? 0
+        let free = was > 0 && was < slots.len() && slots[was] is .None
+        if free && strip[i].rank == strip[was].rank { slots[was] = .Some(strip[i].clone()) } else { rest.push(strip[i].clone()) }
+    }
+    let out: Vec<typing.Choice> = []
+    let next: u64 = 0
+    for slot in slots {
+        if slot is .Some(c) {
+            out.push(c.clone())
+        } else {
+            out.push(rest[next].clone())
+            next += 1
+        }
+    }
+    out
+}
+
+priv fn same_word(a: Vec<typing.Choice>, b: Vec<typing.Choice>) -> bool {
+    if a.is_empty() || b.is_empty() || a[0].kind != .Typed || b[0].kind != .Typed { return false }
+    let (x, y) = (std.text.lower(a[0].text), std.text.lower(b[0].text))
+    x.starts_with(y) || y.starts_with(x)
+}
+
+/// What the last space ended, as long as nothing has happened since: the next word may show that it meant something else.
+priv fn last_word(f: Field) -> Option<typing.Ended> {
+    let .Some(s) = last_step(f) else { return .None }
+    if f.word == "" || !(s.why is .Typed | .Fixed) || s.typed == "" || s.taps.is_empty() || !s.put.ends_with(" ") { return .None }
+    if s.at != f.at || !f.before.ends_with(s.put) || f.kept.contains(typing.plain(s.typed)) { return .None }
+    let n = s.taps.len() - 1
+    .Some(typing.Ended { typed: s.typed.clone(), taps: s.taps[..n].to_vec(), space: s.taps[n], left: f.before.clone() })
+}
+
+/// The words before the cursor that tell which language this is, oldest first.
+pub fn Field.evidence(f: Field) -> Vec<str> {
+    let words: Vec<str> = []
+    if !f.place.kind.is_prose() { return words }
+    let end = without(f.before, { c => is_space(c) })
+    while end > 0 && words.len() < 8 {
+        let start = without(f.before[..end], { c => !is_space(c) })
+        // The first word we know may be cut.
+        if start == 0 && !is_whole(f) { break }
+        let word = f.before[start..end].clone()
+        words.push(word.trim_matches(",;:.!?\"“”«»‹›()[]{}"))
+        end = without(f.before[..start], { c => is_space(c) })
+    }
+    words.retain { w => is_wordlike(w) && !is_code(w, f.caps) && !ends_in(w, { c => is_quote(c) }) }
+    words.reverse()
+    words
+}

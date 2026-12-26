@@ -1,0 +1,40 @@
+/// The files that a choice needs and the APK hasn't, `config.FILES`, for as long as they are on their way. Android gets them by
+/// itself, whether anyone looks or not, so there is nothing to do here but to say how far they are.
+namespace settings
+
+/// How much of a file that isn't whole yet is on this phone.
+fn Phone.part(p: Phone, name: str, size: u64) -> u64 {
+    for f in p.files { if (try f.strip_prefix("$name.part=")).ok() is .Some(n) { return std.num.min(std.num.parse_u64(n) ?? 0, size) } }
+    0
+}
+
+/// More of it has come: so there is a network, and it isn't stuck.
+fn Phone.gets(mut p: Phone, name: str, bytes: u64) {
+    p.online = true
+    p.stuck.retain { s => !s.starts_with("$name=") }
+    p.files.retain { f => !f.starts_with("$name.part=") }
+    p.files.push("$name.part=$bytes")
+}
+
+/// What to say of files until all are here, and whether trying again could help. A person calls them `them`.
+fn App.coming(a: App, files: Vec<config.File>, them: str) -> (str, bool) {
+    let p = a.phone
+    let (had, all): (u64, u64) = (0, 0)
+    let how: Option<Got> = .None
+    for f in files {
+        let here = f.is_in(p.files)
+        all += f.size
+        had += if here { f.size } else { p.part(f.file(), f.size) }
+        for s in p.stuck { if !here && (try s.strip_prefix("${f.file()}=")).ok() is .Some(n) { how = .Some(ended(std.num.parse_u64(n) ?? 0)) } }
+    }
+    if files.all({ f => f.is_in(p.files) }) { return ("", false) }
+    if !p.online { return ("${std.text.upper(them[..1])}${them[1..]} come once there is internet", false) }
+    if how is .Some(why) { return ("Couldn’t get $them${if why == .Full { ": the phone is full" } else { "" }}", true) }
+    ("Getting $them${if had == 0 { "" } else { " · ${had * 100 / all}%" }}", false)
+}
+
+/// Under the row that says it.
+fn again(id: str, what: str) -> Row { Row { under: true, say: "Try again: $what", ..action("again $id", "", "Try again", .Send(.Again)) } }
+
+/// How getting a file ended, as `Errands.java` counts.
+fn ended(n: u64) -> Got { match n { 0 => .Works, 1 => .Lost, 2 => .Full, 3 => .Unfit, _ => .Broken } }

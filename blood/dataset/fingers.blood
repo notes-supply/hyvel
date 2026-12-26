@@ -1,0 +1,292 @@
+/// Touches as gestures: one finger from where it lands to where it lifts, what it did and what it came to.
+namespace dataset
+
+/// What the screen says of a touch beside its place.
+@derive(Eq, Show)
+pub struct Contact {
+    device: Option<i32> = .None, tool: Option<u8> = .None, historical: bool = false
+    pressure: Option<f32> = .None, size: Option<f32> = .None, touch_major: Option<f32> = .None, touch_minor: Option<f32> = .None
+    tool_major: Option<f32> = .None, tool_minor: Option<f32> = .None, orientation: Option<f32> = .None
+}
+
+/// A finger on a key: which, and what it is doing, by the name `guide.md` has for it, or "done".
+pub struct Hand { finger: u32, key: Hit, doing: str, menu: Option<Menu> = .None }
+pub struct Menu { cells: Vec<Rect>, items: Vec<str>, pick: Option<u64> }
+
+/// `which` is another number whenever the keys are others.
+struct Keys { which: u64, id: str, layer: str }
+
+/// A finger that is down. Its gesture gets a number once it does something, or lifts.
+struct Open {
+    finger: u32
+    since: u64
+    /// It did something, and which word that was about.
+    did: bool = false
+    during: Option<u64> = .None
+    /// What it came to, if that is clear before it lifts.
+    came_to: Option<Outcome> = .None
+    it: Gesture
+}
+
+@derive(Copy, Eq, Show)
+enum End { Lifted, Overtaken, Lost }
+
+const NOTHING: Gesture = Gesture {
+    gesture: 0
+    source: .Touch
+    kind: "pointer"
+    field: .None
+    pointer: .None
+    device: .None
+    geometry_id: .None
+    layer: .None
+    key: .None
+    down: .None
+    up: .None
+    concurrent: 0
+    outcome: .Cancelled, phases: [], actions: [], repeats: 0, popup: .None, samples_truncated: 0
+    samples: Samples {
+        t_ms: []
+        x: []
+        y: []
+        pressure: []
+        size: []
+        touch_major: []
+        touch_minor: []
+        tool_major: []
+        tool_minor: []
+        orientation: []
+        tool_type: []
+        historical: []
+        event: []
+    }
+}
+
+fn Log.now(g: Log) -> Option<u64> { .Some(g.ms + g.ahead) }
+
+pub fn Log.has_keys(g: Log, which: u64) -> bool { g.keys is .Some(k) && k.which == which }
+
+/// The keys that fingers land on from now on. The same keys are described once.
+pub fn Log.show_keys(mut g: Log, which: u64, move keys: Geometry) {
+    if g.here is .None { return }
+    keys.geometry_id = content_id(std.json.encode(keys))
+    keys.bounds_gen = which.to_u32()
+    keys.config_id = g.config.clone()
+    g.keys = .Some(Keys { which, id: keys.geometry_id.clone(), layer: keys.layer_id.clone() })
+    if g.described.contains(keys.geometry_id) { return }
+    if g.described.len() == 64 { g.described.clear() }
+    g.described.push(keys.geometry_id.clone())
+    send(mut g, .Geometry { it: keys })
+}
+
+/// What something is, as a number that stays the same.
+pub fn content_id(text: str) -> str { std.text.fmt_hex_u64(std.hash.fnv1a(text), 16) }
+
+/// A finger lands ("down"), moves, or leaves ("up", over a key or not, or "cancel"). Tell it before what comes of it.
+pub fn Log.touch(mut g: Log, finger: u32, event: str, x: f32, y: f32, over: Option<u32>, how: Contact) {
+    if g.here is .None { return }
+    let at = Point { ms: g.now(), x: x * g.density, y: y * g.density }
+    g.moving = .Some(finger)
+    if event == "down" {
+        // The end of its last touch got lost.
+        g.close(finger, .Lost)
+        if g.open.len() == 16 { return }
+        let (id, layer): (Option<str>, Option<str>) = if g.keys is .Some(k) {
+            (.Some(k.id.clone()), .Some(k.layer.clone()))
+        } else {
+            (.None, .None)
+        }
+        let field: Option<u64> = .Some(g.count.fields)
+        g.open.push(Open {
+            finger
+            since: g.ms
+            it: Gesture {
+                pointer: .Some(finger.to_i32())
+                device: how.device
+                field
+                geometry_id: id
+                layer
+                down: .Some(at)
+                concurrent: g.open.len().to_u32()
+                ..NOTHING.clone()
+            }
+        })
+    }
+    let i = g.open.find_index({ o => o.finger == finger }) ?? return
+    let since = g.open[i].since
+    if event == "up" { g.open[i].it.up = .Some(Release { ms: at.ms, x: at.x, y: at.y, key: over }) }
+    if g.open[i].it.samples.x.len() == SAMPLES {
+        g.open[i].it.samples_truncated += 1
+        return
+    }
+    g.open[i].it.samples.add(if g.ms >= since { (g.ms - since).to_f32() } else { -(since - g.ms).to_f32() }, at.x, at.y, if how.historical { "move" } else { event }, how)
+}
+
+priv fn Samples.add(mut s: Samples, t: f32, x: f32, y: f32, event: str, c: Contact) {
+    s.t_ms.push(t)
+    s.x.push(x)
+    s.y.push(y)
+    s.event.push(event.clone())
+    s.historical.push(c.historical)
+    s.tool_type.push(c.tool)
+    s.pressure.push(c.pressure)
+    s.size.push(c.size)
+    s.touch_major.push(c.touch_major)
+    s.touch_minor.push(c.touch_minor)
+    s.tool_major.push(c.tool_major)
+    s.tool_minor.push(c.tool_minor)
+    s.orientation.push(c.orientation)
+}
+
+/// Whose doing the next acts are.
+pub fn Log.whose(mut g: Log, finger: u32) {
+    g.by = .Some(finger)
+    g.cause = .None
+}
+
+/// The finger does something: a key's word, or "swipe". What is told of the text after this came of it.
+pub fn Log.act(mut g: Log, action: str, via: Option<Via> = .None) {
+    let i = g.open.find_index({ o => g.by == .Some(o.finger) }) ?? return
+    if g.open[i].it.gesture == 0 {
+        g.count.gestures += 1
+        g.open[i].it.gesture = g.count.gestures
+    }
+    g.cause = .Some(g.open[i].it.gesture)
+    let ms = g.now()
+    let from_menu = g.open[i].it.popup.is_some()
+    g.open[i].did = true
+    let how = via ?? (if from_menu { .Popup } else if g.moving == g.by { .Tap } else { .Rollover })
+    if how is .Repeat | .WordRepeat { g.open[i].it.repeats += 1 }
+    // Shift is a finger or an edit of its own; the action is the key's.
+    let own = if g.open[i].it.key is .Some(k) && k.action == std.text.lower(action) { k.action.clone() } else { action.clone() }
+    if g.open[i].it.actions.len() == ACTS {
+        g.open[i].it.actions_truncated += 1
+    } else {
+        g.open[i].it.actions.push(Act { ms, action: own, via: how })
+    }
+}
+
+/// Something that isn't a finger on the keys does something: a tool, or a screen reader.
+pub fn Log.press(mut g: Log, source: Source, kind: str, key: Option<Hit>, action: Option<str>) {
+    if g.here is .None { return }
+    let via: Via = if source == .Toolbar { .Toolbar } else { .Accessibility }
+    g.count.gestures += 1
+    g.by = .None
+    g.cause = .Some(g.count.gestures)
+    let it = Gesture {
+        gesture: g.count.gestures
+        source
+        kind: kind.clone()
+        field: .Some(g.count.fields)
+        key: key.clone()
+        concurrent: g.open.len().to_u32()
+        outcome: .Activated
+        ..NOTHING.clone()
+    }
+    if source == .Accessibility && g.keys is .Some(k) {
+        it.geometry_id = .Some(k.id.clone())
+        it.layer = .Some(k.layer.clone())
+    }
+    if action is .Some(a) { it.actions.push(Act { ms: g.now(), action: a.clone(), via }) }
+    let during = g.about()
+    wait(mut g, .Gesture { it }, during)
+}
+
+/// What every finger on the keys is doing, once all that came of a call was told. One that lifted has come to its end, and
+/// so has one that is no longer there. `which`: the keys there are now.
+pub fn Log.hands(mut g: Log, which: u64, hands: Vec<Hand>) {
+    let ms = g.now()
+    let same = g.has_keys(which)
+    let swiping = hands.any { h => h.doing == "swiping" }
+    let gone: Vec<(u32, End)> = []
+    for o in mut g.open {
+        if o.it.up.is_some() { gone.push((o.finger, .Lifted)) }
+        let .Some(n) = hands.find_index({ h => h.finger == o.finger }) else {
+            if o.it.key.is_some() && o.it.up.is_none() { gone.push((o.finger, .Lost)) }
+            if o.it.key.is_none() && o.came_to.is_none() {
+                o.came_to = .Some(if swiping { .Cancelled } else if same { .NoKey } else { .StaleGeometry })
+                if o.came_to == .Some(.StaleGeometry) { o.it.geometry_id = .None }
+                o.it.phases.push(Phase { ms, phase: "rejected" })
+            }
+            continue
+        }
+        let h: view Hand = hands[n]
+        if o.it.key.is_none() { o.it.key = .Some(h.key.clone()) }
+        if h.doing == "done" {
+            if o.came_to.is_none() { o.came_to = .Some(o.outcome(.Overtaken)) }
+            continue
+        }
+        if o.doing() != h.doing {
+            o.it.phases.push(Phase { ms, phase: h.doing.clone() })
+            // This one is done as it lands.
+            if h.doing == "layer_held" { o.it.actions.push(Act { ms, action: h.key.action.clone(), via: .Tap }) }
+        }
+        let .Some(m) = h.menu else { continue }
+        if o.it.popup is .None {
+            o.it.popup = .Some(Popup {
+                popup: 0
+                opened_ms: ms
+                cells: m.cells.clone()
+                items: m.items.clone()
+                r#default: m.pick
+                selections: []
+                committed: .None
+            })
+        }
+        o.select(m.pick, ms)
+    }
+    for (finger, end) in gone { g.close(finger, end) }
+}
+
+fn Open.doing(o: Open) -> str { if o.it.phases.is_empty() { "" } else { o.it.phases[o.it.phases.len() - 1].phase.clone() } }
+
+/// Notes what is picked in the finger's menu, if that is another item.
+fn Open.select(mut o: Open, pick: Option<u64>, ms: Option<u64>) {
+    let .Some(old) = o.it.popup else { return }
+    let p = old.clone()
+    let was = if p.selections.is_empty() { p.r#default } else { p.selections[p.selections.len() - 1].index }
+    if was == pick || p.selections.len() == 64 { return }
+    p.selections.push(Selection { ms, index: pick })
+    o.it.popup = .Some(p)
+}
+
+fn Open.outcome(o: Open, end: End) -> Outcome {
+    let doing = o.doing()
+    if end == .Lost { return if doing == "alt_open" { .PopupClosed } else { .Cancelled } }
+    match doing {
+        "modifier_held" => .Modifier
+        "scrubbing" => .Scrub
+        "swiping" => .Swipe
+        "delete_slide" => .DeleteSlide
+        "repeating" => .Repeat
+        "layer_held" => .Tap
+        "alt_open" => if o.did { .PopupPick } else if end == .Overtaken { .PopupClosed } else { .PopupDismissed }
+        _ => if !o.did { .Cancelled } else if o.it.repeats > 0 { .Repeat } else if end == .Overtaken { .RolloverTap } else { .Tap }
+    }
+}
+
+priv fn Log.close(mut g: Log, finger: u32, end: End) {
+    let i = g.open.find_index({ o => o.finger == finger }) ?? return
+    let ms = g.now()
+    let o = g.open.remove(i) ?? return
+    if o.it.gesture == 0 {
+        g.count.gestures += 1
+        o.it.gesture = g.count.gestures
+    }
+    o.it.outcome = o.came_to ?? o.outcome(end)
+    if o.it.outcome == .Modifier && o.it.key is .Some(k) { o.it.actions.push(Act { ms, action: k.action.clone(), via: .Tap }) }
+    if o.it.popup is .Some(p) {
+        let picked = if o.it.outcome == .PopupPick {
+            p.items.find_index { item => item == o.it.actions[0].action }
+        } else {
+            Option<u64>.None
+        }
+        if end == .Lifted { o.select(picked, ms) }
+        if o.it.popup is .Some(p) { o.it.popup = .Some(Popup { popup: o.it.gesture, committed: picked, ..p.clone() }) }
+    }
+    let during = if o.during.is_some() { o.during } else { g.about() }
+    wait(mut g, .Gesture { it: o.it.clone() }, during)
+}
+
+/// The word being written.
+fn Log.about(g: Log) -> Option<u64> { if g.word is .Some(w) { .Some(w.id) } else { .None } }

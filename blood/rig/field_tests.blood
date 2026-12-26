@@ -1,0 +1,232 @@
+/// What a person sees in the app's text. The replay checks far more sequences, but needs the old session.
+namespace rig
+
+priv fn host(before: str) -> Host {
+    let h = Host { rows: read_rows(WORDS), field: edit.Field { phrases: phrases() } }
+    h.open(edit.Place {}, before, "", false)
+    h.settle(false)
+    h
+}
+
+/// Types text key by key, with the capital a sentence gets.
+priv fn types(mut h: Host, text: str) {
+    for c in text.chars() { key(mut h, std.text.from_scalar(c)) }
+}
+
+priv fn key(mut h: Host, t: str) {
+    match t {
+        // Far from the space before it.
+        " " => { h.clock += 2000; h.field.space(h.clock) }
+        "\n" => h.field.enter()
+        "<" => h.field.backspace()
+        _ => { let shifted = h.field.sentence() == .Start; h.field.letter(if shifted { std.text.upper(t) } else { t.clone() }) }
+    }
+    h.settle(false)
+}
+
+const WORDS: str = "teh\tthe\tunknown\nits\t\tknown\nfine\t\tknown\nits fine\tit's fine\tpair\nfrie\tfriend\tunknown\tfries\netc\t\tknown\n"
+
+priv fn type_in(before: str, keys: str) -> str {
+    let h = host(before)
+    types(mut h, keys)
+    h.app.string()
+}
+
+test "a correction goes in with a space or a mark, never with enter, and one backspace takes it back" {
+    assert type_in("", "teh ") == "the " && type_in("", "teh,") == "the," && type_in("", "teh\n") == "teh\n"
+    assert type_in("", "teh <") == "teh "
+    assert type_in("", "teh <teh ") == "teh teh "
+    assert type_in("", "its fine ") == "it's fine " && type_in("", "its fine <") == "its fine "
+    assert type_in("", "etc. x/teh teh@") == "etc. x/teh teh@"
+}
+
+test "a mark takes the space of a pick but not one that was typed" {
+    let h = host("")
+    types(mut h, "frie")
+    h.field.pick(1)
+    h.settle(false)
+    types(mut h, ".")
+    assert h.app.string() == "friend."
+    assert type_in("", "fine ,") == "fine ,"
+}
+
+test "undo and redo go through our own edits one by one" {
+    let h = host("a ")
+    types(mut h, "teh fine")
+    let seen: Vec<str> = []
+    for _ in 0..3 { h.field.undo(); h.settle(false); seen.push(h.app.string()) }
+    for _ in 0..2 { h.field.redo(); h.settle(false); seen.push(h.app.string()) }
+    // The third undo has nothing of ours left, so the app gets the key.
+    assert seen == ["a the ", "a teh ", "a teh ", "a the ", "a the "]
+}
+
+test "the word at the cursor is picked up, and undo puts back what the app had" {
+    let h = host("send the frie")
+    assert h.app.word == Option<(u64, u64)>.Some((9, 13))
+    types(mut h, "s")
+    h.field.undo()
+    h.settle(false)
+    assert h.app.string() == "send the frie"
+    assert host("path/to").app.word is .None
+}
+
+test "text that the app changed unseen is never deleted" {
+    let h = host("one two")
+    types(mut h, " ")
+    h.app.edit(4, 7, "🙂x")
+    h.field.delete_word()
+    h.settle(false)
+    // We named "two ", which is gone. The app then deletes one character itself.
+    assert h.refused == 1 && h.app.string() == "one 🙂x"
+    h.field.delete_word()
+    h.settle(false)
+    assert h.app.string() == "one "
+}
+
+test "text that the app changed unseen is never selected, so the next key can't replace it" {
+    // The word at the cursor, then a slide on delete.
+    for slides in [false, true] {
+        let h = host("line one line")
+        h.app.edit(0, 0, "new ")
+        if slides { assert h.field.slide(1) == 1 } else { h.field.select_word() }
+        h.settle(false)
+        assert h.app.a == h.app.b && h.refused == 1
+        if slides { h.field.end_slide(true); h.settle(false) }
+        types(mut h, "x")
+        assert h.app.string() == "new line one linex"
+    }
+    // Where it is what we think, both still work.
+    let h = host("line one line")
+    h.field.select_word()
+    h.settle(false)
+    assert h.app.part(h.app.a, h.app.b) == "line" && h.refused == 0
+}
+
+test "reports that arrive late are recognised, and a moved cursor lets go of the word" {
+    let h = host("")
+    h.late = true
+    types(mut h, "hello ")
+    h.app.select(2, 2)
+    h.app.report()
+    types(mut h, "x")
+    h.settle(true)
+    types(mut h, "y")
+    assert h.app.string() == "hexyllo "
+}
+
+test "an app that gives no text still gets every key" {
+    let h = host("")
+    h.open(edit.Place {}, "some", "", true)
+    types(mut h, "teh <<so  ")
+    assert h.app.string() == "someteso  " && h.refused == 0
+}
+
+test "a held or sliding delete takes whole words, and refills what it knows of a long text" {
+    let long = "word ".repeat(40)
+    let h = host(long)
+    for _ in 0..30 { h.field.delete_word(); h.settle(false) }
+    assert h.app.string() == "word ".repeat(10)
+    assert h.field.slide(3) == 3
+    h.field.end_slide(true)
+    h.settle(false)
+    assert h.app.string() == "word ".repeat(7)
+    // Deletes in a row are one step.
+    h.field.undo()
+    h.settle(false)
+    assert h.app.string() == long
+}
+
+test "passwords, terminals and private fields teach nothing" {
+    for place in [edit.Place { kind: .Password }, edit.Place { kind: .Terminal, enter: .Key }, edit.Place { private: true }, edit.Place { kind: .Address }] {
+        let h = host("")
+        h.open(place, "", "", false)
+        types(mut h, "quxz quxz teh <cat ")
+        assert h.field.words.entries.len() == 0 && h.lessons == []
+        assert place.kind.is_readable() || h.field.before == ""
+    }
+}
+
+test "words are learned by use, forgotten when undone and kept after their correction was taken back" {
+    let h = host("")
+    types(mut h, "quxz ")
+    h.field.undo()
+    types(mut h, "quxz Quxz ")
+    assert h.field.words.entries.get("quxz")?.familiar == .Learned
+    types(mut h, "teh <cat ")
+    assert h.field.words.spellings() == ["teh"]
+    let _ = h.field.words.hide("friend", true)
+    types(mut h, "frie")
+    assert [o.text.clone() for o in h.field.offers()] == ["frie", "fries"]
+}
+
+test "a swiped word goes with one backspace, and a next word brings its space" {
+    let h = host("so")
+    h.field.swipe([typing.Reading { text: "hello", cost: 1.0 }, typing.Reading { text: "help", cost: 2.0 }])
+    h.settle(false)
+    assert h.app.string() == "so hello"
+    types(mut h, "<")
+    assert h.app.string() == "so"
+    h.field.swipe([typing.Reading { text: "hello", cost: 1.0 }, typing.Reading { text: "help", cost: 2.0 }])
+    h.field.pick(1)
+    h.settle(false)
+    assert h.app.string() == "so help "
+}
+
+test "an abbreviation expands, except where it can't be taken back" {
+    assert type_in("", "Omw ") == "On my way " && type_in("", "omw <") == "omw " && type_in("x/", "omw ") == "x/omw "
+    assert type_in("", "s.o ") == "see you soon " && type_in("", "s. ") == "s. " && type_in("", "omw@") == "omw@"
+    assert type_in("'", "omw'") == "'on my way'" && type_in("", "omw's ") == "omw's "
+}
+
+test "a pick can use up the first keys of a reading, and undo opens the whole reading again" {
+    let h = host("")
+    h.field.rules = edit.Rules { reads: false, cased: false, script: .Kana }
+    types(mut h, "kanji")
+    assert h.app.string() == "かんじ" && [o.text.clone() for o in h.field.offers()] == ["漢字", "感", "かんじ"]
+    h.field.pick(1)
+    h.settle(false)
+    assert h.app.string() == "感じ" && h.field.word == "じ"
+    h.field.undo()
+    h.settle(false)
+    assert h.app.string() == "かんじ" && h.field.draft.keys == "kanji" && h.refused == 0
+    types(mut h, "<")
+    assert h.app.string() == "かんj"
+    types(mut h, "i \n")
+    assert h.app.string() == "漢字\n"
+}
+
+/// Types with the capitals that a style gives. `^` is a tap on Shift.
+priv fn styled(style: edit.Style, before: str, keys: str) -> str {
+    let h = host(before)
+    h.field.follow(edit.Rules { style })
+    let shift = false
+    for c in keys.chars() {
+        let starts = h.field.sentence() == .Start
+        if c == '^' { if starts { h.field.start_lower() } else { shift = true }; continue }
+        let t = std.text.from_scalar(c)
+        if shift { h.field.letter(std.text.upper(t)); h.settle(false); shift = false } else { key(mut h, t) }
+    }
+    h.app.string()
+}
+
+test "sentences start with a capital unless the person turned it off" {
+    assert styled(.Sentences, "", "so ok. (no) mr. x\nyes. \"ok") == "So ok. (No) mr. x\nYes. \"Ok"
+    assert styled(.Sentences, "", "so. ^\"ok. so. ^ ok\nok") == "So. \"ok. So.  ok\nOk"
+    // The new line that is deleted takes the choice with it.
+    assert styled(.Sentences, "", "so.\n^< ok") == "So. Ok"
+    assert styled(.Standard, "", "so. ok") == "so. ok" && styled(.Sentences, "so, ", "ok") == "so, ok"
+}
+
+test "a new language leaves the old one's words alone" {
+    let h = host("")
+    types(mut h, "its fin")
+    h.field.follow(edit.Rules { languages: ["sv"] })
+    h.settle(false)
+    assert h.field.word == "" && h.app.string() == "its fin"
+    h.field.undo()
+    h.settle(false)
+    types(mut h, "its ")
+    h.field.follow(edit.Rules {})
+    types(mut h, "fine ")
+    assert h.app.string() == "its its fine "
+}

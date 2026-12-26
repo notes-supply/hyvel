@@ -1,0 +1,437 @@
+/// What an export starts with: the records told as passages that a person or a program can read without tools, each word
+/// and step of them leading back to the finger that did it. It adds nothing that the records don't say. `guide.md`
+/// explains it to its reader, and is part of it.
+///
+/// A passage is a stretch of one field that the keyboard followed without a gap.
+namespace dataset
+
+/// A phone makes this, so it ends somewhere. The records below it are complete all the same.
+const STEPS: u64 = 400_000
+/// Text that isn't in the records, and a Backspace among keys.
+const UNRECORDED: str = "\u{FFFC}"
+const ERASE: str = "⌫"
+
+/// One thing that happened. What doesn't apply is left out, and what isn't known is null.
+@derive(std.Json)
+struct Step {
+    seq: Option<u64>
+    ms: Option<u64>
+    @std.Json(rename: "do") act: str = ""
+    by: str = "finger"
+    @std.Json(omit_empty) word: Option<u64> = .None
+    @std.Json(omit_empty) ch: Option<Option<str>> = .None
+    @std.Json(omit_empty) from: Option<str> = .None
+    @std.Json(omit_empty) typed: Option<Option<str>> = .None
+    @std.Json(omit_empty) result: Option<Option<str>> = .None
+    @std.Json(omit_empty) text: Option<Option<str>> = .None
+    @std.Json(omit_empty) removed: Option<Option<str>> = .None
+    @std.Json(omit_empty) inserted: Option<Option<str>> = .None
+    @std.Json(omit_empty) detail: Option<str> = .None
+    @std.Json(omit_empty) target_word: Option<Option<u64>> = .None
+    @std.Json(omit_empty) index: Option<u64> = .None
+    @std.Json(omit_empty) offered: Option<Vec<Option<str>>> = .None
+    @std.Json(omit_empty) autocorrect_offered: Option<str> = .None
+    @std.Json(omit_empty) protected: Option<bool> = .None
+}
+
+@derive(std.Json)
+struct Told {
+    word: u64
+    keys: str = ""
+    typed: Option<str> = .None
+    result: Option<str> = .None
+    how: str = "unfinished"
+    @std.Json(omit_empty) resumes: Option<u64> = .None
+    @std.Json(omit_empty) resumed_by: Option<u64> = .None
+    /// These two are worked out here: the word began from the rest of the last one.
+    @std.Json(omit_empty) continues: Option<u64> = .None
+    @std.Json(omit_empty) continued_by: Option<u64> = .None
+    @std.Json(omit_empty) erased_after_commit: Option<u32> = .None
+    @std.Json(omit_empty) reverted: Option<bool> = .None
+    @std.Json(omit_empty) revised_by: Option<u64> = .None
+    @std.Json(omit_empty) undone: Option<bool> = .None
+    @std.Json(omit_empty) redone: Option<bool> = .None
+    gestures: Vec<u64> = []
+}
+
+/// What only this view must remember of a word: a swipe began it, the word before a pick, and the word that its correction
+/// changed too, as that was.
+struct Aside { swiped: bool = false, before: Option<u64> = .None, revised: Option<(u64, Option<str>, str)> = .None }
+
+struct Passage {
+    run: u64
+    field: Option<u64>
+    begins: str
+    ends: str = "export_ended"
+    first: Option<u64> = .None, last: Option<u64> = .None
+    from: Option<u64> = .None, to: Option<u64> = .None
+    anchor: Option<(i64, i64)>
+    typed: str = ""
+    text: str = ""
+    /// The word being written, and the one that was when the passage ended.
+    composing: Option<(u64, Option<str>)> = .None
+    unfinished: Option<Option<str>> = .None
+    /// The word that ends `text`.
+    committed: Option<u64> = .None
+    unknown: u32 = 0
+    /// When, whose gesture, and the step as JSON.
+    steps: Vec<(Option<u64>, Option<u64>, str)> = []
+    /// Something more than that a field was entered.
+    counts: bool = false
+    words: Vec<Told> = []
+    asides: Vec<Aside> = []
+    index: Map<u64, u64> = Map.new()
+}
+
+struct Run {
+    name: str
+    first: Option<u64> = .None, last: Option<u64> = .None
+    gaps: Vec<Vec<u64>> = []
+    losses: u64 = 0
+    stops: u64 = 0
+    /// The last strip for each word, what each became, and in which passage it is.
+    strips: Map<u64, (Option<Vec<Option<str>>>, Option<u64>)> = Map.new()
+    results: Map<u64, Option<str>> = Map.new()
+    places: Map<u64, u64> = Map.new()
+    /// Fingers as JSON, those that swiped, and those that changed text.
+    fingers: Map<u64, str> = Map.new()
+    swipes: Set<u64> = Set.new()
+    named: Set<u64> = Set.new()
+    /// Its open passage, and why the last one ended.
+    open: Option<u64> = .None
+    ended: str = ""
+}
+
+pub struct Reading {
+    priv anchor: Option<(i64, i64)> = .None
+    priv runs: Vec<Run> = []
+    priv index: Map<str, u64> = Map.new()
+    priv keys: Map<str, Vec<Key>> = Map.new()
+    priv passages: Vec<Passage> = []
+    priv segments: u64 = 0
+    priv records: u64 = 0
+    priv broken: u64 = 0
+    priv strange: u64 = 0
+    priv steps: u64 = 0
+    priv full: bool = false
+}
+
+pub fn Reading.new() -> Reading { Reading {} }
+
+/// The next stored line.
+pub fn Reading.read(mut r: Reading, line: [u8]) {
+    match read(line) {
+        .Broken => r.broken += 1
+        .Strange { run: true } => r.strange += 1
+        .Segment(s) => {
+            r.segments += 1
+            r.anchor = if s.wall is .Some(a) && s.elapsed is .Some(b) { .Some((a, b)) } else { .None }
+        }
+        .Record(e) => {
+            r.records += 1
+            r.record(e)
+        }
+        _ => {}
+    }
+}
+
+priv fn Reading.run(mut r: Reading, name: str) -> u64 {
+    if r.index.get_view_str(name) is .Some(i) { return i.to_owned() }
+    r.index.insert(name.clone(), r.runs.len())
+    r.runs.push(Run { name: name.clone() })
+    r.runs.len() - 1
+}
+
+// Passages.
+
+fn Reading.close(mut r: Reading, run: u64, ends: str) {
+    r.runs[run].ended = ends.clone()
+    let i = std.mem.take(mut r.runs[run].open) ?? return
+    r.passages[i].ends = ends.clone()
+    if ends is "export_ended" | "recording_stopped" { return }
+    for w in mut r.passages[i].words { if w.how == "unfinished" { w.how = "abandoned" } }
+}
+
+fn Reading.begin(mut r: Reading, run: u64, field: Option<u64>, begins: str) -> u64 {
+    let why = if begins == "unknown" && r.runs[run].ended != "" { "after_${r.runs[run].ended}" } else { begins.clone() }
+    r.passages.push(Passage { run, field, begins: why, anchor: r.anchor })
+    r.runs[run].open = .Some(r.passages.len() - 1)
+    r.passages.len() - 1
+}
+
+/// The place of a word in its passage.
+fn Passage.at(mut p: Passage, id: u64) -> u64 {
+    if p.index.get_view(id) is .Some(i) { return i.to_owned() }
+    p.index.insert(id, p.words.len())
+    p.words.push(Told { word: id })
+    p.asides.push(Aside {})
+    p.words.len() - 1
+}
+
+/// Takes text off the end. What isn't there isn't in the records.
+fn Passage.take(mut p: Passage, text: Option<str>) {
+    if text is .Some(t) {
+        if p.text.ends_with(t) {
+            p.text = p.text[..p.text.len() - t.len()].clone()
+            return
+        }
+    }
+    p.unknown += 1
+}
+
+fn Passage.put(mut p: Passage, text: Option<str>) {
+    if text is .Some(t) {
+        p.text.push(t)
+    } else {
+        p.text.push(UNRECORDED)
+        p.unknown += 1
+    }
+}
+
+/// A Backspace after the word had ended. It is that word's while what goes is its own.
+fn Passage.erase(mut p: Passage, gone: Option<str>) {
+    p.typed.push(ERASE)
+    p.take(gone)
+    if gone is .None { p.committed = .None }
+    if p.committed is .Some(w) {
+        let i = p.at(w)
+        p.words[i].erased_after_commit = .Some((p.words[i].erased_after_commit ?? 0) + 1)
+    }
+}
+
+fn shown(text: Option<str>) -> str { if text is .Some(t) { t.clone() } else { UNRECORDED } }
+
+/// Cuts the last `n` letters off, if there are so many.
+fn shorten(text: str, n: u64) -> str {
+    let end = text.len()
+    for _ in 0..n {
+        if end == 0 { return text.clone() }
+        end = std.text.char_start_before(text, end)
+    }
+    text[..end].clone()
+}
+
+priv fn Reading.record(mut r: Reading, e: Record) {
+    let run = r.run(e.run)
+    if e.seq is .Some(seq) {
+        let last = r.runs[run].last
+        if last is .Some(l) && seq > l && seq - l > 1 {
+            r.runs[run].gaps.push([l, seq])
+            r.close(run, "records_missing")
+        }
+        r.runs[run].last = .Some(std.num.max<u64>(last ?? seq, seq))
+        if r.runs[run].first is .None { r.runs[run].first = .Some(seq) }
+    }
+    match e.body {
+        .Run { reason, .. } => {
+            r.close(run, "run_ended")
+            let _ = r.begin(run, .None, if reason == "session_reset" { "session_reset" } else { "recording_started" })
+        }
+        .Context { it } => {
+            let i = r.runs[run].open
+            if i is .Some(p) && (r.passages[p].field is .None || r.passages[p].field == .Some(it.field)) { r.passages[p].field = .Some(it.field) } else {
+                if i.is_some() { r.close(run, "field_changed") }
+                let _ = r.begin(run, .Some(it.field), if i.is_some() { "field_changed" } else { "recording_allowed" })
+            }
+            let detail = "field ${it.field} (${it.editor_kind}, ${if it.multiline { "multiline" } else { "single line" }}${if it.enter_action { ", enter sends" } else { "" }}; language ${it.language}, ${it.window_profile} window, ${it.content_profile} profile)"
+            r.step(run, .None, Step { seq: e.seq, ms: e.ms, act: "context", by: "app", detail: .Some(detail) })
+        }
+        .Pause => r.close(run, "recording_paused")
+        .Stop { discarded, unfinished } => {
+            r.runs[run].stops += 1
+            if discarded || unfinished.is_some() {
+                let detail = if unfinished is .Some(w) {
+                    if discarded {
+                        "recording turned off while word $w was being typed (its keystrokes are kept, never committed) and a touch was still down (not recorded)"
+                    }
+                    else { "recording turned off while word $w was being typed: its keystrokes are kept; it was never committed" }
+                } else { "recording turned off; a touch still down, or a word whose text is not recordable, was not recorded" }
+                r.step(run, .None, Step { seq: e.seq, ms: e.ms, act: "stop", word: unfinished, detail: .Some(detail) })
+            }
+            r.close(run, "recording_stopped")
+        }
+        .Loss { .. } => {
+            r.runs[run].losses += 1
+            r.close(run, "records_lost")
+        }
+        .Geometry { it } => r.keys.insert(it.geometry_id.clone(), it.keys.clone())
+        .Gesture { it } => r.gesture(run, e, it)
+        .Candidates { word: .Some(w), items, autocorrect, .. } => {
+            let all: Option<Vec<Option<str>>> = if items is .Some(list) { .Some([o.text.clone() for o in list]) } else { .None }
+            r.runs[run].strips.insert(w, (all, autocorrect))
+        }
+        .Candidates { .. } => {}
+        .Invalidate { words, reason, .. } => {
+            if r.runs[run].open is .Some(i) {
+                if r.passages[i].composing is .Some(c) {
+                    let w = r.passages[i].at(c.0)
+                    r.passages[i].words[w].how = "abandoned"
+                    r.passages[i].unfinished = .Some(c.1.clone())
+                    r.passages[i].composing = .None
+                }
+                for id in words {
+                    let w = r.passages[i].at(id)
+                    r.passages[i].words[w].how = "abandoned"
+                }
+            }
+            r.close(run, reason)
+        }
+        .Edit { cause, field, word } => if e.op is .Some(op) { r.edit(run, Step { seq: e.seq, ms: e.ms, word }, cause, field, op) }
+    }
+}
+
+/// Adds a step to the open passage, and begins one if there is none. `g`: the gesture behind it.
+fn Reading.step(mut r: Reading, run: u64, g: Option<u64>, move s: Step) {
+    if r.steps == STEPS {
+        r.full = true
+        return
+    }
+    r.steps += 1
+    let i = r.runs[run].open ?? r.begin(run, .None, "unknown")
+    // Nobody touched anything: the field closed, for one.
+    if g is .None && s.act == "commit" { s.by = "keyboard" }
+    let p = r.passages[i]
+    let (first, last, from, to) = (p.first, p.last, p.from, p.to)
+    if first is .None { r.passages[i].first = s.seq }
+    if s.seq is .Some(n) { r.passages[i].last = .Some(std.num.max<u64>(last ?? n, n)) }
+    if s.ms is .Some(ms) {
+        r.passages[i].from = .Some(std.num.min<u64>(from ?? ms, ms))
+        r.passages[i].to = .Some(std.num.max<u64>(to ?? ms, ms))
+    }
+    if s.act != "context" { r.passages[i].counts = true }
+    r.passages[i].steps.push((s.ms, g, std.json.encode(s)))
+}
+
+// Writing it.
+
+@derive(std.Json)
+priv struct Guide { r#type: str = "guide", line: u64, text: str }
+
+@derive(std.Json)
+priv struct RunLine { run: str, first_seq: Option<u64>, last_seq: Option<u64>, seq_gaps: Vec<Vec<u64>>, loss_records: u64, stops: u64 }
+
+@derive(std.Json)
+priv struct Summary {
+    r#type: str = "reading", reading_version: u64 = 1, passages: u64, words: u64, steps: u64, segments_read: u64, records_read: u64, malformed_lines: u64, unreadable_records: u64
+    truncated: bool, runs: Vec<RunLine>
+}
+
+@derive(std.Json)
+priv struct PassageLine {
+    r#type: str = "passage", passage: u64, run: str, field: Option<u64>, begins: str, ends: str, from_seq: Option<u64>, to_seq: Option<u64>, start: Option<str>, end: Option<str>
+    start_ms: Option<u64>, end_ms: Option<u64>, typed: str, text: str, unfinished: Option<str>, unknown_edits: u32, words: Vec<Told>
+}
+
+fn push_line<T: std.Json>(mut out: std.bytes.Bytes, x: T) {
+    out.push_str(std.json.encode(x))
+    out.push_byte('\n')
+}
+
+/// All of it, as lines.
+pub fn Reading.write(move r: Reading, mut out: std.bytes.Bytes) {
+    let n: u64 = 0
+    for text in GUIDE.trim().lines() {
+        n += 1
+        push_line(mut out, Guide { line: n, text: text.clone() })
+    }
+    let runs = [RunLine {
+        run: u.name.clone()
+        first_seq: u.first
+        last_seq: u.last
+        seq_gaps: u.gaps.clone()
+        loss_records: u.losses
+        stops: u.stops
+    } for u in r.runs]
+    let (passages, words, steps): (u64, u64, u64) = (0, 0, 0)
+    for p in r.passages {
+        if p.counts {
+            passages += 1
+            words += p.words.len()
+            steps += p.steps.len()
+        }
+    }
+    push_line(mut out, Summary {
+        passages
+        words
+        steps
+        segments_read: r.segments
+        records_read: r.records
+        malformed_lines: r.broken
+        unreadable_records: r.strange
+        truncated: r.full
+        runs
+    })
+    n = 0
+    for p in r.passages {
+        if !p.counts { continue }
+        n += 1
+        let open: Option<Option<str>> = if p.unfinished.is_some() {
+            p.unfinished.clone()
+        } else if p.composing is .Some(c) {
+            .Some(c.1.clone())
+        } else {
+            .None
+        }
+        push_line(mut out, PassageLine {
+            passage: n
+            run: r.runs[p.run].name.clone()
+            field: p.field
+            begins: p.begins.clone()
+            ends: p.ends.clone()
+            from_seq: p.first
+            to_seq: p.last
+            start: p.clock(p.from)
+            end: p.clock(p.to)
+            start_ms: p.from
+            end_ms: p.to
+            typed: p.typed.clone()
+            text: p.text.clone()
+            unfinished: if open is .Some(t) { .Some(shown(t)) } else { .None }
+            unknown_edits: p.unknown
+            words: p.words.clone()
+        })
+        out.push_str("{\"type\":\"steps\",\"passage\":$n,\"steps\":[")
+        // In the order they happened; one without a time stays where it is.
+        let order: Vec<(u64, u64)> = []
+        let at: u64 = 0
+        for i in 0..p.steps.len() {
+            at = p.steps[i].0 ?? at
+            order.push((at, i))
+        }
+        order.sort()
+        for i in 0..order.len() {
+            let s = p.steps[order[i].1]
+            if i > 0 { out.push_byte(',') }
+            if s.1 is .Some(g) && r.runs[p.run].fingers.get_view(g) is .Some(finger) {
+                out.push_str(s.2[..s.2.len() - 1])
+                out.push_str(",\"finger\":")
+                out.push_str(finger)
+                out.push_byte('}')
+            } else {
+                out.push_str(s.2)
+            }
+        }
+        out.push_str("]}\n")
+    }
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// A record's time on a clock that people read, in UTC.
+priv fn Passage.clock(p: Passage, ms: Option<u64>) -> Option<str> {
+    let (wall, elapsed) = p.anchor?
+    let at = wall_of(wall, elapsed, ms?.to_i64())
+    if at < 0 { at = 0 }
+    let s = at / 1000
+    let rest = "${at % 1000 + 1000}"
+    .Some("${civil(s / 86_400)}T${two(s % 86_400 / 3600)}:${two(s % 3600 / 60)}:${two(s % 60)}.${rest[1..]}Z")
+}
+
+@overflow(wrap)
+fn wall_of(wall: i64, elapsed: i64, ms: i64) -> i64 { wall + (ms - elapsed) }
+
+/// "2026-12-25", of days since 1970.
+fn civil(days: i64) -> str {
+    let d = std.time.civil_from_days(std.num.clamp<i64>(days, std.time.CIVIL_MIN_DAY, std.time.CIVIL_MAX_DAY))
+    "$d"
+}

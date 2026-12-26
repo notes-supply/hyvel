@@ -1,0 +1,114 @@
+package supply.notes.hyvel;
+
+import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.PersistableBundle;
+import android.os.SystemClock;
+import android.provider.Settings;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/** The clipboard, the lock and the two sealed lists. Text is only read when Blood asks, and it says for what. */
+final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimaryClipChangedListener {
+    /** Marks Hyvel's own copies, so that they never come back as something to keep. The clipboard outlives an update, so the name stays. */
+    private static final String OWN = "supply.notes.devkeyboard.extra.OWN_COPY", SENSITIVE = "android.content.extra.IS_SENSITIVE";
+    private static final String[] SLOTS = {"pins", "recents"};
+    /** As in `WANTS` in `wire.blood`. */
+    private static final int SECRET = 1, OWNED = 2, PASTE = 5, LONGEST = 10_000;
+
+    private final Context c;
+    private final Keys keys;
+    private final Vault vault;
+    private final ClipboardManager board;
+    private final KeyguardManager guard;
+
+    Clips(Context c, Keys keys) {
+        this.c = c;
+        this.keys = keys;
+        vault = new Vault(c);
+        board = c.getSystemService(ClipboardManager.class);
+        guard = c.getSystemService(KeyguardManager.class);
+        IntentFilter events = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        for (String other : new String[] {Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT, Intent.ACTION_TIME_CHANGED}) events.addAction(other);
+        c.registerReceiver(this, events);
+        board.addPrimaryClipChangedListener(this);
+        KeyboardService.DISK.execute(() -> {
+            String pins = open(0), recents = open(1);
+            keys.later(Core.CLIPS, pins == null ? 0 : 1, 0, (pins == null ? "" : pins) + '\0' + (recents == null ? "[]" : recents));
+        });
+    }
+
+    void close() {
+        c.unregisterReceiver(this);
+        board.removePrimaryClipChangedListener(this);
+    }
+
+    /** Null when it can't be opened now; that says nothing about what is in it. */
+    private String open(int slot) {
+        try {
+            byte[] list = vault.read(SLOTS[slot], "");
+            return list == null ? "[]" : new String(list, StandardCharsets.UTF_8);
+        } catch (IOException e) { return null; }
+    }
+
+    void seal(int slot, String list) {
+        byte[] plain = list.getBytes(StandardCharsets.UTF_8);
+        KeyboardService.DISK.execute(() -> {
+            try { vault.write(SLOTS[slot], "", plain, plain.length); }
+            // Pins stay as they were. Recent copies must never be older than what the person sees.
+            catch (IOException e) { if (slot == 1) wipe(slot); }
+        });
+    }
+
+    void wipe(int slot) { KeyboardService.DISK.execute(() -> { try { vault.drop(SLOTS[slot]); } catch (IOException e) { /* The next change tries again. */ } }); }
+
+    /** Tells the clocks, whether anyone may be looking and whether there is anything to paste. The screen goes off before the lock closes. */
+    void look(boolean off) {
+        boolean locked = (off || guard.isDeviceLocked() || guard.isKeyguardLocked()) && guard.isDeviceSecure();
+        int boot = Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        keys.tell(Core.LOOK, System.currentTimeMillis(), boot + 1L << 2 | (board.hasPrimaryClip() ? 0 : 2) | (locked ? 1 : 0), Long.toString(SystemClock.elapsedRealtime()));
+    }
+
+    @Override public void onReceive(Context c, Intent i) { look(Intent.ACTION_SCREEN_OFF.equals(i.getAction())); }
+
+    private static int source(ClipDescription d) {
+        PersistableBundle extras = d == null ? null : d.getExtras();
+        return extras == null ? 0 : extras.getBoolean(OWN) ? OWNED : extras.getBoolean(SENSITIVE) ? SECRET : 0;
+    }
+
+    @Override public void onPrimaryClipChanged() {
+        look(false);
+        keys.tell(Core.COPYING, source(board.getPrimaryClipDescription()), 0, "");
+    }
+
+    /** What is on the clipboard now, if it is still what `want` was allowed for. */
+    void read(int want) {
+        String text = "";
+        try {
+            ClipData clip = board.getPrimaryClip();
+            if (clip != null && clip.getItemCount() > 0) {
+                int source = source(clip.getDescription());
+                boolean mine = want < 3 ? source == want : want == PASTE || source == 0 && clip.getItemCount() == 1;
+                // Only a paste may turn something else, such as a file's address, into text.
+                CharSequence words = want == PASTE ? clip.getItemAt(0).coerceToText(c) : clip.getItemAt(0).getText();
+                if (mine && words != null && (want == PASTE || words.length() <= LONGEST)) text = words.toString();
+            }
+        } catch (SecurityException denied) { /* Then there is nothing. */ }
+        keys.tell(Core.CLIPBOARD, want, 0, text);
+    }
+
+    static void copy(Context c, String label, String text) {
+        ClipData clip = ClipData.newPlainText(label, text);
+        PersistableBundle own = new PersistableBundle();
+        own.putBoolean(OWN, true);
+        clip.getDescription().setExtras(own);
+        c.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+    }
+}

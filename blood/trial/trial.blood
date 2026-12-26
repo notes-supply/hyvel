@@ -1,0 +1,34 @@
+namespace trial
+
+const FRAME: f32 = 0.008_333_334
+
+/// Speech-like loudness: syllables at about 4 Hz between pauses.
+priv fn voice(t: f32) -> f32 {
+    let p = t % 2.4
+    if p > 1.7 { return -62.0 }
+    let shape = std.f32.pow(std.f32.max(0.0, std.f32.sin(std.f32.PI * p / 1.7)), 0.4)
+    -58.0 + 28.0 * (0.08 + 0.82 * shape * std.f32.pow(0.5 + 0.5 * std.f32.sin(std.f32.TAU * 4.3 * p), 1.6))
+}
+
+/// The whole bar while recording, to the bytes the view gets.
+priv fn bar() -> str needs { std.sys.Clock } {
+    let here = dictate.Here { ms: 1000, field: .Some(1) }
+    let d = dictate.Dictation {}
+    d.load("", "", 0, "cloud", here)
+    d.start(dictate.Options {}, dictate.Place {}, here)
+    let bar = dictate.Bar {}
+    let colours = paint.Theme.of(paint.Look {}, true)
+    let out = std.bytes.Bytes.new()
+    let start = std.sys.Clock.now()
+    for i in 0u64..20_000 {
+        here.ms += 8
+        d.state = .Recording { from: .Some(0), db: [voice(i.to_f32() * FRAME); 4], heard: here.ms }
+        let pen = paint.Pen.new()
+        bar.draw(mut pen, paint.Rect { x: 0.0, y: 0.0, w: 410.0, h: 48.0 }, d, here, colours, false)
+        out.clear()
+        out.push_bytes(pen.bytes())
+    }
+    "the whole bar: ${(std.sys.Clock.now() - start).to_f64() / 20_000_000.0} us a frame, ${out.len()} bytes to paint"
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Clock } { std.sys.Stdio.eprintln(bar()) }

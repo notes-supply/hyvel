@@ -1,0 +1,117 @@
+/// Hyvel's layouts, as data. Every page shares the letters' frame: the switch, comma, space, period and Enter at the
+/// bottom, and Shift (or a switch) and Backspace beside the row above, so a thumb finds them without looking.
+namespace board
+
+// Keys are two spaces apart: how wide, in keys, if not 1; what a tap does; then its hold menu, the first of which shows
+// in the corner. What people type most comes first, for that is nearest to the finger: the sign's plain neighbours, the
+// editing shortcut, then the letter's accents (from AOSP LatinIME). What hardly anyone types has no place on a letter, and
+// only those of its kind on the symbol pages. More than six fill two rows, so an even number leaves no hole.
+
+priv const DIGITS: str = "1 ! ¹ ½ ⅓ ¼ ₁  2 @ ² ½ ⅔ ₂  3 # ³ ¾ ⅓ ₃  4 $ € £ ⁴ ₄  5 % ⁵ ⅝ ₅  6 ^ ⁶ ₆  7 & ⁷ ⅞ ₇  8 * ⁸ ∞ ₈  9 ( ⁹ ₉  0 ) ⁰ ° ⁿ ₀"
+
+/// Symbols' first row is the letters' quick symbols in their order; without a number row the digits take its place.
+/// The number pad's first row shows only with the number row.
+priv const PAGES: [(Page, str); 5] = [
+    (.Letters, r#"
+q % ‰ °  w \ / |  e | é è ê ë € ē ę ė ě  r = ≠ ≈ ® ř ŕ  t [ { ( ™ þ ť  y ] redo } ) ý ÿ  u < ü ú û ù ū ů ű ų ≤  i > í ï î ì ī į ≥  o { ö ó ø ô ò õ œ ō ő ° º  p } å π ¶
+a @ select-all ä å á à â æ ã ā ą ă  s # ß š § ms µs ns ps  d $ € £ ¥ ¢ ₹ đ ð  f _ ~ `  g & § ğ  h - – — ― −  j + = ± × ÷  k ( ö [ { <  l ) ä ] } > ł
+1.5 shift  z * undo × • ž ż ź ★  x " cut “ ” « »  c ' copy ’ ‘ ç č ć ©  v : paste ; …  b ; : •  n ! ñ ń ň  m ? / ! µ  1.5 backspace
+1.5 to-symbols  , settings emoji clipboard keyboards  emoji  4.0 space  1.25 . … ? ! , : ; ' " - / @ # & % + ( ) _  1.25 enter"#),
+    (.Symbols, r#"
+% ‰ ½ ¼ ¾ ⅓ ℅  \ / |  | ¦ ‖  = ≠ ≈ ≤ ≥ ≡  [ { ( 「 【 ⟦  ] } ) 」 】 ⟧  < ≤ « ‹ ← ⟨  > ≥ » › → ⟩  { [ ( <  } ] ) >
+@ © ®  # № ♯  $ € £ ¥ ¢ ₹ ₩ ₽ ₺ ₿ ₱ ₫ ₪  _ ¯ ~  & § ¶  - – — ― − ·  + ± × ÷  ( [ { <  ) ] } >  / \ | ÷
+1.5 to-more  * × • ★ ☆ † ‡  " “ ” „ « » ″  ' ’ ‘ ‚ ‹ › ′  : ; … ∷ ≔  ; : ,  ! ¡ ‽ ‼  ? ¿ ‽ ⁇  1.5 backspace
+1.5 to-letters  ,  to-numbers  4.0 space  1.25 . … · •  1.25 enter"#),
+    (.More, r#"
+~ ≈ ≃  ` ´ ˆ ¨  | ¦ ‖  • · ● ○ ■ □ ▪ ★ ♪ ♥ ♠ ♦ ♣  √ ∛ ∫ ∑ ∏ ✓ ✗  π Ω µ α β γ δ θ λ σ φ Π Σ  ÷ ×  × ✗ ÷  ¶ § † ‡  ∆ ∇ ∂ ▲ ▼
+£  ¢  €  ¥  ^ ↑ ↓ ← → ↔ ⇒ ⇐ ⇔  ° ′ ″ ℃ ℉ º  = ≠ ≈ ≤ ≥ ≡  { [ ( <  } ] ) >  > ≥ » › → ⟩
+1.5 to-symbols  \ / |  © ® ™ ℗  ® © ™  ™ ® © ℠  ℅ № ‰  [ { ( 「 【 ⟦  ] } ) 」 】 ⟧  1.5 backspace
+1.5 to-letters  ,  < ≤ « ‹ ← ⟨  4.0 space  1.25 . … · •  1.25 enter"#),
+    (.Editing, r#"
+esc  tab  home  up  end  page-up  undo  redo
+ctrl  word-left  left  down  right  word-right  page-down  select-word
+1.5 shift  alt  keyboards  select-all  cut  copy  paste  delete  1.5 backspace
+1.5 to-abc  settings  emoji  4.0 space  1.25 clipboard  1.25 enter"#),
+    (.Numbers, r#"
+2.5 (  2.5 )  2.5 /  2.5 :
+1.5 +  2.3333 1  2.3333 2  2.3333 3  1.5 %
+1.5 -  2.3333 4  2.3333 5  2.3333 6  1.5 =
+1.5 to-signs  2.3333 7  2.3333 8  2.3333 9  1.5 backspace
+1.5 to-letters  ,  1.3333 * / ( )  2.3333 0  1.3333 space  1.25 .  1.25 enter"#),
+]
+
+/// Split, 1 to 9 stay together on the right with 0 below the middle.
+priv const SPLIT_NUMBERS: str = r#"
+2.75 (  2.75 )  2.75 /  2.75 :
+2.75 +  2.75 (  1.3333 1  1.3333 2  1.3333 3  1.5 %
+2.75 -  2.75 )  1.3333 4  1.3333 5  1.3333 6  1.5 =
+1.5 to-signs  2.0 * / ( )  2.0 /  1.3333 7  1.3333 8  1.3333 9  1.5 backspace
+1.5 to-letters  ,  3.0 space  1.0 space  2.0 0  1.25 .  1.25 enter"#
+
+/// Each kana's menu is where to flick: left, up, right, down.
+priv const KANA: str = r#"
+1.55 to-latin  2.3 あ い う え お  2.3 か き く け こ  2.3 さ し す せ そ  1.55 backspace
+1.55 left  2.3 た ち つ て と  2.3 な に ぬ ね の  2.3 は ひ ふ へ ほ  1.55 right
+1.55 emoji settings  2.3 ま み む め も  2.3 や 「 ゆ 」 よ  2.3 ら り る れ ろ  1.55 kana-space
+1.55 to-symbols  2.3 small-kana  2.3 わ を ん ー 〜  2.3 、 。 ？ ！ …  1.55 enter"#
+
+/// The letter rows of languages and arrangements that aren't QWERTY. "!" means no other arrangement can replace it.
+priv const LETTERS: [(str, str); 27] = [
+    ("ru!", "йцукенгшщзх фывапролджэ ячсмитьбю"),
+    ("uk!", "йцукенгшщзхї фівапролджєʼ ячсмитьбюґ"),
+    ("el!", "ςερτυθιοπ´ ασδφγηξκλ ζχψωβνμ"),
+    ("ar!", "ضصثقفغعهخحج شسيبلاتنمكة ءظطذدزروى"),
+    ("ja!", "qwertyuiop asdfghjkl- zxcvbnm"),
+    ("zh!", "qwertyuiop asdfghjkl' zxcvbnm"),
+    ("ko!", "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ ㅁㄴㅇㄹㅎㅗㅓㅏㅣ ㅋㅌㅊㅍㅠㅜㅡ"),
+    ("cs qwerty", "qwertyuiop asdfghjkl´ zxcvbnmˇ"),
+    ("sk qwerty", "qwertyuiop asdfghjkl´ zxcvbnmˇ"),
+    ("de", "qwertzuiopü asdfghjklöä yxcvbnm"),
+    ("sv", "qwertyuiopå asdfghjklöä zxcvbnm"),
+    ("nb", "qwertyuiopå asdfghjkløæ zxcvbnm"),
+    ("tr", "qwertyuıopğü asdfghjklşi zxcvbnmöç"),
+    ("fr-CA", "qwertyuiop asdfghjkl' zxcvbnm"),
+    ("fr-CH", "qwertzuiop asdfghjkl' yxcvbnm"),
+    ("cs", "qwertzuiop asdfghjkl´ yxcvbnmˇ"),
+    ("sk", "qwertzuiop asdfghjkl´ yxcvbnmˇ"),
+    ("hu", "qwertzuiop asdfghjkl yxcvbnm"),
+    ("sr-Latn", "qwertzuiop asdfghjkl yxcvbnm"),
+    ("fr", "azertyuiop qsdfghjklm wxcvbn'"),
+    ("es", "qwertyuiop asdfghjklñ zxcvbnm"),
+    ("qwertz", "qwertzuiop asdfghjkl yxcvbnm"),
+    ("azerty", "azertyuiop qsdfghjklm wxcvbn'"),
+    ("spanish", "qwertyuiop asdfghjklñ zxcvbnm"),
+    ("colemak", "qwfpgjluy; arstdhneio zxcvbkm"),
+    ("workman", "qdrwbjfup; ashtgyneoi zxmcvkl"),
+    ("dvorak", "',.pyfgcrl aoeuidhtns qjkxbmwvz"),
+]
+
+/// Keys that arrangements bring in with a menu of their own.
+priv const EXTRA: str = "; :  ' \" ’  , <  . >  ñ / n  ı >  - '"
+
+/// How addresses end, on the period where one is written; the second is the country's.
+priv const ENDS: [str; 5] = [".com", "", ".org", ".net", ".io"]
+priv const COUNTRIES: [(str, str); 22] = [
+    ("en-GB", ".co.uk"), ("fr-CA", ".ca"), ("fr-CH", ".ch"), ("fr", ".fr"), ("de", ".de"), ("sv", ".se"), ("nb", ".no"), ("nl", ".nl")
+    ("it", ".it"), ("es", ".es"), ("pt", ".pt"), ("pl", ".pl"), ("cs", ".cz"), ("sk", ".sk"), ("hu", ".hu"), ("ro", ".ro"), ("el", ".gr")
+    ("tr", ".tr"), ("ru", ".ru"), ("uk", ".ua"), ("ja", ".jp"), ("ko", ".kr")
+]
+
+/// A language's own accents, before the rest of a letter's menu: the letter, then its accents (from hex).
+priv const ACCENTS: [(str, str); 15] = [
+    ("es", "aá eé ií oó uúü n¡ñ m¿"),
+    ("pl", "aą cć eę lł nń oó sś zżź"),
+    ("cs", "aáä cč dď eěé ií lľĺ nň oóô rřŕ sš tť uúů yý zž ˇ˚"),
+    ("sk", "aáä cč dď eěé ií lľĺ nň oóô rřŕ sš tť uúů yý zž ˇ˚"),
+    ("hu", "aá eé ií oóöő uúüű"),
+    ("ro", "aăâ iî sș tț"),
+    ("sr-Latn", "cčć dđ sš zž"),
+    ("nl", "eëéè iïí oöó uüú"),
+    ("tr", "cç gğ iıî ıi oö sş uüû aâ"),
+    ("ru", "её ьъ"),
+    ("uk", "ії гґ ʼ'’"),
+    ("el", "εέ υύϋΰ ιίϊΐ οό αά σς ηή κϗ ωώ"),
+    ("ar", "اأإآ يئ ىئ وؤ هة ءأإؤئ"),
+    ("de", "aä oö uü sß"),
+    ("nb", "aåæ oø"),
+]

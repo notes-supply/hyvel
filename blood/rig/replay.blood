@@ -1,0 +1,390 @@
+/// `replay TRACE WORDS [SEQUENCE]`: does what a trace of the old session says and compares the field after every step.
+/// With a sequence it does only that one, and shows each step.
+namespace rig
+
+struct Run {
+    host: Host = Host {}
+    place: edit.Place = edit.Place {}
+    now: u64 = 0
+    name: str = ""
+    /// The steps so far, the last one just done.
+    past: Vec<str> = []
+    /// The next letter is a capital.
+    shift: bool = false
+    /// Something was selected before the last step.
+    selected: bool = false
+    /// Since the app last told it the text, the old session has selected a word, or sent a forward delete.
+    blind: bool = false
+    was_blind: bool = false
+    stale: bool = false
+    /// A word was swiped in this field.
+    swiped: bool = false
+    apart_swipe: bool = false
+    /// A word was written right against letters before it.
+    joined: bool = false
+    /// Redo was pressed after something new was written.
+    redone: bool = false
+    /// Backspace took back a correction.
+    taken_back: bool = false
+    /// The app restarted the field.
+    again: bool = false
+    /// Either was so at some time, so the two may have learned different words.
+    apart: bool = false
+    texts: bool = false
+    /// The person or the app moved the cursor or changed the text while the reports about it wait.
+    crossed: bool = false
+    /// How often text was lost that nobody asked to delete.
+    old_lost: u64 = 0
+    old_lost_late: u64 = 0
+    new_lost: u64 = 0
+    new_lost_late: u64 = 0
+    /// The app had changed the old session's text unseen.
+    unseen: bool = false
+    was_unseen: bool = false
+    /// The strips differ, so a pick would not be the same.
+    strips: bool = false
+    /// The rest of the sequence can't be compared.
+    over: bool = false
+    sequences: u64 = 0
+    same: u64 = 0
+    steps: u64 = 0
+    kinds: Map<str, u64> = Map.new()
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() < 2 { std.sys.Stdio.eprintln("replay TRACE WORDS [SEQUENCE]"); return 2 }
+    let rows = read_rows(std.sys.Fs.read_text(args[1])?)
+    let trace = std.sys.Fs.read_text(args[0])?
+    let run = Run {}
+    let only = if args.len() > 2 { args[2].clone() } else { "" }
+    let out = ""
+    for line in trace.lines() {
+        let c = line.split("\t")
+        match c[0] {
+            "seq" => { finish(mut run); start(mut run, c, rows) }
+            "=" | "~" if run.over => count_lost(mut run, c)
+            _ if run.over || only != "" && run.name != only => {}
+            "=" | "~" => check(mut run, c, mut out)
+            "words" => check_words(mut run, c, mut out)
+            _ => {
+                run.past.push(line.replace("\t", " "))
+                run.selected = run.host.app.a != run.host.app.b
+                run.was_unseen = run.host.app.unseen || run.unseen
+                // Places in the text mean nothing while reports are on their way and the texts differ.
+                if run.texts && c[0] is "app" | "move" | "hold" | "slide" { run.over = true; continue }
+                let f = run.host.field
+                run.joined = run.joined || f.word != "" && f.before != "" && std.text.is_alphabetic(std.text.decode_char(f.before, f.before.prev_grapheme(f.before.len())).c)
+                run.apart = run.apart || run.host.refused > 0 || run.host.app.mute || run.host.app.a > CONTEXT
+                if run.host.late && c[0] is "move" | "app" | "set" | "left" | "right" | "del" | "enter" | "open" { run.crossed = true }
+                match c[0] {
+                    "swipe" => { run.swiped = true; run.apart_swipe = true }
+                    "redo" => run.redone = run.redone || !run.host.field.can_redo() || run.host.field.word != ""
+                    "move" | "set" => run.redone = false
+                    "open" => { run.was_blind = false; run.redone = false; run.again = c[7] == "1"; run.taken_back = false }
+                    _ => {}
+                }
+                if c[0] == "pick" && run.strips { run.over = true } else { 
+                    let could = run.host.field.undone.len()
+                    let had = run.host.lost
+                    run.host.deleting = c[0] is "back" | "hold" | "slide"
+                    do_step(mut run, c)
+                    if run.host.lost > had { lost(mut run) }
+                    run.host.deleting = false
+                    if c[0] is "back" | "hold" && run.host.field.undone.len() > could { run.taken_back = true }
+                }
+                if only != "" { out.push("${run.past[run.past.len() - 1]}\n    ${std.text.join(state(run.host), " · ")}  <${run.host.field.before}> ${run.host.said} ${run.host.lessons} ${steps(run.host)}\n")
+                if only != "" { run.host.said.clear(); run.host.lessons.clear() } }
+            }
+        }
+    }
+    finish(mut run)
+    std.sys.Stdio.write_out(out)?
+    std.sys.Stdio.eprintln("${run.sequences} sequences, ${run.steps} steps compared, ${run.same} sequences the same throughout")
+    std.sys.Stdio.eprintln("part of a word lost: ${run.old_lost} times by the old one and ${run.old_lost_late} with reports on their way, ${run.new_lost} and ${run.new_lost_late} by the new")
+    run.kinds.for_each { k, n => std.sys.Stdio.eprintln("$n\t$k") }
+    0
+}
+
+priv fn finish(mut run: Run) { if run.sequences > 0 && !run.over { run.same += 1 } }
+
+priv fn start(mut run: Run, c: Vec<str>, rows: Vec<Row>) {
+    let style: edit.Style = match c[2] { "casual" => .Casual, "sentences" => .Sentences, _ => .Standard }
+    let en = c[8] == "en"
+    let script: edit.Script = match c[8] {
+        "cs" => .Czech, "sk" => .Slovak, "el" => .Greek, "ko" => .Hangul, "ja" => .Kana, "zh" => .Pinyin, _ => .None
+    }
+    let cased = script is .None | .Czech | .Slovak | .Greek
+    let rules = edit.Rules { style, corrects: c[3] == "1", learns: c[4] == "1", reads: en, english: en, cased, script, languages: [c[8].clone()] }
+    let field = edit.Field { rules, phrases: if c[7] == "1" { phrases() } else { edit.Phrases {} } }
+    run.host = Host { rows: rows.clone(), field, late: c[5] == "1", slow: c[6] == "1" }
+    run.name = c[1].clone()
+    run.now = 1000
+    run.over = false
+    run.strips = false
+    run.crossed = false
+    run.shift = false
+    run.blind = false
+    run.was_blind = false
+    run.stale = false
+    run.apart = false
+    run.swiped = false
+    run.apart_swipe = false
+    run.joined = false
+    run.redone = false
+    run.again = false
+    run.taken_back = false
+    run.past.clear()
+    run.sequences += 1
+}
+
+priv fn number(s: str) -> u64 { std.text.parse_u64(s) ?? 0 }
+
+priv fn plain_text(s: str) -> str { s.replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\") }
+
+priv fn do_step(mut run: Run, c: Vec<str>) {
+    run.now += 40
+    match c[0] {
+        "open" => open(mut run, c)
+        "key" => {
+            let upper = run.host.field.sentence() == .Start || run.shift
+            run.shift = false
+            run.host.field.letter(if upper { std.text.upper(c[1]) } else { c[1].clone() })
+            letter_adds(mut run, c[1])
+        }
+        // Shift and space right after the cursor was moved select the word there.
+        "space" => {
+            run.now += number(c[1])
+            let shift = std.mem.replace(mut run.shift, false)
+            if shift && run.host.field.moved == .ByPerson && run.host.field.selected == 0 { run.host.field.select_word() } else { run.host.field.space(run.now) }
+        }
+        "shift" => {
+            run.now += 1000
+            let starts = run.host.field.sentence()
+            if starts == .Start { run.host.field.start_lower() } else { run.shift = true }
+        }
+        "back" => run.host.field.backspace()
+        "undo" => run.host.field.undo()
+        "redo" => run.host.field.redo()
+        "enter" => run.host.field.enter()
+        "left" => run.host.field.press(.Left, 0)
+        "right" => run.host.field.press(.Right, 0)
+        "del" => run.host.field.press(.Delete, 0)
+        "select-word" => run.host.field.select_word()
+        "pick" => run.host.field.pick(number(c[1]))
+        "insert" => run.host.field.insert(plain_text(c[1]))
+        "swipe" if !run.host.field.rules.reads || !run.host.field.place.kind.is_prose() => {}
+        "swipe" => {
+            run.now += 1000
+            let words = c[1].split(",")
+            words.retain { w => !run.host.field.words.hides(w) }
+            run.host.field.swipe([typing.Reading { text: w.clone(), cost: 0.0 } for w in words])
+        }
+        "hide" => { let _ = run.host.field.words.hide(c[1], true); run.host.field.review() }
+        "move" => { run.host.app.select(number(c[1]), number(c[2])); run.host.app.report() }
+        "app" => { run.host.app.edit(number(c[1]), number(c[2]), plain_text(c[3])); app_changed(mut run) }
+        "set" => {
+            let end = edit.utf16(plain_text(c[1]))
+            run.host.app.text = std.utf16.utf8_to_utf16(plain_text(c[1]))
+            run.host.app.word = .None
+            run.host.app.select(end, end)
+            app_changed(mut run)
+        }
+        "hold" => hold(mut run, number(c[1]))
+        "slide" => {
+            run.now += 1000
+            let _ = run.host.field.slide(number(c[1]))
+            run.host.settle(false)
+            if c[2] == "0" { let _ = run.host.field.slide(0) }
+            run.host.field.end_slide(true)
+        }
+        _ => {}
+    }
+    run.host.settle(c[0] == "flush")
+}
+
+/// A letter goes on with the word that is marked, or adds a word. Nothing else goes.
+priv fn letter_adds(mut run: Run, t: str) {
+    let was = App { text: run.host.app.text.clone(), a: run.host.app.a, b: run.host.app.b, word: run.host.app.word }
+    if was.a != was.b || run.host.field.rules.script != .None || !std.text.is_alphanumeric(std.text.decode_char(t, 0).c) { return }
+    run.host.obey()
+    if was.word is .Some(w) {
+        let now = run.host.app.word ?? (0, 0)
+        if std.text.lower("${was.part(w.0, w.1)}$t") != std.text.lower(run.host.app.part(now.0, now.1)) { lost(mut run) }
+        return
+    }
+    let (n, m) = (was.text.len(), run.host.app.text.len())
+    let start: u64 = 0
+    while start < std.num.min<u64>(n, m) && was.text[start] == run.host.app.text[start] { start += 1 }
+    if m < n || was.part(start, n) != run.host.app.part(m - (n - start), m) { lost(mut run) }
+}
+
+priv fn lost(mut run: Run) { if run.host.late { run.new_lost_late += 1 } else { run.new_lost += 1 } }
+
+priv fn app_changed(mut run: Run) {
+    let reports = run.host.app.reports.len()
+    run.host.app.report()
+    if run.host.app.reports.len() == reports { run.host.app.unseen = true }
+}
+
+/// A finger held on delete takes letters until a word ends, and then words.
+priv fn hold(mut run: Run, times: u64) {
+    run.now += 1000
+    // Another finger starts with letters again.
+    if run.host.field.moved == .ByWords { run.host.field.moved = .ByDelete }
+    for _ in 0..times { let _ = run.host.field.hold_backspace(true); run.host.settle(false) }
+}
+
+priv fn open(mut run: Run, c: Vec<str>) {
+    let kind: edit.Kind = match c[1] {
+        "Search" => .Search, "Address" => .Address, "Email" => .Email, "Url" => .Url, "Number" => .Number
+        "Plain" => .Plain, "Password" => .Password, "Terminal" => .Terminal, _ => .Text
+    }
+    let enter: edit.Enter = match c[2] { "Act" => .Act, "Key" => .Key, _ => .Line }
+    run.place = edit.Place { kind, enter: if kind == .Terminal && enter == .Line { .Key } else { enter }, private: c[3] == "1" }
+    if c[7] == "1" { run.host.app.word = .None; run.host.enter(run.place, true); return }
+    run.host.open(run.place, plain_text(c[5]), plain_text(c[6]), c[4] == "1")
+}
+
+/// What undo would do, last first.
+priv fn steps(h: Host) -> str { std.text.join(["${s.at}[${s.gone}>${s.put}]" for s in h.field.done], " ") }
+
+/// What the field shows: text, cursor, the word being written, the strip.
+priv fn state(h: Host) -> Vec<str> {
+    let word = if h.app.word is .Some(w) { "${w.0},${w.1}" } else { "-" }
+    let (a, b) = (std.num.min<u64>(h.app.a, h.app.b), std.num.max<u64>(h.app.a, h.app.b))
+    let text = h.app.string().replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+    [text, "$a", "$b", word, std.text.join([o.text.clone() for o in h.field.offers()], "|")]
+}
+
+/// Differences that are meant. README.md says who is right. Anything else is a bug in one of the two.
+priv fn reason(run: Run, what: str, op: str, old: str, new: str) -> str {
+    let selected = run.host.app.a != run.host.app.b
+    let script = run.host.field.rules.script
+    if run.crossed { return "the cursor or the text moved while reports were on their way: $what" }
+    if what == "words" && op != "" && only_saved(old, new) { return "a word put back counts even after an undo that did nothing" }
+    if what == "words" && run.apart { return "words learned where only one of the two knew the text" }
+    if run.place.kind == .Terminal && op == "space" { return "Shift and space in a terminal type a space" }
+    if run.host.app.mute { return "app without text: $what" }
+    if run.host.refused > 0 || run.unseen || run.host.app.unseen || run.was_unseen { return "the app had changed its text unseen: $what" }
+    if run.blind || run.was_blind && op is "undo" | "redo" | "hold" | "back" | "slide" { return "the text is still known after Select word: $what" }
+    if op is "select-word" | "space" && what == "cursor" && selected && old.split(" · ")[2] == new.split(" · ")[2] || script.converts() && selected && op is "select-word" | "space" {
+        return "Select word takes a whole run of letters, with their accents"
+    }
+    if op == "select-word" && ends_quoted(run.host) { return "Select word finds the word before an apostrophe" }
+    if run.stale { return "a forward delete or sending changes what follows the cursor: $what" }
+    if what == "text" && std.text.lower(old.split(" · ")[0]) == std.text.lower(new.split(" · ")[0]) { return "the capital of a sentence comes back when its text is deleted" }
+    if what == "words" && (run.host.slow || run.host.late || run.apart_swipe || !run.host.field.rules.reads) && !only_more(new, old) { return "a word picked as typed counts only once the engine says it is new" }
+    if what == "words" && run.joined && no_more(new, old) { return "half a word, written right against letters, isn't learned" }
+    if run.redone { return "a redo with nothing to do doesn't throw away what can be undone" }
+    if run.again && op != "flush" { return "what was done can be undone after the app restarts the field" }
+    if script.converts() && op is "undo" | "redo" && what == "word" { return "undo opens a whole reading again, not only a part" }
+    if script == .Hangul && what == "words" { return "words in scripts without capitals are learned too" }
+    if op == "redo" && run.taken_back { return "redo makes a correction again that backspace took back" }
+    if what == "word" && op == "key" && run.selected { return "a letter over a selection starts a word" }
+    if what == "word" && op == "key" && old.contains(" · - · ") { return "the old one takes the app's cursor for its own edit" }
+    if what == "strip" && old.ends_with(" ") && !new.ends_with(" ") { return "next words are offered sooner" }
+    if what == "word" && run.host.late && old.ends_with(" ") { return "the old one lets go of a word but leaves it marked in the app" }
+    if op is "back" | "hold" && run.swiped { return "a swiped word is one piece only right after the swipe" }
+    if what == "strip" && same_items(old, new) { return "words keep their place in the strip only while one is being written" }
+    if revised(run, old) > revised(run, new) { return "a word is revised only right after it was typed, and where it stands alone" }
+    if revised(run, new) > revised(run, old) { return "a word that redo brought back can still be revised" }
+    if what == "strip" && op is "hide" | "flush" && run.host.field.draft.swiped != .No { return "a swipe keeps its other words" }
+    if what == "strip" && selected { return "no next words while something is selected" }
+    ""
+}
+
+priv fn ends_quoted(h: Host) -> bool { h.app.part(0, h.app.b).ends_with("’") || h.app.part(0, h.app.b).ends_with("'") }
+
+/// How many corrections of two words show in there.
+priv fn revised(run: Run, state: str) -> u64 { let n: u64 = 0; for r in run.host.rows { if r.typed.contains(" ") && state.contains(r.fix) { n += 1 } }; n }
+
+/// Every word that is only in `new` was saved there.
+priv fn only_saved(old: str, new: str) -> bool {
+    let (x, y) = (old.split(" "), new.split(" "))
+    let saved: Vec<str> = []
+    for w in y { if !x.contains(w) { if !w.ends_with(":saved:0") { return false }; saved.push(w.split(":")[0].clone()) } }
+    for w in x { if w != "" && !y.contains(w) && !saved.contains(w.split(":")[0]) { return false } }
+    !saved.is_empty()
+}
+
+/// `new` has something that `old` doesn't.
+priv fn only_more(new: str, old: str) -> bool {
+    let x = old.split(" ")
+    new.split(" ").any({ w => w != "" && !x.contains(w) })
+}
+
+/// A word as `words` lists it, "teh:seen:2", in two parts.
+priv fn counted(w: str) -> (str, u64) { let f = w.split(":"); if f.len() < 3 { (w.clone(), 0) } else { ("${f[0]}:${f[1]}", std.num.parse_u64(f[2]) ?? 0) } }
+
+/// `new` has no word that `old` doesn't, and none more often.
+priv fn no_more(new: str, old: str) -> bool {
+    let had = [counted(w) for w in old.split(" ")]
+    for w in new.split(" ") { let (word, n) = counted(w); if w != "" && !had.any({ h => h.0 == word && h.1 >= n }) { return false } }
+    true
+}
+
+priv fn same_items(a: str, b: str) -> bool {
+    let (x, y) = (a.split(" · "), b.split(" · "))
+    let (left, right) = (x[x.len() - 1].split("|"), y[y.len() - 1].split("|"))
+    left.sort()
+    right.sort()
+    left == right
+}
+
+priv fn differ(mut run: Run, what: str, old: str, new: str, mut out: str) {
+    let op = run.past[run.past.len() - 1].split(" ")[0].clone()
+    let why = reason(run, what, op, old, new)
+    let k = if why == "" { "UNEXPLAINED $what after $op" } else { why }
+    let n = run.kinds.lookup(k) ?? 0
+    run.kinds.insert(k.clone(), n + 1)
+    let from = if run.past.len() > 9 { run.past.len() - 9 } else { 0 }
+    let late = if run.host.late { " late" } else if run.host.slow { " slow" } else { "" }
+    out.push("${run.name}$late\t$k\t${run.place}\n  ${std.text.join(run.past.slice(from, run.past.len()), " | ")}\n  old $old\n  new $new\n")
+}
+
+priv fn count_lost(mut run: Run, c: Vec<str>) {
+    if c[6] != "1" { return }
+    if run.host.late { run.old_lost_late += 1 } else { run.old_lost += 1 }
+}
+
+priv fn check(mut run: Run, c: Vec<str>, mut out: str) {
+    let new = state(run.host)
+    let old = c.slice(1, 6)
+    let strips = old[4] != new[4]
+    count_lost(mut run, c)
+    run.texts = old[0] != new[0]
+    let flags = number(c[7])
+    run.unseen = run.unseen && run.host.app.unseen || flags & 1 != 0
+    run.blind = flags & 2 != 0
+    run.was_blind = run.was_blind || run.blind
+    run.stale = flags & 4 != 0
+    run.apart = run.apart || flags & 6 != 0
+    let had = std.mem.replace(mut run.strips, strips)
+    if c[0] == "~" || !run.host.app.reports.is_empty() { return }
+    run.steps += 1
+    let (was, is_now) = (std.text.join(old, " · "), std.text.join(new, " · "))
+    let parts = ["text", "cursor", "cursor", "word"]
+    for i in 0..parts.len() {
+        if old[i] != new[i] { differ(mut run, parts[i], was, is_now, mut out); run.over = true; return }
+    }
+    // Answers that wait arrive with a flush.
+    let answered = !run.host.slow && !run.host.late || run.past[run.past.len() - 1] == "flush"
+    if strips && !had && answered { differ(mut run, "strip", was, is_now, mut out) }
+}
+
+/// The words that typing taught.
+priv fn check_words(mut run: Run, c: Vec<str>, mut out: str) {
+    let new: Vec<str> = []
+    run.host.field.words.entries.for_each { k, e =>
+        if e.familiar != .No { new.push("$k:${if e.familiar == .Saved { "saved:0" } else { "seen:${e.count}" }}") }
+    }
+    new.sort()
+    let old = [w.replace("’", "'") for w in c.slice(1, c.len())]
+    // The old one also counts words of the dictionary when they are picked as typed.
+    for r in run.host.rows { if !r.unknown { let word = "${r.typed}:"; old.retain { w => !w.starts_with(word) }; new.retain { w => !w.starts_with(word) } } }
+    // In a search it also counts the words that Android has.
+    old.retain { w => !run.host.field.phrases.has(w.split(":")[0], ["en"]) }
+    old.sort()
+    if new != old { differ(mut run, "words", std.text.join(old, " "), std.text.join(new, " "), mut out) }
+}

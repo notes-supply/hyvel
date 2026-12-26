@@ -1,0 +1,241 @@
+/// A button that shows its own state: what tapping it would do, what a tap just did, and one becoming the other. All that
+/// moves in a button moves here, and `wake` says when it is done.
+namespace paint
+
+@derive(Copy, Eq, Show)
+pub enum State {
+    Rest
+    /// Something new is behind it.
+    News
+    /// Filled.
+    On
+    /// On, and not to be turned off here: with a lock.
+    Fixed
+    /// There is nothing for it to do. Dim.
+    Cant
+    /// Not before the phone is unlocked. Dim, with a lock.
+    Locked
+    /// What is behind it is private. With a small shield.
+    Guarded
+    /// It stopped, and goes on by itself when this part of the ring is gone.
+    Paused(f32)
+}
+
+/// A tap would only be refused.
+pub fn State.refuses(s: State) -> bool { s is .Fixed | .Cant | .Locked }
+pub fn State.on(s: State) -> bool { s is .On | .Fixed }
+
+/// What came of a tap that shows nowhere else: a check for a second, or a shake of the head.
+@derive(Copy, Eq, Show)
+pub enum Answer { Done, No }
+
+priv struct Face {
+    name: str, state: State, was: State
+    since: u64 = 0
+    answer: Option<(Answer, u64)> = .None
+    tapped: Option<u64> = .None
+    /// Letters in the icon's place, the ones before them, and when they came.
+    word: str = "", old: str = "", rolled: u64 = 0
+}
+
+/// The faces of all buttons, by the names of their icons, or their words. A button that is in two places has one face.
+pub struct Faces {
+    /// Animations are off: a check comes and goes at once, and a refusal shows by its background alone.
+    still: bool = false
+    priv all: Vec<Face> = []
+}
+
+pub fn Faces.new() -> Faces { Faces {} }
+
+const FADE: u64 = 160
+const CHECK: u64 = 1000
+const SHAKE: u64 = 420
+const SPRING: u64 = 420
+const ROLL: u64 = 220
+
+/// What an icon does when it is tapped, besides springing back: how far it turns, and how far it goes to the right and down.
+const GESTURES: [(str, f32, f32, f32); 7] = [
+    ("undo", -0.7, 0.0, 0.0), ("redo", 0.7, 0.0, 0.0), ("settings", 0.8, 0.0, 0.0), ("paste", 0.0, 0.0, 3.0), ("copy", 0.0, -1.5, -1.5), ("cut", 0.0, 0.0, 1.5), ("clipboard", 0.0, 0.0, -2.0)
+]
+
+/// A face at one moment. `turned` is how much of `was` has become `state`, `check` how much of the icon is a check, and
+/// `aside` how far it is to the side.
+@derive(Copy)
+pub struct Pose {
+    state: State = .Rest, was: State = .Rest, turned: f32 = 1.0, check: f32 = 0.0, aside: f32 = 0.0, no: bool = false
+    /// How large it is, how far it turns, and how far it is from its place.
+    size: f32 = 1.0, turn: f32 = 0.0, by: Shift = Shift {}
+}
+
+priv fn Faces.find(mut f: Faces, name: str, state: State) -> u64 {
+    if f.all.find_index({ k => k.name == name }) is .Some(i) { return i }
+    f.all.push(Face { name: name.clone(), state, was: state })
+    f.all.len() - 1
+}
+
+/// Another field: what the buttons can do there is no change to watch.
+pub fn Faces.rest(mut f: Faces) { f.all.clear() }
+
+pub fn Faces.answer(mut f: Faces, name: str, answer: Answer, ms: u64) { let i = f.find(name, .Rest); f.all[i].answer = .Some((answer, ms)) }
+
+/// It was tapped, and springs back.
+pub fn Faces.tap(mut f: Faces, name: str, ms: u64) { let i = f.find(name, .Rest); f.all[i].tapped = .Some(ms) }
+
+/// How much of the change to these letters, in the icon's place, is done. `letters` are the ones before them.
+pub fn Faces.roll(mut f: Faces, name: str, word: str, ms: u64) -> f32 {
+    let i = f.find(name, .Rest)
+    if f.all[i].word != word {
+        // Out of an icon, or back into one, nothing rolls.
+        f.all[i].rolled = if f.all[i].word == "" || word == "" { 0 } else { ms }
+        f.all[i].old = std.mem.replace(mut f.all[i].word, word.clone())
+    }
+    if f.still || f.all[i].rolled == 0 { 1.0 } else { part(ms, f.all[i].rolled, ROLL) }
+}
+pub fn Faces.letters(f: Faces, name: str) -> str { if f.all.find_index({ k => k.name == name }) is .Some(i) { f.all[i].old.clone() } else { "" } }
+
+/// What this button answered last, and when.
+pub fn Faces.answered(f: Faces, name: str) -> Option<(Answer, u64)> { if f.all.find_index({ k => k.name == name }) is .Some(i) { f.all[i].answer } else { .None } }
+
+priv fn part(ms: u64, since: u64, of: u64) -> f32 { (ms.saturating_sub(since).to_f32() / of.to_f32()).min(1.0) }
+
+/// How the button looks now, when its state is this. Another state than the last time starts to show from here.
+pub fn Faces.pose(mut f: Faces, name: str, state: State, ms: u64) -> Pose {
+    let i = f.find(name, state)
+    if state != f.all[i].state {
+        // A ring that got a little shorter is no change to watch.
+        f.all[i].was = if state is .Paused(_) && f.all[i].state is .Paused(_) { state } else { f.all[i].state }
+        f.all[i].state = state
+        f.all[i].since = ms
+    }
+    let k: view Face = f.all[i]
+    let pose = Pose { state, was: k.was, turned: if f.still || k.was == state { 1.0 } else { part(ms, k.since, FADE) } }
+    match k.answer {
+        .Some((.Done, at)) if ms < at + CHECK => pose.check = if f.still { 1.0 } else { part(ms, at, FADE).min(1.0 - part(ms, at + CHECK - FADE, FADE)) }
+        .Some((.No, at)) if ms < at + SHAKE => {
+            let t = part(ms, at, SHAKE)
+            pose.no = true
+            pose.aside = if f.still { 0.0 } else { 4.0 * std.f32.sin(3.0 * std.f32.TAU * t) * (1.0 - t) }
+        }
+        _ => {}
+    }
+    if k.tapped is .Some(at) && !f.still && ms < at + SPRING {
+        let t = part(ms, at, SPRING)
+        let left = (1.0 - t) * (1.0 - t)
+        // Out, a little too far back, and home.
+        let swing = 1.7 * std.f32.sin(std.f32.TAU * t) * left
+        pose.size = 1.0 - SQUEEZE * std.f32.cos(std.f32.TAU * t) * left
+        if GESTURES.find_index({ g => g.0 == name }) is .Some(g) { pose.turn = GESTURES[g].1 * swing; pose.by = Shift { x: GESTURES[g].2 * swing, y: GESTURES[g].3 * swing } }
+    }
+    pose
+}
+
+/// How much smaller an icon is under a finger.
+pub const SQUEEZE: f32 = 0.12
+
+/// When the next frame is due: `ms` itself while something moves, nothing once all is as it will stay.
+pub fn Faces.wake(f: Faces, ms: u64) -> Option<u64> {
+    let first = std.u64.MAX
+    for k in f.all {
+        if !f.still && (k.was != k.state && ms < k.since + FADE || k.rolled > 0 && ms < k.rolled + ROLL || k.tapped is .Some(at) && ms < at + SPRING) { return .Some(ms) }
+        let .Some((answer, at)) = k.answer else { continue }
+        let end = at + if answer == .No { SHAKE } else { CHECK }
+        if ms >= end { continue }
+        let next = if f.still { end } else if answer == .No || ms < at + FADE || ms >= end - FADE { ms } else { end - FADE }
+        first = std.num.min<u64>(first, next)
+    }
+    if first == std.u64.MAX { .None } else { .Some(first) }
+}
+
+/// How strong the accent is inside an icon.
+const TINTED: f32 = 0.26
+
+/// `argb` at `part` of its strength.
+pub fn faint(argb: u32, part: f32) -> u32 { argb & 0xFFFFFF | ((argb >> 24).to_f32() * part + 0.5).to_u32() << 24 }
+
+priv fn State.picture(s: State, name: str) -> str { if s.on() { "${name}_on" } else if s is .Paused(_) { "pause" } else { name.clone() } }
+/// Dim is a colour of its own, not see-through: lines that cross would show.
+fn State.ink(s: State, theme: Theme, ink: u32, on: u32) -> u32 { if s.on() { theme.lit(ink, on) } else if s is .Cant | .Locked { mix(on, ink, 0.4) } else { ink } }
+
+/// The accent where it reads on the opaque `on`, else `ink`, which does.
+pub fn Theme.lit(t: Theme, ink: u32, on: u32) -> u32 { if contrast(t.accent, on) >= 3.0 { t.accent } else { ink } }
+
+/// `argb` as it looks on the opaque `on`.
+pub fn over(argb: u32, on: u32) -> u32 { if argb >> 24 == 0 { on } else { mix(on, argb | 0xFF000000, (argb >> 24).to_f32() / 255.0) } }
+
+/// How much of it is on.
+pub fn Pose.on(k: Pose) -> f32 { (if k.state.on() { k.turned } else { 0.0 }) + if k.was.on() { 1.0 - k.turned } else { 0.0 } }
+
+/// What `ink` becomes, for words that have a state.
+pub fn Pose.ink(k: Pose, theme: Theme, ink: u32, on: u32) -> u32 {
+    let now = k.state.ink(theme, ink, on)
+    if k.turned == 1.0 { now } else { mix(k.was.ink(theme, ink, on), now, k.turned) }
+}
+
+/// The icon, `ink` at rest, with what its state adds. `behind` is what it stands on.
+pub fn Pose.draw(k: Pose, mut pen: Pen, theme: Theme, name: str, x: f32, y: f32, size: f32, ink: u32, behind: u32) {
+    k.picture(mut pen, theme, name, x + k.aside + k.by.x, y + k.by.y, size * k.size, ink, behind)
+    if k.check > 0.0 { pen.icon("check", x, y, size, faint(theme.lit(ink, behind), k.check)) }
+}
+
+priv fn Pose.picture(k: Pose, mut pen: Pen, theme: Theme, name: str, at: f32, y: f32, size: f32, ink: u32, behind: u32) {
+    let shown = 1.0 - k.check
+    let (new, old) = (k.state.picture(name), k.was.picture(name))
+    if k.turned < 1.0 && new != old { k.was.icon(mut pen, theme, old, at, y, size, k.was.ink(theme, ink, behind), shown * (1.0 - k.turned), behind, k.turn) }
+    let argb = if new == old { k.ink(theme, ink, behind) } else { k.state.ink(theme, ink, behind) }
+    k.state.icon(mut pen, theme, new, at, y, size, argb, if new == old { shown } else { shown * k.turned }, behind, k.turn)
+    // A corner that comes or goes, or stays.
+    if k.state.corner() == .None && (k.turned == 1.0 || k.was.corner() == .None) { return }
+    for (s, much) in [(k.was, if k.state.corner() == k.was.corner() { 0.0 } else { 1.0 - k.turned }), (k.state, if k.state.corner() == k.was.corner() { 1.0 } else { k.turned })] {
+        if much * shown > 0.0 { s.mark(mut pen, theme, at, y, size, ink, much * shown, behind) }
+    }
+}
+
+priv fn State.icon(s: State, mut pen: Pen, theme: Theme, picture: str, x: f32, y: f32, size: f32, argb: u32, much: f32, behind: u32, turn: f32) {
+    if much <= 0.0 { return }
+    // Inside it is a hint of the accent, unless there is nothing it can do.
+    let tint = if s is .Cant | .Locked { 0 } else { faint(theme.lit(argb, behind), TINTED * much) }
+    let .Paused(left) = s else { pen.icon(picture, x, y, size, faint(argb, much), faint(behind, much), tint, turn); return }
+    pen.icon(picture, x, y, size * 0.62, faint(argb, much))
+    pen.arc(x, y, size * 0.57, 1.0, 1.8, faint(argb, 0.25 * much))
+    pen.arc(x, y, size * 0.57, left, 1.8, faint(theme.lit(argb, behind), much))
+}
+
+@derive(Copy, Eq)
+priv enum Corner { None, Lock, Dot, Shield }
+priv fn State.corner(s: State) -> Corner { if s is .Fixed | .Locked { .Lock } else if s == .News { .Dot } else if s == .Guarded { .Shield } else { .None } }
+
+priv fn State.mark(s: State, mut pen: Pen, theme: Theme, x: f32, y: f32, size: f32, ink: u32, much: f32, behind: u32) {
+    let u = size / 22.0
+    let (cut, argb) = (faint(behind, much), faint(ink, much))
+    match s.corner() {
+        .Lock => {
+            let (cx, cy) = (x + 8.0 * u, y + 7.0 * u)
+            pen.fill(Rect { x: cx - 6.2 * u, y: cy - 7.4 * u, w: 12.4 * u, h: 13.4 * u }, cut, 4.0 * u)
+            pen.frame(Rect { x: cx - 2.4 * u, y: cy - 5.0 * u, w: 4.8 * u, h: 7.0 * u }, argb, 2.4 * u, 1.5 * u)
+            pen.fill(Rect { x: cx - 4.4 * u, y: cy - 1.2 * u, w: 8.8 * u, h: 6.0 * u }, argb, 1.5 * u)
+        }
+        .Dot => {
+            let (cx, cy) = (x + 8.0 * u, y - 8.0 * u)
+            pen.fill(Rect { x: cx - 5.2 * u, y: cy - 5.2 * u, w: 10.4 * u, h: 10.4 * u }, cut, 5.2 * u)
+            pen.fill(Rect { x: cx - 3.4 * u, y: cy - 3.4 * u, w: 6.8 * u, h: 6.8 * u }, faint(theme.lit(ink, behind), much), 3.4 * u)
+        }
+        .Shield => {
+            let (cx, cy) = (x + 8.0 * u, y + 7.0 * u)
+            pen.fill(Rect { x: cx - 7.0 * u, y: cy - 7.0 * u, w: 14.0 * u, h: 14.0 * u }, cut, 6.0 * u)
+            pen.icon("shield_on", cx, cy, 13.0 * u, faint(theme.lit(ink, behind), much))
+        }
+        .None => {}
+    }
+}
+
+/// `part` of a circle, clockwise from the top.
+pub fn Pen.arc(mut p: Pen, x: f32, y: f32, radius: f32, part: f32, width: f32, argb: u32) {
+    if part <= 0.0 { return }
+    let n = std.f32.ceil(part.min(1.0) * 96.0).to_u64() + 1
+    p.begin(argb, .Some(width))
+    for i in 0..=n {
+        let (sin, cos) = std.f32.sin_cos(std.f32.TAU * (part.min(1.0) * i.to_f32() / n.to_f32() - 0.25))
+        p.to(x + radius * cos, y + radius * sin)
+    }
+    p.done()
+}

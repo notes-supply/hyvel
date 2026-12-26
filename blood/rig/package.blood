@@ -1,0 +1,7 @@
+/// A model of Android's side of a text field, and the replay that compares `edit` with the old session.
+Package {
+    name: "rig"
+    entry: "rig.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "edit", caps: [] }, Dep { name: "typing", caps: [] }]
+}

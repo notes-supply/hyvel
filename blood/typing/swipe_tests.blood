@@ -1,0 +1,125 @@
+/// Swipes over the small models of `typing_tests.blood`.
+namespace typing
+
+/// A finger going straight from key to key, with as many ms for each step of a third of a key.
+priv fn swiped(word: str, ms: u64 = 12) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    let at: u64 = 0
+    for c in word.chars() {
+        let to = centre(c)
+        let from = if out.is_empty() { to } else { let s = out[out.len() - 1]; Tap { x: s.x, y: s.y } }
+        let steps = std.num.max(((to.x - from.x).hypot(to.y - from.y) / 13.0).to_u64(), 1)
+        for i in 1..=steps {
+            let share = i.to_f32() / steps.to_f32()
+            at += ms
+            out.push(Spot { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share, at })
+        }
+    }
+    out
+}
+
+priv fn Typist.asks(t: Typist) -> Moment { Moment { before: t.text.clone(), in_use: t.in_use.clone() } }
+
+priv fn Typist.reads(t: Typist, word: str) -> Vec<str> { [r.text.clone() for r in t.languages.swipe(t.keys, swiped(word), t.asks())] }
+
+test "a path over its letters is a word, written as it goes in" {
+    let t = Typist.new([english()])?
+    for word in ["the", "think", "look", "delicate"] { assert t.reads(word)[0] == word }
+    assert t.reads("london")[0] == "London" && t.reads("dont")[0] == "don't" && t.reads("im")[0] == "I'm"
+    // "hell" is never offered, but it is also the way of "he'll".
+    assert t.reads("hell")[0] == "he'll" && !t.reads("hell").contains("hell")
+    assert t.reads("teh").len() <= 5
+    // Hardly moved, or nowhere.
+    assert t.languages.swipe(t.keys, swiped("the")[..1], t.asks()) == []
+    assert t.languages.swipe(t.keys, [], t.asks()) == [] && t.languages.swipe(Keys {}, swiped("the"), t.asks()) == []
+}
+
+test "a swipe read a little at a time has the same words, also when it starts over" {
+    let t = Typist.new([english(), swedish()])?
+    let s = Swipe {}
+    for word in ["think", "liten", "dont", "stad", "t"] {
+        for work in 1u64..=3 {
+            // One that was never finished leaves nothing behind.
+            t.languages.start(mut s, t.keys, swiped("delicate"), t.asks())
+            let _ = t.languages.read_on(mut s, 20)
+            t.languages.start(mut s, t.keys, swiped(word), t.asks())
+            let steps: u64 = 0
+            while !t.languages.read_on(mut s, work) { steps += 1 }
+            assert t.languages.words_of(s) == t.languages.swipe(t.keys, swiped(word), t.asks()) && (word == "t" || work > 1 || steps > 3)
+        }
+    }
+}
+
+test "the word before tells apart words with the same way, and an accent has no key" {
+    let t = Typist.new([made("sv", "har:20 här:30 jag:20 titta:50", "jag+har:6 titta+här:4")])?
+    assert t.reads("har")[..2] == ["har", "här"][..]
+    t.text = "titta "
+    assert t.reads("har")[..2] == ["här", "har"][..]
+}
+
+test "swipes in two languages" {
+    let t = Typist.new([english(), swedish()])?
+    assert t.reads("think")[0] == "think" && t.reads("stad")[0] == "stad" && t.reads("liten")[0] == "liten"
+    // The surer language's word is first, unless the other is much commoner.
+    let both = Typist.new([made("en", "far:28 the:16", "the+far:40"), made("sv", "får:30 jag:20", "jag+får:40")])?
+    both.in_use[1].sure = 0.5
+    assert both.reads("far") == ["får", "far"]
+    both.in_use[1].sure = 0.1
+    assert both.reads("far") == ["far", "får"]
+}
+
+test "your words are swiped your way, and hidden ones never" {
+    let t = Typist.new([english()])?
+    t.languages.keep(["GitHub", "Look"], ["think"], [])
+    assert t.reads("github")[0] == "GitHub"
+    // "Look" is yours, but "look" is a word too.
+    assert t.reads("look")[0] == "look" && !t.reads("think").contains("think")
+    t.languages.keep([], [], [])
+    assert !t.reads("github").contains("GitHub") && t.reads("think")[0] == "think"
+}
+
+test "one word more is yours at once, and then the same as if all were learned again" {
+    let t = Typist.new([english(), swedish()])?
+    let all = Typist.new([english(), swedish()])?
+    t.languages.keep(["Zork", "Abba"], [], [], ["github"])
+    all.languages.keep(["Zork", "Abba", "Blorp", "GitHub"], [], [], ["github"])
+    for word in ["Blorp", "GitHub", "x"] { t.languages.add(word) }
+    // Those after it in the list are still found from other taps.
+    t.types("blorp github zprk", centre(' '))
+    assert t.text == "Blorp GitHub Zork " && !t.reads("blorp").contains("Blorp")
+    while t.languages.catch_up() {}
+    for word in ["blorp", "blprp", "github", "gothub", "zprk", "abba", "avba", "think"] {
+        t.text = ""
+        assert t.shows(word) == all.shows(word) && t.reads(word) == all.reads(word)
+    }
+    assert t.reads("blorp")[0] == "Blorp"
+}
+
+test "a split keyboard reads a letter on either of its keys, and taps on the first" {
+    let t = Typist.new([made("en", "gas:40 good:45 has:20 hood:30", "")])?
+    let g = centre('g')
+    let all = [Key { letter: c.letter, x: c.x.to_f32() - 19.75, y: c.y.to_f32() - 28.0, w: 39.5, h: 56.0 } for c in t.keys.centres]
+    all.push(Key { letter: 'g', x: 400.0, y: g.y - 28.0, w: 39.5, h: 56.0 })
+    let split = Keys.of(all)
+    for word in ["good", "gas"] {
+        // The second time from the other g, on the far right. On its way to a the finger then goes right over the first.
+        let near = swiped(word)
+        let after = near[near.find_index({ s => s.x == centre(word.byte(1).to_u32()).x }) ?? 0]
+        let far = [Spot { x: 419.75 + (after.x - 419.75) * n.to_f32() / 20.0, y: g.y + (after.y - g.y) * n.to_f32() / 20.0, at: n * 9 } for n in 0..20]
+        for s in near { if s.at >= after.at { far.push(Spot { at: s.at + 180, ..s }) } }
+        for path in [near, far] {
+            let read = t.languages.swipe(split, path, t.asks())
+            assert read[0].text == word && read[0].cost < 10.0
+        }
+    }
+    assert t.languages.read(split, t.moment("gpod")).fix == t.languages.read(t.keys, t.moment("gpod")).fix
+    assert t.languages.read(split, t.moment("gpod")).fix.is_some()
+}
+
+test "English words are swiped into the spelling you chose, also beside Swedish" {
+    let t = Typist.new([made("en", "color:40 cool:60", ""), swedish()])?
+    let british = Moment { english: .Some(.British), ..t.asks() }
+    assert t.reads("color")[0] == "color" && t.languages.swipe(t.keys, swiped("color"), british)[0].text == "colour"
+    t.languages.keep(["color"], [], [])
+    assert t.languages.swipe(t.keys, swiped("color"), british)[0].text == "color"
+}

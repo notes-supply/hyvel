@@ -1,0 +1,298 @@
+/// The reading view, edit by edit: what each does to the words and the text of its passage, and what a reader is told of it.
+namespace dataset
+
+fn Reading.edit(mut r: Reading, run: u64, move s: Step, cause: Option<u64>, field: Option<u64>, op: Op) {
+    if cause is .Some(g) { let _ = r.runs[run].named.insert(g) }
+    let i = r.runs[run].open ?? r.begin(run, field, "unknown")
+    if field.is_some() && r.passages[i].field != field {
+        r.close(run, "field_changed")
+        i = r.begin(run, field, "field_changed")
+    }
+    let swiped = cause is .Some(g) && r.runs[run].swipes.contains(g)
+    if swiped { s.by = "keyboard" }
+    // Deleting names the word before the cursor instead.
+    let id = s.word
+    let became = if op is .Adopt { resumes: .Some(old), .. } { r.runs[run].results.lookup(old) ?? .None } else { Option<str>.None }
+    r.passages[i].edit(mut s, op, swiped, became)
+    if id is .Some(w) { r.follow(run, i, w, cause, mut s) }
+    r.step(run, cause, s)
+}
+
+/// Notes what else is known of the word: what the strip offered for it, which fingers made it, and where it goes on.
+priv fn Reading.follow(mut r: Reading, run: u64, i: u64, w: u64, cause: Option<u64>, mut s: Step) {
+    let ends = s.act is "commit" | "pick_suggestion"
+    if ends && r.runs[run].strips.lookup(w) is .Some(strip) {
+        s.offered = strip.0.clone()
+        if strip.0 is .Some(items) && strip.1 is .Some(n) { s.autocorrect_offered = items.get_cloned(n) ?? .None }
+    }
+    if cause is .Some(g) && (s.act is "type" | "swipe" | "resume_conversion" | "commit" || s.from == .Some("word")) {
+        let at = r.passages[i].at(w)
+        if !r.passages[i].words[at].gestures.contains(g) { r.passages[i].words[at].gestures.push(g) }
+    }
+    if ends { r.runs[run].results.insert(w, s.result.clone() ?? .None) }
+    if ends || !r.runs[run].places.contains(w) { r.runs[run].places.insert(w, i) }
+    if s.act != "resume_word" { return }
+    // The word that this one goes on from: whether that is recorded, or worked out here.
+    let at = r.passages[i].at(w)
+    let (resumes, continues) = (r.passages[i].words[at].resumes, r.passages[i].words[at].continues)
+    let .Some(old) = if resumes.is_some() { resumes } else { continues } else { return }
+    let .Some(there) = r.runs[run].places.lookup(old) else { return }
+    let .Some(from) = r.passages[there].index.lookup(old) else { return }
+    if resumes.is_some() { r.passages[there].words[from].resumed_by = .Some(w) } else { r.passages[there].words[from].continued_by = .Some(w) }
+}
+
+/// `became`: what the word had become that is taken up again.
+priv fn Passage.edit(mut p: Passage, mut s: Step, op: Op, swiped: bool, became: Option<str>) {
+    match op {
+        .Compose { appended, composing, .. } => p.composes(mut s, appended, composing, swiped)
+        .ComposeDelete { removed, composing, .. } => p.cuts(mut s, removed, composing)
+        .Adopt { len, resumes, text } => if s.word is .Some(w) && (resumes.is_some() || text.is_some()) {
+            p.resumes(mut s, w, len, resumes, if text.is_some() { text } else { became })
+        } else { p.adopts(mut s, len) }
+        .Commit { .. } => p.commits(mut s, op)
+        .Pick { typed, picked, kind, index, text, .. } => p.picks(mut s, typed, picked, kind, index, text)
+        .PredictionPick { picked, index, text, .. } => {
+            s.act = "pick_prediction"
+            s.result = .Some(.Some(picked.clone()))
+            s.text = .Some(.Some(text.clone()))
+            s.index = .Some(index)
+            s.detail = .Some("next-word prediction picked from the strip")
+            p.typed.push("«$text»")
+            p.text.push(text)
+        }
+        .Insert { origin, text, .. } => {
+            s.act = "insert"
+            s.text = .Some(text.clone())
+            s.detail = .Some("origin $origin${if text is .None { "; content never recorded" } else { "" }}")
+            if text is .None { s.by = "app" }
+            p.typed.push(if origin is "typing" | "emoji" { shown(text) } else { UNRECORDED })
+            p.put(text)
+        }
+        .Delete { removed, .. } => {
+            s.act = "erase"
+            s.from = .Some("committed")
+            s.ch = .Some(removed.clone())
+            s.word = if removed.is_some() { p.committed } else { .None }
+            p.erase(removed)
+        }
+        .Key { key, meta, removed } => if key == "del" && meta == 0 {
+            s.act = "erase"
+            s.from = .Some("committed")
+            s.ch = .Some(removed.clone())
+            s.detail = .Some("sent as a key event (the app gave no text)")
+            p.erase(removed)
+        } else { s.act = "key"; s.detail = .Some(if meta == 0 { key.clone() } else { "$key meta=$meta" }) }
+        .DeleteSelection => {
+            s.act = "delete_selection"
+            s.detail = .Some("a selection was deleted (its text is not recorded)")
+            p.unknown += 1
+            p.text.push(UNRECORDED)
+        }
+        .RevertAutocorrect { target_word, restored, removed, inserted } => p.reverts(mut s, target_word, restored, removed, inserted)
+        .Undo { origin, target_word, removed, inserted } => turned(mut p, mut s, false, origin, target_word, removed, inserted)
+        .Redo { origin, target_word, removed, inserted } => turned(mut p, mut s, true, origin, target_word, removed, inserted)
+        .Context { action } => {
+            s.act = "editor_command"
+            s.detail = .Some("$action (content never recorded)")
+            if action != "copy" { p.unknown += 1 }
+        }
+        .SelectWord => {
+            s.act = "select_word"
+            p.unknown += 1
+        }
+        .EditorAction => {
+            s.act = "editor_action"
+            s.detail = .Some("enter sent the field's action (e.g. send, search)")
+        }
+    }
+}
+
+priv fn Passage.composes(mut p: Passage, mut s: Step, appended: Option<str>, composing: Option<str>, swiped: bool) {
+    let opens = appended == .Some("")
+    s.act = if opens { "resume_conversion" } else if swiped { "swipe" } else { "type" }
+    if opens {
+        s.by = "keyboard"
+        s.text = .Some(composing.clone())
+    } else {
+        s.ch = .Some(appended.clone())
+    }
+    if swiped {
+        s.detail = .Some("the swipe decoder chose this word for the finger's path (the gesture's path_keys); its letters were not tapped one by one")
+    }
+    p.typed.push(shown(appended))
+    if s.word is .Some(w) {
+        p.composing = .Some((w, composing.clone()))
+        let at = p.at(w)
+        p.words[at].keys.push(shown(appended))
+        p.words[at].typed = composing.clone()
+        p.asides[at].swiped = p.asides[at].swiped || swiped
+    }
+}
+
+priv fn Passage.cuts(mut p: Passage, mut s: Step, removed: Option<str>, composing: Option<str>) {
+    s.act = "erase"
+    s.from = .Some("word")
+    s.ch = .Some(removed.clone())
+    p.typed.push(ERASE)
+    if s.word is .Some(w) {
+        let at = p.at(w)
+        p.words[at].keys.push(ERASE)
+        p.words[at].typed = composing.clone()
+        if composing == .Some("") {
+            p.words[at].how = "erased"
+            p.composing = .None
+        } else {
+            p.composing = .Some((w, composing.clone()))
+        }
+    }
+}
+
+priv fn Passage.resumes(mut p: Passage, mut s: Step, w: u64, len: u64, resumes: Option<u64>, own: Option<str>) {
+    s.act = "resume_word"
+    p.text = shorten(p.text, len)
+    s.text = .Some(own.clone())
+    p.composing = .Some((w, own.clone()))
+    let rest = if resumes.is_some() { Option<u64>.None } else { p.committed }
+    if resumes.is_some() { s.target_word = .Some(resumes) }
+    p.committed = .None
+    let at = p.at(w)
+    p.words[at].resumes = resumes
+    p.words[at].continues = rest
+    p.words[at].typed = own.clone()
+    if rest is .Some(old) { s.detail = .Some("took up the rest of word $old, committed just before (link derived by this view)") }
+}
+
+priv fn Passage.adopts(mut p: Passage, mut s: Step, len: u64) {
+    s.act = "adopt_app_word"
+    s.by = "app"
+    s.detail = .Some("$len characters of the app's text became the word being edited (not recorded)")
+    p.unknown += 1
+    if s.word is .Some(w) {
+        p.composing = .Some((w, .None))
+        let at = p.at(w)
+        p.words[at].how = "adopted_app_word"
+    }
+}
+
+priv fn Passage.commits(mut p: Passage, mut s: Step, op: Op) {
+    let .Commit { typed, committed, text, separator, autocorrected, untouched, protected, finalized, revised, .. } = op else { return }
+    s.act = "commit"
+    s.by = if autocorrected || finalized { "keyboard" } else { "finger" }
+    s.typed = .Some(typed.clone())
+    s.result = .Some(committed.clone())
+    s.text = .Some(text.clone())
+    s.detail = .Some(if revised.is_some() {
+        "auto-corrected when the separator was typed, changing the word before it too"
+    } else if autocorrected {
+        "auto-corrected when the separator was typed"
+    } else if untouched {
+        "committed unchanged (an adopted word)"
+    } else if finalized {
+        "no separator was typed: the keyboard committed the word as it stood because something else ended it (the field closed, a cursor key, enter)"
+    } else {
+        "committed as typed"
+    })
+    if protected { s.protected = .Some(true) }
+    p.typed.push(separator)
+    if revised is .Some(v) {
+        s.target_word = .Some(v.word)
+        s.removed = .Some(v.removed.clone())
+        p.take(v.removed)
+        if v.word is .Some(before) {
+            let at = p.at(before)
+            let was = (before, p.words[at].result.clone(), p.words[at].how.clone())
+            p.words[at].how = if v.result is .None && v.removed.is_some() { "joined_with_next" } else { "revised_by_next" }
+            p.words[at].result = v.result.clone()
+            p.words[at].revised_by = s.word
+            if s.word is .Some(w) {
+                let own = p.at(w)
+                p.asides[own].revised = .Some(was)
+            }
+        }
+    }
+    p.put(text)
+    p.composing = .None
+    if s.word is .Some(w) {
+        let at = p.at(w)
+        if typed.is_some() { p.words[at].typed = typed.clone() }
+        p.words[at].result = committed.clone()
+        p.committed = .Some(w)
+        if p.words[at].how != "adopted_app_word" {
+            p.words[at].how = if autocorrected {
+                "autocorrected"
+            } else if p.asides[at].swiped {
+                "swiped"
+            } else if finalized {
+                "finalized"
+            } else {
+                "as_typed"
+            }
+        }
+    }
+}
+
+priv fn Passage.picks(mut p: Passage, mut s: Step, typed: Option<str>, picked: Option<str>, kind: str, index: u64, text: Option<str>) {
+    s.act = "pick_suggestion"
+    s.typed = .Some(typed.clone())
+    s.result = .Some(picked.clone())
+    s.text = .Some(text.clone())
+    s.detail = .Some("$kind suggestion picked from the strip")
+    s.index = .Some(index)
+    p.typed.push("«${shown(text)}»")
+    p.put(text)
+    p.composing = .None
+    if s.word is .Some(w) {
+        let at = p.at(w)
+        p.asides[at].before = p.committed
+        if typed.is_some() { p.words[at].typed = typed.clone() }
+        p.words[at].result = picked.clone()
+        p.words[at].how = "picked_$kind"
+        p.committed = .Some(w)
+    }
+}
+
+priv fn Passage.reverts(mut p: Passage, mut s: Step, target_word: Option<u64>, restored: Option<str>, removed: Option<str>, inserted: Option<str>) {
+    s.act = "revert_autocorrect"
+    s.target_word = .Some(target_word)
+    s.result = .Some(restored.clone())
+    s.removed = .Some(removed.clone())
+    s.inserted = .Some(inserted.clone())
+    s.detail = .Some("backspace right after an auto-correction restored the typed word")
+    p.typed.push(ERASE)
+    p.take(removed)
+    p.put(inserted)
+    if target_word is .Some(w) {
+        let at = p.at(w)
+        p.words[at].reverted = .Some(true)
+        p.words[at].how = "reverted_to_typed"
+        p.words[at].result = restored.clone()
+        if std.mem.replace(mut p.asides[at].revised, .None) is .Some(was) {
+            let before = p.at(was.0)
+            p.words[before].result = was.1.clone()
+            p.words[before].how = was.2.clone()
+            p.words[before].revised_by = .None
+        }
+    }
+}
+
+priv fn turned(mut p: Passage, mut s: Step, again: bool, origin: str, target: Option<u64>, removed: Option<str>, inserted: Option<str>) {
+    s.act = if again { "redo" } else { "undo" }
+    s.target_word = .Some(target)
+    s.removed = .Some(removed.clone())
+    s.inserted = .Some(inserted.clone())
+    s.detail = .Some("of a $origin edit")
+    if origin == "composing" { p.composing = .None } else { p.take(removed) }
+    p.put(inserted)
+    let .Some(w) = target else { return }
+    // A pick that is undone leaves the word before it at the end of the text, unless what was typed is back.
+    if origin == "candidate" && p.index.contains(w) {
+        p.committed = if inserted == .Some("") { p.asides[p.at(w)].before } else if inserted.is_some() { target } else { .None }
+    }
+    let at = p.at(w)
+    if again {
+        p.words[at].redone = .Some(true)
+    } else {
+        p.words[at].undone = .Some(true)
+        if origin == "composing" { p.words[at].how = "undone" }
+    }
+}

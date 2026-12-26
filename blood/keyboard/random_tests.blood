@@ -1,0 +1,538 @@
+/// Anything in any order: touches, time, fields, late reports, copies, dictation, panels, settings, folds and locks.
+/// `blood test keyboard -k anything --release --seeds 800` plays 20,000 sessions.
+namespace keyboard
+
+const SESSIONS: u64 = 25
+const STEPS: u64 = 40
+
+/// What a step may do to the text that is there: only add to it, take a character or a correction back, convert the reading
+/// that is being written, change the last words, or take from it.
+@derive(Copy, Eq, Ord, Show)
+enum May { Grow, Letter, Reading, Word, Delete }
+
+struct Monkey {
+    s: Stage
+    rng: std.rand.Rng
+    /// Words that were only ever written where nothing may be kept, and all others.
+    secret: Set<str> = Set.new()
+    open: Set<str> = Set.new()
+    /// The field had private mode turned on or off, so what is in it is neither.
+    mixed: bool = false
+    copies: u64 = 0
+    settings: str = "{}"
+    /// Languages whose words aren't here, or not any more.
+    away: Vec<typing.Model> = []
+    past: Vec<str> = []
+    /// Where the tools and the marks beside the words are, on each kind of screen.
+    places: Map<str, str> = Map.new()
+    /// What the sessions so far have come to.
+    seen: Map<str, u64> = Map.new()
+}
+
+/// Counts what is true now, to know what a run covered.
+priv fn Monkey.look(mut m: Monkey, old: str) {
+    let k = m.s.k
+    let all: Vec<(str, bool)> = [
+        ("text changed", old != m.s.text()), ("panel ${k.shelf.open}", k.shelf.open != .Keys), ("query", k.shelf.typing), ("dictation bar", k.shelf.covered)
+        ("private", k.field.is_private()), ("locked", k.shelf.clips.here.locked), ("chip", k.shelf.clips.offer.is_some()), ("sealed", m.s.sealed[1] != "[]"), ("pinned", m.s.sealed[0] != "[]")
+        ("correction ready", k.field.offers().any({ c => c.kind is .Fix | .Phrase })), ("can undo", k.field.can_undo()), ("can redo", k.field.can_redo()), ("words kept", m.s.words.len() > 150), ("dictations kept", m.s.list.contains("spoken"))
+        ("swiped", k.field.draft.swiped != .No), ("touch kept", !m.s.touch.is_empty()), ("spoken words in the field", m.s.text().contains("spoken")), ("reports waiting", !m.s.app.reports.is_empty()), ("app gone", m.s.refuses), ("menu", !m.s.menu.is_empty()), ("script", k.field.rules.script != .None), ("converting", k.field.converts() && k.field.offers().any({ c => c.kind is .Reading(_) }))
+        ("words missing", k.config.models().any({ l => m.away.any({ a => a.tongue.code == l }) })), ("GIFs still to come", k.shelf.open == .Gifs && k.shelf.gifs.coming > 0), ("page ${k.board.shown()}", true), ("two halves", k.board.is_split()), ("tools folded", k.shelf.compact), ("animating", k.wake(m.s.ms) == .Some(m.s.ms))
+    ]
+    for one in all { if one.1 { m.seen.insert(one.0.clone(), (m.seen.lookup(one.0) ?? 0) + 1) } }
+}
+
+priv fn Monkey.real(mut m: Monkey, to: f32) -> f32 { m.rng.unit_f32() * to }
+
+/// Somewhere in the app's text where a finger could put the cursor.
+priv fn Monkey.place(mut m: Monkey) -> u64 {
+    let at = m.rng.below(m.s.app.text.len() + 1)
+    while at > 0 && at < m.s.app.text.len() && std.utf16.is_low_surrogate(m.s.app.text[at]) { at -= 1 }
+    at
+}
+
+const SETTINGS: [str; 17] = [
+    "\"languages\":[\"en\",\"sv\"]", "\"languages\":[\"sv\",\"en\"],\"language\":\"sv\"", "\"languages\":[\"cs\",\"en\"],\"language\":\"cs\"", "\"languages\":[\"ko\"]"
+    "\"languages\":[\"ja\",\"en\"],\"language\":\"ja\",\"kana_flick\":true", "\"languages\":[\"ja\"],\"language\":\"ja\"", "\"languages\":[\"en\",\"zh\"],\"language\":\"zh\""
+    "\"languages\":[\"en-GB\",\"nl\"],\"word_packs\":[\"infra\",\"chat\"]", "\"compact_toolbar\":true", "\"number_row\":false,\"keyboard_height\":75", "\"writing_style\":\"sentences\""
+    "\"writing_style\":\"casual\",\"autocorrect\":false", "\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"}", "\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":true,\"passwords\":true}"
+    "\"theme\":\"gruvbox-light\",\"gif_search\":true", "\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}", "\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"mode\":\"clean\"}"
+]
+
+/// Some settings of different kinds together.
+priv fn Monkey.setting(mut m: Monkey) {
+    let all: Vec<str> = []
+    for group in [(0u64, 8u64), (8, 10), (10, 12), (12, 14), (14, 15), (15, 17)] { if m.rng.below(3) > 0 { all.push(SETTINGS[group.0 + m.rng.below(group.1 - group.0)].clone()) } }
+    m.settings = "{${std.text.join(all, ",")}}"
+    m.s.k.reload(config.read(m.settings), m.s.ms)
+    m.s.obey()
+}
+
+const TEXTS: [str; 9] = ["", "", "hello ", "I think that ", "one two three", "Hej! ", "line one\nline ", "a 👩🏽‍💻 ", "https://example.org/a?utm_source=b"]
+
+priv fn Monkey.field(mut m: Monkey) {
+    let kinds: [edit.Kind; 12] = [.Text, .Text, .Text, .Text, .Text, .Search, .Address, .Email, .Url, .Number, .Password, .Terminal]
+    let kind = kinds[m.rng.below(12)]
+    let enter: edit.Enter = if kind == .Terminal { .Key } else { [edit.Enter.Line, .Act, .Key][m.rng.below(3)] }
+    let place = edit.Place { kind, enter, private: m.rng.below(5) == 0 }
+    let (before, after) = (TEXTS[m.rng.below(9)].clone(), if m.rng.below(3) == 0 { TEXTS[m.rng.below(9)].clone() } else { "" })
+    m.mixed = false
+    m.s.open(place, before, after, m.rng.below(8) == 0)
+    m.s.look(m.s.k.shelf.clips.here.locked)
+}
+
+/// What the app has around its own cursor, whatever the keyboard thinks.
+priv fn Monkey.between_spaces(m: Monkey) -> str {
+    let app = m.s.app
+    let left = app.part(0, app.a).replace("\n", " ").split(" ")
+    let right = app.part(app.a, app.text.len()).replace("\n", " ").split(" ")
+    "${left[left.len() - 1]}${right[0]}"
+}
+
+/// The words now in the field, as what they were written as.
+priv fn Monkey.note_words(mut m: Monkey) {
+    let word = ""
+    let private = m.s.k.field.is_private()
+    // An app that is gone takes no text, but the keyboard wrote it all the same.
+    let text = if private { "${m.s.text()} " } else { "${m.s.text()} ${m.s.k.field.before}${m.s.k.field.word} " }
+    for c in text.chars() {
+        if std.text.is_alphabetic(c) { std.text.push_char(mut word, c); continue }
+        if std.text.char_count(word) >= 4 { let w = std.text.lower(word); if private && !m.mixed { let _ = m.secret.insert(w) } else { let _ = m.open.insert(w) } }
+        word = ""
+    }
+}
+
+/// Nothing that was only written in private is kept anywhere.
+priv fn Monkey.check_secrets(mut m: Monkey) {
+    m.note_words()
+    m.s.k.leave(m.s.ms)
+    m.s.obey()
+    m.s.pass(5000)
+    let f = m.s.k.field
+    let kept = "${m.s.words} ${m.s.list} ${m.s.draft} ${std.text.join(m.s.shared, " ")} ${f.words.to_json()} ${f.before} ${f.word} ${[s.typed.clone() for s in f.done]} ${m.s.k.shelf.strip.words}"
+    let low = std.text.lower(kept)
+    m.secret.for_each { w => if !m.open.contains(w) && low.contains("\"$w\"") { m.s.k.pretend("$w was kept from a private field: ${std.text.join(m.past, " | ")}; ${std.text.join(m.s.edits, " | ")}") } }
+    // Each only where the person allows that.
+    for (kind, allowed) in [("privatecopy", "private\":true"), ("passwordcopy", "passwords\":true")] {
+        if !m.settings.contains(allowed) { for list in m.s.sealed { if list.contains(kind) { m.s.k.pretend("a $kind was kept: $list, with ${m.settings}: ${std.text.join(m.past, " | ")}") } } }
+    }
+    if f.before != "" || !f.done.is_empty() { m.s.k.pretend("[${f.before}] and ${f.done.len()} steps are left of the field: ${std.text.join(m.past, " | ")}") }
+}
+
+/// What pressing this key may do.
+priv fn may(k: board.Key) -> May {
+    match k.word {
+        "backspace" => .Letter
+        "delete" | "undo" | "redo" | "cut" | "enter" => .Delete
+        w => if std.text.char_count(w) == 1 && std.text.is_alphabetic(std.text.decode_char(w, 0).c) && w.len() == 1 { .Grow } else { .Word }
+    }
+}
+
+/// What of `old` is gone in `new`, and what is there instead.
+priv fn change(old: str, new: str) -> (str, str) {
+    let p: u64 = 0
+    while p < old.len() && p < new.len() && old.byte(p) == new.byte(p) { p += 1 }
+    while !old.is_char_boundary(p) || !new.is_char_boundary(p) { p -= 1 }
+    let q: u64 = 0
+    while q < old.len() - p && q < new.len() - p && old.byte(old.len() - 1 - q) == new.byte(new.len() - 1 - q) { q += 1 }
+    while !old.is_char_boundary(old.len() - q) || !new.is_char_boundary(new.len() - q) { q -= 1 }
+    (old[p..old.len() - q].clone(), new[p..new.len() - q].clone())
+}
+
+/// Whether what is gone is no more than the step may take. Two words can be read as one, and a phrase can stand for one.
+priv fn May.allows(may: May, lost: str, put: str, reading: str) -> bool {
+    match may {
+        _ if lost == "" => true
+        .Grow => false
+        // Only a correction that is taken back puts something in.
+        .Letter => std.text.prev_grapheme(lost, lost.len()) == 0 || put != "" && lost.trim().split(" ").len() <= 2
+        // A mark takes the place of the space that came with a word picked before the language changed.
+        .Reading => reading.contains(lost) || reading == "" && lost == " " && put != "" && ",.!?;:)".contains(put)
+        .Word => std.text.prev_grapheme(lost, lost.len()) == 0 || lost.trim().split(" ").len() <= 2 && !lost.contains("\n")
+        .Delete => true
+    }
+}
+
+/// The same where a reading is converted. After a key that turns the page, the next finger may land on anything.
+priv fn reads(k: board.Key) -> May { if k.word is "backspace" | "delete" | "undo" | "redo" | "cut" | "enter" || k.word.starts_with("to-") { .Delete } else if k.word.ends_with("space") { .Word } else { .Reading } }
+
+/// Does one thing, and says what it may have done to the text.
+priv fn Monkey.act(mut m: Monkey) -> May {
+    let w = m.s.k.room.0
+    let top = m.s.k.shelf.height()
+    let script = m.s.k.field.rules.script != .None
+    m.s.lag = if m.rng.below(4) == 0 { m.rng.below(12) } else { 0 }
+    // A dictation goes on for a while, once there is one.
+    if m.s.k.shelf.covered && m.rng.below(2) == 0 {
+        if m.rng.below(3) > 0 { m.hear(); return .Grow }
+        m.past.push("bar")
+        m.s.tap_at(([20.0f32, w / 2.0, w - 20.0][m.rng.below(3)], m.s.k.shelf.row.mid_y()))
+        return .Grow
+    }
+    match m.rng.below(44) {
+        42 | 43 => m.fetch()
+        0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 if !m.s.k.shelf.covers_keys() => {
+            // A key of the page, most often a letter, a space or Backspace.
+            let keys = m.s.k.board.keys()
+            let i = if m.rng.below(4) == 0 { keys.find_index({ k => k.word == "space" }) ?? 0 } else { m.rng.below(keys.len()) }
+            let k = keys[i].clone()
+            let at = (k.at.x + m.real(k.at.w), k.at.y + top + m.real(k.at.h))
+            let converts = m.s.k.field.converts()
+            let does = if converts { reads(k) } else if script { May.Delete } else { may(k) }
+            m.past.push("key ${k.word}")
+            let (here, free) = (m.between_spaces(), m.s.app.a == m.s.app.b)
+            // While reports are still on their way the keyboard may be a word behind, but it's never more than one.
+            let settled = m.s.app.reports.is_empty()
+            match m.rng.below(8) {
+                0 => {
+                    // Held, moved over what opened, and let go of somewhere.
+                    m.s.finger(1, .Down, at.0, at.1)
+                    m.s.pass(100 * m.rng.below(40))
+                    for _ in 0..m.rng.below(4) { m.s.finger(1, .Move, at.0 + m.real(160.0) - 80.0, at.1 + m.real(120.0) - 90.0); m.s.pass(16) }
+                    if m.rng.below(6) == 0 { m.s.frame() }
+                    m.s.finger(1, if m.rng.below(8) == 0 { .Cancel } else { .Up }, at.0 + m.real(160.0) - 80.0, at.1 + m.real(120.0) - 90.0)
+                    // A menu can have commands, and the drag on the space bar and Backspace go far.
+                    return .Delete
+                }
+                1 => {
+                    // Rolling into the next key.
+                    let j = m.rng.below(m.s.k.board.keys().len())
+                    let o = m.s.k.board.keys()[j].clone()
+                    let old = m.s.text()
+                    m.s.finger(1, .Down, at.0, at.1)
+                    m.s.pass(30)
+                    m.s.finger(2, .Down, o.at.mid_x(), o.at.mid_y() + top)
+                    m.s.finger(1, .Up, at.0, at.1)
+                    m.s.pass(30)
+                    m.s.finger(2, .Up, o.at.mid_x(), o.at.mid_y() + top)
+                    let next = if converts { reads(o) } else if script { May.Delete } else { may(o) }
+                    // What follows Select word goes over the word, and over nothing else. Where there is none it is a key like any other.
+                    let word = false
+                    for c in here.chars() { if std.text.is_alphanumeric(c) || c > 0x2000 { word = true } }
+                    if k.word == "select-word" && word && next != .Delete {
+                        let (lost, _) = change(old, m.s.text())
+                        if !(if settled { here.contains(lost) } else { !lost.trim().contains(" ") }) { m.s.k.pretend("Select word took [$lost] where [$here] is: ${std.text.join(m.past, " | ")}") }
+                        return .Delete
+                    }
+                    // Backspace twice is two characters.
+                    return if converts { std.num.max(does, reads(o)) } else if script || does == .Letter && may(o) == .Letter { .Delete } else { std.num.max(does, may(o)) }
+                }
+                _ => {
+                    m.s.tap_at(at)
+                    if k.word == "select-word" && free {
+                        let (a, b) = (m.s.app.a, m.s.app.b)
+                        let taken = m.s.app.part(std.num.min<u64>(a, b), std.num.max<u64>(a, b))
+                        if !(if settled { here.contains(taken) } else { !taken.contains(" ") }) { m.s.k.pretend("Select word selected [$taken] where [$here] is: ${std.text.join(m.past, " | ")}") }
+                        if taken != "" { m.seen.insert("words selected", (m.seen.lookup("words selected") ?? 0) + 1) }
+                    }
+                    return does
+                }
+            }
+        }
+        0 | 1 | 2 | 3 | 10 | 11 | 12 | 13 => {
+            // Anything a screen reader could name on the shelf, tapped or held.
+            m.s.frame()
+            let nodes = m.s.k.shelf.nodes(m.s.ms)
+            if nodes.is_empty() { return .Grow }
+            let n = nodes[m.rng.below(nodes.len())].clone()
+            m.past.push("press ${n.say}")
+            if n.say.starts_with("Private mode") { m.mixed = true }
+            m.s.finger(1, .Down, n.at.x + m.real(n.at.w), n.at.y + m.real(n.at.h))
+            m.s.pass(if m.rng.below(5) == 0 { 500 } else { 40 })
+            if m.rng.below(6) == 0 { m.s.finger(1, .Move, n.at.x + m.real(200.0) - 100.0, n.at.y + m.real(200.0) - 100.0); m.s.pass(16) }
+            m.s.finger(1, .Up, n.at.mid_x(), n.at.mid_y())
+            for name in ["Undo", "Redo", "Delete previous"] { if n.say.starts_with(name) { return .Delete } }
+            // A slide can end on another button.
+            return .Word
+        }
+        14 | 15 => { m.past.push("time"); m.s.pass([20u64, 300, 2000, 9000, 130_000][m.rng.below(5)]) }
+        16 => { m.past.push("field"); m.field(); return .Delete }
+        17 => { m.past.push("again"); m.s.reopen() }
+        18 => { m.past.push("late ${!m.s.late}"); m.s.late = !m.s.late; if !m.s.late { m.s.arrive() } }
+        19 => {
+            m.past.push("cursor")
+            let a = m.place()
+            m.s.app.select(a, if m.rng.below(3) == 0 { m.place() } else { a })
+            m.s.app.report()
+            if !m.s.late { m.s.arrive() }
+        }
+        20 => {
+            m.past.push("copy")
+            m.copies += 1
+            let source: shelf.Source = [shelf.Source.App, .App, .Secret, .Own][m.rng.below(4)]
+            let place = m.s.k.field.place
+            let hides = "${if place.private || m.s.k.field.hidden { "privatecopy" } else { "" }}${if place.kind == .Password { "passwordcopy" } else { "" }}"
+            m.s.copy = if hides != "" { "$hides${m.copies}" } else { ["copy ${m.copies} with some words", "https://x.com/demo/status/4${m.copies}?s=20"][m.rng.below(2)].clone() }
+            m.s.look(m.s.k.shelf.clips.here.locked)
+            m.s.k.copying(source, m.s.ms)
+            m.s.obey()
+        }
+        40 | 41 => return m.use_tool()
+        21 => { m.past.push("settings"); m.setting() }
+        22 => {
+            m.past.push("fold")
+            let (width, height, smallest, sideways) = [(411.0f32, 800.0f32, 411.0f64, false), (860.0, 380.0, 411.0, true), (750.0, 800.0, 750.0, false), (320.0, 420.0, 320.0, false)][m.rng.below(4)]
+            m.s.k.meet(Phone { smallest, sideways, night: m.rng.below(2) == 0, still: m.rng.below(4) == 0, files: ["tiny-818710568da3=32152673"] }, m.s.ms)
+            let _ = m.s.k.fit(width, height)
+            m.s.obey()
+        }
+        23 => { m.past.push("lock"); m.s.look(m.rng.below(2) == 0) }
+        24 => {
+            m.past.push("hide")
+            m.s.k.hide(m.s.ms)
+            m.s.k.appear(false, m.s.ms)
+            m.s.obey()
+            m.s.pass(2000)
+            // Nobody sees it, so nothing moves: what is still to come comes once, and not frame after frame.
+            let soon: u64 = 0
+            for _ in 0u64..4 { if m.s.k.wake(m.s.ms) is .Some(at) && at < m.s.ms + 60 { soon += 1 }; m.s.pass(60) }
+            if soon > 2 { m.s.k.pretend("something moves out of sight: ${std.text.join(m.past, " | ")}") }
+            m.s.k.appear(true, m.s.ms)
+            m.s.obey()
+        }
+        25 => { m.past.push("back"); m.s.k.back(m.s.ms); m.s.obey() }
+        26 => if !m.s.menu.is_empty() {
+            let item = m.s.menu[m.rng.below(m.s.menu.len())].clone()
+            m.past.push("choose ${item.label}")
+            // A rule for a word is the person's wish, and there is no menu for one in private.
+            let parts = item.id.split(BY)
+            let _ = m.open.insert(std.text.lower(parts[parts.len() - 1]))
+            m.s.menu.clear()
+            m.s.k.chosen(item.id, m.s.ms)
+            m.s.obey()
+        }
+        30 | 31 | 32 if m.s.k.board.shown() == .Letters && !m.s.k.shelf.covers_keys() => {
+            // Words as they are typed in a hurry.
+            let word = ["teh ", "dont ", "knwo ", "the ", "omw ", "zxqv ", "its fine ", "hte.", "jag "][m.rng.below(9)].clone()
+            m.past.push("write $word")
+            // It may be gone again before the step is over.
+            if !m.s.k.field.is_private() { let _ = m.open.insert(word.trim()) }
+            for c in word.chars() {
+                let own = if c == ' ' { "space" } else { std.text.from_scalar(c) }
+                if m.s.k.board.keys().any({ k => k.word == own }) { m.s.tap(own) }
+            }
+            return if script { .Delete } else { .Word }
+        }
+        37 | 38 | 39 if m.s.k.board.shown() == .Letters && !m.s.k.shelf.covers_keys() => {
+            // A swipe through a word, or a scribble, which may end anywhere and is sometimes called off.
+            let word = ["hello", "world", "the", "dont", "jag", "qpqpxm", "lo"][m.rng.below(7)].clone()
+            let swipes = m.s.k.board.field.swipes
+            // Sometimes the phone has time for only a little of the guess, or none.
+            m.s.busy = m.rng.below(2) == 0
+            m.past.push("swipe $word $swipes")
+            let last = (0.0f32, 0.0f32)
+            for c in word.chars() {
+                let .Some(i) = m.s.k.board.keys().find_index({ k => k.word == std.text.from_scalar(c) }) else { continue }
+                let to = m.s.k.board.keys()[i].at
+                let next = (to.mid_x() + m.real(16.0) - 8.0, to.mid_y() + top + m.real(16.0) - 8.0)
+                if last.1 == 0.0 { m.s.finger(1, .Down, next.0, next.1) }
+                else { for n in 1..=5u64 { let share = n.to_f32() / 5.0; m.s.finger(1, .Move, last.0 + (next.0 - last.0) * share, last.1 + (next.1 - last.1) * share); m.s.pass(12); if m.rng.below(3) == 0 { let _ = m.s.k.ponder(m.s.ms) } } }
+                last = next
+            }
+            if last.1 == 0.0 { return .Grow }
+            if m.rng.below(6) == 0 { m.s.frame() }
+            if m.rng.below(6) == 0 { last = (last.0, m.real(top + 200.0)) }
+            m.s.finger(1, if m.rng.below(8) == 0 { .Cancel } else { .Up }, last.0, last.1)
+            // Without swipes it is a long slide, and may choose from a menu.
+            return if swipes { .Grow } else { .Delete }
+        }
+        33 => {
+            m.past.push("app edits")
+            let from = m.place()
+            m.s.app.edit(from, std.num.min(from + m.rng.below(4), m.s.app.text.len()), ["", "x", "new "][m.rng.below(3)])
+            // Sometimes it says that the cursor moved, and never that the text is another one.
+            if m.rng.below(2) == 0 { m.s.app.report(); if !m.s.late { m.s.arrive() } }
+            return .Delete
+        }
+        34 => { m.past.push("dictate"); m.s.frame(); if m.s.k.shelf.nodes(m.s.ms).any({ n => n.say == "Dictate" }) { m.s.press("Dictate") } }
+        35 => {
+            m.past.push("search")
+            if m.s.k.shelf.open != .Emoji { m.s.k.show(.Emoji); m.s.k.finish(m.s.ms); m.s.obey() }
+            if !m.s.k.shelf.typing && m.s.k.shelf.emoji.tones.is_none() { m.s.press("Search") }
+        }
+        28 => {
+            // A screen reader's double tap, or its menu.
+            let nodes = m.s.k.nodes(m.s.ms)
+            let n = nodes[m.rng.below(nodes.len())].clone()
+            let long = n.menu != "" && m.rng.below(2) == 0
+            m.past.push("name ${n.say} $long")
+            if n.say.starts_with("Private mode") { m.mixed = true }
+            m.s.k.choose_node(n.id, long, m.s.ms)
+            m.s.obey()
+            m.s.k.focus(if m.rng.below(2) == 0 { .Some(n.id) } else { .None }, m.s.ms)
+            if m.rng.below(3) == 0 { m.s.k.page(m.rng.below(2) == 0, m.s.ms) }
+            m.s.obey()
+            return .Delete
+        }
+        36 => { m.past.push("real key"); m.s.k.typed([board.Does.Type("a"), .Type("é"), .Backspace, .Enter][m.rng.below(4)], m.s.ms); m.s.obey() }
+        29 => { m.past.push("autofill"); m.s.k.fills = !m.s.k.fills; m.s.k.finish(m.s.ms); m.s.obey() }
+        27 => { m.past.push("gone"); if m.s.refuses { m.s.reopen() } else { m.s.refuses = m.rng.below(2) == 0 } }
+        _ => m.hear()
+    }
+    .Grow
+}
+
+/// A tool does what its button says. One that says it can't changes nothing and shakes its head, and no other does so
+/// unless the app let it down.
+priv fn Monkey.use_tool(mut m: Monkey) -> May {
+    // Unfolding tools can't be hit.
+    if m.s.k.shelf.compact { m.s.pass(400) }
+    m.s.frame()
+    if !m.s.k.shelf.tooled() && !m.s.k.shelf.compact || m.s.k.shelf.typing || m.s.k.shelf.compact && (m.s.k.shelf.open != .Keys || m.s.k.shelf.covered) { return .Grow }
+    if m.s.k.shelf.compact && !m.s.k.shelf.revealed { m.s.press("Show tools"); return .Grow }
+    let i = m.rng.below(m.s.k.shelf.tools.buttons.len())
+    let .Tool(tool) = m.s.k.shelf.tools.buttons[i].does else { return .Grow }
+    let at = m.s.k.shelf.tools.deck.at(i)
+    if !m.s.k.shelf.tools.deck.room.holds(at.mid_x(), at.mid_y()) { return .Grow }
+    let state = m.s.k.shelf.state(tool)
+    let terminal = m.s.k.field.place.kind == .Terminal
+    let tells = !terminal && m.s.k.field.known
+    let quick = !m.s.late && !m.s.refuses && m.s.app.reports.is_empty()
+    let (old, open, words) = (m.s.text(), m.s.k.shelf.open, m.s.strip())
+    let (slots, chips) = (m.s.k.shelf.strip.slots.deck.room, m.s.k.shelf.strip.before.deck.cells.clone())
+    m.past.push("use $tool $state")
+    if tool == .Private { m.mixed = true }
+    let from = m.s.ms
+    m.s.tap_at((at.mid_x(), at.mid_y()))
+    if tool == .Copy && state == .Rest && quick && !terminal && !m.s.app.mute && m.s.k.shelf.faces.answered("copy").map({ move a => a.0 }) != .Some(.Done) { m.s.k.pretend("a copy without a check: ${std.text.join(m.past, " | ")}") }
+    if !m.s.k.shelf.covered { m.s.frame() }
+    // Only what was copied stands beside them, for as long as it is offered.
+    if slots.w > 0.0 && m.s.k.shelf.strip.before.deck.cells == chips && m.s.k.shelf.open == .Keys && open == .Keys && m.s.strip() == words && !m.s.k.shelf.covered && m.s.k.shelf.strip.slots.deck.room != slots { m.s.k.pretend("$tool moved the suggestions from $slots to ${m.s.k.shelf.strip.slots.deck.room}: ${std.text.join(m.past, " | ")}") }
+    m.s.pass(600)
+    let no = m.s.k.shelf.faces.answered(tool.face()) is .Some((.No, when)) && when > from
+    let same = m.s.text() == old && m.s.k.shelf.open == open
+    let asks = tool is .Undo | .Redo
+    let right = if state.refuses() { same && (no || asks && !tells) } else if asks { !same || no || !tells || !quick } else { !no || tool is .Copy && (terminal || !quick || m.s.app.mute) || tool == .Paste && terminal }
+    if !right { m.s.k.pretend("$tool was $state, and answered $no with [$old] now [${m.s.text()}]: ${std.text.join(m.past, " | ")}; ${std.text.join(m.s.edits, " | ")}") }
+    if no { m.seen.insert("refused $tool", (m.seen.lookup("refused $tool") ?? 0) + 1) }
+    if asks { .Delete } else { .Word }
+}
+
+/// Every button is where it always is on this screen, and nothing is drawn over the suggestions.
+priv fn Monkey.check_shelf(mut m: Monkey) {
+    m.s.frame()
+    let pen = paint.Pen.new()
+    let screen = m.s.k.screen()
+    m.s.k.shelf.draw(mut pen, m.s.k.theme, screen.width, screen.height, m.s.ms)
+    // The keyboard doesn't know that its shelf was drawn, and asks for the frames of what began to move there with its own.
+    m.s.frame()
+    let s: view shelf.Shelf = m.s.k.shelf
+    let folds = s.compact && s.open == .Keys
+    for (name, at) in [("tools ${m.s.k.room.0} ${s.compact} ${s.now.split} ${s.wants}", "${s.tools.deck.room} ${s.tools.deck.cells}"), ("marks ${m.s.k.room.0} ${s.compact} ${s.strip.log == .Off} ${s.strip.converts() && s.strip.words.len() > 3}", "${s.strip.after.deck.room} ${s.strip.after.deck.cells}")] {
+        // The strip is laid out only while it shows.
+        if name.starts_with("marks") && s.open != .Keys { continue }
+        if m.places.lookup(name) is .Some(was) { if was != at { m.s.k.pretend("$name were at $was, now $at: ${std.text.join(m.past, " | ")}") } } else { m.places.insert(name.clone(), at.clone()) }
+    }
+    if s.open != .Keys || s.covered || folds && s.wake(m.s.ms) == .Some(m.s.ms) || s.revealed { return }
+    let marks = pen.marks()
+    let (from, to) = s.strip.slots.deck.visible()
+    for i in from..to {
+        let (label, at) = (s.strip.slots.buttons[i].label.clone(), s.strip.slots.deck.at(i))
+        let room = s.strip.slots.deck.room
+        if !room.holds(at.mid_x(), at.mid_y()) { continue }
+        let n = marks.find_index({ k => k is .Words { text, x, y, .. } && text == label && x >= at.x && x <= at.right() && y == at.mid_y() }) ?? marks.len()
+        let over = n == marks.len()
+        for k in marks.view_of()[std.num.min<u64>(n + 1, marks.len())..] { if k is .Box { at: b, .. } && b.w > 0.0 && b.x < room.right() && b.x < at.mid_x() + 4.0 && b.right() > at.mid_x() - 4.0 && b.holds(b.mid_x(), at.mid_y()) { over = true } }
+        if over { m.s.k.pretend("$label isn't in sight: ${std.text.join(m.past, " | ")}") }
+    }
+}
+
+/// Files that are fetched come and go: the words of each language, a dictionary, or some of the GIFs, also ones that were here.
+priv fn Monkey.fetch(mut m: Monkey) {
+    if m.rng.below(3) == 0 {
+        let here: Vec<str> = [f.file() for f in config.gifs()]
+        // In any order, and one that no list has.
+        for _ in 0..m.rng.below(40) { here.push("other-01234567.gif"); let i = m.rng.below(here.len()); let _ = here.try_remove(i) }
+        m.past.push("GIFs ${here.len()}")
+        m.s.k.told(36, 0, 0, m.s.ms, std.bytes.of_str(std.text.join(here, "\0")))
+        return m.s.obey()
+    }
+    if m.s.k.field.converts() {
+        m.s.lacks = m.rng.below(2) == 0
+        m.past.push("dictionary ${!m.s.lacks}")
+        let code = m.s.k.config.typing()[0].clone()
+        if !m.s.lacks { m.s.convert(code) }
+        return m.s.obey()
+    }
+    let had = m.s.close()
+    let all = std.mem.take(mut m.away)
+    all.append_move(std.mem.take(mut had.models))
+    let next = typing.Languages {}
+    for l in move all { if m.rng.below(8) == 0 { m.away.push(move l) } else { next.models.push(move l) } }
+    m.past.push("words of ${[l.tongue.code.clone() for l in next.models]}")
+    m.s.k.equip(move next, m.s.ms)
+    m.s.obey()
+}
+
+/// Something comes of a dictation.
+priv fn Monkey.hear(mut m: Monkey) {
+    if m.s.saves.try_pop() is .Some(save) {
+        let ok = m.rng.below(6) > 0
+        m.past.push("saved $ok")
+        if ok { m.s.list = save.1.clone() }
+        m.s.k.dictated(if ok { 8 } else { 3 }, save.0, 0, b"storage unavailable", m.s.ms)
+        return m.s.obey()
+    }
+    if m.s.work.is_empty() { m.past.push("quiet"); return }
+    let (job, kind) = m.s.work[m.rng.below(m.s.work.len())]
+    let what: u32 = match kind { .Sound => [1u32, 12, 12, 12, 2, 3][m.rng.below(6)], .Listen => [5u32, 6, 6, 6, 3, 4, 7][m.rng.below(7)], .Tidy => 7 }
+    m.past.push("dictation $what")
+    if what > 6 && kind != .Sound || what is 3 | 4 | 6 { m.s.work.retain { w => w.0 != job } }
+    let loud: Vec<u8> = []
+    for i in 0u64..1280 { loud.push(if i % 4 == 1 { 0x20 } else if i % 4 == 3 { 0xE0 } else { 0 }) }
+    let words = "{\"text\":\"spoken words number $job\",\"choices\":[]}"
+    m.s.k.dictated(what, job, if what == 7 { 200 } else { m.rng.below(100) }, if what == 12 { loud } else if what == 7 { std.bytes.of_str(words) } else { std.bytes.of_str("spoken words number $job") }, m.s.ms)
+    m.s.obey()
+}
+
+test "anything in any order loses no text, keeps nothing private, asks for every wake-up and stays in its place" (seed: u64) {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        let (kana, pinyin) = (std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?, std.sys.Fs.read("${rig.SHIPPED}/zh.pinyin")?)
+        let seen: Map<str, u64> = Map.new()
+        let refusals: u64 = 0
+        for session in 0..SESSIONS {
+            let m = Monkey { s: Stage.new(move languages, "{}"), rng: std.rand.seeded(seed * SESSIONS + session), seen: move seen }
+            m.s.kana = std.mem.take(mut kana)
+            m.s.pinyin = std.mem.take(mut pinyin)
+            m.s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, m.s.ms)
+            m.setting()
+            m.field()
+            for step in 0..STEPS {
+                let old = m.s.text()
+                let selected = m.s.app.a != m.s.app.b
+                let reading = m.s.k.field.word.clone()
+                let swiped = m.s.k.field.draft.swiped != .No
+                let private = m.s.k.field.is_private()
+                // Asked for only to start counting again.
+                if private { let _ = m.s.k.touch.store(true) }
+                let may = m.act()
+                // Backspace takes a swiped word whole.
+                if swiped && may == .Letter { may = .Word }
+                if private && m.s.k.touch.store(true) is .Some(_) { m.s.k.pretend("where a private word was tapped was learned: ${std.text.join(m.past, " | ")}") }
+                let (lost, put) = change(old, m.s.text())
+                if !selected && !may.allows(lost, put, reading) { m.s.k.pretend("seed $seed session $session step $step lost [$lost] of [$old], now [${m.s.text()}], late ${m.s.late}: ${std.text.join(m.past, " | ")}; ${std.text.join(m.s.edits, " | ")}") }
+                m.s.check_alarm()
+                let f = m.s.k.field
+                if m.s.k.config.models().any({ l => m.away.any({ a => a.tongue.code == l }) }) && f.offers().any({ c => c.kind == .Fix }) { m.s.k.pretend("a correction without the words of every language: ${f.offers()}, ${std.text.join(m.past, " | ")}") }
+                let g = m.s.k.shelf.gifs
+                if m.s.k.shelf.open == .Gifs && !g.online { assert g.gifs.all({ x => g.here.contains(x.full) }) && g.gifs.len() + g.coming <= 24 }
+                assert f.word == "" || f.draft.keys != "" || f.draft.taps.len() == std.text.char_count(f.word)
+                if step % 5 == 0 { m.check_shelf() }
+                m.look(old)
+                m.note_words()
+            }
+            m.check_secrets()
+            refusals += m.s.refusals
+            seen = m.seen.clone()
+            kana = std.mem.take(mut m.s.kana)
+            pinyin = std.mem.take(mut m.s.pinyin)
+            languages = m.s.close()
+            languages.models.append_move(std.mem.take(mut m.away))
+        }
+        let all: Vec<str> = ["edits refused by the app $refusals"]
+        seen.for_each { what, n => all.push("$what $n") }
+        all.sort()
+        std.sys.Stdio.eprintln("of ${SESSIONS * STEPS} steps: ${std.text.join(all, ", ")}")
+    }
+}

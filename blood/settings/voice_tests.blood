@@ -1,0 +1,330 @@
+/// Getting dictation to work, from every state a phone can be in.
+namespace settings
+
+/// A phone and the world around it: what it has room for, whether the network holds, and what a person says to Android.
+struct World {
+    a: App
+    seed: u64
+    /// What Android answers when it is asked for the microphone.
+    allows: bool = true
+    /// How getting a model ends.
+    ends: Got = .Works
+    /// Orders that lead out of the app: to Android's own pages, or back to where dictation starts.
+    left: Vec<str> = []
+}
+
+priv fn World.below(mut w: World, n: u64) -> u64 {
+    w.seed ^= w.seed << 13
+    w.seed ^= w.seed >> 7
+    w.seed ^= w.seed << 17
+    (w.seed >> 11) % n
+}
+priv fn World.maybe(mut w: World) -> bool { w.below(2) == 0 }
+
+priv fn file_of(m: config.Model) -> str { "${m.file()}=${m.size}" }
+
+/// Android does what it is asked, and says what came of it.
+priv fn World.obey(mut w: World) {
+    while !w.a.orders.is_empty() {
+        for o in std.mem.take(mut w.a.orders) {
+            match o {
+                .Get { name, size, .. } => {
+                    let had = w.a.hearing.coming ?? 0
+                    w.a.told(27, size, std.bytes.of_str(name))
+                    assert w.a.hearing.coming is .Some(n) && n >= had && n <= (config.model(w.a.hearing.wanted) ?? config.MODELS[0].clone()).bytes()
+                    let how = w.ends
+                    w.a.phone.files.retain { f => !f.contains(".part=") }
+                    match how {
+                        .Works => {
+                            w.a.phone.files.push("$name=$size")
+                            w.a.phone.room = w.a.phone.room.saturating_sub(size)
+                        }
+                        .Lost | .Full => w.a.phone.files.push("$name.part=${size / 2}")
+                        _ => {}
+                    }
+                    if how == .Full { w.a.phone.room = 0 }
+                    w.a.told(28, match how { .Works => 0, .Lost => 1, .Full => 2, .Unfit => 3, .Broken => 4 }, std.bytes.of_str(name))
+                }
+                .Allow { pressed, .. } => {
+                    if w.allows {
+                        w.a.phone.microphone = true
+                        w.a.go_on()
+                    } else if pressed {
+                        w.left.push("rights")
+                    }
+                }
+                .Remove(name) => w.a.phone.files.retain { f => !f.starts_with("$name=") }
+                .Open { action, .. } => w.left.push(action.clone())
+                .Speak => w.left.push("speak")
+                .Seal { name, .. } => w.a.hear(.Sealed { name: name.clone(), ok: true })
+                .Unseal { name, .. } => w.a.hear(.Found { name: name.clone(), is: w.a.kept(name), text: "" })
+                _ => {}
+            }
+        }
+    }
+}
+
+const LISTS: [str; 7] = ["\"en\"", "\"en\",\"sv\"", "\"sv\"", "\"de\",\"en\"", "\"ja\",\"en\"", "\"nb\",\"sv\"", "\"ar\""]
+const OWN: str = "local-tiny.en-77704715-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+/// Some phone, with some settings, in some state.
+priv fn World.new(seed: u64) -> World {
+    let w = World { a: App {}, seed: 88172645463325252 + seed * 2654435761 }
+    let _ = w.below(2)
+    let p = Phone { version: "1", keyboard: true, width: 411, microphone: w.maybe(), metered: w.maybe(), fast: w.maybe() }
+    p.memory = [2800u64, 5600, 11_000][w.below(3)]
+    p.room = [0u64, 300_000_000, 50_000_000_000][w.below(3)]
+    if w.maybe() {
+        for m in config.MODELS {
+            if w.below(3) == 0 { p.files.push(file_of(m)) } else if w.below(8) == 0 { p.files.push("${m.file()}.part=${m.size / 3}") }
+        }
+    }
+    if w.below(5) == 0 { p.files.push("$OWN=77704715") }
+    let engines = [m.id.clone() for m in config.MODELS]
+    engines.push("cloud")
+    engines.push(OWN.clone())
+    let engine = engines[w.below(engines.len())].clone()
+    let on = w.maybe()
+    let list = LISTS[w.below(LISTS.len())].clone()
+    let voice = if w.below(4) == 0 {
+        ""
+    } else {
+        "\"engine\":\"$engine\",\"enabled\":$on,\"consent_version\":${if engine == "cloud" { "1" } else { "0" }}"
+    }
+    w.a.hear(.Phone(move p))
+    w.a.hear(.Stored { json: "{\"languages\":[$list],\"voice\":{$voice}}", toml: "", language: "en-US" })
+    if w.below(3) == 0 { w.a.keys.insert(VOICE_KEY.clone(), if w.maybe() { .Secret } else { .Other }) }
+    w.a.go(.Voice)
+    w.obey()
+    w
+}
+
+/// The filled buttons: what the page asks a person to do.
+priv fn App.asks_for(a: App) -> Vec<str> { [r.title.clone() for r in a.show().rows if r.kind == .Button && r.on && r.live] }
+
+/// Stops the test with the whole story if this doesn't hold.
+priv fn World.must(w: World, holds: bool, what: str) {
+    if holds { return }
+    let a = w.a
+    let p = w.a.phone
+    let story = "$what: asks ${a.asks_for()}, mine ${a.mine()}, hears ${a.hears()}, engine ${a.config.word(.VoiceEngine)}, on ${a.config.on(.Voice)}, microphone ${p.microphone}, wanted ${a.hearing.wanted}, stuck ${a.hearing.stuck}, ends ${w.ends}, files ${p.files}, room ${p.room}, memory ${p.memory}, fast ${p.fast}, unfit ${a.unfit}, left ${w.left}"
+    let _ = dbg(story.clone())
+    assert story == ""
+}
+
+/// What is true of every page: either dictation works and nothing is asked, or there is one thing to do.
+priv fn World.check(w: World, was: Option<str>) {
+    let a = w.a
+    if was is .Some(engine) {
+        w.must(a.hears() && (a.config.word(.VoiceEngine) == engine || a.usable(a.config.word(.VoiceEngine))), "what worked before still does")
+    }
+    let ids: Set<str> = Set.new()
+    for r in a.show().all() {
+        w.must(ids.insert(r.id.clone()) && (r.does is .Nothing || r.name() != ""), "${r.id} has a name and an id of its own")
+    }
+    let asks = a.asks_for()
+    if a.sheet is .Some(_) || a.hearing.coming.is_some() { return }
+    w.must(asks.len() <= 1, "one thing at a time")
+    w.must(a.mine() != "" || asks.len() == 1, "something to do when nothing hears")
+    if a.hears() && !a.phone.microphone { w.must(asks == ["Allow the microphone"], "the microphone comes first") }
+    if a.mine() != "" && a.hearing.wanted == "" {
+        w.must(!asks.any({ t => t.starts_with("Download") }), "nobody asks for a model while one is here")
+    }
+}
+
+/// Presses the filled button.
+priv fn World.go(mut w: World) {
+    for r in w.a.show().rows { if r.kind == .Field && r.now == Writes.Secret.number() { w.a.did(r.id, "synthetic-key", true) } }
+    for r in w.a.show().rows {
+        if r.kind == .Button && r.on {
+            w.a.did(r.id)
+            break
+        }
+    }
+    w.obey()
+}
+
+test "from any state, one tap on a model ends with dictation on or with one clear thing to do" (seed: u64) {
+    for i in 0u64..200 {
+        let w = World.new(seed * 200 + i)
+        w.check(.None)
+        w.allows = w.maybe()
+        w.ends = [Got.Works, .Works, .Works, .Lost, .Full, .Unfit, .Broken][w.below(7)]
+        let was: Option<str> = if w.a.hears() { .Some(w.a.config.word(.VoiceEngine)) } else { .None }
+        // One of the choices, or the button that stands there already.
+        let tapped = ""
+        if w.maybe() { w.go() } else {
+            w.a.did("voice.engine")
+            w.check(was)
+            let rows = [r.clone() for r in w.a.show().all() if r.kind == .Radio && r.id != "= cloud"]
+            let r = rows[w.below(rows.len())].clone()
+            tapped = r.id[2..].clone()
+            w.a.did(r.id)
+            w.obey()
+        }
+        w.check(was)
+        let a = w.a
+        if config.model(tapped) is .Some(m) {
+            if a.hears() && a.config.word(.VoiceEngine) == m.id {
+                w.must(a.asks_for() == (if a.phone.microphone { [] } else { ["Allow the microphone"] }), "$tapped hears, and nothing else is asked")
+            }
+            else { w.must(w.ends != .Works || a.lacks(m) > 0, "$tapped hears") }
+        }
+        // Whatever was in the way goes, and a person presses what they are asked to.
+        w.allows = true
+        w.ends = .Works
+        w.a.phone.room = 50_000_000_000
+        for _ in 0u64..3 { w.go() }
+        w.check(was)
+        w.must(w.a.mine() != "" && (w.a.phone.microphone || !w.a.hears()), "doing what is asked is enough")
+    }
+}
+
+test "the microphone key leads through whatever is missing and back" (seed: u64) {
+    for i in 0u64..100 {
+        let w = World.new(seed * 100 + i)
+        w.a.go(.Home)
+        w.a.told(5, 0, std.bytes.of_str("dictate"))
+        assert w.a.page == .Voice
+        w.obey()
+        w.a.phone.room = 50_000_000_000
+        // At most two taps: one to get or turn on, one for a microphone that was refused before.
+        for _ in 0u64..2 {
+            if !w.left.is_empty() { break }
+            if w.a.asks_for().is_empty() {
+                w.a.press("Dictation")
+                if w.a.sheet is .Some(_) { w.a.press("I understand") }
+                w.obey()
+            } else {
+                w.go()
+            }
+        }
+        w.must(w.a.hears() && w.a.phone.microphone && w.left == ["speak"], "dictation can start")
+        w.a.go_on()
+        w.must(w.a.orders.is_empty(), "it leads there once")
+    }
+}
+
+test "a model that brings another shows one way to go, and takes over once both are here" {
+    let (pianissimo, parakeet) = (config.model("pianissimo") ?? config.MODELS[0].clone(), config.model("parakeet") ?? config.MODELS[0].clone())
+    let a = fresh([file_of(parakeet)], r#"{"voice": {"engine": "parakeet", "enabled": true}}"#)
+    a.press("What hears you")
+    // Parakeet is here already, so only the other one counts.
+    assert a.shows("English and Swedish · Most accurate · 486 MB")
+    assert a.find("Remove Parakeet") is .None
+    let a = fresh([], "{}")
+    a.press("Download 621 MB and turn on")
+    a.told(27, 100_000_000, std.bytes.of_str(pianissimo.file()))
+    assert a.shows("100 of 621 MB")
+    a.told(28, 0, std.bytes.of_str(pianissimo.file()))
+    assert !a.config.on(.Voice) && a.orders[a.orders.len() - 1] is .Get { name, .. } && name == parakeet.file()
+    a.told(27, 100_000_000, std.bytes.of_str(parakeet.file()))
+    assert a.shows("585 of 621 MB")
+    a.told(28, 0, std.bytes.of_str(parakeet.file()))
+    assert a.saved().word(.VoiceEngine) == "pianissimo" && a.hears()
+    // Given up between the two, or for another, nothing stays of it.
+    let a = fresh([file_of(pianissimo)], "{}")
+    assert a.asks_for() == ["Continue · 136 MB and turn on"]
+    a.press("Other choices")
+    a.press("Parakeet")
+    assert a.orders[0] == .Remove(pianissimo.file())
+    a.press("Cancel")
+    assert a.asks_for() == ["Download 621 MB and turn on"]
+}
+
+/// A phone without any model, opened on its dictation page.
+priv fn fresh(files: Vec<str>, json: str) -> App {
+    let a = phone(json)
+    a.phone.files = files.clone()
+    a.go(.Voice)
+    a.orders.clear()
+    a
+}
+
+test "a downloaded model is in use at once, and what was in use stays until then" {
+    let a = fresh([], r#"{"languages": ["en"], "voice": {"engine": "whisper"}}"#)
+    assert a.show().rows.len() == 4
+    a.press("Download 487 MB and turn on")
+    let ultra = config.model("ultra") ?? config.MODELS[0].clone()
+    assert a.orders[0] is .Get { size, .. } && size == ultra.size
+    a.told(27, 243_000_000, std.bytes.of_str(ultra.file()))
+    assert a.shows("243 of 487 MB") && !a.hears()
+    a.told(28, 0, std.bytes.of_str(ultra.file()))
+    assert a.saved().on(.Voice) && a.saved().word(.VoiceEngine) == "ultra" && a.asks_for().is_empty()
+    // Another one, while this one hears.
+    a.orders.clear()
+    a.press("What hears you")
+    a.press("Parakeet")
+    let small = config.model("parakeet") ?? config.MODELS[0].clone()
+    a.told(27, 1, std.bytes.of_str(small.file()))
+    assert a.hears() && a.config.word(.VoiceEngine) == "ultra" && !a.orders.any({ o => o is .Save(_) })
+    // News of one that was given up is late.
+    a.press("Cancel")
+    a.told(28, 0, std.bytes.of_str(small.file()))
+    assert a.orders.contains(.Quit) && a.config.word(.VoiceEngine) == "ultra" && a.sheet is .None
+}
+
+test "what is here is used, whatever the settings say" {
+    let parakeet = config.model("parakeet") ?? config.MODELS[0].clone()
+    let a = fresh([file_of(parakeet)], r#"{"voice": {"engine": "whisper"}}"#)
+    a.press("Dictation")
+    assert a.saved().on(.Voice) && a.saved().word(.VoiceEngine) == "parakeet" && !a.orders.any({ o => o is .Get { .. } })
+}
+
+test "a file of their own is used once it is copied, and one that is none changes nothing" {
+    let a = fresh([], "{}")
+    a.press("Other choices")
+    a.press("Use a Whisper file")
+    assert a.orders == [Order.PickModel]
+    a.hear(.Importing(0))
+    a.hear(.Importing(12_340_000))
+    assert a.shows("Your file") && a.shows("13 MB")
+    a.press("Cancel")
+    a.hear(.Importing(13_000_000))
+    assert a.orders.contains(Order.Quit) && !a.shows("Your file")
+    a.hear(.Importing(0))
+    a.hear(.Copied(""))
+    assert a.said("choose a complete") && !a.config.on(.Voice)
+    a.hear(.Importing(0))
+    a.hear(.Copied(OWN))
+    assert a.orders.contains(.Keep(OWN)) && a.saved().word(.VoiceEngine) == OWN && a.hears()
+}
+
+test "a provider is agreed to, and takes over once it has a key" {
+    let tiny = config.model("tiny") ?? config.MODELS[0].clone()
+    let a = fresh([file_of(tiny)], r#"{"voice": {"engine": "tiny", "enabled": true}}"#)
+    a.press("What hears you")
+    a.press("Online provider")
+    a.press("I understand")
+    assert a.config.word(.VoiceEngine) == "tiny" && a.asks_for() == ["Save key"]
+    a.enter("API key", "synthetic-key")
+    a.press("Save key")
+    a.hear(.Sealed { name: "key", ok: true })
+    assert a.saved().word(.VoiceEngine) == "cloud" && a.saved().word(.Discard) == "draft" && a.find("Clean up") is .Some(_)
+    assert a.find("Names and words") is .None
+}
+
+priv fn asks_microphone(a: App) -> u64 {
+    let n: u64 = 0
+    for o in a.orders { if o is .Allow { .. } { n += 1 } }
+    n
+}
+
+test "one tap is the whole setup: the microphone is asked for at once, and only once" {
+    let a = fresh([], "{}")
+    a.phone.microphone = false
+    a.orders.clear()
+    let .Some(m) = a.next() else {
+        assert false
+        return
+    }
+    a.choose(m.id)
+    assert a.orders.any({ o => o is .Get { .. } }) && asks_microphone(a) == 1
+    // They refuse, and the rest arrives: nothing asks again but the button.
+    for file in m.all() { a.got(file.file(), .Works) }
+    assert a.hears() && asks_microphone(a) == 1
+    // Another day they turn it off and on again.
+    a.silence()
+    a.turn(true)
+    assert a.hears() && asks_microphone(a) == 2
+}

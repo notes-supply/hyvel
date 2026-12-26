@@ -1,0 +1,428 @@
+/// Marked secrets, typed, swiped, pasted, dictated and shown by the app wherever the typing log must not listen, while it is turned
+/// on and off, paused and cleared, and the field turns private, at any moment. No mark may reach what leaves the log, its
+/// files or its exports. `blood test keyboard -k marks --release --seeds 500` plays 10,000 sessions.
+namespace keyboard
+
+const WRITERS: u64 = 20
+
+/// Marks are made of these. Where the log may listen nobody presses them, so one of them in a record is a leak too.
+const RARE: [str; 4] = ["q", "x", "z", "j"]
+
+/// A swipe only finds words, so these marks are in Android's dictionary.
+const WORDS: [str; 4] = ["qzxj", "xqz", "zjqx", "jxq"]
+
+/// What the thread that stores still has to do.
+enum Job { Keep(dataset.Batch), Clear(u64) }
+
+struct Writer {
+    s: Stage
+    rng: std.rand.Rng
+    place: edit.Place = edit.Place {}
+    store: dataset.Store = dataset.Store.open("/log", 1)
+    jobs: Vec<Job> = []
+    /// What the person chose, as the test knows it.
+    on: bool = false
+    epoch: u64 = 1
+    runs: u64 = 0
+    past: Vec<str> = []
+    /// Rare letters that a correction brought: "eits" is written "exits". Deleted one by one they are no leak.
+    brought: str = ""
+    /// How often each thing was done, and how much came of it.
+    seen: Map<str, u64> = Map.new()
+}
+
+priv fn Writer.count(mut w: Writer, what: str, n: u64 = 1) { w.seen.insert(what.clone(), (w.seen.lookup(what) ?? 0) + n) }
+priv fn Writer.note(mut w: Writer, what: str) { w.past.push(what.clone()); w.count(what) }
+
+/// Never the same letter twice in a row: a few real words have that.
+priv fn Writer.mark(mut w: Writer) -> str {
+    let out = ""
+    let last: u64 = 9
+    for _ in 0..3 + w.rng.below(3) {
+        let i = w.rng.below(4)
+        if i == last { i = (i + 1) % 4 }
+        out.push(RARE[i])
+        last = i
+    }
+    out
+}
+
+/// What the brief says, and not what the keyboard thinks: whether typing may be recorded now.
+priv fn Writer.may(w: Writer) -> bool { w.on && w.s.k.log.paused is .None && w.listens() }
+priv fn Writer.listens(w: Writer) -> bool { w.s.k.here && w.place.kind is .Text | .Search && !w.place.private && !w.s.k.field.is_private() && !w.s.k.shelf.takes_typing() }
+
+// The thread that stores.
+
+priv fn Writer.queue(mut w: Writer) { for b in move std.mem.take(mut w.s.log) { w.jobs.push(.Keep(move b)) } }
+
+priv fn Writer.do_job(mut w: Writer) needs { std.sys.Fs } {
+    w.queue()
+    match w.jobs.try_remove(0) {
+        .Some(.Keep(b)) => {
+            let old = w.store.look(true, 1 << 40)
+            w.store.epoch = w.epoch
+            w.store.keep(b, dataset.Moment { free: 1 << 40, wall: 1_800_000_000_000, elapsed: w.s.ms.to_i64() })
+            // Not even until the clear that is on its way deletes it.
+            assert b.epoch() == w.epoch || w.store.look(true, 1 << 40) == old
+        }
+        .Some(.Clear(epoch)) => { assert (try w.store.clear(epoch)).is_ok(); w.check_files("right after clearing") }
+        .None => {}
+    }
+}
+
+// Looking for marks.
+
+priv fn is_rare(b: u8) -> bool { let c = b | 0x20; c == 'q' || c == 'x' || c == 'z' || c == 'j' }
+
+/// Where a mark begins in this, or one of its letters by itself.
+priv fn leak(text: [u8], letters: bool, brought: str = "") -> Option<u64> {
+    for i in 1..text.len() - std.num.min<u64>(1, text.len()) {
+        if !is_rare(text[i]) { continue }
+        if is_rare(text[i - 1]) && (text[i] | 0x20) != (text[i - 1] | 0x20) { return .Some(i) }
+        // A letter, or what a key does. `"x":` is a column of a touch.
+        if letters && !brought.contains(std.text.from_scalar((text[i] | 0x20).to_u32())) && (text[i - 1] == '"' || text[i - 1] == ':') && text[i + 1] == '"' && i + 2 < text.len() && text[i + 2] != ':' { return .Some(i) }
+    }
+    .None
+}
+
+priv fn Writer.check(mut w: Writer, text: [u8], letters: bool, where: str) {
+    if leak(text, letters, w.brought) is .Some(i) {
+        let near = std.text.from_utf8_lossy(text[i.saturating_sub(300)..std.num.min(i + 60, text.len())])
+        w.s.k.pretend("$where has a mark: $near\nafter ${std.text.join(w.past, " | ")}")
+    }
+}
+
+/// What left the log and nobody cleared since.
+priv fn Writer.check_leaving(mut w: Writer) {
+    w.queue()
+    let out = std.bytes.Bytes.new()
+    for j in w.jobs { if j is .Keep(b) && b.epoch() == w.epoch { for r in b.records() { w.check_record(r, mut out) } } }
+}
+
+priv fn Writer.check_record(mut w: Writer, r: dataset.Record, mut out: std.bytes.Bytes) {
+    if r.op is .Some(.Commit { typed: .Some(typed), text: .Some(text), .. }) && !std.bytes.of_str(typed).any({ b => is_rare(b) }) {
+        for b in std.bytes.of_str(text) { if is_rare(b) { w.brought.push(std.text.from_scalar((b | 0x20).to_u32())) } }
+    }
+    out.clear()
+    r.write(mut out)
+    w.check(out.view_of(), r.is_typed(), "a record")
+}
+
+/// A layout has all letters, the models offer some by themselves, and Undo is Ctrl and z where the app must do it.
+priv fn dataset.Record.is_typed(r: dataset.Record) -> bool { !(r.body is .Geometry { .. } | .Candidates { .. } || r.op is .Some(.Key { .. })) }
+
+priv fn files() -> Vec<str> needs { std.sys.Fs } { [e.name.clone() for e in (std.sys.Fs.list("/log") catch { std.sys.IoError { .. } => [] }) if e.name.starts_with("seg-")] }
+
+/// All that is stored: no mark, nothing of a run before the last clear, and numbers without gaps, which would tell that
+/// something was left out.
+priv fn Writer.check_files(mut w: Writer, when: str) needs { std.sys.Fs } {
+    let last: Map<str, u64> = Map.new()
+    let gestures: Map<str, u64> = Map.new()
+    let total: Map<str, u64> = Map.new()
+    let names = files()
+    names.sort()
+    for name in names {
+        let text = std.sys.Fs.read_text("/log/$name") ?? ""
+        for line in text.lines() {
+            let l = dataset.read(std.bytes.of_str(line))
+            if l is .Segment(_) { continue }
+            if l is .Record(r) {
+                w.check(std.bytes.of_str(line), r.is_typed(), "a file, $when,")
+                let was = last.lookup(r.run) ?? 0
+                if r.seq != .Some(was + 1) { w.s.k.pretend("${r.seq} comes after $was in ${r.run}, $when: ${std.text.join(w.past, " | ")}") }
+                last.insert(r.run.clone(), was + 1)
+                if r.body is .Gesture { it } { gestures.insert(r.run.clone(), std.num.max(gestures.lookup(r.run) ?? 0, it.gesture)); total.insert(r.run.clone(), (total.lookup(r.run) ?? 0) + 1); w.count("gestures stored") }
+                if r.op is .Some(.Commit { text: .Some(_), .. }) { w.count("words stored") }
+                if r.op is .Some(.Insert { text: .None, .. }) { w.count("insertions stored without their text") }
+            } else { w.s.k.pretend("this was stored: $line") }
+        }
+    }
+    gestures.for_each { run, most => if (total.lookup(run) ?? 0) != most { w.s.k.pretend("$run has ${total.lookup(run) ?? 0} gestures and one is number $most, $when: ${std.text.join(w.past, " | ")}") } }
+}
+
+priv fn Writer.check_exports(mut w: Writer) needs { std.sys.Fs } fails { std.sys.IoError, dataset.Cleared, dataset.NotPacked, zip.Error } {
+    for hex in [false, true] {
+        let what: dataset.For = if hex { .Hex { words: [], offset: 0, version: "1" } } else { .Reading { now: dataset.Moment { free: 0, wall: 1, elapsed: 1 } } }
+        let x = w.store.export(what)?
+        {
+            let to = std.sys.Fs.open("/out$hex", .Append)?
+            defer std.sys.Fs.close_quiet(move to)
+            while !x.step(to, w.epoch)? {}
+        }
+        let all = std.sys.Fs.read("/out$hex")?
+        let parts: Vec<Vec<u8>> = []
+        if hex { let z = zip.Archive.from_bytes(all)?; for i in 0..z.entries().len() { parts.push(z.bytes_at(i, zip.Options {})?) } } else { parts.push(move all) }
+        for part in parts { for line in std.text.from_utf8_lossy(part).lines() { if !line.starts_with("{\"type\":\"guide\"") { w.check(std.bytes.of_str(line), false, "an export") } } }
+        std.sys.Fs.remove("/out$hex")?
+    }
+}
+
+// What a person does.
+
+const PLAIN: [str; 12] = ["the ", "teh ", "dont ", "knwo ", "its fine ", "hte.", "hello ", "keybo", "and ", "a ", "Hi ", "omw "]
+
+priv fn Writer.type(mut w: Writer, text: str) {
+    let k = w.s.k
+    if k.shelf.covers_keys() || k.shelf.covered || k.board.shown() != .Letters || w.s.refuses { return }
+    // Kana and other pages have keys of their own.
+    for c in text.chars() { if c != ' ' && c != '<' && !k.board.keys().any({ k => k.word == std.text.lower(std.text.from_scalar(c)) }) { return } }
+    w.s.types(text)
+}
+
+/// Where a finger goes for this word, if letters can be swiped here.
+priv fn Writer.path(w: Writer, word: str) -> Vec<(f32, f32)> {
+    let k = w.s.k
+    if k.shelf.covers_keys() || k.shelf.covered || k.board.shown() != .Letters || w.s.refuses { return [] }
+    for c in word.chars() { if !k.board.keys().any({ k => k.word == std.text.from_scalar(c) }) { return [] } }
+    [w.s.key(std.text.from_scalar(c)) for c in word.chars()]
+}
+
+/// The finger goes on from one place to the next.
+priv fn Writer.slides(mut w: Writer, path: [(f32, f32)]) {
+    for n in 1..path.len() {
+        let (a, b) = (path[n - 1], path[n])
+        for i in 1..=6u64 { let share = i.to_f32() / 6.0; w.s.pass(12); w.s.finger(5, .Move, a.0 + (b.0 - a.0) * share, a.1 + (b.1 - a.1) * share) }
+    }
+}
+
+priv fn Writer.swipe(mut w: Writer, word: str) {
+    let path = w.path(word)
+    if path.is_empty() { return }
+    w.s.finger(5, .Down, path[0].0, path[0].1)
+    w.slides(path)
+    let end = path[path.len() - 1]
+    // One that is called off types nothing, and where the log may listen that is told at once.
+    w.s.finger(5, if !w.may() && w.rng.below(8) == 0 { .Cancel } else { .Up }, end.0, end.1)
+    if w.s.k.field.draft.swiped != .No && w.s.k.field.word == word && leak(std.bytes.of_str(word), false) is .Some(_) { w.count("marks swiped") }
+}
+
+priv fn Writer.press(mut w: Writer, name: str, long: bool = false) -> bool {
+    w.s.frame()
+    if !w.s.k.shelf.nodes(w.s.ms).any({ n => n.say.starts_with(name) }) { return false }
+    w.s.press(name, long)
+    true
+}
+
+/// A field of any kind. Where the app has text, it is marked.
+priv fn Writer.field(mut w: Writer, kinds: Vec<edit.Kind>) {
+    let kind = kinds[w.rng.below(kinds.len())]
+    let private = kinds.len() > 1 && w.rng.below(6) == 0
+    w.place = edit.Place { kind, enter: if kind == .Terminal { .Key } else { [edit.Enter.Line, .Act][w.rng.below(2)] }, private }
+    let before = ["", "", w.mark(), "${w.mark()} ", "${w.mark()} ${w.mark()}. "][w.rng.below(5)].clone()
+    let after = if w.rng.below(4) == 0 { " ${w.mark()}" } else { "" }
+    w.s.open(w.place, before, after, w.rng.below(10) == 0)
+}
+
+const SECRET: [edit.Kind; 7] = [.Address, .Email, .Url, .Number, .Plain, .Password, .Terminal]
+
+priv fn Writer.keep_log(mut w: Writer, what: i64) {
+    // As `TypingLog.java` does.
+    if what == 2 { w.epoch += 1; w.queue(); w.jobs.push(.Clear(w.epoch)) } else { w.on = what == 1 }
+    w.runs += 1
+    w.s.k.keep_log(what, w.epoch, if w.on { "run-${w.epoch}-${w.runs}" } else { "" }, w.s.ms)
+    w.s.obey()
+    if what == 0 { w.s.keep() }
+}
+
+/// Something is written where the log listens that can't be told yet: the word is open, or it has ended but one of its
+/// fingers is still down. Then comes one of the things that must make the log forget it.
+priv fn Writer.doom(mut w: Writer) {
+    let how = w.rng.below(5)
+    w.note("doom $how")
+    let resting: Option<(f32, f32)> = .None
+    // Or a swipe is on its way, or has just written it.
+    let path: Vec<(f32, f32)> = []
+    let half: u64 = 1
+    let epoch = w.epoch
+    match w.rng.below(4) {
+        0 => {
+            path = w.path(WORDS[w.rng.below(4)])
+            half = if path.len() > 0 { 1 + w.rng.below(path.len()) } else { how = 3; 1 }
+            if path.len() > 0 { w.s.finger(5, .Down, path[0].0, path[0].1); w.slides(path[..half]) }
+        }
+        1 => w.swipe(WORDS[w.rng.below(4)])
+        _ => w.type(w.mark())
+    }
+    if path.len() > 0 {} else if w.rng.below(3) == 0 && w.s.k.board.keys().any({ k => k.word == "x" }) {
+        let (x, space) = (w.s.key("x"), w.s.key("space"))
+        resting = .Some(x)
+        w.s.finger(3, .Down, x.0, x.1)
+        w.s.pass(30)
+        w.s.finger(4, .Down, space.0, space.1)
+        w.s.finger(4, .Up, space.0, space.1)
+    } else {
+        // Of a swiped word nothing would be left, and one that has ended may be told.
+        if w.rng.below(3) == 0 && w.s.k.field.draft.swiped == .No { w.type("<") }
+        if w.s.k.field.word == "" { how = 3 }
+    }
+    if w.rng.below(2) == 0 { w.s.pass([30u64, 900, 7000][w.rng.below(3)]) }
+    match how {
+        0 => if !w.press("Private mode") { w.keep_log(2) }
+        1 => { let kinds: Vec<edit.Kind> = [SECRET[w.rng.below(7)]]; w.field(kinds) }
+        2 => if !w.press("Typing log", true) || w.s.k.log.paused is .None { w.keep_log(2) }
+        3 => { if w.rng.below(2) == 0 { w.type(" ${w.mark()} "); w.s.pass(100 * w.rng.below(120)) }; w.keep_log(2) }
+        _ => { w.place = edit.Place { private: true, ..w.place }; w.s.k.enter(w.place, w.s.app.around(), w.rng.below(2) == 0, "", "", w.s.ms); w.s.obey() }
+    }
+    if resting is .Some(at) { w.s.finger(3, .Up, at.0, at.1) }
+    if path.is_empty() { return }
+    // After a clear the word would be a new one, which may be told.
+    if w.epoch == epoch { w.slides(path[half - 1..]) }
+    let end = path[path.len() - 1]
+    w.s.finger(5, if w.epoch == epoch { .Up } else { .Cancel }, end.0, end.1)
+}
+
+priv fn Writer.dictates(mut w: Writer) {
+    if !w.press("Dictate") || !w.s.k.shelf.covered || w.s.work.is_empty() { return }
+    let job = w.s.work[w.s.work.len() - 1].0
+    w.s.k.dictated(1, job, 0, [], w.s.ms)
+    for _ in 0u64..12 { w.s.pass(40); w.s.k.dictated(12, job, 0, sound(true), w.s.ms); w.s.obey() }
+    w.s.tap_at((400.0, w.s.k.shelf.row.mid_y()))
+    if w.s.work.is_empty() { return }
+    w.s.k.dictated(6, w.s.work[w.s.work.len() - 1].0, 0, std.bytes.of_str("${w.mark()} ${w.mark()}"), w.s.ms)
+    w.s.obey()
+    if w.s.saves.try_pop() is .Some(save) { w.s.k.dictated(8, save.0, 0, [], w.s.ms); w.s.obey(); w.count("dictated") }
+}
+
+/// Whatever keeps the log from listening ends.
+priv fn Writer.resume(mut w: Writer) {
+    w.note("resume")
+    w.s.k.back(w.s.ms)
+    w.s.obey()
+    if !w.on { w.keep_log(1) }
+    if w.s.k.log.paused.is_some() { let _ = w.press("Typing log paused for"); let _ = w.press("Typing log paused, resumes") }
+    if w.s.k.field.is_private() { let _ = w.press("Private mode") }
+    if !w.listens() { w.field([.Text]) }
+}
+
+priv fn Writer.act(mut w: Writer) {
+    let may = w.may()
+    if !may && w.rng.below(4) == 0 { return w.resume() }
+    match w.rng.below(37) {
+        34 | 35 | 36 => {
+            w.note(if may { "swipe" } else { "swipe a mark" })
+            w.swipe(if may { ["hello", "the", "and", "going"][w.rng.below(4)] } else { WORDS[w.rng.below(4)] })
+        }
+        0 | 1 | 2 | 3 | 4 | 5 | 6 => {
+            let text = if may { PLAIN[w.rng.below(12)].clone() } else { "${w.mark()}${if w.rng.below(3) > 0 { " " } else { "" }}" }
+            w.note(if may { "type" } else { "type a mark" })
+            w.type(text)
+        }
+        7 | 8 => { w.note("backspace"); w.type("<".repeat(1 + w.rng.below(6))) }
+        9 => { w.note("undo"); let _ = w.press("Undo") }
+        10 => { w.note("redo"); let _ = w.press("Redo") }
+        11 => {
+            w.note("cursor")
+            let (a, b) = (w.rng.below(w.s.app.text.len() + 1), w.rng.below(w.s.app.text.len() + 1))
+            w.s.app.select(a, if w.rng.below(3) == 0 { b } else { a })
+            w.s.app.report()
+            w.s.arrive()
+        }
+        12 => { w.note("app edits"); let at = w.rng.below(w.s.app.text.len() + 1); w.s.app.edit(at, at, w.mark()); if w.rng.below(2) == 0 { w.s.app.report(); w.s.arrive() } }
+        13 | 14 => {
+            // From the strip, from its panel, or by the app itself.
+            w.note("paste")
+            w.s.copy = w.mark()
+            w.s.k.copying([shelf.Source.App, .App, .Secret][w.rng.below(3)], w.s.ms)
+            w.s.obey()
+            match w.rng.below(3) { 0 => { let _ = w.press("Paste what") }, 1 => if w.press("Clipboard") { let _ = w.press("Paste ") }, _ => { let _ = w.press("Paste") } }
+        }
+        15 => { w.note("dictate"); w.dictates() }
+        16 | 17 => { w.note("field"); w.field([.Text, .Text, .Text, .Search, .Address, .Email, .Url, .Number, .Plain, .Password, .Terminal]) }
+        18 => { w.note("private"); let _ = w.press("Private mode") }
+        19 => { w.note("mark"); let _ = w.press("Typing log", w.rng.below(3) > 0) }
+        20 => { w.note("on or off"); w.keep_log(w.rng.below(2).to_i64()) }
+        21 => { w.note("clear"); w.keep_log(2) }
+        22 | 23 => if may { w.doom() }
+        24 => {
+            w.note("search")
+            if w.s.k.shelf.open != .Emoji { w.s.k.show(.Emoji); w.s.k.finish(w.s.ms); w.s.obey() }
+            if w.press("Search") { w.type(w.mark()) }
+            w.s.k.back(w.s.ms)
+            w.s.obey()
+        }
+        25 => { w.note("time"); w.s.pass([300u64, 2000, 9000, 1_000_000][w.rng.below(4)]) }
+        26 => {
+            w.note("suggestion")
+            w.s.frame()
+            // Some real words have one of the rare letters, which would look like a mark once it is deleted by itself.
+            let offered = [n.say.clone() for n in w.s.k.shelf.nodes(w.s.ms) if ["Suggestion", "Auto-correction", "Next word"].any({ name => n.say.starts_with(name) })]
+            if offered.get_cloned(0) is .Some(say) && !std.bytes.of_str(say).any({ b => is_rare(b) }) { let _ = w.press(say) }
+        }
+        27 => { w.note("again"); w.s.reopen() }
+        29 | 30 => {
+            // A screen reader presses a key, or something its hold menu has.
+            w.note("reader")
+            let name = if may { ["e", "a", "é", "Backspace"][w.rng.below(4)].clone() } else { RARE[w.rng.below(4)].clone() }
+            let nodes = w.s.k.nodes(w.s.ms)
+            if nodes.find_index({ n => n.say == name }) is .Some(i) { w.s.k.choose_node(nodes[i].id, w.rng.below(3) == 0, w.s.ms); w.s.obey() }
+        }
+        31 => {
+            // A real keyboard, whose keys only a panel's search gets.
+            w.note("real key")
+            w.s.k.typed([board.Does.Type(RARE[w.rng.below(4)]), .Backspace, .Enter][w.rng.below(3)], w.s.ms)
+            w.s.obey()
+        }
+        32 => {
+            w.note("settings")
+            let languages = ["\"languages\":[\"en\",\"sv\"]", "\"languages\":[\"ja\",\"en\"],\"language\":\"ja\"", "\"languages\":[\"en\",\"zh\"],\"language\":\"zh\"", "\"languages\":[\"en-GB\"],\"word_packs\":[\"infra\",\"chat\"]"][w.rng.below(4)].clone()
+            w.s.k.reload(config.read("{$languages,$SETTINGS_OF_MARKS}"), w.s.ms)
+            w.s.obey()
+        }
+        28 => { w.note("leave"); w.s.k.leave(w.s.ms); w.s.obey(); w.field([.Text]) }
+        _ => {
+            // A key held for what it hides. Its letters are plain ones or marks as the place asks.
+            w.note("hold")
+            let key = if may { ["a", "e", "backspace"][w.rng.below(3)].clone() } else { RARE[w.rng.below(4)].clone() }
+            if w.s.k.shelf.covers_keys() || !w.s.k.board.keys().any({ k => k.word == key }) { return }
+            let at = w.s.key(key)
+            w.s.finger(1, .Down, at.0, at.1)
+            w.s.pass(500 + 100 * w.rng.below(20))
+            w.s.finger(1, .Up, at.0, at.1)
+        }
+    }
+}
+
+/// A person's own words in the settings are marked too. Learned words are offered again, and what is offered is recorded.
+const SETTINGS_OF_MARKS: str = "\"learn_words\":false,\"clipboard_history\":true,\"voice\":{\"enabled\":true,\"engine\":\"tiny\",\"cleanup_prompt\":\"qxqzj\",\"model\":\"zxjq\"}"
+
+test "marks never reach the typing log, whatever happens to it" (seed: u64) {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        let (kana, pinyin) = (std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?, std.sys.Fs.read("${rig.SHIPPED}/zh.pinyin")?)
+        let seen: Map<str, u64> = Map.new()
+        for session in 0..WRITERS {
+            provide { std.sys.MemFs } {
+                let w = Writer { s: Stage.new(move languages, "{$SETTINGS_OF_MARKS}"), rng: std.rand.seeded(seed * WRITERS + session), seen: move seen }
+                w.s.k.meet(Phone { smallest: 411.0, density: 2.625, files: ["tiny-818710568da3=32152673"] }, w.s.ms)
+                w.s.kana = std.mem.take(mut kana)
+                w.s.pinyin = std.mem.take(mut pinyin)
+                w.s.k.lookup([(m.clone(), "", "") for m in WORDS], w.s.ms)
+                w.field([.Text])
+                w.keep_log(1)
+                for _ in 0u64..60 {
+                    w.act()
+                    w.s.check_alarm()
+                    w.check_leaving()
+                    if w.rng.below(3) == 0 { w.do_job() }
+                }
+                if w.may() { w.type(" ") }
+                w.s.k.leave(w.s.ms)
+                w.s.obey()
+                w.keep_log(0)
+                while !w.jobs.is_empty() || !w.s.log.is_empty() { w.do_job() }
+                w.check_files("in the end")
+                w.check_exports()?
+                seen = w.seen.clone()
+                kana = std.mem.take(mut w.s.kana)
+                pinyin = std.mem.take(mut w.s.pinyin)
+                languages = w.s.close()
+            }
+        }
+        let all: Vec<str> = []
+        seen.for_each { what, n => all.push("$what $n") }
+        all.sort()
+        std.sys.Stdio.eprintln("${std.text.join(all, ", ")}")
+        // By chance one seed in a few hundred swipes only four or five.
+        assert (seen.lookup("marks swiped") ?? 0) > 2 && (seen.lookup("words stored") ?? 0) > 9 && (seen.lookup("gestures stored") ?? 0) > 50
+    }
+}

@@ -1,0 +1,85 @@
+/// The whole keyboard with the shipped models: `all-SCENE`, and `-light` or `-open` (unfolded) after that.
+namespace shot
+
+const ASSETS: str = "../android/app/src/main/assets"
+
+/// Someone's hands on it. The app always does what it is told, so its answers aren't needed.
+priv struct Hands { k: keyboard.Keyboard, ms: u64 = 1_000_000 }
+
+priv fn Hands.touch(mut h: Hands, phase: board.Phase, x: f32, y: f32) { h.k.touch(1, phase, x, y, h.ms); h.k.orders.clear() }
+priv fn Hands.tap(mut h: Hands, x: f32, y: f32) { h.touch(.Down, x, y); h.ms += 40; h.touch(.Up, x, y); h.ms += 80 }
+
+priv fn Hands.types(mut h: Hands, text: str) {
+    for c in text.chars() {
+        let word = if c == ' ' { "space" } else { std.text.from_scalar(c) }
+        let keys = h.k.board.keys()
+        let at = keys[keys.find_index({ k => k.word == word }) ?? 0].at
+        h.tap(at.mid_x() + 2.0, at.mid_y() + h.k.shelf.height() - 3.0)
+    }
+}
+
+/// Presses what a screen reader calls this.
+priv fn Hands.press(mut h: Hands, name: str) {
+    h.k.draw(mut paint.Pen.new(), h.ms)
+    let nodes = h.k.shelf.nodes(h.ms)
+    let at = nodes[nodes.find_index({ n => n.say.starts_with(name) }) ?? 0].at
+    h.tap(at.mid_x(), at.mid_y())
+}
+
+priv fn Hands.wait(mut h: Hands, ms: u64) { for _ in 0..ms / 8 { h.ms += 8; h.k.tick(h.ms); h.k.draw(mut paint.Pen.new(), h.ms); h.k.orders.clear() } }
+
+priv fn Hands.speak(mut h: Hands, ms: u64) {
+    let job = h.k.dictation.job
+    h.k.dictated(1, job, h.k.dictation.spoken ?? 0, [], h.ms)
+    for _ in 0..ms / 40 {
+        let high = (32768.0 * std.f32.pow(10.0, voice(h.ms.to_f32() / 1000.0) / 20.0)).to_i16()
+        let sound = std.bytes.Bytes.new()
+        for i in 0u64..640 { sound.push_u16_le((if i % 2 == 0 { high } else { -high }).to_u16()) }
+        h.k.dictated(12, job, 0, sound, h.ms)
+        h.wait(40)
+    }
+}
+
+priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    if !full.starts_with("all-") { return .None }
+    let h = Hands { k: keyboard.Keyboard.new() }
+    let (light, open) = (full.contains("-light"), full.contains("-open"))
+    let name = full.replace("all-", "").replace("-light", "").replace("-open", "")
+    let theme = if name == "themes" { if light { "catppuccin-latte" } else { "gruvbox-dark" } } else if light { "light" } else { "dark" }
+    h.k.meet(keyboard.Phone { smallest: if open { 750.0 } else { 411.0 }, files: ["tiny-818710568da3=32152673"] }, h.ms)
+    let _ = h.k.fit(if open { 750.0 } else { 411.0 }, 800.0)
+    h.k.look(shelf.Clock { ms: h.ms, wall: 1_800_000_000_000, boot: 3 }, false)
+    h.k.reload(config.read("{\"theme\":\"$theme\",\"clipboard_history\":true,\"gif_search\":true,\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}"), h.ms)
+    h.k.shelf.clips.opened(.Some("[\"https://github.com/o/r/blob/main/README.md#L2\"]"), "[]")
+    h.k.dictated(13, 0, 0, b"\0", h.ms)
+    h.k.equip(rig.models(["en", "sv"])?, h.ms)
+    h.k.enter(edit.Place {}, edit.Report { start: 0, end: 0, before: .Some(""), after: .Some("") }, false, "", "org.example.notes", h.ms)
+    h.k.orders.clear()
+    match name {
+        "typing" | "themes" => h.types("i dont think teh")
+        "next" => h.types("see you ")
+        "capital" => { h.types("yes. "); h.press("Language") }
+        "clips" => {
+            for text in ["Meet at the station at nine", "https://x.com/demo/status/42?s=20", "The drawings are in the second folder, next to the list of what is still missing."] { h.k.shelf.copied(text, .App, h.ms); h.ms += 70_000 }
+            h.press("Clipboard")
+        }
+        "chip" => { h.k.shelf.copied("Meet at the station at nine", .App, h.ms); h.types("see you ") }
+        "dictate" => { h.types("so "); h.press("Dictate"); h.speak(2600) }
+        "paused" => { h.press("Dictate"); h.speak(1600); h.tap(h.k.room.0 / 2.0, h.k.shelf.row.mid_y()); h.wait(1600) }
+        "emoji" | "search" | "tones" | "found" => {
+            let table = std.sys.Fs.read_text("$ASSETS/emoji.tsv") ?? ""
+            h.k.show(.Emoji)
+            h.k.stock(shelf.Catalogue.on("", table), "😂\u{1}👋🏽\u{1}❤️\u{1}🎉", h.ms)
+            if name == "search" { h.press("Search emoji"); h.types("heart") }
+            if name == "found" { h.press("Search emoji"); h.types("heart"); h.k.shelf.submit() }
+            if name == "tones" { h.wait(8); h.touch(.Down, 72.0, 72.0); h.wait(400) }
+        }
+        "private" => { h.types("a secret"); h.press("Private mode"); h.wait(400) }
+        "editing" => { h.types("a word"); h.press("Text editing"); h.wait(400) }
+        "held" => { let at = h.k.board.keys()[13].at; h.touch(.Down, at.mid_x(), at.mid_y() + 96.0); h.wait(400) }
+        _ => return .None
+    }
+    pen.clear()
+    h.k.draw(mut pen, h.ms)
+    .Some((h.k.room.0, h.k.height()))
+}

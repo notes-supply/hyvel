@@ -1,0 +1,305 @@
+/// A stage for the whole keyboard: an app with a text field, a phone and a clock, joined to it as `Keys.java` and
+/// `KeyboardService.java` do. The typing models are the shipped ones.
+namespace keyboard
+
+const EMOJI: str = "hands\t👋\twaving hand\twaving hand\tvinkande hand\thello\t-\nhands\t👋🏽\twaving hand: medium\twaving hand: medium\tvinkande hand\thello\t👋\nfood\t☕\thot beverage\thot beverage\tkopp kaffe\tcoffee\t-\nfaces\t😂\tface with tears of joy\tface with tears of joy\tglädjetårar\tlol laugh\t-"
+
+fn shipped() -> typing.Languages needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    rig.models(["en", "sv"])?
+}
+
+@derive(Copy, Eq, Show)
+enum Work { Sound, Listen, Tidy }
+
+struct Stage {
+    k: Keyboard
+    app: rig.App = rig.App {}
+    ms: u64 = 1_000_000
+    alarm: Option<u64> = .None
+    /// The last time it was called for that.
+    called: u64 = 0
+    /// Fingers are told of this much late, as Android does.
+    lag: u64 = 0
+    /// The app's reports wait until someone calls `arrive`.
+    late: bool = false
+    /// What is on the clipboard, and what Android keeps sealed: pins and recent copies.
+    copy: str = ""
+    sealed: [str; 2] = ["[]", "[]"]
+    words: str = ""
+    /// Where the person lands on the keys, as it was last stored.
+    touch: Vec<u8> = []
+    shared: Vec<str> = []
+    /// Dictation's two files, and what is still under way.
+    list: str = ""
+    draft: str = ""
+    work: Vec<(u64, Work)> = []
+    saves: Vec<(u64, str)> = []
+    /// The app is gone and only its connection is left, which takes nothing and says nothing. It never comes back to life:
+    /// Android opens the field again.
+    refuses: bool = false
+    /// The items of the last menu, and orders for other apps.
+    menu: Vec<Item> = []
+    asked: Vec<str> = []
+    refusals: u64 = 0
+    /// The keyboard has something to read between frames, and the phone gets to it, unless it is `busy`.
+    ponders: bool = false
+    busy: bool = false
+    /// What a screen reader said.
+    said: Vec<str> = []
+    /// What was taken from the typing log to be stored.
+    log: Vec<dataset.Batch> = []
+    /// Android's view.
+    pen: paint.Pen = paint.Pen.new()
+    glass: paint.Glass = paint.Glass {}
+    /// The last edits, for whoever must find out what went wrong.
+    edits: Vec<str> = []
+    /// What Android has for the language that converts.
+    kana: Vec<u8> = []
+    pinyin: Vec<u8> = []
+    /// Neither is here yet.
+    lacks: bool = false
+}
+
+/// A phone that shows the keyboard over an empty field.
+fn Stage.new(move languages: typing.Languages, settings: str) -> Stage {
+    let s = Stage { k: Keyboard.new() }
+    let _ = s.k.fit(411.0, 800.0)
+    s.k.appear(true, s.ms)
+    s.look(false)
+    s.k.reload(config.read(settings), s.ms)
+    s.k.know("", s.ms)
+    s.k.shelf.clips.opened(.Some("[]"), "[]")
+    s.k.dictated(13, 0, 0, b"\0", s.ms)
+    s.k.equip(move languages, s.ms)
+    s.obey()
+    s
+}
+
+/// What Android tells whenever the keyboard appears, something is copied or the phone is locked.
+fn Stage.look(mut s: Stage, locked: bool) { s.k.look(shelf.Clock { ms: s.ms, wall: 1_800_000_000_000 + s.ms, boot: 3 }, locked, if s.copy == "" { .Empty } else { .Full }); s.obey() }
+
+/// The models again, for the next stage.
+fn Stage.close(mut s: Stage) -> typing.Languages { std.mem.replace(mut s.k.languages, typing.Languages {}) }
+
+fn Stage.open(mut s: Stage, place: edit.Place, before: str = "", after: str = "", mute: bool = false) {
+    s.app = rig.App.open(before, after, mute)
+    s.refuses = false
+    s.k.enter(place, s.app.around(), false, "image/gif", "org.example.notes", s.ms)
+    s.obey()
+}
+
+/// The same field again, as Android says after a fold.
+fn Stage.reopen(mut s: Stage) {
+    s.refuses = false
+    s.app.word = .None
+    s.app.reports.clear()
+    s.app.told = rig.Told { a: s.app.a, b: s.app.b, word: .None }
+    let place = s.k.field.place
+    s.k.enter(place, s.app.around(), true, "image/gif", "org.example.notes", s.ms)
+    s.obey()
+}
+
+/// `Keys.obey`: batch after batch until there is nothing left to do.
+fn Stage.obey(mut s: Stage) {
+    while !s.k.orders.is_empty() {
+        let orders = std.mem.take(mut s.k.orders)
+        let refused: Option<bool> = .None
+        let read = false
+        let went = !s.refuses
+        let copied = false
+        for o in orders {
+            match o {
+                .Edit(.Read) => read = true
+                .Edit(c) => if refused is .None && !s.refuses {
+                    s.edits.push("$c")
+                    if s.edits.len() > 12 { s.edits.drop_front(1) }
+                    if c is .Menu(.Copy) && s.app.a != s.app.b { copied = true }
+                    if !s.app.apply(c) { refused = .Some(c is .Adopt { .. }); went = false; s.refusals += 1 }
+                }
+                .Wake(at) => s.alarm = .Some(at)
+                .Resize => { let _ = s.k.fit(s.k.room.0, s.k.room.1) }
+                .Menu { items, .. } => s.menu = items.clone()
+                .Words(json) => { s.words = json.clone(); s.k.field.words.kept() }
+                .Touch(bytes) => s.touch = bytes.clone()
+                .Share { word, .. } => s.shared.push(word.clone())
+                .Shelf(.Store(.Seal(slot, list))) => s.sealed[slot_number(slot)] = list.clone()
+                .Shelf(.Store(.Wipe(slot))) => s.sealed[slot_number(slot)] = "[]"
+                .Shelf(_) | .Buzz { .. } | .Redraw | .Hold { .. } | .Discarded | .Load(_) | .Chips(_) | .Feel(_) => {}
+                .Say(text) | .Warn(text) => s.said.push(text.clone())
+                .Ponder => s.ponders = true
+                .Emoji => { s.k.stock(shelf.Catalogue.on("1111", EMOJI), "", s.ms) }
+                .Convert(code) => s.convert(code)
+                .Clipboard(want) => s.k.clipboard(want, s.copy, s.ms)
+                .Dictate(d) => s.dictate(d, went && refused is .None)
+                .Keep => s.keep()
+                other => s.asked.push("$other")
+            }
+        }
+        s.app.report()
+        if copied {
+            s.copy = s.app.part(std.num.min<u64>(s.app.a, s.app.b), std.num.max<u64>(s.app.a, s.app.b))
+            s.k.copying(.App, s.ms)
+        }
+        if refused is .Some(adopting) { s.k.refused(adopting, s.ms) } else if read && !s.app.mute { s.k.read(s.app.around(), s.ms) }
+    }
+    if !s.late { s.arrive() }
+    if s.ponders && !s.busy { s.ponders = false; while s.k.ponder(s.ms) {}; s.obey() }
+}
+
+fn Stage.convert(mut s: Stage, code: str) { if s.lacks { s.k.convert([], s.ms) } else { s.k.convert(if code == "ja" { s.kana } else { s.pinyin }, s.ms) } }
+
+/// Stores what the typing log has.
+fn Stage.keep(mut s: Stage) { let new = s.k.log.take(); if !new.is_empty() { s.log.push(move new) } }
+
+/// Everything the app still had to say.
+fn Stage.arrive(mut s: Stage) {
+    while s.app.reports.try_remove(0) is .Some(r) { s.k.saw(r.a, r.b, r.word, s.ms); if !s.k.orders.is_empty() { s.obey() } }
+}
+
+priv fn Stage.dictate(mut s: Stage, o: dictate.Order, went: bool) {
+    match o {
+        .Keep(draft) => s.draft = draft.clone()
+        .Drop => s.draft = ""
+        .Save { job, list } => s.saves.push((job, list.clone()))
+        .Record { job, .. } => { assert !s.k.field.is_private(); s.work.push((job, .Sound)) }
+        .Send { job, post } => { assert !s.k.field.is_private(); s.work.push((job, if post.sound { .Listen } else { .Tidy })) }
+        .Decode { job, .. } => s.work.push((job, .Listen))
+        .Cancel(job) | .Stop(job) => s.work.retain { w => w.0 != job }
+        .Insert { job, .. } => s.k.dictated(if went { 9 } else { 10 }, job, 0, [], s.ms)
+        .Copy(text) => { s.copy = text.clone(); s.k.copying(.Own, s.ms) }
+        _ => {}
+    }
+}
+
+/// When one of the parts is due, asked of each of them rather than of the keyboard.
+fn Stage.due(s: Stage) -> Option<u64> {
+    let k = s.k
+    let bar = if k.shelf.covered && k.seen { k.bar.wake(k.dictation.look(k.around(s.ms)), k.phone.still) } else { Option<u64>.None }
+    let first: Option<u64> = .None
+    for at in [k.board.wake(), k.shelf.wake(s.ms), k.dictation.due(), k.keep_at, k.log.wake(), bar] { if at is .Some(t) { first = .Some(std.num.min(first ?? t, t)) } }
+    first
+}
+
+/// Time goes by. Android calls at every wake-up that was asked for, with a frame's time between two of them.
+fn Stage.pass(mut s: Stage, ms: u64) {
+    let until = s.ms + ms
+    while s.alarm is .Some(at) {
+        let next = std.num.max<u64>(s.ms, std.num.max<u64>(at, s.called + FRAME))
+        if next > until { break }
+        s.ms = next
+        s.called = next
+        s.alarm = .None
+        s.k.tick(s.ms)
+        s.obey()
+    }
+    s.ms = until
+}
+const FRAME: u64 = 8
+
+fn Stage.finger(mut s: Stage, id: u32, phase: board.Phase, x: f32, y: f32) { s.k.touch(id, phase, x, y, s.ms - s.lag); s.obey(); s.check_alarm() }
+
+/// Whatever a part waits for, Android was asked to wake us for it.
+fn Stage.check_alarm(s: Stage) {
+    if s.due() is .Some(at) && !(s.alarm is .Some(asked) && asked <= std.num.max(at, s.ms)) { s.k.pretend("nobody asked to be woken at $at, now ${s.ms}") }
+}
+
+/// Where the first key with this word is, as it is in the layout data.
+fn Stage.key(s: Stage, word: str) -> (f32, f32) {
+    let keys = s.k.board.keys()
+    let i = keys.find_index({ key => key.word == word }) ?? 999
+    if i == 999 { s.k.pretend("no key $word on ${s.k.board.shown()}") }
+    (keys[i].at.mid_x(), keys[i].at.mid_y() + s.k.shelf.height())
+}
+
+fn Keyboard.pretend(_k: Keyboard, what: str) { let _ = dbg(what.clone()); assert what == "" }
+
+fn Stage.tap_at(mut s: Stage, at: (f32, f32)) {
+    s.finger(1, .Down, at.0, at.1)
+    s.pass(40)
+    s.finger(1, .Up, at.0, at.1)
+    s.pass(80)
+}
+
+fn Stage.tap(mut s: Stage, word: str) { let at = s.key(word); s.tap_at(at) }
+
+/// Types on the keys: capitals with Shift, "<" for Backspace, a new line for Enter. Letters fall a little off their keys.
+fn Stage.types(mut s: Stage, text: str) {
+    for c in text.chars() {
+        let own = std.text.from_scalar(c)
+        match own { " " => s.tap("space"), "<" => s.tap("backspace"), "\n" => s.tap("enter"), _ => {
+            if std.text.lower(own) != own && !s.k.board.capitals() { s.tap("shift") }
+            if std.text.lower(own) == own && s.k.board.capitals() && std.text.is_alphabetic(c) { s.tap("shift") }
+            let at = s.key(std.text.lower(own))
+            s.tap_at((at.0 + 3.0, at.1 - 4.0))
+        } }
+        assert s.k.wake(s.ms).is_none() || s.alarm.is_some()
+    }
+}
+
+/// Presses a button of the shelf by its name for a screen reader, or the start of it.
+fn Stage.press(mut s: Stage, name: str, long: bool = false) {
+    s.frame()
+    let nodes = s.k.shelf.nodes(s.ms)
+    let i = nodes.find_index({ n => n.say.starts_with(name) }) ?? 999
+    if i == 999 { s.k.pretend("nothing called $name: ${std.text.join([n.say.clone() for n in nodes], " | ")}") }
+    let at = nodes[i].at
+    s.finger(1, .Down, at.mid_x(), at.mid_y())
+    s.pass(if long { 450 } else { 40 })
+    s.finger(1, .Up, at.mid_x(), at.mid_y())
+    s.pass(20)
+}
+
+/// Whether every place that these marks fill is in `room`. How wide words are, nobody here can say.
+priv fn reaches(marks: Vec<paint.Mark>, room: paint.Rect) -> bool {
+    marks.all { m =>
+        let (at, over): (Vec<f32>, f32) = match m {
+            .Box { at, .. } | .Picture { at, .. } => ([at.x, at.y, at.right(), at.bottom()], 0.0)
+            .Frame { at, width, .. } => ([at.x, at.y, at.right(), at.bottom()], width / 2.0)
+            .Dots { at, radius, .. } => (at.clone(), radius)
+            .Line { at, width, .. } => (at.clone(), width / 2.0)
+            .Shape { at, .. } | .Strip { at, .. } => (at.clone(), 0.0)
+            .Words { x, y, .. } => ([x, y], 0.0)
+            _ => ([], 0.0)
+        }
+        let inside = true
+        for i in 0..at.len() / 2 { if at[2 * i] - over < room.x - 0.01 || at[2 * i] + over > room.right() + 0.01 || at[2 * i + 1] - over < room.y - 0.01 || at[2 * i + 1] + over > room.bottom() + 0.01 { inside = false } }
+        inside
+    }
+}
+
+/// Draws a frame, and checks that the screen then shows just what is drawn when nothing was kept, and all of it inside the
+/// keyboard's height.
+fn Stage.frame(mut s: Stage) {
+    s.k.draw(mut s.pen, s.ms)
+    s.glass.show(s.pen)
+    let pen = paint.Pen.new()
+    s.k.draw(mut pen, s.ms)
+    let (shows, all) = (s.glass.marks(), pen.marks())
+    if shows != all {
+        let i: u64 = 0
+        while i < shows.len() && i < all.len() && shows[i] == all[i] { i += 1 }
+        s.k.pretend("of ${shows.len()} and ${all.len()} marks, the screen has ${shows.get_cloned(i)} for ${all.get_cloned(i)} at $i, doing ${s.k.doing()}")
+    }
+    for l in s.glass.layers { if !reaches(l.marks_of(), l.around) { s.k.pretend("${l.marks_of()} are not in ${l.around}") } }
+    s.obey()
+    let (w, h) = (s.k.room.0, s.k.height())
+    let clips: Vec<paint.Rect> = []
+    let first = true
+    for m in pen.marks() {
+        if first { first = false; continue }
+        match m {
+            .Clip { at, .. } => clips.push(at)
+            .End => { let _ = clips.pop() ?? paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+            .Box { at, .. } | .Picture { at, .. } => {
+                let r = clips.get_cloned(clips.len().saturating_sub(1)) ?? at
+                if !(r.x >= -4.1 && r.y >= -0.1 && r.right() <= w + 4.1 && r.bottom() <= h + 3.1) { s.k.pretend("$m is outside $w by $h, in $r") }
+            }
+            .Words { x, y, text, .. } => if !(clips.len() > 0 || x >= 0.0 && x <= w && y >= 0.0 && y <= h) { s.k.pretend("$text is outside $w by $h, at $x $y") }
+            _ => {}
+        }
+    }
+    assert clips.is_empty()
+}
+
+fn Stage.text(s: Stage) -> str { s.app.string() }
+fn Stage.strip(s: Stage) -> Vec<str> { [w.text.clone() for w in s.k.shelf.strip.words] }

@@ -1,0 +1,16 @@
+# What a phone remembers of Hyvel, as the old app had it. None of it may ever change or go.
+# The keyboard someone chose, the icon on their home screen, where they share links to, and the job that looks for updates:
+supply.notes.devkeyboard.KeyboardService
+supply.notes.devkeyboard.SettingsActivity
+supply.notes.devkeyboard.LinkActivity
+supply.notes.devkeyboard.UpdateJob
+# Where other apps get the GIFs they were given:
+supply.notes.devkeyboard.dev.gifs
+# What someone may have allowed already. Android forgets the answer once an update stops asking:
+android.permission.RECORD_AUDIO
+android.permission.POST_NOTIFICATIONS
+android.permission.REQUEST_INSTALL_PACKAGES
+android.permission.INTERNET
+android.permission.ACCESS_NETWORK_STATE
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.VIBRATE

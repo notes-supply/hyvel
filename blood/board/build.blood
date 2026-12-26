@@ -1,0 +1,259 @@
+/// From the layout data and a person's settings to the keys of every page.
+namespace board
+
+/// What a person chose about the keys.
+pub struct Setup {
+    language: str = "en"
+    /// A name in `LETTERS`, "qwerty", or "auto" for the language's own.
+    arrangement: str = "qwerty"
+    numbers: bool = true
+    /// Two halves where there is room.
+    split: bool = true
+    /// Japanese on a kana grid.
+    kana: bool = false
+    /// By `shortcut`: the first hold on a letter, or the tap on a symbol.
+    shortcuts: Map<str, str> = Map.new()
+    /// Percent of the usual row height.
+    height: u64 = 100
+    hold_ms: u64 = 250
+    /// Letters a second while Backspace is held.
+    delete_rate: u64 = 20
+    /// Percent of the usual drag along the space bar.
+    cursor_speed: u64 = 100
+}
+
+pub struct Key {
+    /// What a tap does, as in the layout data, and the hold menu.
+    word: str
+    menu: Vec<str>
+    /// How wide, in keys.
+    units: f32 = 1.0
+    row: u64 = 0
+    /// The cell. The keycap is drawn inside it; touches between keycaps still land in a cell.
+    at: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+pub struct Layer { page: Page, keys: Vec<Key> }
+
+priv fn key(spec: str) -> Key {
+    let words = spec.split(" ")
+    let units: f32 = 1.0
+    if words[0].len() > 1 && words[0].contains(".") {
+        units = (std.num.parse_f64(words[0]) ?? 1.0).to_f32()
+        words.reverse()
+        words.truncate(words.len() - 1)
+        words.reverse()
+    }
+    Key { word: words[0].clone(), menu: words.slice(1, words.len()), units }
+}
+
+priv fn row(text: str) -> Vec<Key> { [key(spec) for spec in text.split("  ")] }
+
+/// Every page's rows, in the order of `Page`.
+priv fn build(s: Setup, split: bool) -> Vec<(Page, Vec<Vec<Key>>)> {
+    let out: Vec<(Page, Vec<Vec<Key>>)> = []
+    for p in PAGES {
+        let text: view str = if split && p.0 == .Numbers { SPLIT_NUMBERS } else { p.1 }
+        out.push((p.0, [row(line) for line in text.trim().split("\n")]))
+    }
+    letters(mut out[0].1, s, split)
+    if split { for p in mut out { halve(mut p.1) } }
+    if s.kana && s.language == "ja" { out.push((.Kana, kana(split))) }
+    for p in mut out { digits(p.0, mut p.1, s.numbers) }
+    if s.language == "ar" { for p in mut out { for r in mut p.1 { for k in mut r { arabic(mut k) } } } }
+    for p in mut out { bind(p.0, mut p.1, s.shortcuts) }
+    if s.kana && s.language == "ja" {
+        // The letters again, for names.
+        let latin = out[0].1.clone()
+        for r in mut latin {
+            for k in mut r {
+                if k.word == "emoji" {
+                    k.word = "to-kana"
+                    k.menu = ["emoji"]
+                } else if k.word == "space" {
+                    k.word = "latin-space"
+                }
+            }
+        }
+        out.push((.Latin, move latin))
+    }
+    out
+}
+
+/// The language's or the chosen arrangement, its accents, and widths that keep every row in the frame.
+priv fn letters(mut rows: Vec<Vec<Key>>, s: Setup, split: bool) {
+    let name = if s.arrangement == "auto" { s.language.clone() } else { s.arrangement.clone() }
+    let order: Option<u64> = .None
+    for wanted in ["${s.language}!", "${s.language} ${s.arrangement}", name] {
+        if order.is_none() { order = LETTERS.find_index { l => l.0 == wanted } }
+    }
+    if order is .Some(i) {
+        let have = row(EXTRA)
+        for r in rows { for k in r { have.push(k.clone()) } }
+        let lines = LETTERS[i].1.split(" ")
+        for r in 0..lines.len() {
+            let keys: Vec<Key> = []
+            for c in lines[r].chars() {
+                let word = std.text.from_scalar(c)
+                let known = have.find_index { k => k.word == word }
+                keys.push(if known is .Some(at) { have[at].clone() } else { Key { word: move word, menu: [] } })
+            }
+            if r == 2 { keys = framed(rows[2], move keys) }
+            rows[r] = move keys
+        }
+    }
+    for own in ACCENTS { if own.0 == s.language { for r in mut rows { for k in mut r { accent(mut k, own.1) } } } }
+    if !s.numbers {
+        let n = row(DIGITS)
+        for i in 0..std.num.min(rows[0].len(), 10) { put(mut rows[0][i].menu, 0, n[i].word) }
+    }
+    for r in 0u64..3 {
+        // Both thumbs get the letter in the middle.
+        if split && rows[r].len() % 2 == 1 { double(mut rows[r], rows[r].len() / 2) }
+        let ends: u64 = if r == 2 { 1 } else { 0 }
+        let n = (rows[r].len() - 2 * ends).to_f32()
+        let width = if r < 2 { (10.0 / n).min(1.0) } else if split { 8.0 / n } else { (7.0 / n).min(1.0) }
+        for i in ends..rows[r].len() - ends { rows[r][i].units = width }
+    }
+}
+
+priv fn framed(old: Vec<Key>, move middle: Vec<Key>) -> Vec<Key> {
+    let out = [old[0].clone()]
+    out.append_move(move middle)
+    out.push(old[old.len() - 1].clone())
+    out
+}
+
+priv fn put(mut list: Vec<str>, at: u64, word: str) { list.insert(at, word.clone()) ?? () }
+
+priv fn double(mut keys: Vec<Key>, at: u64) { keys.insert(at, keys[at].clone()) ?? () }
+
+/// The language's own accents go right after the quick symbol, moved up if they were further down.
+priv fn accent(mut k: Key, own: str) {
+    if k.word == "ل" && own.starts_with("ا") { k.menu.push("لا") }
+    for group in own.split(" ") {
+        let first = std.text.from_scalar(std.text.decode_char(group, 0).c)
+        if first != k.word { continue }
+        let more = [std.text.from_scalar(c) for c in group.chars()].slice(1, std.text.char_count(group))
+        let at = std.num.min(k.menu.len(), 1)
+        k.menu.retain { m => !more.contains(m) }
+        for i in 0..more.len() { put(mut k.menu, std.num.min(at + i, k.menu.len()), more[i]) }
+    }
+}
+
+/// A space bar for each thumb.
+priv fn halve(mut rows: Vec<Vec<Key>>) {
+    let last = rows.len() - 1
+    if rows[last].find_index({ k => k.word == "space" && k.units == 4.0 }) is .Some(i) {
+        rows[last][i].units = 2.0
+        double(mut rows[last], i)
+        rows[last][i + 1].units = 3.0
+    }
+}
+
+priv fn kana(split: bool) -> Vec<Vec<Key>> {
+    let rows = [row(line) for line in KANA.trim().split("\n")]
+    if split {
+        for r in mut rows {
+            double(mut r, 2)
+            for i in 1u64..5 { r[i].units = 1.725 }
+        }
+    }
+    rows
+}
+
+/// The number row, and the number pad's menus.
+priv fn digits(page: Page, mut rows: Vec<Vec<Key>>, numbers: bool) {
+    let n = row(DIGITS)
+    if page == .Numbers {
+        for r in mut rows { for k in mut r { for d in n { if d.word == k.word { k.menu = d.menu.clone() } } } }
+        if !numbers { rows = rows.slice(1, rows.len()) }
+    } else if numbers {
+        rows.insert(0, move n) ?? ()
+    } else if page == .Symbols {
+        rows[0] = move n
+    }
+}
+
+/// The period's menu, for an address or not.
+fn Key.ends(mut k: Key, language: str, address: bool) {
+    if k.word != "." || k.menu.is_empty() { return }
+    k.menu.retain { m => !(m.len() > 2 && m.starts_with(".")) }
+    if !address { return }
+    let at: u64 = 0
+    for end in ENDS {
+        if end != "" {
+            put(mut k.menu, at, end)
+        } else if COUNTRIES.find_index({ c => c.0 == language }) is .Some(i) { put(mut k.menu, at, COUNTRIES[i].1) } else { continue }
+        at += 1
+    }
+}
+
+/// Eastern Arabic digits and punctuation. A hold still has the Latin one.
+priv fn arabic(mut k: Key) {
+    let own = match k.word {
+        "," => "،"
+        ";" => "؛"
+        "?" => "؟"
+        w if w.len() == 1 && std.text.is_ascii_digit(w.byte(0)) => std.text.from_scalar(0x660 + (w.byte(0) - '0').to_u32())
+        _ => return
+    }
+    k.menu.retain { m => m != own }
+    let latin = std.mem.replace(mut k.word, move own)
+    put(mut k.menu, 0, latin)
+}
+
+/// The name a person's own shortcut on this key is kept under, if the key can have one.
+pub fn shortcut(page: Page, word: str) -> Option<str> {
+    if std.text.char_count(word) != 1 { return .None }
+    let ok = match page {
+        .Letters => (word.len() == 1 && word.byte(0) >= 'a' && word.byte(0) <= 'z') || word == "ñ" || word == "ı"
+        .Symbols | .More => is_sign(word.byte(0)) || "•√π÷×¶∆£¢€¥°©®™℅".contains(word)
+        _ => false
+    }
+    if !ok { return .None }
+    .Some("${if page == .Letters { "base" } else if page == .Symbols { "sym" } else { "sym2" }}:$word")
+}
+
+/// One to three signs: never prose, never the name of something a key does.
+pub fn may_bind(text: str) -> bool {
+    text.len() >= 1 && text.len() <= 3 && std.bytes.of_str(text).all { c => is_sign(c) }
+}
+
+priv fn is_sign(c: u8) -> bool { c > ' ' && c < 127 && !std.text.is_ascii_alnum(c) }
+
+priv fn bind(page: Page, mut rows: Vec<Vec<Key>>, own: Map<str, str>) {
+    if own.is_empty() { return }
+    for r in 0..rows.len() - 1 {
+        for k in mut rows[r] {
+            let .Some(name) = shortcut(page, k.word) else { continue }
+            let .Some(text) = own.get_cloned_str(name) else { continue }
+            let first = text.clone()
+            if page != .Letters {
+                // The new sign is typed by a tap, the old one by a hold.
+                if k.word == text { continue }
+                first = std.mem.replace(mut k.word, move text)
+            }
+            let tap = k.word.clone()
+            k.menu.retain { m => m != first && m != tap }
+            put(mut k.menu, 0, first)
+        }
+    }
+}
+
+/// For the shortcut editor: each row's keys that can have one, as its name and what is there without it.
+pub fn editable(s: Setup, page: Page) -> Vec<Vec<(str, str)>> {
+    let out: Vec<Vec<(str, str)>> = []
+    for p in build(Setup { shortcuts: Map.new(), ..s.clone() }, false) {
+        if p.0 != page { continue }
+        for r in p.1 {
+            let keys: Vec<(str, str)> = []
+            for k in r {
+                let .Some(name) = shortcut(page, k.word) else { continue }
+                keys.push((name, if page == .Letters { k.menu[0].clone() } else { k.word.clone() }))
+            }
+            if !keys.is_empty() { out.push(move keys) }
+        }
+    }
+    out
+}

@@ -1,0 +1,140 @@
+/// The dictation bar over time, top to bottom: `dictate-recording-dark` and so on, driven like a phone would.
+namespace shot
+
+
+priv struct Film { d: dictate.Dictation = dictate.Dictation {}, bar: dictate.Bar = dictate.Bar {}, here: dictate.Here = dictate.Here { ms: 1000, field: .Some(1) }, row: f32 = 0.0, light: bool, louder: f32 = 0.0, quicker: f32 = 1.0 }
+
+/// Speech-like loudness: syllables at about 4 Hz between pauses.
+priv fn voice(t: f32) -> f32 {
+    let p = t % 2.4
+    if p > 1.9 { return -62.0 }
+    let shape = std.f32.pow(std.f32.max(0.0, std.f32.sin(std.f32.PI * p / 1.9)), 0.4)
+    -58.0 + 28.0 * (0.08 + 0.82 * shape * std.f32.pow(0.5 + 0.5 * std.f32.sin(std.f32.TAU * 4.3 * p), 1.6))
+}
+
+/// `ms` of frames, with sound while the microphone is open; then one that is kept.
+priv fn Film.roll(mut f: Film, mut pen: paint.Pen, ms: u64) {
+    let until = f.here.ms + ms
+    while f.here.ms < until {
+        f.here.ms += 8
+        f.hear()
+        f.show()
+    }
+    f.keep(mut pen)
+}
+
+priv fn Film.show(mut f: Film) { f.bar.draw(mut paint.Pen.new(), paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d, f.here, paint.Theme.of(paint.Look {}, !f.light), false) }
+
+/// The microphone's next piece, when it is due.
+priv fn Film.hear(mut f: Film) {
+    if f.here.ms % 40 != 0 || !(f.d.state is .Recording { .. }) { return }
+    let sound = std.bytes.Bytes.new()
+    for i in 0u64..640 {
+        let db = voice((f.here.ms.to_f32() + i.to_f32() / 16.0) / 1000.0 * f.quicker)
+        let high = (32768.0 * std.f32.pow(10.0, (if db > -55.0 { db + f.louder } else { db }) / 20.0)).to_i16()
+        sound.push_u16_le((if i % 2 == 0 { high } else { -high }).to_u16())
+    }
+    f.d.hear(f.d.job, sound, f.here)
+}
+
+priv fn Film.keep(mut f: Film, mut pen: paint.Pen) {
+    f.bar.draw(mut pen, paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d, f.here, paint.Theme.of(paint.Look {}, !f.light), false)
+    f.row += 52.0
+}
+
+priv fn Film.start(mut f: Film) { f.d.start(dictate.Options {}, dictate.Place {}, f.here) }
+priv fn Film.tap(mut f: Film, act: dictate.Act) { f.d.act(act, f.here) }
+priv fn Film.reply(mut f: Film, status: u32, body: str) { f.d.answer(f.d.job, .Reply { status, body: std.bytes.of_str(body) }, f.here) }
+
+/// Finished words wait on the bar, because the field went away.
+priv fn Film.finished(mut f: Film, words: str) {
+    f.start()
+    f.d.hear(f.d.job, [0, 0x40, 0, 0xC0, 0, 0x40, 0, 0xC0, 0, 0x40, 0, 0xC0, 0, 0x40, 0, 0xC0, 0, 0x40, 0, 0xC0, 0, 0x40, 0, 0xC0, 0, 0x40, 0, 0xC0, 0, 0x40, 0, 0xC0], f.here)
+    f.tap(.Transcribe)
+    f.d.left()
+    f.reply(200, "{\"text\":${std.json.encode(words)}}")
+    f.d.answer(f.d.job, .Saved, f.here)
+}
+
+priv fn filmed(name: str, mut pen: paint.Pen) -> bool {
+    let f = Film { light: name.ends_with("-light") }
+    f.d.load("", "", 0, "cloud", f.here)
+    pen.clear()
+    pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 366.0 }, 0xFF000000, 0.0)
+    match name.split("-")[1] {
+        "recording" => {
+            f.start()
+            for ms in [96u64, 200, 400, 700, 900, 1000, 60_000] { f.roll(mut pen, ms) }
+        }
+        // Someone's usual voice, a whisper, a shout, and then slowly and fast.
+        "voices" => {
+            f.start()
+            f.roll(mut paint.Pen.new(), 9600)
+            f.row = 0.0
+            for (louder, quicker) in [(0.0f32, 1.0f32), (-15.0, 1.0), (12.0, 1.0), (0.0, 0.6), (0.0, 1.7)] {
+                f.louder = louder
+                f.quicker = quicker
+                // The middle of a word.
+                f.roll(mut paint.Pen.new(), 1200)
+                f.row -= 52.0
+                while f.here.ms.to_f32() / 1000.0 * quicker % 2.4 < 1.1 { f.here.ms += 8; f.hear(); f.show() }
+                f.keep(mut pen)
+            }
+        }
+        "paused" => {
+            f.start()
+            f.roll(mut pen, 3000)
+            f.tap(.Pause)
+            for ms in [96u64, 104, 200, 400, 2000] { f.roll(mut pen, ms) }
+            f.tap(.Resume)
+            f.roll(mut pen, 200)
+        }
+        "unheard" => {
+            f.start()
+            f.roll(mut paint.Pen.new(), 9000)
+            f.tap(.Transcribe)
+            f.row = 0.0
+            f.roll(mut pen, 1500)
+            f.reply(200, "{\"text\":\" \"}")
+            for ms in [64u64, 56, 80, 96, 152, 2000] { f.roll(mut pen, ms) }
+        }
+        "working" => {
+            f.d.changed("tiny", f.here)
+            f.d.start(dictate.Options { engine: "tiny" }, dictate.Place {}, f.here)
+            f.roll(mut pen, 3000)
+            f.tap(.Transcribe)
+            for (ms, percent) in [(80u64, 0u8), (200, 4), (400, 20), (500, 50), (700, 75), (900, 98)] {
+                f.d.answer(f.d.job, .Progress(percent), f.here)
+                f.roll(mut pen, ms)
+            }
+        }
+        "words" => {
+            f.finished("See you at five, then.")
+            f.keep(mut pen)
+            f.tap(.Dismiss)
+            f.finished("The meeting moved to Thursday at ten, so please bring the drawings and the list of what is still missing from the last delivery.")
+            f.keep(mut pen)
+            f.d.act(.Insert, dictate.Here { field: .None, ..f.here })
+            f.keep(mut pen)
+            f.tap(.Dismiss)
+            f.start()
+            f.d.answer(f.d.job, .Silenced, f.here)
+            f.keep(mut pen)
+            f.d.hear(f.d.job, [], f.here)
+            f.tap(.Discard)
+            f.start()
+            f.d.answer(f.d.job, .Open(5000), f.here)
+            f.d.loudest = 0.0
+            f.tap(.Transcribe)
+            f.reply(1, "")
+            f.keep(mut pen)
+            f.bar.press(1, WIDTH - 20.0, f.row + 20.0, paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d.look(f.here))
+            f.keep(mut pen)
+            f.d.left()
+            f.here.locked = true
+            f.keep(mut pen)
+        }
+        _ => return false
+    }
+    true
+}

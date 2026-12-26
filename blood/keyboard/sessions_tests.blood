@@ -1,0 +1,479 @@
+/// What a person would recognise, played on the whole keyboard with the shipped models.
+namespace keyboard
+
+test "a sentence is typed with its corrections, and they can be taken back" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place {})
+        s.types("i dont think teh cat")
+        assert s.text() == "I don't think the cat" && s.k.shelf.strip.words[0].text == "cat"
+        // Backspace right after a correction brings back what was typed, and then it stays.
+        s.types(" knwo ")
+        assert s.text() == "I don't think the cat know "
+        s.types("<")
+        assert s.text() == "I don't think the cat knwo "
+        s.types("<<<<<sat ")
+        assert s.text() == "I don't think the cat sat "
+        s.press("Undo")
+        assert s.text() == "I don't think the cat "
+        s.press("Redo")
+        assert s.text() == "I don't think the cat sat "
+        // A pick from the strip, and a mark that takes the place of its space.
+        s.types("on th")
+        s.press("Auto-correction the")
+        s.types(".")
+        assert s.text() == "I don't think the cat sat on the."
+        // A word Hyvel knows without a dictionary.
+        s.types(" github ")
+        assert s.text() == "I don't think the cat sat on the. GitHub "
+    }
+}
+
+test "a copy is offered beside the words, and pasted from the panel" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"}}")
+        s.open(edit.Place {}, "meet ")
+        s.copy = "at the station"
+        s.k.copying(.App, s.ms)
+        s.obey()
+        s.press("Paste what you copied: at the station")
+        assert s.text() == "meet at the station" && s.k.shelf.clips.offer.is_none()
+        s.press("Clipboard")
+        assert s.k.shelf.covers_keys()
+        s.press("Paste at the station")
+        assert s.text() == "meet at the stationat the station" && !s.k.shelf.covers_keys()
+        // It is sealed, and a sensitive one is neither shown nor kept.
+        assert s.sealed[1].contains("at the station")
+        s.copy = "hunter2"
+        s.k.copying(.Secret, s.ms)
+        s.obey()
+        s.press("Clipboard")
+        s.frame()
+        assert !s.k.shelf.nodes(s.ms).any({ n => n.say.contains("hunter2") || n.say.contains("Sensitive") }) && !s.sealed[1].contains("hunter2")
+        // Behind the lock nothing is.
+        s.k.look(shelf.Clock { ms: s.ms, wall: 1, boot: 3 }, true)
+        s.obey()
+        s.frame()
+        assert s.k.shelf.nodes(s.ms).any({ n => n.say == "Unlock to use the clipboard." })
+    }
+}
+
+/// What the button with this face answered last.
+fn Stage.answered(s: Stage, face: str) -> Option<paint.Answer> { s.k.shelf.faces.answered(face).map { move a => a.0 } }
+
+/// How often a screen reader said this.
+fn Stage.heard(s: Stage, words: str) -> u64 { let n: u64 = 0; for t in s.said { if t == words { n += 1 } }; n }
+
+test "private mode shows on its button and on what it stops, and the words stay where they are" {
+    provide { std.sys.Host } {
+        for compact in [false, true] {
+            let s = Stage.new(shipped()?, "{\"gif_search\":true,\"compact_toolbar\":$compact,\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
+            s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+            s.open(edit.Place {})
+            s.types("see you ")
+            s.frame()
+            let before = (s.strip(), s.k.shelf.strip.slots.deck.room, s.k.shelf.tools.deck.cells.clone())
+            if compact { s.press("Show tools"); s.pass(400) }
+            s.press("Private mode, off")
+            s.pass(2000)
+            s.frame()
+            assert s.k.field.is_private() && s.k.shelf.state(.Private) == .On && s.k.shelf.state(.Gif) == .Cant && s.heard("Private mode, on") == 1
+            assert (s.strip(), s.k.shelf.strip.slots.deck.room, s.k.shelf.tools.deck.cells.clone()) == before
+            if compact { assert s.k.shelf.nodes(s.ms).any({ n => n.say == "Show tools, private mode on" }) }
+            // Nothing is asked of a word here, and the microphone only shakes its head.
+            assert !s.k.shelf.nodes(s.ms).any({ n => n.menu == "Word options" })
+            s.press("Dictate, not in private fields")
+            assert s.work.is_empty() && s.answered("mic") == .Some(.No)
+            // The app's own private field can't be made public.
+            s.open(edit.Place { private: true })
+            if compact { s.press("Show tools"); s.pass(400) }
+            s.press("Private mode, on for this field")
+            assert s.k.shelf.state(.Private) == .Fixed && s.answered("shield") == .Some(.No) && s.k.field.is_private()
+        }
+    }
+}
+
+test "copy, paste and the clipboard say what they can do, and what they did" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"clipboard_history\":true}")
+        s.open(edit.Place {}, "one two")
+        s.press("Paste, the clipboard is empty", true)
+        assert s.answered("paste") == .Some(.No)
+        s.press("Copy, nothing selected")
+        assert s.answered("copy") == .Some(.No) && s.copy == "" && !s.edits.any({ e => e.contains("Menu") })
+        s.app.select(4, 7)
+        s.app.report()
+        s.arrive()
+        s.press("Copy")
+        assert s.answered("copy") == .Some(.Done) && s.copy == "two" && s.heard("Copied") == 1
+        s.frame()
+        assert s.k.shelf.nodes(s.ms).any({ n => n.say == "Clipboard, new copy" })
+        // Held, Paste wants a link, and says so without a word on the screen.
+        s.look(false)
+        s.press("Paste", true)
+        assert s.answered("paste") == .Some(.No) && s.heard("Copy one public link supported by sharing.sh first") == 1
+        s.k.shelf.show(.Clips)
+        s.k.shelf.show(.Keys)
+        s.look(true)
+        for name in ["Clipboard, locked", "Paste, locked"] { s.press(name) }
+        assert s.k.shelf.open == .Keys && s.answered("clipboard") == .Some(.No) && s.answered("paste") == .Some(.No)
+        s.look(false)
+        s.frame()
+        assert s.k.shelf.nodes(s.ms).any({ n => n.say == "Clipboard" })
+        // An app that copies nothing leaves the button without its check.
+        s.app.select(0, 3)
+        s.app.report()
+        s.arrive()
+        s.refuses = true
+        s.press("Copy")
+        s.pass(2 * PATIENCE)
+        assert s.answered("copy") == .Some(.No) && s.copy == "two"
+    }
+}
+
+test "the editing keys know what the toolbar knows, and undo is honest once it is used up" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place {})
+        s.press("Undo, nothing to undo")
+        s.pass(600)
+        assert s.answered("undo") == .Some(.No)
+        s.types("hello ")
+        s.press("Text editing")
+        s.frame()
+        let says = [n.say.clone() for n in s.k.nodes(s.ms)]
+        for name in ["Copy, nothing selected", "Cut, nothing selected", "Paste, the clipboard is empty", "Redo, nothing to redo", "Undo", "Select word, no word at the cursor"] { assert says.contains(name) }
+        s.tap("undo")
+        assert s.text() == "" && s.k.shelf.state(.Undo) == .Cant && s.k.shelf.state(.Redo) == .Rest
+        // Asking the app now would only bring back what was undone.
+        let asked = s.edits.len()
+        s.tap("undo")
+        assert s.edits.len() == asked && s.answered("undo") == .Some(.No)
+        s.tap("redo")
+        assert s.text() == "hello "
+        s.tap("left")
+        s.tap("select-word")
+        assert s.k.field.selected == 5 && s.k.shelf.state(.Copy) == .Rest
+        s.tap("copy")
+        assert s.copy == "hello" && s.answered("copy") == .Some(.Done)
+    }
+}
+
+test "a twenty-first pin shakes its head, on the button or on the tab that is full" {
+    provide { std.sys.Host } {
+        let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
+        s.open(edit.Place {})
+        for i in 0u64..21 {
+            s.copy = "copy number $i"
+            s.k.copying(.App, s.ms)
+            s.obey()
+            if i < 20 { s.k.shelf.clips.pin(s.k.shelf.clips.recent[0].id, s.ms) }
+        }
+        s.press("Clipboard")
+        s.press("Options")
+        s.press("Pin, all 20 are taken")
+        assert s.answered("pin") == .Some(.No) && s.k.shelf.clip_panel.opened.is_some() && s.k.shelf.clips.pinned.len() == 20
+        s.press("Close options")
+        s.frame()
+        let at = s.k.shelf.clip_panel.deck.at(0)
+        s.finger(1, .Down, 60.0, at.mid_y())
+        s.finger(1, .Move, 110.0, at.mid_y())
+        s.finger(1, .Move, 180.0, at.mid_y())
+        s.finger(1, .Up, 180.0, at.mid_y())
+        s.frame()
+        assert s.answered("pinned") == .Some(.No) && s.k.shelf.nodes(s.ms).any({ n => n.say == "Pinned, full" })
+    }
+}
+
+/// 40 ms of a voice, or of nothing.
+fn sound(loud: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0u64..640 { out.push(0); out.push(if !loud { 0 } else if i % 2 == 0 { 0x20 } else { 0xE0 }) }
+    out
+}
+
+test "the microphone opens by itself only where it was asked for, and only right after" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        for (app, wait, done, opens) in [("org.example.notes", 500u64, true, true), ("org.example.mail", 500, true, false), ("org.example.notes", 11_000, true, false), ("org.example.notes", 500, false, false)] {
+            let s = Stage.new(move languages, "{}")
+            s.open(edit.Place {})
+            s.press("Dictate")
+            s.k.reload(config.read("{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}"), s.ms)
+            s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+            if done { s.k.told(33, 0, 0, s.ms, []) }
+            s.pass(wait)
+            s.k.enter(edit.Place {}, s.app.around(), false, "", app, s.ms)
+            s.k.told(34, 0, 0, s.ms, [])
+            s.obey()
+            assert s.work.is_empty() != opens
+            // Once.
+            s.k.told(34, 0, 0, s.ms, [])
+            s.obey()
+            assert s.work.is_empty() != opens
+            languages = s.close()
+        }
+    }
+}
+
+test "a dictation is paused, goes on, and lands in the field with its spaces" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
+        s.open(edit.Place {}, "I said", " to you")
+        // Without its model or the microphone it leads to setting it up, without a word. Back from there it starts by itself.
+        for microphone in [true, false] {
+            let files: Vec<str> = if microphone { [] } else { ["tiny-818710568da3=32152673"] }
+            s.k.meet(Phone { smallest: 411.0, files, microphone }, s.ms)
+            s.asked.clear()
+            s.press("Dictate")
+            assert s.asked.len() == 1 && s.asked[0].contains("dictate") && s.work.is_empty()
+        }
+        s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+        s.k.told(33, 0, 0, s.ms, [])
+        s.reopen()
+        s.k.told(34, 0, 0, s.ms, [])
+        s.obey()
+        assert s.k.shelf.covered && s.work.len() == 1
+        let job = s.work[0].0
+        s.k.dictated(1, job, 0, [], s.ms)
+        for _ in 0u64..50 { s.pass(40); s.k.dictated(12, job, 0, sound(true), s.ms); s.obey() }
+        s.frame()
+        // The middle pauses and goes on, the button at the end finishes.
+        let (middle, last) = ((205.0f32, s.k.shelf.row.mid_y()), (400.0f32, s.k.shelf.row.mid_y()))
+        s.tap_at(middle)
+        assert s.k.dictation.state == .Paused
+        s.tap_at(middle)
+        let again = s.work[0].0
+        s.k.dictated(1, again, 2000, [], s.ms)
+        for _ in 0u64..50 { s.pass(40); s.k.dictated(12, again, 0, sound(true), s.ms); s.obey() }
+        s.tap_at(last)
+        s.k.dictated(6, s.work[0].0, 0, b"hello there", s.ms)
+        s.obey()
+        let save = s.saves[s.saves.len() - 1].clone()
+        s.k.dictated(8, save.0, 0, [], s.ms)
+        s.obey()
+        assert s.text() == "I said hello there to you" && !s.k.shelf.covered && s.draft == ""
+        // It is among the recent ones, and undo takes it out in one piece.
+        s.press("Undo")
+        assert s.text() == "I said to you"
+        s.press("Clipboard")
+        s.press("Insert dictation hello there")
+        assert s.text() == "I said hello there to you"
+    }
+}
+
+test "an emoji is searched for with the keys, which then write in the app again" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place {}, "great ")
+        s.tap("emoji")
+        s.press("Search emoji")
+        for word in ["l", "a", "i", "backspace", "u"] { s.tap(word) }
+        assert s.text() == "great " && s.k.shelf.query == "lau"
+        s.press("face with tears of joy")
+        // The search stays for another one, also after Backspace takes this one out again. Whatever else is typed ends it.
+        assert s.text() == "great 😂" && !s.k.shelf.takes_typing() && s.k.shelf.typing
+        s.tap("backspace")
+        assert s.text() == "great " && s.k.shelf.typing
+        s.press("face with tears of joy")
+        s.types(" yes")
+        assert s.text() == "great 😂 yes" && s.k.shelf.open == .Keys
+        // A real keyboard writes in the search too, while there is one.
+        s.tap("emoji")
+        s.press("Search emoji")
+        for key in [board.Does.Type("k"), .Type("x"), .Backspace, .Type("a"), .Enter] { s.k.typed(key, s.ms); s.obey() }
+        assert s.k.shelf.query == "ka" && !s.k.shelf.takes_typing() && s.text() == "great 😂 yes"
+    }
+}
+
+test "themes, languages and layouts change while a word is being written, and nothing of it is lost" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"theme\":\"dark\"}")
+        s.open(edit.Place {})
+        s.types("hello wor")
+        let dark = s.k.theme.background
+        s.k.reload(config.read("{\"theme\":\"light\",\"compact_toolbar\":true}"), s.ms)
+        s.obey()
+        assert s.k.theme.background != dark && s.text() == "hello wor" && s.k.field.word == "wor" && s.k.height() < 384.0
+        s.types("ld ")
+        assert s.text() == "hello world "
+        // The globe goes through the languages. Settings that say the same of languages leave it where it is.
+        s.press("Show tools")
+        s.pass(400)
+        s.press("Language: automatic")
+        // The tools stay for another tap.
+        assert s.k.config.word(.Language) == "en"
+        s.press("Language: EN")
+        s.k.reload(config.read("{\"theme\":\"nord\"}"), s.ms)
+        s.obey()
+        assert s.k.config.word(.Language) == "sv" && s.k.board.field.space == "Svenska"
+        for word in ["d", "e", "t", "space", "g", "o", "r", "space"] { s.tap(word) }
+        assert s.text() == "hello world det gör "
+        // A fold in the middle of a word.
+        s.types("ka")
+        s.k.meet(Phone { smallest: 750.0 }, s.ms)
+        let _ = s.k.fit(750.0, 900.0)
+        s.reopen()
+        s.types("tt ")
+        assert s.text() == "hello world det gör katt " && s.k.board.is_split()
+    }
+}
+
+test "a word typed while the settings app changes the words is kept, and clearing them clears it" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place {})
+        s.types("zorblequa ")
+        let empty = "{\"version\":2}"
+        s.k.know("{\"version\":2,\"suppressed\":[\"grumf\"]}", s.ms)
+        s.obey()
+        s.pass(4000)
+        assert s.words.contains("zorblequa") && s.words.contains("grumf")
+        s.types("mirvexo ")
+        s.k.know(empty, s.ms)
+        s.obey()
+        s.pass(4000)
+        assert s.k.field.words.entries.is_empty()
+    }
+}
+
+test "words that can't be read are said once, and never written over" {
+    let s = Stage.new(typing.Languages {}, "{}")
+    let words = "Your saved words couldn’t be read. They were left as they are."
+    for _ in 0u64..3 { s.k.know("{\"version\":", s.ms); s.obey() }
+    // Not before there is someone to read it.
+    assert s.heard(words) == 0
+    s.open(edit.Place {})
+    assert s.heard(words) == 1
+    s.types("zorblequa ")
+    s.pass(5000)
+    assert s.words == ""
+    s.k.know("{\"version\":2}", s.ms)
+    s.obey()
+    s.types("mirvexo ")
+    s.pass(5000)
+    assert s.words.contains("mirvexo")
+}
+
+test "a copied link that tracks is offered clean, in the address bar too, and one that doesn't isn't" {
+    for kind in [edit.Kind.Text, .Url] {
+        let s = Stage.new(typing.Languages {}, "{\"clipboard_history\": true}")
+        s.open(edit.Place { kind })
+        s.copy = "https://example.org/a?id=4&utm_source=mail"
+        s.k.copying(.App, s.ms)
+        s.obey()
+        s.press("Paste Clean link")
+        assert s.text() == "https://example.org/a?id=4"
+        s.copy = "https://example.org/b?id=5"
+        s.k.copying(.App, s.ms)
+        s.obey()
+        assert !s.k.nodes(s.ms).any { n => n.say.contains("Clean link") }
+    }
+}
+
+test "a panel that closes under a finger, or while it still moves, keeps nobody awake" {
+    provide { std.sys.Host } {
+        for flings in [true, false] {
+            let s = Stage.new(shipped()?, "{\"clipboard_history\":true}")
+            s.open(edit.Place {}, "")
+            let (x, y) = (s.k.room.0 / 2.0, s.k.shelf.height() + 160.0)
+            s.k.stock(shelf.Catalogue.on("", std.sys.Fs.read_text("../android/app/src/main/assets/emoji.tsv")?), "", s.ms)
+            if flings { s.k.show(.Emoji); s.k.finish(s.ms); s.obey() } else { s.press("Clipboard") }
+            s.frame()
+            s.finger(1, .Down, x, y)
+            if flings {
+                for i in 1u64..=4 { s.pass(8); s.finger(1, .Move, x, y - 30.0 * i.to_f32()) }
+                s.finger(1, .Up, x, y - 120.0)
+                assert s.k.shelf.moves()
+            }
+            s.k.back(s.ms)
+            s.obey()
+            assert s.k.shelf.open == .Keys
+            s.pass(5000)
+            assert s.k.shelf.wake(s.ms) == .None && !s.k.shelf.moves()
+            // The finger that is still there does nothing more.
+            if !flings { s.finger(1, .Up, x, y); assert s.text() == "" && s.k.shelf.open == .Keys }
+        }
+    }
+}
+
+test "while a language still has no words nothing is corrected, and they come in the middle of one" {
+    provide { std.sys.Host } {
+        let s = Stage.new(rig.models(["en"])?, "{\"languages\":[\"en\",\"sv\"]}")
+        s.open(edit.Place {}, "so ")
+        s.types("teh ocg ")
+        assert s.text() == "so teh ocg " && !s.k.field.offers().is_empty()
+        // Alone, English is as it always was.
+        s.k.reload(config.read("{\"languages\":[\"en\"]}"), s.ms)
+        s.obey()
+        s.types("teh ")
+        assert s.text() == "so teh ocg the "
+        s.k.reload(config.read("{\"languages\":[\"en\",\"sv\"]}"), s.ms)
+        s.obey()
+        s.types("te")
+        s.k.equip(shipped()?, s.ms)
+        s.obey()
+        s.types("h oc")
+        // The same once more, and then without Swedish: its file was damaged.
+        s.k.equip(shipped()?, s.ms)
+        s.obey()
+        s.types("g te")
+        s.k.equip(rig.models(["en"])?, s.ms)
+        s.obey()
+        s.types("h ")
+        assert s.text() == "so teh ocg the the och teh "
+        assert s.said.is_empty() && s.asked.is_empty()
+    }
+}
+
+test "a keyboard to try has what the person has set, not only its look" {
+    let k = Keyboard.new()
+    let _ = k.fit(411.0, 800.0)
+    let c = config.read("{\"languages\":[\"sv\"],\"language\":\"sv\",\"vibration_style\":\"off\",\"key_sound\":false,\"toolbar\":[\"undo\",\"settings\"]}")
+    let (setup, theme) = (c.setup(), config.theme(c.look(), false, []))
+    k.wear(move c, move setup, move theme, 0)
+    k.draw(mut paint.Pen.new(), 0)
+    assert k.space.0 == config.read("{\"languages\":[\"sv\"]}").space().0 && k.shelf.now.language == k.config.badge() && k.shelf.wants == [.Undo, .Settings]
+    k.orders.clear()
+    let at = k.board.keys()[12].at
+    k.touch(1, .Down, at.mid_x(), at.mid_y() + k.shelf.height(), 10)
+    k.touch(1, .Up, at.mid_x(), at.mid_y() + k.shelf.height(), 60)
+    assert k.orders.all { o => !(o is .Buzz { .. }) }
+}
+
+test "holding the period in a web address writes its ending" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place { kind: .Url }, "")
+        s.types("example")
+        let at = s.key(".")
+        s.finger(1, .Down, at.0, at.1)
+        s.pass(400)
+        s.finger(1, .Up, at.0, at.1)
+        assert s.text() == "example.com"
+    }
+}
+
+test "a unit of time goes in as it is, also with Shift on, and nothing corrects it" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        for (before, shift) in [("took 10 ", false), ("took 10", false), ("", true)] {
+            for unit in ["ms", "µs", "ns", "ps"] {
+                let s = Stage.new(move languages, "{}")
+                s.open(edit.Place {}, "")
+                s.types(before)
+                if shift { let up = s.key("shift"); s.tap_at(up); assert s.k.board.capitals() }
+                let at = s.key("s")
+                s.finger(1, .Down, at.0, at.1)
+                s.pass(400)
+                let cells = s.k.board.nodes()
+                let to = cells[cells.find_index({ c => c.say == unit }) ?? 999].at
+                s.finger(1, .Move, to.mid_x(), to.mid_y() + s.k.shelf.height())
+                s.finger(1, .Up, to.mid_x(), to.mid_y() + s.k.shelf.height())
+                s.types(" a")
+                assert s.text().starts_with("$before$unit ")
+                languages = s.close()
+            }
+        }
+    }
+}

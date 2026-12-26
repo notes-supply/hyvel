@@ -1,0 +1,155 @@
+/// Someone writing in the real field with the shipped dictionaries. Every other reading is `tools/parity/parity.sh`'s job.
+namespace convert
+
+struct Writer { f: edit.Field, d: Vec<u8>, script: edit.Script }
+
+const ASSETS: str = "../android/app/src/main/assets/typing"
+
+priv fn writer(script: edit.Script) -> Writer needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, BadList } {
+    let f = edit.Field.open(.Text, "")
+    f.follow(edit.Rules { languages: [if script == .Kana { "ja" } else { "zh" }], script })
+    let d = if script == .Kana { std.sys.Fs.read("$ASSETS/ja.kana")? } else { pack(std.sys.Fs.read_text("$ASSETS/zh.pinyin")?)? }
+    Writer { f, d, script }
+}
+
+priv fn Writer.answers(mut w: Writer) {
+    let .Some(m) = w.f.question(false) else { return }
+    w.f.reply(if w.script == .Kana { japanese(w.d, m.typed, w.f.draft.keys) } else { chinese(w.d, m.typed, m.before) })
+}
+priv fn Writer.types(mut w: Writer, keys: str) {
+    for c in keys.chars() {
+        w.f.letter(std.text.from_scalar(c + 0))
+        w.answers()
+    }
+}
+priv fn Writer.picks(mut w: Writer, text: str) {
+    w.f.pick(w.f.offers().find_index({ o => o.text == text }) ?? 999)
+    w.answers()
+}
+priv fn Writer.space(mut w: Writer) {
+    w.f.space(0)
+    w.answers()
+}
+priv fn Writer.strip(w: Writer) -> Vec<str> { [o.text.clone() for o in w.f.offers()] }
+/// Everything in the field.
+priv fn Writer.text(w: Writer) -> str { "${w.f.before}[${w.f.word}]" }
+
+test "japanese is typed as it sounds, and a pick can take only its start" {
+    provide { std.sys.Host } {
+        let w = writer(.Kana)?
+        w.types("nihongo")
+        assert w.strip()[0] == "日本語"
+        for other in ["にほんご", "ニホンゴ", "nihongo"] { assert w.strip().contains(other) }
+        w.f.backspace()
+        assert w.text() == "[にほんg]"
+        w.types("o")
+        w.space()
+        assert w.text() == "日本語[]"
+        w.types("。kanji")
+        assert w.strip()[..2] == ["感じ", "漢字"][..]
+        // The rest goes on from its own keys, so a syllable can be taken back key by key.
+        w.types("kyo")
+        w.picks("漢字")
+        assert w.text() == "日本語。漢字[きょ]"
+        w.f.undo()
+        w.answers()
+        assert w.text() == "日本語。[かんじきょ]" && w.strip().contains("漢字")
+        w.f.redo()
+        w.f.backspace()
+        assert w.text() == "日本語。漢字[ky]"
+        w.f.settle()
+        w.types("ko-hi-")
+        w.picks("コーヒー")
+        assert w.f.before.ends_with("コーヒー")
+        // What is already spelled right stays.
+        w.types("konnichiha")
+        assert w.strip()[0] == "こんにちは"
+        w.f.settle()
+        w.types("watashihagakuseidesu")
+        w.space()
+        assert w.f.before.ends_with("こんにちは私は学生です")
+        // The key that changes a kana leaves no place to split inside it.
+        w.types("はは゛")
+        assert !w.f.offers().any({ o => o.kind == .Reading(6) })
+    }
+}
+
+test "chinese follows the character before, reads apostrophes and abbreviations" {
+    provide { std.sys.Host } {
+        let w = writer(.Pinyin)?
+        w.types("nihaozh")
+        w.picks("你好")
+        assert w.text() == "你好[zh]"
+        w.types("ongguo")
+        assert w.strip()[0] == "中国"
+        w.space()
+        w.types("，wo'xi'an")
+        w.picks("我")
+        w.space()
+        assert w.text() == "你好中国，我西安[]"
+        w.types("jie")
+        assert w.strip()[0] == "接"
+        w.f.settle()
+        w.f.insert("世")
+        w.types("jie")
+        assert w.strip()[0] == "界"
+        w.f.settle()
+        for (keys, word) in [("wsm", "为什么"), ("nihaoshijie", "你好世界"), ("nü", "女"), ("BeiJing", "北京"), ("n", "你")] {
+            w.types(keys)
+            w.space()
+            assert w.f.before.ends_with(word)
+        }
+        w.types("ji")
+        assert w.strip().len() > 100 && w.strip()[5] == "ji"
+        w.picks("ji")
+        // No Pinyin: it stays as it is.
+        w.types("né")
+        assert w.strip() == ["né"]
+    }
+}
+
+test "a dictionary that is missing or cut short leaves the reading" {
+    let whole = pack("ni\t2\t9\t你\nnihao\t23\t9\t你好\n")?
+    let damaged: Vec<Vec<u8>> = [[], b"KAN1", b"KAN1\x01\0\0\0\x01\0\0\0", whole.clone()]
+    for d in damaged { assert [o.text.clone() for o in japanese(d, "きょう", "kyou").strip] == ["きょう", "キョウ", "kyou"] }
+    assert chinese(whole, "ni", "").strip.len() == 2
+    for n in 0..whole.len() {
+        whole.truncate(whole.len() - 1)
+        assert chinese(whole, "ni", "").strip.len() == 1
+    }
+}
+
+test "a list with a mistake isn't packed" {
+    let good = "a\t1\t1\t啊\nniba\t22\t2\t你吧\n"
+    assert (try pack(good)).is_ok()
+    for bad in ["", "a\t1\t1\t啊", "a\t0\t1\t啊\n", "a\t1\t999\t啊\n", "a\t1\t2\tabc\n", "a\t2\t1\t啊\n", "A\t1\t1\t啊\n", "ni\t2\t1\t你\na\t1\t2\t啊\n", "a\t1\t2\t啊\na\t1\t1\t阿\n"] {
+        assert (try pack(bad)).is_err()
+    }
+}
+
+@tag("edge")
+test "a dictionary with wrong bytes in it ends nothing" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let pinyin = pack("ni\t2\t9\t你\nniba\t22\t2\t你吧\nnihao\t23\t9\t你好\n")?
+    // Two classes, and きょう as one word or as two: a kana is a byte, 0x40 less than its last.
+    let kana: Vec<u8> = b"KAN1\x02\0\0\0\x03\0\0\0\x01\x02\x03\x04"
+    let entries: Vec<Entry> = [Entry { key: "M", cost: 9, line: 0, class: 0x1_0001, text: "木" }, Entry { key: "MGF", cost: 5, line: 0, class: 1, text: "今日" }, Entry {
+        key: "GF"
+        cost: 7
+        line: 0
+        class: 0x1_0000
+        text: "用"
+    }]
+    entries.sort()
+    write(mut kana, entries)
+    if seed == 0 { assert japanese(kana, "きょう", "kyou").strip.len() > 3 && chinese(pinyin, "ni", "").strip.len() == 2 }
+    for _ in 0u64..200 {
+        let (k, p) = (kana.clone(), pinyin.clone())
+        for _ in 0..rng.below(4) + 1 {
+            let (i, j) = (rng.range_u64(4, k.len()), rng.range_u64(4, p.len()))
+            k[i] = rng.below(256).to_u8()
+            p[j] = rng.below(256).to_u8()
+        }
+        assert !japanese(k, "きょう", "kyou").strip.is_empty() && !chinese(p, "nihao", "你").strip.is_empty()
+    }
+}

@@ -1,0 +1,252 @@
+/// The person's own words: saved, picked up from typing, spelled their way, left alone or never shown.
+namespace edit
+
+/// What typing teaches. The first five are for `Words`, the last three also for the typing engine.
+@derive(Eq, Show)
+pub enum Lesson {
+    /// A word no dictionary has was typed.
+    Seen(str)
+    /// The same, picked from the strip over a correction. Android's dictionary may have it.
+    Chosen(str)
+    /// It was undone.
+    Unseen(str)
+    /// It was a slip: something else went in for it.
+    Wrong(str)
+    /// The person took back its correction and went on. Android's dictionary may have it.
+    Kept(str)
+    Undone { from: str, to: str, taps: Vec<Option<typing.Tap>> }
+    Word { typed: str, before: str, taps: Vec<Option<typing.Tap>>, end: typing.End }
+    /// The letter at `at` was deleted.
+    Erased { at: u64, tap: Option<typing.Tap> }
+}
+
+@derive(Copy, Eq, Ord, Show)
+pub enum Familiar { No, Seen, Learned, Saved }
+
+/// A word typed this often is familiar. Only a saved one is spelled right by definition.
+const LEARNED: u64 = 2
+const MOST: u64 = 20_000
+
+@derive(Eq, Show)
+pub struct Entry {
+    /// As it is written.
+    form: str
+    familiar: Familiar = .No
+    count: u64 = 0
+    /// How the person wants it spelled, if they said so.
+    preferred: str = ""
+    /// Never corrected.
+    left: bool = false
+    /// Never offered.
+    hidden: bool = false
+}
+
+/// A correction taken back, and how often.
+@derive(Eq, Show, std.Json)
+pub struct Undone { from: str, to: str, times: u32 }
+
+pub struct Words {
+    /// By `plain`.
+    entries: Map<str, Entry> = Map.new()
+    undone: Vec<Undone> = []
+    /// The settings app writes the same file. These are the keys that changed here and aren't in it yet, "" for `undone`;
+    /// then those in each file being written, the oldest first.
+    fresh: Set<str> = Set.new()
+    sent: Vec<Set<str>> = []
+}
+
+/// The file to write now. `kept` says when it was.
+pub fn Words.send(mut w: Words) -> str {
+    w.sent.push(std.mem.take(mut w.fresh))
+    w.to_json()
+}
+pub fn Words.kept(mut w: Words) { let _ = w.sent.try_remove(0) }
+
+/// Takes over the file as someone else left it, but for what changed here since.
+pub fn Words.follow(mut w: Words, move file: Words) {
+    for s in w.sent { w.fresh.append(s.clone()) }
+    w.fresh.for_each { key =>
+        if key == "" { file.undone = w.undone.clone() }
+        else if w.entries.lookup(key) is .Some(e) { file.entries.insert(key.clone(), e) }
+        else { let _ = file.entries.remove(key) }
+    }
+    file.fresh = std.mem.take(mut w.fresh)
+    w = move file
+}
+
+pub fn Words.is_valid(word: str) -> bool {
+    let n: u64 = 0
+    for c in word.chars() {
+        if is_space(c) || c < 0x20 || c >= 0x7F && c < 0xA0 { return false }
+        n += 1
+    }
+    n > 0 && n <= 48
+}
+
+/// Changes what is known of the word `text`. False if it can't be one.
+priv fn change(mut w: Words, text: str, f: (mut Entry) -> ()) -> bool {
+    let word = text.trim()
+    if !Words.is_valid(word) { return false }
+    let key = typing.plain(word)
+    let e = w.entries.lookup(key) ?? Entry { form: word.clone() }
+    f(mut e)
+    let _ = w.fresh.insert(key.clone())
+    if e.familiar == .No && e.preferred == "" && !e.left && !e.hidden {
+        let _ = w.entries.remove(key)
+        return true
+    }
+    w.entries.insert(key, e)
+    if w.entries.len() > MOST { drop_least(mut w) }
+    true
+}
+
+/// Makes room by forgetting the word that was typed least.
+priv fn drop_least(mut w: Words) {
+    let least: Option<(str, u64)> = .None
+    w.entries.for_each { k, e =>
+        if e.familiar < .Saved && e.preferred == "" && !e.left && !e.hidden && (least is .None || least is .Some(l) && e.count < l.1) {
+            least = .Some((k.clone(), e.count))
+        }
+    }
+    if least is .Some(l) {
+        let _ = w.entries.remove(l.0)
+        let _ = w.fresh.insert(l.0.clone())
+    }
+}
+
+/// All of them, from A to Z, and what is known of one.
+pub fn Words.all(w: Words) -> Vec<Entry> {
+    let keys = w.entries.keys()
+    keys.sort()
+    [w.entries.lookup(k) ?? Entry { form: k.clone() } for k in keys]
+}
+pub fn Words.about(w: Words, word: str) -> Option<Entry> { w.entries.lookup(typing.plain(word)) }
+
+pub fn Words.save(mut w: Words, word: str) -> bool {
+    change(mut w, word) { mut e =>
+        e.form = word.trim()
+        e.familiar = .Saved
+        e.count += 1
+    }
+}
+/// Forgets that the word was saved or typed. What the person said about it stays.
+pub fn Words.forget(mut w: Words, word: str) -> bool {
+    change(mut w, word) { mut e =>
+        e.familiar = .No
+        e.count = 0
+    }
+}
+/// `form` must be the same word. Empty takes the preference back.
+pub fn Words.prefer(mut w: Words, word: str, form: str) -> bool {
+    (form == "" || Words.is_valid(form.trim()) && typing.plain(form) == typing.plain(word)) && change(mut w, word) { mut e =>
+        e.preferred = form.trim()
+    }
+}
+pub fn Words.leave(mut w: Words, word: str, on: bool) -> bool { change(mut w, word) { mut e => e.left = on } }
+pub fn Words.hide(mut w: Words, word: str, on: bool) -> bool {
+    change(mut w, word) { mut e =>
+        e.hidden = on
+        if on && e.familiar == .Seen {
+            e.familiar = .No
+            e.count = 0
+        }
+    }
+}
+
+/// What a person can do about a word, each by its name and in words.
+pub fn Words.choices(w: Words, word: str) -> Vec<(str, str)> {
+    let e = w.entries.lookup(typing.plain(word)) ?? Entry { form: word.clone() }
+    let out: Vec<(str, str)> = [if e.familiar == .Saved { ("forget", "Remove saved word") } else { ("accept", "Save in Hyvel") }]
+    if e.familiar is .Seen | .Learned { out.push(("forget_learning", "Forget learned usage")) }
+    if e.preferred != "" { out.push(("clear_preferred", "Clear preferred spelling")) }
+    out.push(if e.left { ("allow_correction", "Allow autocorrect again") } else { ("never_correct", "Never autocorrect") })
+    out.push(if e.hidden { ("unsuppress", "Allow suggestions again") } else { ("suppress", "Don’t suggest") })
+    out
+}
+
+/// Does one of them. False if it can't be done.
+pub fn Words.act(mut w: Words, act: str, word: str, form: str = "") -> bool {
+    match act {
+        "accept" => w.save(word)
+        "forget" | "forget_learning" => w.forget(word)
+        "prefer" => w.prefer(word, form)
+        "clear_preferred" => w.prefer(word, "")
+        "never_correct" => w.leave(word, true)
+        "allow_correction" => w.leave(word, false)
+        "suppress" => w.hide(word, true)
+        "unsuppress" => w.hide(word, false)
+        _ => false
+    }
+}
+
+pub fn Words.learn(mut w: Words, lesson: Lesson) {
+    match lesson {
+        .Seen(word) | .Chosen(word) => if !w.hides(word) { let _ = change(mut w, word) { mut e => count(mut e, e.count + 1) } }
+        .Unseen(word) => { let _ = change(mut w, word) { mut e => count(mut e, std.num.max<u64>(e.count, 1) - 1) } }
+        .Wrong(word) => { let _ = change(mut w, word) { mut e => count(mut e, 0) } }
+        .Kept(word) => { let _ = w.save(word) }
+        .Undone { from, to, .. } => {
+            let (from, to) = (typing.plain(from), typing.plain(without_marks(to)))
+            let times: u32 = 0
+            if w.undone.find_index({ u => u.from == from && u.to == to }) is .Some(i) {
+                times = w.undone[i].times
+                let _ = w.undone.try_remove(i)
+            }
+            w.undone.push(Undone { from, to, times: times.saturating_add(1) })
+            let _ = w.fresh.insert("")
+            if w.undone.len() > 500 { w.undone.drop_front(1) }
+        }
+        _ => {}
+    }
+}
+
+/// How often a word was typed says nothing about one that was saved.
+priv fn count(mut e: Entry, n: u64) {
+    if e.familiar == .Saved { return }
+    e.count = n
+    e.familiar = if n == 0 { .No } else if n < LEARNED { .Seen } else { .Learned }
+}
+
+priv fn without_marks(s: str) -> str { s[..without(s, { c => !std.text.is_alphanumeric(c) })].clone() }
+
+/// A word that is never to be offered, in any place in `text`.
+pub fn Words.hides(w: Words, text: str) -> bool {
+    for word in text.split(" ") { if w.entries.get_view(typing.plain(word)) is .Some(e) && e.hidden { return true } }
+    false
+}
+
+/// The words the engine should read as the person's own, spelled their way.
+pub fn Words.spellings(w: Words) -> Vec<str> {
+    let out: Vec<str> = []
+    w.entries.for_each { _, e =>
+        let own = e.spelling()
+        if own != "" { out.push(move own) }
+    }
+    out
+}
+
+/// Empty if the engine needn't read it as the person's own.
+pub fn Entry.spelling(e: Entry) -> str { if e.preferred != "" { e.preferred.clone() } else if e.familiar == .Saved { e.form.clone() } else { "" } }
+
+/// The words that are the person's own by now, for another app: plain, as they are written, and how often they were.
+pub fn Words.own(w: Words) -> Vec<(str, str, u64)> {
+    let out: Vec<(str, str, u64)> = []
+    w.entries.for_each { k, e => if e.familiar >= .Learned { out.push((k.clone(), e.form.clone(), e.count)) } }
+    out
+}
+
+/// The words the engine must never offer, and those it must leave as they are.
+pub fn Words.barred(w: Words) -> (Vec<str>, Vec<str>) {
+    let (hidden, left): (Vec<str>, Vec<str>) = ([], [])
+    w.entries.for_each { k, e =>
+        if e.hidden { hidden.push(k.clone()) }
+        if e.left { left.push(k.clone()) }
+    }
+    (hidden, left)
+}
+
+/// Whether a phrase may go in for its abbreviation: that isn't to be left alone or hidden, and neither is any of the phrase.
+fn Words.allows(w: Words, fix: Option<typing.Fix>) -> bool {
+    let .Some(f) = fix else { return false }
+    !w.hides(f.put) && !(w.entries.get_view(typing.plain(f.gone)) is .Some(e) && (e.left || e.hidden))
+}

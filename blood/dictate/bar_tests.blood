@@ -1,0 +1,169 @@
+namespace dictate
+
+const AT: paint.Rect = paint.Rect { x: 0.0, y: 100.0, w: 411.0, h: 48.0 }
+
+/// Dots in the voice's colour, then in the held one.
+priv fn colours(lit: Vec<Vec<f32>>) -> (u64, u64) {
+    let (voice, held): (u64, u64) = (0, 0)
+    for i in 0..lit.len() { if i < LEVELS { voice += lit[i].len() / 2 } else { held += lit[i].len() / 2 } }
+    (voice, held)
+}
+
+/// The least and most distance from the middle of the dots in these steps.
+priv fn span(lit: Vec<Vec<f32>>, from: u64, width: f32) -> (f32, f32) {
+    let (near, far): (f32, f32) = (1000.0, 0.0)
+    for b in from..from + LEVELS {
+        for i in 0..lit[b].len() / 2 {
+            let d = std.f32.hypot(lit[b][2 * i] - width / 2.0, lit[b][2 * i + 1] - 24.0)
+            near = least(near, d)
+            far = most(far, d)
+        }
+    }
+    (near, far)
+}
+
+test "a pause takes the whole field from the middle, and resuming gives it back" {
+    for width in [200.0f32, 322.0, 325.0, 700.0] {
+        let s = Scope {}
+        s.lay(width, 48.0)
+        let frame: f32 = 1.0 / 120.0
+        for i in 0u64..240 { s.frame(frame, .Recording, if i % 30 < 15 { -30.0 } else { -50.0 }, false) }
+        assert colours(s.lit).1 == 0
+        for _ in 0u64..12 { s.frame(frame, .Paused, -120.0, false) }
+        assert colours(s.lit).0 > 0 && colours(s.lit).1 > 0 && span(s.lit, LEVELS, width).1 <= span(s.lit, 0, width).0
+        for _ in 0u64..120 { s.frame(frame, .Paused, -120.0, false) }
+        assert colours(s.lit).0 == 0 && s.settled(.Paused)
+        for _ in 0u64..120 { s.frame(frame, .Recording, -30.0, false) }
+        assert colours(s.lit).1 == 0
+        // With animations off, one frame is enough.
+        s.frame(0.0, .Unheard, -120.0, true)
+        assert colours(s.lit).0 == 0
+        s.frame(0.0, .Working, -120.0, true)
+        assert colours(s.lit).1 == 0
+    }
+}
+
+/// How high the traces swing in the middle, on average, and how far the first of their waves runs in a second, over the last four
+/// of five seconds of speech: so many syllables a second, this loud.
+priv fn spoken(mut s: Scope, loud: f32, syllables: f32) -> (f32, f32) {
+    let (high, ran): (f32, f32) = (0.0, 0.0)
+    for i in 0u64..500 {
+        let t = i.to_f32() * 0.01
+        let shape = 0.5 + 0.5 * std.f32.sin(TAU * syllables * t)
+        // A breath after two seconds.
+        let db = if t % 2.4 > 2.0 { -62.0 } else { loud - 18.0 * (1.0 - shape) }
+        let before = s.phases[0]
+        s.frame(0.01, .Recording, db, false)
+        if i >= 100 { high += s.loud.at / 400.0; ran += (s.phases[0] - before + TAU) % TAU / 4.0 }
+    }
+    (high, ran)
+}
+
+/// Knows someone's voice.
+priv fn settled() -> Scope { let s = Scope {}; s.lay(322.0, 48.0); for _ in 0u64..4 { let _ = spoken(mut s, -20.0, 4.0) }; s }
+
+test "the dots follow how loud and how fast someone speaks" {
+    let (usual, speed) = spoken(mut settled(), -20.0, 4.0)
+    assert usual > 0.25 && usual < 0.7
+    let whisper = spoken(mut settled(), -32.0, 4.0).0
+    assert whisper < 0.75 * usual && spoken(mut settled(), -12.0, 4.0).0 > 1.2 * usual
+    assert spoken(mut settled(), -20.0, 2.5).1 < 0.8 * speed && spoken(mut settled(), -20.0, 7.0).1 > 1.4 * speed
+    // Someone who always speaks softly isn't shown as whispering for ever.
+    let soft = settled()
+    for _ in 0u64..5 { let _ = spoken(mut soft, -32.0, 4.0) }
+    assert spoken(mut soft, -32.0, 4.0).0 > 1.25 * whisper
+    // And silence lies still.
+    let quiet = settled()
+    for _ in 0u64..300 { quiet.frame(0.01, .Recording, -62.0, false) }
+    assert quiet.loud.at < 0.01
+}
+
+test "nothing heard is a flat line around a mark" {
+    let s = Scope {}
+    s.lay(322.0, 48.0)
+    for _ in 0u64..240 { s.frame(0.008, .Unheard, -120.0, false) }
+    let mark = false
+    for b in LEVELS + LEVELS / 2..2 * LEVELS {
+        for i in 0..s.lit[b].len() / 2 {
+            let flat = (s.lit[b][2 * i + 1] - 24.0).abs() < PITCH / 2.0
+            let near = (s.lit[b][2 * i] - 161.0).abs() < 4.0 * PITCH
+            assert flat || near
+            if near && !flat { mark = true }
+        }
+    }
+    assert mark && s.settled(.Unheard)
+}
+
+/// The button's disc.
+priv fn fixed(p: paint.Pen) -> Vec<paint.Mark> {
+    let out: Vec<paint.Mark> = []
+    for m in p.marks() { if m is .Box { at, radius, .. } && radius == 15.5 { out.push(.Clip { at, radius }) } }
+    out
+}
+
+test "no state moves the button, and every state draws inside the bar" {
+    let d = Dictation {}
+    d.load("", "", 0, "cloud", HERE)
+    d.start(Options {}, Place {}, HERE)
+    let bar = Bar {}
+    let first: Vec<paint.Mark> = []
+    for state in [State.Recording { from: .Some(0), db: [-30.0; 4], heard: 1000 }, .Paused, .Unheard, .Failed { why: "It broke.", asked: true }, .Saving(1, .Insert), .Ready(1, "A long problem that needs both of the lines that there are and then some more than that, twice over, for a test.")] {
+        d.state = state.clone()
+        let pen = paint.Pen.new()
+        bar.draw(mut pen, AT, d, HERE, paint.Theme.of(paint.Look {}, true), false)
+        if first.is_empty() { first = fixed(pen) }
+        assert fixed(pen) == first && first.len() == 1
+        for m in pen.marks() {
+            let points: Vec<f32> = match m { .Line { at, .. } | .Dots { at, .. } => at.clone(), .Words { x, y, .. } => [x, y], .Box { at, .. } => [at.x, at.y, at.right(), at.bottom()], _ => [] }
+            for i in 0..points.len() / 2 { assert points[2 * i] >= 0.0 && points[2 * i] <= 411.0 && points[2 * i + 1] >= 100.0 && points[2 * i + 1] <= 148.0 }
+        }
+    }
+}
+
+test "a finger does what its place meant when it came down" {
+    let bar = Bar {}
+    let recording = Look { shows: .Listening { open: true, db: -30.0 }, button: .Transcribe, tap: .Pause, back: .Discard }
+    bar.press(1, 390.0, 120.0, AT, recording)
+    bar.press(2, 200.0, 120.0, AT, recording)
+    assert bar.lift(2, 200.0, 120.0, AT) == .Nothing
+    assert bar.lift(1, 395.0, 125.0, AT) == .Transcribe
+    bar.press(1, 200.0, 120.0, AT, recording)
+    assert bar.lift(1, 20.0, 120.0, AT) == .Nothing
+    bar.press(1, 20.0, 120.0, AT, recording)
+    assert bar.lift(1, 20.0, 120.0, AT) == .Discard
+}
+
+test "words break where they can" {
+    assert wrap("one two three", 100.0) == ["one two three"]
+    assert wrap("one\n\ntwo", 100.0) == ["one", "two"]
+    assert wrap("今天天气很好", 4.0) == ["今天天气", "很好"]
+}
+
+test "a paused bar comes to rest, and asks for no more frames until it goes on" {
+    let d = Dictation {}
+    d.load("", "", 0, "cloud", HERE)
+    d.start(Options {}, Place {}, HERE)
+    let bar = Bar {}
+    let pen = paint.Pen.new()
+    let theme = paint.Theme.of(paint.Look {}, true)
+    let here = HERE
+    let frames: u64 = 0
+    d.state = .Paused
+    while bar.wake(d.look(here), false) is .Some(at) && frames < 5000 {
+        here.ms = std.num.max(at, here.ms + 8)
+        pen.clear()
+        bar.draw(mut pen, AT, d, here, theme, false)
+        pen.finish()
+        frames += 1
+    }
+    // About a second to turn, and two breaths.
+    assert frames > 150 && frames < 500 && here.ms < HERE.ms + 20_000
+    // Another frame then would change nothing.
+    here.ms += 5000
+    pen.clear()
+    bar.draw(mut pen, AT, d, here, theme, false)
+    pen.finish()
+    assert pen.layers.all { l => !l.stale }
+    d.state = .Recording { from: .Some(0), db: [-30.0; 4], heard: here.ms }
+    assert bar.wake(d.look(here), false) is .Some(at) && at <= here.ms + 12 && bar.wake(d.look(here), true).is_none()
+}
