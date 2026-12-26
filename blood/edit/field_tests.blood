@@ -47,3 +47,25 @@ test "a conversion can be taken back after another language was chosen, and a re
         assert "${f.before}${f.word}" == "あ$reading" && (f.word != "") == (script == .Kana)
     }
 }
+
+test "undo passes over a reading that was converted to itself, which nobody could see taken back" {
+    let f = Field.open(.Text, "")
+    f.follow(Rules { languages: ["ja"], script: .Kana, ..f.rules.clone() })
+    // One reading is converted for good before that.
+    for key in ["k", "a"] { f.letter(key) }
+    let _ = f.question(false)
+    f.reply(typing.Answer { strip: [typing.Choice { text: "蚊", kind: .Reading(0) }] })
+    f.space(0)
+    for key in ["u", "a"] { f.letter(key) }
+    let _ = f.question(false)
+    // Its first part, with the second still open.
+    f.reply(typing.Answer { strip: [typing.Choice { text: "う", kind: .Reading(1) }] })
+    f.pick(0)
+    assert "${f.before}${f.word}" == "蚊うあ" && f.word == "あ"
+    // Each time something can be seen to go: the reading, the conversion before it, and its reading.
+    for left in ["蚊", "か", ""] {
+        assert f.can_undo()
+        f.undo()
+        assert "${f.before}${f.word}" == left
+    }
+}

@@ -1,21 +1,20 @@
-/// The first page: the keyboard as it is, and the way to everything else, each row with how things stand there.
+/// The first page: the way to everything else, each row with how things stand there.
 namespace settings
 
-fn App.home(a: App) -> Vec<Row> {
-    let out: Vec<Row> = [heading("hyvel", "Hyvel", 28)]
-    out.push(Row { beside: true, wide: false, say: "Search", ..action("find", "search", "", .Go(.Search)) })
+/// `top` stays above the rest.
+fn App.home(a: App, mut top: Vec<Row>, mut out: Vec<Row>) {
+    top.push(heading("hyvel", "Hyvel", 28))
+    top.push(Row { id: "find", kind: .Field, icon: "search", about: "Search settings", does: .Go(.Search) })
     if !a.phone.keyboard {
         out.push(button("turn on", "Turn on Hyvel", true, .Send(settings_page("android.settings.INPUT_METHOD_SETTINGS"))))
     } else if !a.phone.chosen { out.push(button("choose", "Switch to Hyvel", true, .Send(.Keyboards))) }
-    out.push(a.portrait())
     let rest: Vec<Row> = []
     a.table(mut rest, .Home)
     out.append_move(move rest)
-    out
 }
 
 /// The person's own keyboard with nothing typed: their colours, keys, sizes and tools.
-priv fn App.portrait(a: App) -> Row {
+fn App.portrait(a: App) -> Row {
     let c = a.config
     let width = std.num.clamp(a.phone.width, 320, 1000).to_f32()
     let screen = board.Screen { width, smallest: a.phone.smallest.to_f32(), sideways: a.phone.sideways }
@@ -31,45 +30,27 @@ priv fn App.portrait(a: App) -> Row {
     let pen = paint.Pen.new()
     b.draw(mut pen, a.theme, mut s.faces, s.height(), 0)
     s.draw(mut pen, a.theme, width, b.height(screen), 0)
-    // One list of all its layers, in a frame that shows where it ends on a page of the same colour.
+    // One list of all its layers.
     let all = paint.Pen.new()
-    let edge = paint.Rect { x: 0.0, y: 0.0, w: width, h: high }
-    all.clip(edge, 20.0)
-    all.fill(edge, a.theme.background, 0.0)
+    all.fill(paint.Rect { x: 0.0, y: 0.0, w: width, h: high }, a.theme.background, 0.0)
     all.play(pen.marks())
-    all.end()
-    all.frame(edge.inset(0.75), a.theme.card_rim, 19.0, 1.5)
-    // Unfolded it is wide and low, and leaves no room for words beside it.
-    let how = if a.trying { "Tap to hide the keys" } else { "Tap to try it" }
     Row {
         id: "try it"
         kind: .Picture
-        title: if width > 600.0 { "" } else { "Your keyboard" }
-        about: if width > 600.0 { "" } else { how.clone() }
-        say: if width > 600.0 { "Your keyboard. $how" } else { "" }
+        say: "Your keyboard. Tap to try it"
         picture: move all
         across: width.to_i64()
         high: high.to_i64()
-        shown: if width > 600.0 { 256 } else { 176 }
         does: .Try
     }
 }
 
 /// A way to another page, saying what is set there.
 fn App.go_row(a: App, id: str, to: config.Page, icon: str) -> Row {
-    let out = link(id, to.title(), a.state(to), .Go(to))
-    if icon != "" {
-        // As on the keyboard's own bar.
-        let pill = paint.mix(a.theme.card, a.theme.page_text, 0.06)
-        out.picture.fill(paint.Rect { x: 0.0, y: 0.0, w: 40.0, h: 40.0 }, pill, 20.0)
-        out.picture.icon(icon, 20.0, 20.0, 22.0, a.theme.page_text, 0, paint.mix(pill, a.theme.accent, 0.35))
-        out.across = 40
-        // Beside its own page, or one that leads back to it.
-        let at = a.at()
-        while at != to && at != .None { at = at.up() }
-        out.on = a.wide() && at == to
-    }
-    out
+    // Beside its own page, or one that leads back to it.
+    let at = a.at()
+    while at != to && at != .None { at = at.up() }
+    Row { icon: icon.clone(), on: icon != "" && a.wide() && at == to, ..link(id, to.title(), a.state(to), .Go(to)) }
 }
 
 priv fn counted(n: u64, one: str, many: str) -> str { "$n ${if n == 1 { one } else { many }}" }

@@ -1,0 +1,118 @@
+/// How wide words are, and text broken into lines. Blood has no fonts: Android measures each word once, in the phone's own.
+namespace screen
+
+pub struct Letters {
+    /// By weight and word, in a size of 1.
+    priv known: Map<str, f32> = Map.new()
+    /// Those that nobody has measured yet, as "WEIGHT WORD". Until then they are as wide as Inter has them.
+    wants: Vec<str> = []
+}
+
+/// Stands for letters of one width where a weight would be, as in `Player.java`.
+const MONO: u32 = 0
+const BOLD: u32 = 700
+
+/// So much of a line that looks the same, from the left.
+@derive(Eq, Show)
+pub struct Piece { text: str, weight: u32, x: f32 = 0.0 }
+pub struct Line { pieces: Vec<Piece> = [], width: f32 = 0.0 }
+
+pub fn Letters.width(mut l: Letters, word: str, weight: u32) -> f32 {
+    if word == "" { return 0.0 }
+    // Of those, each is as wide as the next.
+    if weight == MONO && word != "0" { return l.width("0", MONO) * std.text.char_count(word).to_f32() }
+    let key = "$weight $word"
+    if l.known.get_cloned_str(key) is .Some(w) { return w }
+    let guess = shelf.width(word, 1.0) * if weight >= 600 { 1.06 } else { 1.0 }
+    l.known.insert(key.clone(), guess)
+    l.wants.push(move key)
+    guess
+}
+
+/// The widths of `wants`, in order. What was laid out before that has to be again.
+pub fn Letters.learn(mut l: Letters, widths: [f32]) {
+    let wants = std.mem.take(mut l.wants)
+    for i in 0..std.num.min(widths.len(), wants.len()) {
+        // A font may say anything.
+        if widths[i] >= 0.0 && widths[i] < 1000.0 { l.known.insert(wants[i].clone(), widths[i]) }
+    }
+}
+
+/// Lines in the making.
+priv struct Making {
+    lines: Vec<Line> = []
+    line: Line = Line {}
+    size: f32
+    room: f32
+    /// The word so far, which may change its look, and how many spaces there are before it.
+    word: Vec<Piece> = []
+    wide: f32 = 0.0
+    spaces: u64 = 0
+}
+
+priv fn Making.end(mut m: Making) { m.lines.push(std.mem.replace(mut m.line, Line {})) }
+
+/// `x` is how far it is from what is there already.
+priv fn Making.put(mut m: Making, text: str, weight: u32, spaces: u64, x: f32, wide: f32) {
+    let n = m.line.pieces.len()
+    if n > 0 && m.line.pieces[n - 1].weight == weight {
+        for _ in 0..spaces { m.line.pieces[n - 1].text.push(" ") }
+        m.line.pieces[n - 1].text.push(text)
+    } else {
+        m.line.pieces.push(Piece { text: text.clone(), weight, x: m.line.width + x })
+    }
+    m.line.width += x + wide
+}
+
+/// The word has ended: it goes on this line, or on the next.
+priv fn Making.place(mut m: Making, mut l: Letters) {
+    if m.word.is_empty() { return }
+    let gap = if m.line.pieces.is_empty() { 0.0 } else { m.spaces.to_f32() * l.width(" ", m.line.pieces[m.line.pieces.len() - 1].weight) * m.size }
+    if !m.line.pieces.is_empty() && m.line.width + gap + m.wide > m.room { m.end(); gap = 0.0 }
+    let spaces = if gap > 0.0 { m.spaces } else { 0 }
+    for p in std.mem.take(mut m.word) {
+        let wide = l.width(p.text, p.weight) * m.size
+        if m.line.width + gap + wide <= m.room { m.put(p.text, p.weight, spaces, gap, wide) } else {
+            // Too long for a line of its own: it breaks where the room ends.
+            for c in p.text.chars() {
+                let one = std.text.from_scalar(c)
+                let wide = l.width(one, p.weight) * m.size
+                if !m.line.pieces.is_empty() && m.line.width + gap + wide > m.room { m.end(); gap = 0.0; spaces = 0 }
+                m.put(one, p.weight, spaces, gap, wide)
+                gap = 0.0
+                spaces = 0
+            }
+        }
+        gap = 0.0
+        spaces = 0
+    }
+    m.wide = 0.0
+    m.spaces = 0
+}
+
+/// Broken at spaces and its own line ends to fit `room`.
+pub fn Letters.wrap(mut l: Letters, runs: Vec<settings.Run>, weight: u32, size: f32, room: f32) -> Vec<Line> {
+    // Words drawn together aren't exactly as wide as each of them.
+    let m = Making { size, room: std.f32.max(room * 0.995, size) }
+    for r in runs {
+        let look = match r.voice { .Plain => weight, .Bold => BOLD, .Code => MONO }
+        let from: u64 = 0
+        while from <= r.text.len() {
+            let end = r.text.find_byte_from(from, { b => b == ' ' || b == '\n' }) ?? r.text.len()
+            if end > from {
+                let word = r.text[from..end].clone()
+                m.wide += l.width(word, look) * size
+                m.word.push(Piece { text: move word, weight: look })
+            }
+            if end == r.text.len() { break }
+            m.place(mut l)
+            if r.text.byte(end) == '\n' { m.end(); m.spaces = 0 } else { m.spaces += 1 }
+            from = end + 1
+        }
+    }
+    m.place(mut l)
+    m.end()
+    m.lines
+}
+
+pub fn Letters.lines(mut l: Letters, text: str, weight: u32, size: f32, room: f32) -> Vec<Line> { l.wrap([settings.Run { text: text.clone() }], weight, size, room) }

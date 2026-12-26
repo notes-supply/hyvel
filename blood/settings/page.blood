@@ -1,8 +1,7 @@
-/// A page as a value: rows, in order, each with an id that stays the same while the row does. Android turns every kind
-/// of row into one of its own views and says which row was used; `Row.does` is what that means.
+/// A page as a value: rows, in order, each with an id that stays the same while the row does. `screen` draws them and says
+/// which one was used; `Row.does` is what that means.
 namespace settings
 
-/// `Rows.java` knows these by name.
 @derive(Copy, Eq, Show)
 pub enum Kind {
     /// What follows is in a card, `now` below what came before, or on the page itself.
@@ -29,13 +28,17 @@ pub enum Kind {
     Progress
     /// A small picture with its name under it, a round colour, a key: one of many side by side.
     Tile, Chip, Cap
-    /// A larger picture, to press like a link that leads nowhere.
+    /// One of a few choices beside each other.
+    Pill
+    /// Drags its line to another place among those with a grip of the same `does`. `now` is the place it has, of `most`.
+    Grip
+    /// A larger picture, as wide as the page, to press.
     Picture
 }
 
 @derive(Copy, Eq, Show)
 pub enum Writes { Plain, Sentences, Address, Secret, Lines, Digits }
-fn Writes.number(w: Writes) -> i64 { match w { .Plain => 0, .Sentences => 1, .Address => 2, .Secret => 3, .Lines => 4, .Digits => 5 } }
+pub fn Writes.number(w: Writes) -> i64 { match w { .Plain => 0, .Sentences => 1, .Address => 2, .Secret => 3, .Lines => 4, .Digits => 5 } }
 
 pub struct Row {
     id: str
@@ -47,11 +50,10 @@ pub struct Row {
     /// For a screen reader, where the words on it aren't enough.
     say: str = ""
     icon: str = ""
-    /// So wide and high, and shown so wide if that isn't the same.
+    /// So wide and high.
     picture: paint.Pen = paint.Pen.new()
     across: i64 = 56
     high: i64 = 40
-    shown: i64 = 0
     on: bool = false
     live: bool = true
     /// On the same line as the row before it; or close under it, with nothing between them.
@@ -83,13 +85,15 @@ pub fn Row.name(r: Row) -> str { if r.say != "" { r.say.clone() } else if r.titl
 pub enum Try { No, Here, Real }
 
 pub struct Page {
-    /// Another key is another page, which starts at its top.
+    /// Another key starts at the top; another place is another page, which one turns to.
     key: str
+    place: str = ""
     title: str
     /// The row that a person came for: in view, and lit for a moment.
     lit: str = ""
-    /// The first page, beside the others where there is room.
+    /// The first page, beside the others where there is room, and what stays above it while it scrolls.
     index: Vec<Row> = []
+    top: Vec<Row> = []
     bar: Vec<Row> = []
     rows: Vec<Row> = []
     sheet: Option<Front> = .None
@@ -110,7 +114,7 @@ pub fn Page.all(p: Page) -> Vec<Row> {
         out.append_cloned(s.buttons)
         return out
     }
-    for part in [p.index.view_of(), p.bar.view_of(), p.rows.view_of()] { for r in part { out.push(r.clone()) } }
+    for part in [p.top.view_of(), p.index.view_of(), p.bar.view_of(), p.rows.view_of()] { for r in part { out.push(r.clone()) } }
     out
 }
 
@@ -153,19 +157,33 @@ pub fn action(id: str, icon: str, title: str, move does: Msg) -> Row {
     Row { id: id.clone(), kind: .Action, icon: icon.clone(), title: title.clone(), does: move does }
 }
 
-/// Up and down, at the end of the line of what they move.
-priv fn movers(mut out: Vec<Row>, key: config.Key, id: str, name: str, i: u64, n: u64) {
-    for down in [false, true] {
-        let way = if down { "down" } else { "up" }
+/// What drags its line to another place in a list: this one, now the `i`th of `n`.
+priv fn grip(key: config.Key, id: str, name: str, i: u64, n: u64) -> Row {
+    Row {
+        id: "grip $id"
+        kind: .Grip
+        say: "Move $name"
+        beside: true
+        wide: false
+        now: i.to_i64()
+        most: n.to_i64()
+        does: .Carry(key, id.clone())
+    }
+}
+
+/// A few choices side by side, under what they are for.
+priv fn pills(mut out: Vec<Row>, id: str, title: str, all: Vec<(str, str, Msg)>, now: str) {
+    out.push(Row { id: id.clone(), kind: .Words, title: title.clone() })
+    for i in 0..all.len() {
         out.push(Row {
-            id: "$way $id"
-            kind: .Action
-            icon: "arrow_$way"
-            say: "Move $name $way"
-            beside: true
-            wide: false
-            live: if down { i + 1 < n } else { i > 0 }
-            does: .Move { key, id: id.clone(), down }
+            id: "$id = ${all[i].0}"
+            kind: .Pill
+            title: all[i].1.clone()
+            say: "$title: ${all[i].1}"
+            on: all[i].0 == now
+            beside: i > 0
+            under: i == 0
+            does: all[i].2.clone()
         })
     }
 }

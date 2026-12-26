@@ -132,9 +132,7 @@ public final class VoiceTest {
         var gate = new java.util.concurrent.CountDownLatch(1);
         Errands.MODELS.submit(() -> { gate.await(); return null; });
         Phoney.server(a -> "");
-        android.view.View first = null;
-        for (android.view.View v : all(h)) if (Hand.name(v).startsWith("Parakeet\n")) first = v;
-        first.performClick();
+        h.page().reader.performAction(h.find("Parakeet").id(), android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null);
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         SettingsActivity screen = h.screen.get();
         h.screen.pause().stop().destroy();
@@ -151,6 +149,4 @@ public final class VoiceTest {
         for (Intent i; (i = from.getNextStartedActivity()) != null; ) out.add(i.getAction());
         return out;
     }
-
-    private static List<android.view.View> all(Hand h) { List<android.view.View> out = new ArrayList<>(); Hand.each(h.root(), out); return out; }
 }

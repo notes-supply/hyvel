@@ -1,0 +1,96 @@
+/// How the screen crosses to Java, in both directions. `Pages.java` has the other end, `settings/orders.blood` the numbers below 60.
+namespace screen
+
+/// What Java tells.
+const FIT: u32 = 60
+const MEASURED: u32 = 61
+const WROTE: u32 = 62
+const DONE: u32 = 63
+const KEY: u32 = 64
+const PRESS: u32 = 65
+const LEAF: u32 = 66
+const ANOTHER: u32 = 67
+const WHEEL: u32 = 68
+/// What it is asked for, beside the orders of the settings.
+pub const TICK: u32 = 35
+pub const SAY: u32 = 36
+
+/// So many numbers, as little-endian words. What isn't a number is nothing.
+priv fn reals(bytes: [u8]) -> Vec<f32> {
+    [real(std.f32.from_bits(std.bytes.load_u32_le(bytes, 4 * i))) for i in 0..bytes.len() / 4]
+}
+priv fn real(v: f32) -> f32 { if v >= -100000.0 && v <= 100000.0 { v } else { 0.0 } }
+
+/// Something Java says of the screen itself. False if it says it of something else.
+pub fn Screen.told(mut s: Screen, what: u32, n: u64, bytes: [u8], ms: u64) -> bool {
+    s.ms = ms
+    match what {
+        FIT => {
+            let v = reals(bytes)
+            if v.len() < 7 { return true }
+            for i in 0..6 { v[i] = std.f32.max(v[i], 0.0) }
+            // Nobody has words larger than that, and a window is never without end.
+            let _ = s.fit(Room { w: v[0], h: v[1], left: v[2], top: v[3], right: v[4], bottom: v[5], text: std.f32.clamp(v[6], 0.5, 3.0), still: n == 1 })
+        }
+        MEASURED => s.learn(reals(bytes))
+        WROTE => s.wrote(std.text.from_utf8_lossy(bytes))
+        DONE => s.done()
+        KEY => { let _ = s.key(match n { 0 => .Next, 1 => .Before, 2 => .Left, 3 => .Right, _ => .Press }) }
+        PRESS => s.act((n >> 2 & 0x3FFF_FFFF).to_u32(), match n & 3 { 0 => .Press, 1 => .On, 2 => .Back, _ => .Look })
+        LEAF => { let _ = s.leaf(n & 1 == 1, (n >> 1 & 0x3FFF_FFFF).to_u32()) }
+        WHEEL => { let v = reals(bytes); if v.len() == 3 { s.wheel(v[0], v[1], v[2]) } }
+        // Another window, whose letters may be others.
+        ANOTHER => { s.letters = Letters {}; s.finger = .None; s.under = .None; s.carry = .None }
+        _ => return false
+    }
+    true
+}
+
+pub struct Out { bytes: std.bytes.Bytes = std.bytes.Bytes.new() }
+fn Out.number(mut o: Out, n: i64) { o.bytes.push_u32_le((n & 0xFFFF_FFFF).to_u32()) }
+fn Out.real(mut o: Out, v: f32) { o.bytes.push_u32_le(v.to_bits()) }
+fn Out.flag(mut o: Out, on: bool) { o.number(if on { 1 } else { 0 }) }
+fn Out.text(mut o: Out, t: str) {
+    o.number(t.len().to_i64())
+    o.bytes.push_str(t)
+    while o.bytes.len() % 4 != 0 { o.bytes.push_byte(0) }
+}
+
+/// What Java has to know of it besides what it draws: when to draw again, the window's own colour, whether Back does something
+/// here, how the keyboard can be tried, and the field to write in.
+pub fn Screen.stage(s: Screen, ms: u64) -> Out {
+    let o = Out {}
+    let p: view settings.Page = s.page
+    let t: view paint.Theme = s.theme
+    o.number(if s.wake(ms) is .Some(at) { std.num.min<u64>(at.saturating_sub(ms), 100000).to_i64() } else { -1 })
+    o.number(t.page.to_i64())
+    for on in [t.dark, p.back, p.keys != .No, p.keys == .Real, p.sample.is_some()] { o.flag(on) }
+    for c in [t.page_text, t.page_hint, t.control, t.card] { o.number(c.to_i64()) }
+    o.text(p.sample ?? "")
+    o.text(if p.sheet is .Some(f) { f.title.clone() } else { p.title.clone() })
+    let .Some((row, at, top, bottom)) = s.field() else { o.flag(false); return o }
+    o.flag(true)
+    o.text(row.id)
+    for v in [at.x, at.y, at.w, at.h, top, bottom, 16.0 * s.room.text] { o.real(v) }
+    o.number(row.now)
+    // A short text in front of a page is there to be replaced.
+    o.flag(s.front.on && row.now != settings.Writes.Lines.number())
+    o.text(row.value)
+    o.text(row.about)
+    o.text(row.name())
+    o
+}
+
+/// Each with its place, its number, what it is, and what it says.
+pub fn Screen.reader(s: Screen) -> Out {
+    let o = Out {}
+    for n in s.nodes() {
+        for v in [n.at.x, n.at.y, n.at.w, n.at.h] { o.real(v) }
+        o.number(n.id.to_i64())
+        let role: i64 = match n.role { .Button => 0, .Heading => 1, .Switch => 2, .Radio => 3, .Check => 4, .Slider => 5, .Field => 6, .Words => 7, .Progress => 8 }
+        o.number(role | (if n.on { 16 } else { 0 }) | (if n.live { 32 } else { 0 }) | (if n.seen { 64 } else { 0 }) | if n.news { 128 } else { 0 })
+        o.text(n.name)
+        o.text(n.state)
+    }
+    o
+}

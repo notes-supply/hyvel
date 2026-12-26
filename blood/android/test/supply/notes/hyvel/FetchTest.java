@@ -105,9 +105,7 @@ public final class FetchTest {
 
     /** The quieter words under a language on its page. */
     private static String about(Hand h, String language) {
-        List<android.view.View> all = new ArrayList<>();
-        Hand.each(h.root(), all);
-        for (android.view.View v : all) if (v instanceof android.widget.TextView t && t.getText().toString().startsWith(language + "\n")) return t.getText().toString().substring(language.length() + 1);
+        for (Reader.Node n : h.all()) if (n.name().startsWith(language + "\n")) return n.name().substring(language.length() + 1);
         throw new AssertionError("nothing under " + language);
     }
 

@@ -25,6 +25,16 @@ public class Shot {
         java.util.ArrayDeque<Shape> clips = new java.util.ArrayDeque<>();
         while (list.hasRemaining()) switch (list.getInt()) {
             case 1 -> { g.setColor(colour()); g.fill(round()); }
+            case 11 -> {
+                g.setColor(colour());
+                float x = f(), y = f(), w1 = f(), h1 = f(), top = f(), bottom = f();
+                Area over = new Area(new RoundRectangle2D.Float(x, y, w1, h1, 2 * top, 2 * top));
+                Area under = new Area(new RoundRectangle2D.Float(x, y, w1, h1, 2 * bottom, 2 * bottom));
+                over.intersect(new Area(new Rectangle2D.Float(x, y, w1, h1 / 2)));
+                under.intersect(new Area(new Rectangle2D.Float(x, y + h1 / 2, w1, h1 / 2)));
+                over.add(under);
+                g.fill(over);
+            }
             case 2 -> words(g);
             case 3 -> { g.setColor(colour()); float r = f(); for (int n = list.getInt(); n > 0; n -= 2) g.fill(new Ellipse2D.Float(f() - r, f() - r, 2 * r, 2 * r)); }
             case 4 -> {
@@ -81,12 +91,13 @@ public class Shot {
         g.setColor(colour());
         float size = f(), room = f(), least = f(), x = f(), y = f();
         int weight = list.getInt(), align = list.getInt();
-        boolean label = list.getInt() == 1;
+        int how = list.getInt();
+        boolean label = (how & 1) == 1;
         byte[] b = new byte[list.getInt()];
         list.get(b);
         list.position(list.position() + 3 & ~3);
         String s = new String(b, StandardCharsets.UTF_8);
-        Font font = new Font("Inter", weight >= 600 ? Font.BOLD : Font.PLAIN, 1).deriveFont(size);
+        Font font = new Font((how & 2) == 2 ? "Liberation Mono" : "Inter", weight >= 600 ? Font.BOLD : Font.PLAIN, 1).deriveFont(size);
         double wide = font.getStringBounds(s, g.getFontRenderContext()).getWidth(), widest = wide;
         if (label) for (String c : new String[] {s.toUpperCase(), s.toLowerCase()}) widest = Math.max(widest, font.getStringBounds(c, g.getFontRenderContext()).getWidth());
         if (room > 0 && widest > room && least > 0) { font = font.deriveFont((float) Math.max(least, size * room / widest)); wide = font.getStringBounds(s, g.getFontRenderContext()).getWidth(); }

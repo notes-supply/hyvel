@@ -49,7 +49,7 @@ public final class WatchTest {
         java.nio.file.Files.writeString(old.toPath(), "the file this build came in");
         Hand h = new Hand("{}");
         h.press("About");
-        assertTrue(((android.widget.CompoundButton) h.find("Notify about updates")).isChecked());
+        assertTrue(h.on("Notify about updates"));
         assertNotNull(c.getSystemService(JobScheduler.class).getPendingJob(115));
         assertNull("found by the build before", h.find("Download · 41.0 MB"));
         assertFalse(old.exists());

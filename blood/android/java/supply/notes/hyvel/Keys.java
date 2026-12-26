@@ -13,20 +13,15 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
 /** One keyboard: its state in Blood, the view it is on, its clock, and the field it writes in. */
-abstract class Keys {
+abstract class Keys extends Drawn {
     /** How much text on each side of the cursor is asked for. */
     static final int CONTEXT = 1024;
 
     private static final byte[] NOTHING = {};
 
-    /** 0 once it has ended. */
-    long core;
-    Surface surface;
     private ByteBuffer orders = Surface.room(1 << 14);
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Runnable tick = () -> { Times.idle(false); if (shown()) { due = true; surface.ask(); } else tell(Core.TICK, 0, 0, ""); };
-    /** Blood wants to hear of the next frame before it draws it. */
-    boolean due;
     private final Choreographer frames = Choreographer.getInstance();
     /** From the start of a frame, in nanoseconds: until then, what is left of it is for things that can wait. */
     private static final long SPARE = 4_000_000;
@@ -39,6 +34,40 @@ abstract class Keys {
     boolean feels;
 
     Keys(long core) { this.core = core; }
+
+    @Override float fit(float width, float height) { return Core.fit(core, width, height); }
+    @Override int draw(long ms, ByteBuffer out) { return Core.draw(core, ms, out); }
+    @Override int marks(int layer, ByteBuffer out) { return Core.marks(core, layer, out); }
+    @Override boolean touch(int finger, int phase, float x, float y, long ms) { return Core.touch(core, finger, phase, x, y, ms); }
+    @Override void touches() { read(); }
+    @Override boolean feels() { return feels; }
+    @Override void seen(boolean yes) { tell(Core.SEEN, yes ? 1 : 0, 0, ""); }
+
+    private static ByteBuffer names = Surface.room(1 << 14);
+
+    @Override String name() { return "Hyvel keyboard"; }
+    @Override void press(int id, boolean hold) { tell(Core.PRESS, id, hold ? 1 : 0, ""); }
+    @Override void look(int id) { tell(Core.FOCUS, id, 0, ""); }
+    @Override void leaf(int id, boolean on) { tell(Core.PAGE, on ? 1 : 0, 0, ""); }
+    @Override void back() { tell(Core.BACK, 0, 0, ""); }
+
+    @Override java.util.List<Reader.Node> nodes(Surface on) {
+        long now = SystemClock.uptimeMillis();
+        int n = Core.nodes(core, now, names);
+        if (n > names.capacity()) {
+            names = Surface.room(2 * n);
+            n = Core.nodes(core, now, names);
+        }
+        java.util.List<Reader.Node> out = new java.util.ArrayList<>();
+        for (names.position(0); names.position() < n; ) {
+            float x = names.getFloat(), y = names.getFloat(), w = names.getFloat(), h = names.getFloat();
+            int id = names.getInt(), flags = names.getInt();
+            String name = Surface.text(names);
+            names.position(names.position() + 8);
+            out.add(new Reader.Node(id, on.pixels(x, y, w, h), flags, name, Surface.text(names), Reader.Role.Button, "", true, false));
+        }
+        return out;
+    }
 
     /** Android is done with this keyboard. What other threads still bring for it is dropped. */
     void end() {
@@ -131,7 +160,7 @@ abstract class Keys {
     private boolean busy;
 
     /** Does everything Blood ordered, and what it orders in answer to that. The numbers are `wire.blood`'s. */
-    void obey() {
+    @Override void obey() {
         // Doing an order can say something, which orders more: the loop that is running does that too.
         if (busy) return;
         busy = true;
@@ -207,8 +236,7 @@ abstract class Keys {
         else { due = true; surface.ask(); }
     }
 
-    /** A frame that began at `ms` is about to be drawn. */
-    void tick(long ms) {
+    @Override void tick(long ms) {
         if (!due) return;
         due = false;
         hear(Core.TICK, 0, 0, ms, NOTHING);

@@ -46,6 +46,8 @@ priv fn write(label: str, hint: str, a: App, as_: Writes = .Plain) -> Row {
         about: hint.clone()
         value: a.drafts.get_cloned_str("sheet") ?? ""
         now: as_.number()
+        // A list to find something in is there to be seen first.
+        on: hint != FIND
         does: .Write
     }
 }

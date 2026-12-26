@@ -61,9 +61,9 @@ public final class Look {
             RuntimeEnvironment.setFontScale(phone.contains("large") ? 2 : 1);
             Hand h = new Hand(settings);
             if (!rest.isBlank()) for (String name : rest.split("/")) {
-                if (name.contains("~")) { ((android.widget.EditText) h.find(name.split("~")[0].trim())).setText(name.split("~")[1]); Hand.settle(); continue; }
+                if (name.contains("~")) { h.write(name.split("~")[0].trim(), name.split("~")[1]); continue; }
                 if (!name.endsWith("...")) { h.press(name.trim()); continue; }
-                h.find(name.substring(0, name.length() - 3).trim()).performClick();
+                h.page().reader.performAction(h.find(name.substring(0, name.length() - 3).trim()).id(), android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null);
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             }
             View v = h.root();
@@ -73,7 +73,7 @@ public final class Look {
             try (FileOutputStream out = new FileOutputStream(file)) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
             System.out.println(file);
             // The app outlives its screen: whatever is open or on its way ends here.
-            for (View quit; (quit = h.find("Cancel")) != null; ) { quit.performClick(); Hand.settle(); }
+            while (h.find("Cancel") != null) h.press("Cancel");
             h.screen.pause().stop().destroy();
         }
     }

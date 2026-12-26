@@ -1,0 +1,9 @@
+/// The settings app on the screen: where each row of a page is, how it looks, moves and feels. Knows kinds of rows and nothing
+/// about settings.
+Package {
+    name: "screen"
+    caps: []
+    test_caps: [.Fs, .Stdio]
+    deps: [Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "shelf", caps: [] }, Dep { name: "settings", caps: [] }]
+    test_deps: [Dep { name: "config", caps: [] }]
+}

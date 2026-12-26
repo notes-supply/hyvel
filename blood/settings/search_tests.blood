@@ -42,7 +42,7 @@ test "every setting, page and deed is found by its title, and by every word peop
             if r.key != .None && r.title != "" && !a.results().contains(r.title) && a.needs(i).is_none() { missed.push("$title isn't there itself") }
         }
         // A setting without a title is among the rows of its page's own.
-        for (words, id) in [("language", "languages"), ("nord", "nord"), ("writing style", "style casual"), ("giphy", "gif_search"), ("microphone", "to voice.engine"), ("kubernetes", "pack infra"), ("undo", "tool undo")] {
+        for (words, id) in [("language", "languages"), ("nord", "nord"), ("writing style", "style casual"), ("giphy", "gif_search"), ("microphone", "to voice.engine"), ("kubernetes", "pack infra"), ("undo", "tool undo"), ("key edges", "to edge"), ("which keys", "to layer")] {
             a.looks_for(words)
             if !a.show().rows.any({ x => x.id == id }) { missed.push("$id by $words") }
         }
@@ -97,7 +97,7 @@ test "what is found works where it is" {
 
 test "what isn't there yet says what it needs and leads there, and back to what was found" {
     let a = phone("{}")
-    a.press("Search")
+    a.press("Search settings")
     a.enter("Search settings", "lock screen")
     assert a.find("On the lock screen") is .Some(r) && r.about == "Needs Clipboard history"
     a.press("On the lock screen")
@@ -114,7 +114,7 @@ test "what isn't there yet says what it needs and leads there, and back to what 
     a.press("Back")
     a.press("Back")
     assert a.page == .Home
-    a.press("Search")
+    a.press("Search settings")
     assert a.find == ""
     // Deeper and back again, the way back stays.
     a.enter("Search settings", "accent")
@@ -165,10 +165,12 @@ test "Hyvel is turned on, then chosen, and then tried on the real keyboard" {
     a.phone.keyboard = true
     a.press("Switch to Hyvel")
     assert a.orders[a.orders.len() - 1] == Order.Keyboards
-    a.press("Your keyboard")
+    a.press("Typing")
+    a.press("Try keys")
     assert a.show().keys == .Here
     a.phone.chosen = true
     assert a.find("Switch to Hyvel") is .None && a.show().keys == .Real
+    a.press("Back")
     a.press("Look")
     assert a.show().keys == .No
     // A slider in a hand shows only on the one below.

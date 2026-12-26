@@ -47,16 +47,22 @@ priv fn flush(mut out: Vec<Block>, mut body: Vec<str>) {
     body.clear()
 }
 
-/// `**bold**` and `code`, each on one line, as Android's own `<b>` and `<tt>`. Everything else stays what it is.
-pub fn styled(text: str) -> str {
-    let out = ""
+@derive(Copy, Eq, Show)
+pub enum Voice { Plain, Bold, Code }
+/// Words that look the same.
+@derive(Eq, Show)
+pub struct Run { text: str, voice: Voice = .Plain }
+
+/// `**bold**` and `code`, each on one line. Everything else stays what it is.
+pub fn styled(text: str) -> Vec<Run> {
+    let out: Vec<Run> = []
     let from: u64 = 0
     let i: u64 = 0
     while i < text.len() {
-        let (mark, tag) = if text.byte(i) == '`' {
-            ("`", "tt")
+        let (mark, voice) = if text.byte(i) == '`' {
+            ("`", Voice.Code)
         } else if text[i..].starts_with("**") {
-            ("**", "b")
+            ("**", Voice.Bold)
         } else {
             i += std.text.decode_char(text, i).len
             continue
@@ -64,20 +70,18 @@ pub fn styled(text: str) -> str {
         let start = i + mark.len()
         let end = text.find_from(mark, start) ?? text.len()
         let inside = text[start..end].clone()
-        if end == text.len() || inside == "" || inside.contains("\n") || (tag == "b" && inside.contains("*")) {
+        if end == text.len() || inside == "" || inside.contains("\n") || (voice == .Bold && inside.contains("*")) {
             i = start
             continue
         }
-        let before = plain(text[from..i].clone())
-        out.push("$before<$tag>${plain(inside)}</$tag>")
+        if i > from { out.push(Run { text: text[from..i].clone() }) }
+        out.push(Run { text: inside, voice })
         i = end + mark.len()
         from = i
     }
-    out.push(plain(text[from..].clone()))
+    if from < text.len() { out.push(Run { text: text[from..].clone() }) }
     out
 }
-
-priv fn plain(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>") }
 
 fn App.release_notes(a: App, mut out: Vec<Row>) {
     let mine = a.page == .Installed
@@ -88,7 +92,7 @@ fn App.release_notes(a: App, mut out: Vec<Row>) {
         let row = if all[i].level > 0 {
             heading("$i", all[i].text, if all[i].level == 1 { 20 } else { 16 })
         } else {
-            Row { rich: true, ..note("$i", styled(all[i].text)) }
+            Row { rich: true, ..note("$i", all[i].text) }
         }
         out.push(Row { under: i > 0, ..row })
     }

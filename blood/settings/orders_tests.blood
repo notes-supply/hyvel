@@ -43,17 +43,14 @@ priv fn Vandal.press(mut v: Vandal) {
 @tag("edge")
 test "whatever Java says, nothing of it ends the settings app" (seed: u64) {
     let v = Vandal { a: phone("{}"), rng: std.rand.seeded(seed) }
-    let page = std.bytes.Bytes.new()
     for _ in 0..STEPS {
         if v.rng.below(3) > 0 { v.press() } else {
             let (what, n, bytes) = (v.rng.below(44).to_u32(), NUMBERS[v.rng.below(NUMBERS.len())], v.text())
             v.a.told(what, n, bytes)
         }
-        page.clear()
-        v.a.show().write(v.a.theme, mut page)
         let sent: u64 = 0
         for o in std.mem.take(mut v.a.orders) { sent += o.sent().2.len() }
         let _ = sent.black_box()
-        assert !page.is_empty()
+        assert v.a.show().key != ""
     }
 }

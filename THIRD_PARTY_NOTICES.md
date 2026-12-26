@@ -45,7 +45,6 @@ Hyvel's own format (`blood/press`).
 | Suggestion filter `data/typing/never-suggest.tsv` | hex at `b174c41f`, curated by hex from LDNOOBW `5faf2ba4` | hex: MIT; LDNOOBW: CC BY 4.0 |
 | Swedish typing model `data/typing/sv.hextm`, validity list `sv.valid` | Built by [`tools/dictgen` at `v0.8.0-alpha`](https://github.com/notes-supply/hyvel/tree/v0.8.0-alpha/tools/dictgen) from Språkbanken Text corpus word statistics (GP2013, Bloggmix 2017, Familjeliv allmänna nöje, Flashback dator) and Familjeliv word pairs ([doi:10.23695/v7a6-xe77](https://doi.org/10.23695/v7a6-xe77)) | CC BY 4.0 |
 | Emoji catalogue `data/emoji.tsv` | Unicode `emoji-test.txt` (bases; Unicode 17 tone variants), CLDR 48.2 English and Swedish annotations. Reproduction: [`tools/emoji/README.md`](tools/emoji/README.md) | Unicode License v3 ([`licenses/Unicode-License-v3.txt`](licenses/Unicode-License-v3.txt)) |
-| Inter 4.1 `data/inter.ttf`, and `blood/android/inter.ttf` for the app | [rsms/inter](https://github.com/rsms/inter) `v4.1`. The app's is weight 600 only and without letterforms that text doesn't get by itself ([`blood/tools/font.py`](blood/tools/font.py)) | SIL OFL 1.1 ([`licenses/inter/OFL.txt`](licenses/inter/OFL.txt)) |
 | Vocabulary packs, dictation cleanup prompt, `data/vocabulary-format.txt`, icons and drawables | Written for Hyvel | MIT (Hyvel) |
 
 Hex used [unmodified RLA-ES source dictionaries](https://github.com/LibreOffice/dictionaries/tree/762abe74008b94b2ff06db6f4024b59a8254c467/es) to filter Spanish spellings. Hyvel ships the resulting model and lists.

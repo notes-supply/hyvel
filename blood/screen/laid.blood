@@ -1,0 +1,353 @@
+/// Where everything on a page is, before it scrolls. Rows stand in stacks: each on a plate of its own, close to the next, and only
+/// the ends of a stack are round. All words begin at one of two edges, that of the words or that of the words beside an icon.
+namespace screen
+
+@derive(Copy, Eq, Show)
+pub enum Shade { Words, Quiet, Accent, OnFilled, Own(u32) }
+
+/// Lines of text, each `lead` high. One with a `room` is a single line that ends in "…" where that ends.
+pub struct Text { lines: Vec<Line>, x: f32, y: f32, size: f32, lead: f32, shade: Shade, align: paint.Align = .Left, room: f32 = 0.0
+    /// It is what a field has in it: Android shows that itself while it is being written.
+    value: bool = false
+}
+
+/// What a finger on it does, besides using its row: a slider's way back to the usual value.
+@derive(Copy, Eq, Show)
+pub enum Part { All, Reset }
+
+pub struct Item {
+    row: settings.Row
+    part: Part = .All
+    /// What can be pressed, and what of it is drawn besides words: a switch, a track, a box, a picture.
+    at: paint.Rect
+    spot: paint.Rect = NOWHERE
+    texts: Vec<Text> = []
+    band: u64 = 0
+}
+
+/// A line of items, with the plate it stands on if it is in a card. It moves as one.
+pub struct Band { id: str, at: paint.Rect, card: bool, fill: u32 = 0, top: f32 = INNER, bottom: f32 = INNER, items: Pair = Pair {} }
+
+/// From one up to another.
+@derive(Copy)
+pub struct Pair { from: u64 = 0, to: u64 = 0 }
+
+pub struct Laid { items: Vec<Item> = [], bands: Vec<Band> = [], high: f32 = 0.0 }
+
+const NOWHERE: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+/// Corners at the ends of a stack and inside it, and the gap between its plates.
+const OUTER: f32 = 22.0
+const INNER: f32 = 6.0
+const GAP: f32 = 2.0
+/// From the edge of a plate to its words, an icon with the space after it, and above and below words.
+const INSET: f32 = 20.0
+const ICON: f32 = 42.0
+const PAD: f32 = 14.0
+/// Nothing that can be pressed is smaller.
+const LEAST: f32 = 48.0
+
+/// How the rows of one part of the screen are laid: from `x`, `w` wide, with text `k` times its usual size. `front` is for what
+/// stands in front of a page: there rows have no plates.
+@derive(Copy)
+pub struct Way { x: f32, w: f32, k: f32 = 1.0, front: bool = false }
+
+pub fn lay(mut l: Letters, rows: Vec<settings.Row>, way: Way) -> Laid {
+    let out = Laid {}
+    let y: f32 = 0.0
+    let (first, fill, open) = (0u64, 0u32, true)
+    let i: u64 = 0
+    while i < rows.len() {
+        let r: view settings.Row = rows[i]
+        if r.kind is .Card | .Open {
+            out.close(first, open)
+            // A heading stands close over its card.
+            let headed = i > 0 && rows[i - 1].kind == .Heading
+            open = r.kind == .Open || way.front
+            if !open && y > 0.0 && !headed { y += PAD }
+            first = out.bands.len()
+            fill = r.fill
+            i += 1
+            continue
+        }
+        let end = i + 1
+        while end < rows.len() && rows[end].beside { end += 1 }
+        let joins = r.under && out.bands.len() > first
+        if !open && !joins && out.bands.len() > first { y += GAP }
+        let from = out.items.len()
+        let high = out.line(mut l, rows, (i, end), y, way, joins, open)
+        if joins {
+            let last = out.bands.len() - 1
+            out.bands[last].at.h = y + high - out.bands[last].at.y
+            out.bands[last].items.to = out.items.len()
+        } else { out.bands.push(Band { id: r.id.clone(), at: paint.Rect { x: way.x, y, w: way.w, h: high }, card: !open, fill, items: Pair { from, to: out.items.len() } }) }
+        for n in from..out.items.len() { out.items[n].band = out.bands.len() - 1 }
+        y += high
+        i = end
+    }
+    out.close(first, open)
+    out.high = y
+    out
+}
+
+priv fn Laid.close(mut d: Laid, first: u64, open: bool) {
+    if open || first >= d.bands.len() { return }
+    d.bands[first].top = OUTER
+    let last = d.bands.len() - 1
+    d.bands[last].bottom = OUTER
+}
+
+/// Several of one small kind, which go on to a new line where the room ends.
+priv fn flows(k: settings.Kind) -> bool { k is .Tile | .Chip | .Cap | .Pill }
+
+/// The rows from `which.0` up to `which.1` side by side. Says how high they are.
+priv fn Laid.line(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (u64, u64), y: f32, way: Way, joins: bool, open: bool) -> f32 {
+    let (i, end) = which
+    if flows(rows[i].kind) { return d.flow(mut l, rows, which, y, way, joins) }
+    // Buttons keep away from the edges of their plate and from each other.
+    let buttons = rows[i].kind == .Button
+    let side: f32 = if buttons && !open { INSET - 4.0 } else { 0.0 }
+    let gap: f32 = if buttons { 8.0 } else { 0.0 }
+    let left = way.w - 2.0 * side - gap * (end - i - 1).to_f32()
+    let wide: f32 = 0.0
+    let fixed = [if rows[n].wide { 0.0 } else { natural(mut l, rows[n], way.k) } for n in i..end]
+    for n in 0..fixed.len() { if rows[i + n].wide { wide += 1.0 } else { left -= fixed[n] } }
+    // Something at the end keeps a little away from it. Where other lines have a grip there, this one leaves its place free.
+    let grips = end - i == 1 && !open && rows[i].kind is .Switch | .Words && gripped(rows, i)
+    let tail: f32 = if grips { LEAST + 6.0 } else if !rows[end - 1].wide && end - i > 1 { 6.0 } else { 0.0 }
+    let share = if wide > 0.0 { std.f32.max(0.0, (left - tail) / wide) } else { 0.0 }
+    let x = way.x + side
+    let highs: Vec<(u64, f32)> = []
+    let high: f32 = 0.0
+    for n in i..end {
+        let w = if rows[n].wide { share } else { fixed[n - i] }
+        let from = d.items.len()
+        let h = d.cell(mut l, rows[n], x, w, y, way, joins && n == i, open)
+        highs.push((from, h))
+        high = std.f32.max(high, h)
+        x += w + gap
+    }
+    // What is lower than the rest stands in the middle, and can be pressed in all of its height.
+    for n in 0..highs.len() {
+        let to = if n + 1 < highs.len() { highs[n + 1].0 } else { d.items.len() }
+        let down = (high - highs[n].1) / 2.0
+        for m in highs[n].0..to { d.items[m].lower(down, if d.items[m].part == .All && !buttons { high } else { d.items[m].at.h }) }
+    }
+    high
+}
+
+/// Whether any line of the card that this row is in can be dragged.
+priv fn gripped(rows: Vec<settings.Row>, i: u64) -> bool {
+    let from = i
+    while from > 0 && !(rows[from - 1].kind is .Card | .Open) { from -= 1 }
+    while from < rows.len() && !(rows[from].kind is .Card | .Open) { if rows[from].kind == .Grip { return true }; from += 1 }
+    false
+}
+
+/// Moves what is drawn of it `down`, and makes it `high`.
+priv fn Item.lower(mut i: Item, down: f32, high: f32) {
+    i.spot.y += down
+    for t in mut i.texts { t.y += down }
+    if high == i.at.h { i.at.y += down } else { i.at.h = high }
+}
+
+/// How wide something is that takes only what it needs.
+priv fn natural(mut l: Letters, r: settings.Row, k: f32) -> f32 {
+    if r.kind == .Grip { return LEAST }
+    if r.title == "" { return LEAST }
+    let words = l.lines(r.title, 600, 14.5 * k, 10000.0)[0].width
+    std.f32.max(LEAST, words + 28.0 + if r.icon == "" { 0.0 } else { 26.0 })
+}
+
+/// Lines under each other from `y`; says where they end.
+priv fn Item.write(mut i: Item, move lines: Vec<Line>, x: f32, y: f32, size: f32, lead: f32, shade: Shade) -> f32 {
+    let end = y + lead * lines.len().to_f32()
+    i.texts.push(Text { lines: move lines, x, y, size, lead, shade })
+    end
+}
+
+/// One line around `x`, or up to it, in the middle of `y` and `y + high`.
+priv fn Item.word(mut i: Item, text: str, weight: u32, x: f32, y: f32, high: f32, size: f32, shade: Shade, align: paint.Align, room: f32) {
+    i.texts.push(Text { lines: [Line { pieces: [Piece { text: text.clone(), weight }] }], x, y, size, lead: high, shade, align, room })
+}
+
+/// One row, `w` wide from `x`. Says how high it wants to be.
+priv fn Laid.cell(mut d: Laid, mut l: Letters, r: settings.Row, x: f32, w: f32, y: f32, way: Way, joins: bool, open: bool) -> f32 {
+    let k = way.k
+    let i = Item { row: r.clone(), at: paint.Rect { x, y, w, h: 0.0 } }
+    // In front of a page, words begin where its title does.
+    let inset = if way.front { 14.0 } else { INSET }
+    let left = x + inset + if r.icon == "" { 0.0 } else { ICON }
+    let own: Shade = if r.ink != 0 { .Own(r.ink) } else { .Words }
+    let high: f32 = 0.0
+    match r.kind {
+        .Heading => {
+            let (size, above, below, weight): (f32, f32, f32, u32) = match r.now { 28 => (30.0, 14.0, 12.0, 700), 22 => (24.0, 18.0, 16.0, 700), 14 => (13.5, 24.0, 8.0, 650), n => (n.to_f32(), 16.0, 4.0, 650) }
+            // Titles are large already.
+            let k = if r.now >= 20 { std.f32.min(k, 1.25) } else { k }
+            // A title after Back stands where words beside an icon do.
+            let left = if r.now == 22 && r.beside { x + 10.0 } else { left }
+            let lines = l.lines(r.title, weight, size * k, x + w - left - 8.0)
+            high = i.write(move lines, left, y + if joins { 6.0 } else { above }, size * k, size * 1.28 * k, if r.now == 14 { .Accent } else { own }) - y + below
+        }
+        .Note => {
+            let size: f32 = if r.mono { 11.5 } else { 14.0 }
+            let runs: Vec<settings.Run> = if r.rich { settings.styled(r.title) } else { [settings.Run { text: r.title.clone(), voice: if r.mono { .Code } else { .Plain } }] }
+            let lines = l.wrap(runs, 400, size * k, w - 2.0 * inset)
+            let shade: Shade = if r.ink != 0 { own } else if way.front || r.rich { .Words } else { .Quiet }
+            high = i.write(move lines, left, y + if joins { 0.0 } else if open { 8.0 } else { PAD }, size * k, size * 1.42 * k, shade) - y + if open { 6.0 } else { PAD }
+        }
+        .Sample => {
+            let lines = l.lines(r.title, 450, 16.0 * k, w * 0.7)
+            let wide: f32 = 0.0
+            for line in lines { wide = std.f32.max(wide, line.width) }
+            i.spot = paint.Rect { x: x + w - inset - wide - 30.0, y: y + 16.0, w: wide + 30.0, h: lines.len().to_f32() * 22.0 * k + 18.0 }
+            let _ = i.write(move lines, i.spot.x + 15.0, i.spot.y + 9.0, 16.0 * k, 22.0 * k, .OnFilled)
+            high = i.spot.h + 32.0
+        }
+        .Words | .Switch | .Radio | .Check | .Link => high = i.titled(mut l, left, x + w, y, k, own, joins)
+        .Action => {
+            let words = Shade.Accent
+            if r.title == "" { high = LEAST } else if r.wide && !r.beside {
+                high = std.f32.max(i.write(l.lines(r.title, 600, 15.5 * k, x + w - left - inset), left, y + PAD, 15.5 * k, 21.0 * k, words) - y + PAD, LEAST + 4.0)
+            } else {
+                high = std.f32.max(LEAST, 34.0 * k)
+                i.word(r.title, 600, x + w / 2.0 + if r.icon == "" { 0.0 } else { 13.0 }, y, high, 14.5 * k, words, .Middle, w - 16.0)
+            }
+        }
+        .Button => {
+            high = std.f32.max(LEAST, 24.0 + 20.0 * k)
+            i.word(r.title, 600, x + w / 2.0, y, high, 15.5 * k, if r.on { .OnFilled } else { .Words }, .Middle, w - 24.0)
+            i.texts[0].y += 6.0
+            i.spot = paint.Rect { x, y: y + 6.0, w, h: high }
+            high += 14.0
+        }
+        .Slider => return d.slider(mut l, move i, k, inset, joins)
+        .Field => high = i.field(mut l, k, inset, way.front, open)
+        .Progress => { i.spot = paint.Rect { x: left, y: y + 4.0, w: x + w - inset - left, h: 6.0 }; high = 26.0 }
+        .Grip => high = LEAST
+        .Picture => {
+            let small = w / r.across.to_f32()
+            high = r.high.to_f32() * small
+            i.spot = paint.Rect { x, y, w, h: high }
+        }
+        _ => {}
+    }
+    i.at.h = high
+    d.items.push(move i)
+    high
+}
+
+/// A title with quieter words under it, from `left`, and what stands at the end at `right`.
+priv fn Item.titled(mut i: Item, mut l: Letters, left: f32, right: f32, y: f32, k: f32, shade: Shade, joins: bool) -> f32 {
+    let r: view settings.Row = i.row
+    let (wide, end): (f32, f32) = match r.kind { .Switch => (50.0, 16.0), .Check | .Radio => (24.0, 18.0), .Link => (18.0, 16.0), _ => (0.0, 10.0) }
+    let room = right - end - wide - (if wide > 0.0 { 14.0 } else { 0.0 }) - left
+    let title = l.lines(r.title, 500, 16.0 * k, room)
+    let about = if r.about == "" { [] } else { l.lines(r.about, 400, 13.5 * k, room) }
+    let below = if about.is_empty() { 0.0 } else { 2.0 + about.len().to_f32() * 18.5 * k }
+    let full = title.len().to_f32() * 21.0 * k + below
+    let above = if joins { 2.0 } else { std.f32.max(PAD, (54.0 - full) / 2.0) }
+    let quiet = i.write(move title, left, y + above, 16.0 * k, 21.0 * k, shade) + 2.0
+    if below > 0.0 { let _ = i.write(move about, left, quiet, 13.5 * k, 18.5 * k, .Quiet) }
+    let high = above + full + std.f32.max(PAD, (54.0 - full) / 2.0)
+    let tall: f32 = match i.row.kind { .Switch => 30.0, _ => wide }
+    i.spot = paint.Rect { x: right - end - wide, y: y + (high - tall) / 2.0, w: wide, h: tall }
+    high
+}
+
+priv fn Laid.slider(mut d: Laid, mut l: Letters, move i: Item, k: f32, inset: f32, joins: bool) -> f32 {
+    let r: view settings.Row = i.row
+    let (x, y, w) = (i.at.x, i.at.y, i.at.w)
+    let above = if joins { 2.0 } else { PAD }
+    let value = l.lines(r.value, 600, 14.5 * k, w / 2.0)
+    let wide = value[0].width
+    let back: f32 = if r.on { l.lines("Reset", 600, 14.5 * k, 500.0)[0].width + 24.0 } else { 0.0 }
+    let title = l.lines(r.title, 500, 16.0 * k, w - 2.0 * inset - wide - 12.0 - back)
+    let end = i.write(move title, x + inset, y + above, 16.0 * k, 21.0 * k, .Words)
+    let _ = i.write(move value, x + w - inset - wide, y + above, 14.5 * k, 21.0 * k, .Accent)
+    i.spot = paint.Rect { x: x + inset, y: end + 4.0, w: w - 2.0 * inset, h: 44.0 }
+    let high = end + 4.0 + 44.0 + 6.0 - y
+    i.at.h = high
+    let reset = Item { row: i.row.clone(), part: .Reset, at: paint.Rect { x: x + w - inset - wide - back - 4.0, y, w: back, h: LEAST } }
+    d.items.push(move i)
+    if back > 0.0 {
+        reset.word("Reset", 600, reset.at.mid_x(), y + above, 21.0 * k, 14.5 * k, .Quiet, .Middle, 0.0)
+        d.items.push(move reset)
+    }
+    high
+}
+
+/// Its name, the box it is written in, and why that was refused.
+priv fn Item.field(mut i: Item, mut l: Letters, k: f32, inset: f32, front: bool, open: bool) -> f32 {
+    let r: view settings.Row = i.row
+    // One that searches stands by itself.
+    let bare = r.title == ""
+    let side = if bare && open && !front { 0.0 } else { inset - 6.0 }
+    let (x, w) = (i.at.x + side, i.at.w - 2.0 * side)
+    let y = i.at.y + if bare { 6.0 } else { PAD }
+    if !bare { y = i.write(l.lines(r.title, 500, 13.0 * k, w - 12.0), x + 6.0, y, 13.0 * k, 18.0 * k, .Quiet) + 4.0 }
+    let from = x + 16.0 + if r.icon == "" { 0.0 } else { 30.0 }
+    let room = x + w - 14.0 - from
+    let many = r.now == settings.Writes.Lines.number()
+    let (text, shade) = if r.value == "" { (r.about.clone(), Shade.Quiet) } else { (if r.now == settings.Writes.Secret.number() { "•".repeat(std.num.min<u64>(std.text.char_count(r.value), 40)) } else { r.value.clone() }, Shade.Words) }
+    let lead = 21.0 * k
+    let high = if many { 3.0 * lead + 26.0 } else { std.f32.max(LEAST, lead + 28.0) }
+    if many {
+        let lines = l.lines(text, 450, 16.0 * k, room)
+        let shown = std.num.clamp<u64>(lines.len(), 3, 8)
+        lines.truncate(8)
+        high = shown.to_f32() * lead + 26.0
+        let _ = i.write(move lines, from, y + 13.0, 16.0 * k, lead, shade)
+    } else { i.word(text, 450, from, y, high, 16.0 * k, shade, .Left, room) }
+    i.texts[i.texts.len() - 1].value = true
+    i.spot = paint.Rect { x, y, w, h: high }
+    y += high
+    if r.wrong != "" { y = i.write(l.lines(r.wrong, 450, 13.0 * k, w - 12.0), x + 6.0, y + 6.0, 13.0 * k, 18.0 * k, .Accent) }
+    y + (if bare { 6.0 } else { PAD }) - i.at.y
+}
+
+/// Tiles, colours, keys and pills.
+priv fn Laid.flow(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (u64, u64), y: f32, way: Way, joins: bool) -> f32 {
+    let k = way.k
+    let n = which.1 - which.0
+    let kind = rows[which.0].kind
+    let side: f32 = match kind { .Tile => 10.0, .Chip => 13.0, .Cap => 5.0, _ => INSET - 4.0 }
+    let room = way.w - 2.0 * side
+    let high: f32 = match kind { .Tile => 66.0 + 18.0 * k, .Chip => LEAST, .Cap => 58.0, _ => std.f32.max(44.0, 24.0 + 20.0 * k) }
+    // Pills are as wide as their words, all others alike.
+    let most: f32 = match kind { .Tile => std.f32.max(2.0, std.f32.floor(room / (82.0 * k))), .Cap => 10.0, _ => std.f32.max(1.0, std.f32.floor(room / LEAST)) }
+    // Eight stand better as four and four than as five and three.
+    if kind == .Tile && n.to_f32() > most && n.to_f32() % most != 0.0 && most > 2.0 && n.to_f32() % (most - 1.0) == 0.0 { most -= 1.0 }
+    let each = room / most
+    let top = y + if joins { 0.0 } else { 8.0 }
+    // Ten keys to a line; a shorter one stands in the middle.
+    let (x, at) = (if kind == .Cap { (room - each * n.to_f32()) / 2.0 } else { 0.0 }, top)
+    for m in which.0..which.1 {
+        let r: view settings.Row = rows[m]
+        let w = if kind == .Pill { std.f32.min(room, l.lines(r.title, 500, 14.5 * k, 10000.0)[0].width + 32.0) } else { each }
+        if m > which.0 && x + w > room + 0.5 { x = 0.0; at += high }
+        let i = Item { row: rows[m].clone(), at: paint.Rect { x: way.x + side + x, y: at, w, h: high } }
+        match kind {
+            .Tile => {
+                i.spot = paint.Rect { x: i.at.mid_x() - 35.0, y: at + 6.0, w: 70.0, h: 50.0 }
+                i.word(r.title, 500, i.at.mid_x(), at + 60.0, 18.0 * k, 12.5 * k, if r.on { .Words } else { .Quiet }, .Middle, w - 6.0)
+            }
+            .Chip => i.spot = paint.Rect { x: i.at.mid_x() - 17.0, y: at + 7.0, w: 34.0, h: 34.0 }
+            .Cap => {
+                i.spot = i.at.inset(2.0)
+                let lines = r.title.split("\n")
+                let lead = 21.0f32
+                for c in 0..lines.len() { i.word(lines[c], if c == 0 { 500 } else { 450 }, i.at.mid_x(), i.at.mid_y() + lead * (c.to_f32() - lines.len().to_f32() / 2.0), lead, if c == 0 { 17.0 } else { 14.0 }, .Own(r.ink), .Middle, w - 4.0) }
+            }
+            _ => {
+                i.spot = paint.Rect { x: i.at.x, y: at + 3.0, w, h: high - 6.0 }
+                i.word(r.title, 500, i.at.mid_x(), at, high, 14.5 * k, .Words, .Middle, w - 16.0)
+            }
+        }
+        d.items.push(move i)
+        // Pills stand a little apart.
+        x += w + if kind == .Pill { 6.0 } else { 0.0 }
+    }
+    at + high + (match kind { .Cap => 0.0, .Tile => 4.0, _ => 10.0 }) - y
+}

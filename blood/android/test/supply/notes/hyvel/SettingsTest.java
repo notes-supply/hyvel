@@ -4,18 +4,18 @@ import static org.junit.Assert.*;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.CompoundButton;
 import android.widget.EditText;
-import android.widget.ScrollView;
-import android.widget.SeekBar;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -37,100 +37,135 @@ import java.util.Random;
 public final class SettingsTest {
     private static final String CLOUD = "{\"voice\":{\"enabled\":true,\"consent_version\":1}}";
 
-    /** Counts how often a view leaves the screen, which would cost it focus and TalkBack's place. */
-    private static int[] watch(View v) {
-        int[] left = {0};
-        v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View w) {}
-            @Override public void onViewDetachedFromWindow(View w) { left[0]++; }
-        });
-        return left;
-    }
-
-    private static int top(View v) { int[] at = new int[2]; v.getLocationInWindow(at); return at[1]; }
-
     /** Every test is another phone. */
     @Before public void forget() { TypingLog.one = null; }
 
-    @Test public void aSwitchIsStoredAndEveryOtherRowKeepsItsView() throws Exception {
+    @Test public void aSwitchIsStoredAndTurnsWhereItIs() throws Exception {
         Hand h = new Hand("{}");
         h.press("Words");
-        View other = h.find("Use its words and shortcuts");
-        int[] left = watch(h.find("Learn new words")), others = watch(other);
+        assertNotNull(h.find("Share new words with it"));
         h.press("Learn new words");
         assertTrue(Hand.saved().contains("\"learn_words\":false"));
+        assertFalse(h.on("Learn new words"));
         assertNull(h.find("Share new words with it"));
-        assertSame(other, h.find("Use its words and shortcuts"));
-        assertEquals(0, left[0] + others[0]);
     }
 
-    @Test public void theArrowInUseStaysUnderTheFinger() throws Exception {
-        // Low enough for the page to have somewhere to scroll.
-        RuntimeEnvironment.setQualifiers("w411dp-h600dp");
+    @Test public void aFingerScrollsPressesAndDrags() throws Exception {
         Hand h = new Hand("{}");
-        h.press("Words");
-        h.press("Vocabulary packs");
-        View up = h.find("Move Databases up");
-        ScrollView page = h.screen.get().findViewById(R.id.page);
-        page.scrollTo(0, 1 << 20);
-        Hand.settle();
-        int[] left = watch(up);
-        int y = top(up);
-        h.press("Move Databases up");
-        assertEquals(y, top(up), 2);
-        for (int i = 0; i < 2; i++) h.press("Move Databases up");
-        assertTrue(Hand.saved(), Hand.saved().contains("\"pack_order\":[\"underclass\",\"chat\",\"db\""));
-        assertEquals("the pressed arrow never left the screen", 0, left[0]);
+        h.press("Toolbar");
+        Rect from = h.find("Move Clipboard down").at(), to = h.find("Move Redo down").at();
+        h.drag(from.centerX(), from.top, to.centerX(), to.top);
+        assertTrue(Hand.saved(), Hand.saved().contains("\"redo\",\"clipboard\""));
+        Rect copy = h.find("Copy").at();
+        h.drag(copy.centerX(), copy.centerY(), copy.centerX(), copy.centerY());
+        assertFalse("a tap turns it off", h.on("Copy"));
+        // Its name moves it too.
+        h.press("Move Clipboard up");
+        assertTrue(Hand.saved(), Hand.saved().contains("\"clipboard\",\"redo\""));
     }
 
-    @Test public void aSwitchThatAsksGoesBackWhenTheAnswerIsNo() throws Exception {
+    @Test public void aSwitchThatAsksStaysWhenTheAnswerIsNo() throws Exception {
         Hand h = new Hand("{\"clipboard_history\":true}");
         var pins = new Vault(RuntimeEnvironment.getApplication()).file("pins");
         java.nio.file.Files.writeString(pins.toPath(), "sealed");
         h.press("Clipboard");
-        var history = (CompoundButton) h.press("Clipboard history");
-        assertTrue(history.isChecked());
+        h.press("Clipboard history");
+        assertNull("what is behind the question can't be used", h.find("Clipboard history"));
         h.press("Cancel");
-        assertTrue(history.isChecked() && !Hand.saved().contains("false") && pins.exists());
+        assertTrue(h.on("Clipboard history") && !Hand.saved().contains("false") && pins.exists());
         h.press("Clipboard history");
         h.press("Turn off and delete");
-        assertFalse(history.isChecked());
+        assertFalse(h.on("Clipboard history"));
         assertEquals("{}", Hand.saved());
         assertFalse("also while the keyboard isn't running", pins.exists());
     }
 
-    @Test public void aFieldKeepsItsFocusAndTextWhileThePageChangesAroundIt() throws Exception {
+    @Test public void aFieldIsWrittenInAndStoredOnceItIsLeft() throws Exception {
         Phoney.keystore(true);
         byte[] secret = "synthetic-key".getBytes();
         new Vault(RuntimeEnvironment.getApplication()).write("key", "https://api.openai.com/v1", secret, secret.length);
         Hand h = new Hand(CLOUD);
         h.press("Dictation");
-        var field = (EditText) h.find("Provider");
-        field.requestFocus();
-        field.setText("http://example.com");
-        field.setSelection(4);
-        h.press("Keep final periods");
-        assertTrue(field.hasFocus() && field.getSelectionStart() == 4 && field.getError() == null);
-        field.clearFocus();
+        EditText field = h.write("Provider", "http://example.com");
+        assertTrue(field.hasFocus() && Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
+        assertFalse("nothing is stored while someone writes", Hand.saved().contains("example"));
+        field.onEditorAction(EditorInfo.IME_ACTION_DONE);
         Hand.settle();
-        assertEquals("http://example.com", field.getText().toString());
-        assertTrue(field.getError().toString().contains("https://") && !Hand.saved().contains("example"));
-        field.requestFocus();
-        field.setText("https://example.com/v1");
-        h.press("Back");
+        assertNull(h.field());
+        assertFalse(Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
+        assertTrue(h.all().toString(), h.find("Provider").state().equals("http://example.com") && !Hand.saved().contains("example"));
+        h.write("Provider", "https://example.com/v1");
+        // Going on to something else leaves it.
+        h.press("Keep final periods");
         Phoney.keystore(false);
-        assertTrue(Hand.saved().contains("https://example.com/v1"));
+        assertTrue(Hand.saved().contains("https://example.com/v1") && Hand.saved().contains("\"final_period\":false"));
     }
 
     @Test public void aScreenReaderMovesASliderAndHearsWhereItIs() throws Exception {
         Hand h = new Hand("{}");
         h.press("Sound and touch");
-        var bar = (SeekBar) h.find("Strength");
+        Reader reader = h.page().reader;
+        AccessibilityNodeInfo bar = reader.createAccessibilityNodeInfo(h.find("Strength").id());
         assertEquals("25%", bar.getStateDescription());
-        bar.performAccessibilityAction(AccessibilityAction.ACTION_SCROLL_FORWARD.getId(), null);
+        assertEquals("android.widget.SeekBar", bar.getClassName());
+        assertTrue(reader.performAction(h.find("Strength").id(), AccessibilityAction.ACTION_SCROLL_FORWARD.getId(), null));
         Hand.settle();
-        assertEquals("30%", bar.getStateDescription());
+        assertEquals("30%", h.find("Strength").state());
         assertTrue(Hand.saved().contains("\"haptics\":30"));
+        AccessibilityNodeInfo sound = reader.createAccessibilityNodeInfo(h.find("Key sound").id());
+        assertTrue(sound.isCheckable() && sound.isChecked() && sound.getContentDescription().toString().startsWith("Key sound\n"));
+        assertTrue(h.all().stream().anyMatch(n -> n.role() == Reader.Role.Heading && n.name().equals("Sound and touch")));
+    }
+
+    @Test public void newsIsSaidWhenItIsNewsAndNotWhenItOnlyMoved() throws Exception {
+        java.nio.file.Files.writeString(Lexicon.file(RuntimeEnvironment.getApplication()).toPath(), "{\"version\":2,\"accepted\":{\"github\":{\"display\":\"GitHub\",\"count\":1,\"origin\":\"saved\"}}}");
+        RuntimeEnvironment.setQualifiers("w411dp-h500dp");
+        var ears = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.view.accessibility.AccessibilityManager.class));
+        ears.setEnabled(true);
+        Hand h = new Hand("{}");
+        h.press("Words");
+        assertTrue(h.says("1 word"));
+        int before = said(ears).size();
+        Rect page = new Rect();
+        h.page().getGlobalVisibleRect(page);
+        h.drag(page.centerX(), page.bottom - 60, page.centerX(), page.bottom - 90);
+        assertEquals(said(ears).toString(), before, said(ears).size());
+        h.press("Add");
+        h.write("Word or name", "Quivora");
+        h.press("Add");
+        h.press("Back");
+        assertTrue(said(ears).toString(), said(ears).contains("2 words"));
+    }
+
+    private static List<String> said(org.robolectric.shadows.ShadowAccessibilityManager ears) {
+        return ears.getSentAccessibilityEvents().stream().filter(e -> e.getEventType() == android.view.accessibility.AccessibilityEvent.TYPE_ANNOUNCEMENT).map(e -> String.join("", e.getText())).toList();
+    }
+
+    @Test public void aFieldThatScrolledBehindTheHeadLeavesItsButtonsAlone() throws Exception {
+        RuntimeEnvironment.setQualifiers("w411dp-h260dp");
+        Hand h = new Hand("{\"gif_search\":true}");
+        h.press("Toolbar");
+        h.press("API key");
+        EditText field = h.field();
+        Rect button = h.find("Try keys").at(), page = new Rect();
+        h.page().getGlobalVisibleRect(page);
+        // Until the field, which Android lays over the page, is right under the button.
+        for (int i = 0; i < 40 && field.getTranslationY() > button.centerY() - field.getHeight() / 2f; i++) h.drag(page.centerX(), page.bottom - 60, page.centerX(), page.bottom - 90);
+        float x = button.centerX(), y = button.centerY();
+        assertTrue(field.getTranslationY() + " by " + field.getHeight() + " at " + button, field.getTranslationY() < y && field.getTranslationY() + field.getHeight() > y && field.getTranslationX() + field.getWidth() > x);
+        for (int phase : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) h.root().dispatchTouchEvent(MotionEvent.obtain(0, 20, phase, x, y, 0));
+        Hand.settle();
+        assertNotNull(h.names().toString(), h.find("Hide keys"));
+    }
+
+    @Test public void tabLeavesAFieldAndGoesOnFromThere() throws Exception {
+        Hand h = new Hand(CLOUD);
+        h.press("Dictation");
+        h.write("Provider", "https://example.com/v1");
+        for (int phase : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) h.screen.get().dispatchKeyEvent(new KeyEvent(phase, KeyEvent.KEYCODE_TAB));
+        Hand.settle();
+        assertNull(h.field());
+        assertTrue(Hand.saved(), Hand.saved().contains("https://example.com/v1"));
     }
 
     @Test public void theKeyboardToTryTypesIntoItsLine() throws Exception {
@@ -139,8 +174,8 @@ public final class SettingsTest {
         h.press("Try keys");
         List<View> all = new ArrayList<>();
         Hand.each(h.root(), all);
-        View keys = all.stream().filter(v -> v instanceof Surface).findFirst().get();
-        var line = (EditText) h.find("Try keys");
+        View keys = all.stream().filter(v -> v instanceof Surface && v != h.page()).findFirst().get();
+        EditText line = h.field();
         // The keys are laid out as they are drawn.
         keys.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(keys.getWidth(), keys.getHeight(), android.graphics.Bitmap.Config.ARGB_8888)));
         float d = keys.getResources().getDisplayMetrics().density;
@@ -148,6 +183,9 @@ public final class SettingsTest {
         for (int phase : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) keys.dispatchTouchEvent(MotionEvent.obtain(0, 20, phase, 40 * d, 96 * d + (keys.getHeight() - 96 * d) * .5f, 0));
         assertEquals("a", line.getText().toString());
         assertTrue(line.hasFocus());
+        // Out of the line with Tab, and on to the page.
+        h.screen.get().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
+        assertFalse(line.hasFocus());
         h.press("Hide keys");
         assertFalse(keys.isAttachedToWindow());
     }
@@ -157,11 +195,11 @@ public final class SettingsTest {
         h.press("Typing");
         h.press("Symbols on the keys");
         h.press("Hold q, now %");
-        ((EditText) h.find("One to three punctuation marks")).setText("=>");
+        h.write("One to three punctuation marks", "=>");
         RuntimeEnvironment.setQualifiers("w884dp-h840dp-night");
         h.screen.recreate().visible();
         Hand.settle();
-        assertEquals("=>", ((EditText) h.find("One to three punctuation marks")).getText().toString());
+        assertEquals("=>", h.field().getText().toString());
         h.press("Save");
         assertTrue(Hand.saved().contains("\"base:q\":\"=>\""));
         h.press("Back");
@@ -173,9 +211,11 @@ public final class SettingsTest {
         // There is no AndroidKeyStore on the computer, which is one way for it to fail.
         Hand h = new Hand(CLOUD);
         h.press("Dictation");
-        ((EditText) h.find("API key")).setText("synthetic-key");
+        h.write("API key", "synthetic-key");
         h.press("Save key");
-        assertEquals("synthetic-key", ((EditText) h.find("API key")).getText().toString());
+        assertEquals("a secret is never read out", "", h.find("API key").state());
+        h.press("API key");
+        assertEquals("synthetic-key", h.field().getText().toString());
         assertTrue(h.says("Not saved: the Android keystore could not encrypt the key"));
         assertFalse(Hand.saved().contains("synthetic"));
     }
@@ -192,10 +232,10 @@ public final class SettingsTest {
         Hand h = new Hand("{}");
         h.press("Privacy");
         h.press("Typing log");
-        var on = (CompoundButton) h.press("Record a typing log");
+        h.press("Record a typing log");
         assertFalse(app.getSharedPreferences("hyvel-dataset", 0).getBoolean("enabled", false));
         h.press("Start recording");
-        assertTrue(on.isChecked() && app.getSharedPreferences("hyvel-dataset", 0).getBoolean("enabled", false));
+        assertTrue(h.on("Record a typing log") && app.getSharedPreferences("hyvel-dataset", 0).getBoolean("enabled", false));
         // As the old app left it.
         File log = new File(app.getNoBackupFilesDir(), "personal-dataset/seg-000000000001.jsonl");
         log.getParentFile().mkdirs();
@@ -240,7 +280,7 @@ public final class SettingsTest {
         h.screen.newIntent(share);
         Hand.settle();
         h.press("Choose lines");
-        ((EditText) h.find("From line")).setText("7");
+        h.write("From line", "7");
         h.press("Apply");
         h.press("Copy public preview");
         var board = RuntimeEnvironment.getApplication().getSystemService(android.content.ClipboardManager.class);
@@ -290,9 +330,9 @@ public final class SettingsTest {
             Errands.MODELS.submit(() -> { gate.await(); return null; });
             h.screen.get().onActivityResult(1, android.app.Activity.RESULT_OK, new android.content.Intent().setData(android.net.Uri.fromFile(picked)));
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-            View cancel = h.find("Cancel");
+            Reader.Node cancel = h.find("Cancel");
             assertNotNull(h.names().toString(), cancel);
-            if (stops) cancel.performClick();
+            if (stops) h.page().reader.performAction(cancel.id(), AccessibilityNodeInfo.ACTION_CLICK, null);
             gate.countDown();
             Hand.settle();
             assertNotNull(h.names().toString(), h.find("Other choices"));
@@ -303,20 +343,19 @@ public final class SettingsTest {
     @Test public void whatIsFoundWorksThereAndIsInViewOnItsPage() throws Exception {
         RuntimeEnvironment.setQualifiers("w411dp-h500dp");
         Hand h = new Hand("{\"clipboard_history\":true}");
-        h.press("Search");
-        var field = (EditText) h.find("Search settings");
-        assertTrue("it can be written in at once", field.hasFocus() && Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
+        h.press("Search settings");
+        EditText field = h.field();
+        var keyboards = Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class));
+        assertTrue("it can be written in at once", field.hasFocus() && keyboards.isSoftInputVisible());
         for (String words : new String[] {"pass", "sensitive"}) field.setText(words);
         Hand.settle();
-        assertTrue("the field keeps its place while the rows come and go", field.hasFocus() && field.isAttachedToWindow());
+        assertTrue("the field stays while the rows come and go", field.hasFocus() && field.isAttachedToWindow() && h.field() == field);
         h.press("Open Clipboard");
-        assertFalse("a page without a field needs no keyboard", Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
-        ScrollView page = h.screen.get().findViewById(R.id.page);
-        View row = h.find("Sensitive copies");
-        assertTrue(page.getScrollY() > 0 && top(row) >= top(page) && top(row) + row.getHeight() <= top(page) + page.getHeight());
+        assertFalse("a page without a field needs no keyboard", keyboards.isSoftInputVisible());
+        assertTrue(h.find("Sensitive copies").seen() && !h.find("Clipboard history").seen());
         h.press("Back");
         assertNotNull(h.names().toString(), h.find("Sensitive copies"));
-        assertEquals("sensitive", ((EditText) h.find("Search settings")).getText().toString());
+        assertEquals("sensitive", h.find("Search settings").state());
     }
 
     @Test public void whoeverUsesHyvelTriesTheRealOne() throws Exception {
@@ -334,13 +373,13 @@ public final class SettingsTest {
         assertNull(h.names().toString(), h.find("Switch to Hyvel"));
         h.press("Typing");
         h.press("Try keys");
-        assertTrue(h.find("Try keys") instanceof EditText e && e.hasFocus() && keyboards.isSoftInputVisible());
+        assertTrue(h.field().hasFocus() && keyboards.isSoftInputVisible());
         h.press("Hide keys");
         assertFalse(keyboards.isSoftInputVisible());
-        assertFalse(h.find("Try keys") instanceof EditText);
+        assertNull(h.field());
     }
 
-    /** Whatever is pressed, nothing breaks, everything has a name, and nothing is too small to hit. */
+    /** Whatever is pressed, nothing breaks, and everything has a name. How large things are is tested in Blood. */
     @Test public void anyoneCanPressAnything() throws Exception {
         for (int seed = 1; seed <= 6; seed++) {
             RuntimeEnvironment.setQualifiers(seed % 2 == 0 ? "w884dp-h840dp" : "w411dp-h891dp");
@@ -348,17 +387,14 @@ public final class SettingsTest {
             Hand h = new Hand("{\"languages\":[\"en\",\"sv\",\"ja\"],\"gif_search\":true,\"clipboard_history\":true}");
             Random r = new Random(seed);
             for (int step = 0; step < 150; step++) {
-                List<View> all = new ArrayList<>(), press = new ArrayList<>();
-                Hand.each(h.root(), all);
-                float d = h.root().getResources().getDisplayMetrics().density;
-                for (View v : all) if (v.isClickable() && v.isEnabled() && v.getHeight() > 0) {
-                    assertFalse("a " + v.getClass() + " without a name among " + h.names(), Hand.name(v).isEmpty());
-                    boolean cap = Hand.name(v).startsWith("Hold ") || Hand.name(v).startsWith("Replace ");
-                    if (h.root() == h.screen.get().getWindow().getDecorView()) assertTrue(Hand.name(v) + " is " + v.getWidth() / d + " by " + v.getHeight() / d, v.getHeight() / d >= 43.5 && (cap || v.getWidth() / d >= 43.5));
-                    press.add(v);
+                List<Reader.Node> press = new ArrayList<>();
+                for (Reader.Node n : h.all()) if (!n.fixed() && !n.role().reads()) {
+                    assertFalse("a " + n.role() + " without a name among " + h.names(), n.name().isEmpty());
+                    press.add(n);
                 }
-                View v = press.get(r.nextInt(press.size()));
-                if (v instanceof EditText e) e.setText(new String[] {"", "=>", "nord", "x y"}[r.nextInt(4)]); else v.performClick();
+                EditText e = h.field();
+                if (e != null && r.nextInt(3) > 0) e.setText(new String[] {"", "=>", "nord", "x y"}[r.nextInt(4)]);
+                else h.page().reader.performAction(press.get(r.nextInt(press.size())).id(), AccessibilityNodeInfo.ACTION_CLICK, null);
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
                 if (r.nextInt(12) == 0) h.screen.get().onBackPressed();
                 if (h.screen.get().isFinishing()) break;

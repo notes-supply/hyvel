@@ -19,6 +19,7 @@ final class Player {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), strip = new Paint();
     private final TextPaint words = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
+    private final float[] corners = new float[8];
     private float[] points = new float[2048];
     private int[] colours = new int[1024];
     private ByteBuffer list;
@@ -102,6 +103,14 @@ final class Player {
                 list.position(list.position() + 2 * n);
                 c.drawVertices(Canvas.VertexMode.TRIANGLE_STRIP, n, points, 0, null, 0, colours, 0, null, 0, 0, strip);
             }
+            case 11 -> {
+                fill.setColor(list.getInt());
+                float x = f(), y = f(), w = f(), h = f(), top = f(), bottom = f();
+                for (int i = 0; i < 8; i++) corners[i] = i < 4 ? top : bottom;
+                path.rewind();
+                path.addRoundRect(x, y, x + w, y + h, corners, Path.Direction.CW);
+                c.drawPath(path, fill);
+            }
             default -> throw new IllegalStateException("mark " + kind);
         }
     }
@@ -116,20 +125,35 @@ final class Player {
     private final SparseArray<Typeface> faces = new SparseArray<>();
     private char[] letters = new char[256];
 
+    /** Stands for letters of one width, where a weight would be. */
+    static final int MONO = 0;
+
+    private Typeface face(int weight) {
+        Typeface face = faces.get(weight);
+        if (face == null) faces.put(weight, face = weight == MONO ? Typeface.MONOSPACE : Typeface.create(Typeface.DEFAULT, weight, false));
+        return face;
+    }
+
+    /** How wide a word is in this weight, in its own size: what Blood lays text out with. */
+    float measure(int weight, String word) {
+        words.setTypeface(face(weight));
+        words.setTextSize(100);
+        return words.measureText(word) / 100;
+    }
+
     private void words(Canvas c) {
         int argb = list.getInt(), from = list.position();
         float size = f(), room = f(), least = f(), x = f(), y = f();
         int weight = list.getInt(), align = list.getInt();
-        boolean whole = list.getInt() == 1;
+        int how = list.getInt();
+        boolean whole = (how & 1) == 1;
         int bytes = list.getInt(), text = list.position(), n = decode(bytes);
         list.position(text + bytes + 3 & ~3);
 
         long own = 17;
         for (int at = from; at < list.position(); at += 4) if (at != from + 12 && at != from + 16 && at != from + 24) own = (own ^ list.getInt(at)) * 0x9E3779B97F4A7C15L ^ own >>> 29;
         int i = (int) (own >>> 32) & KNOWN - 1;
-        Typeface face = faces.get(weight);
-        if (face == null) faces.put(weight, face = Typeface.create(Typeface.DEFAULT, weight, false));
-        words.setTypeface(face);
+        words.setTypeface(face((how & 2) == 2 ? MONO : weight));
         if (key[i] != own) {
             key[i] = own;
             fit(i, new String(letters, 0, n), size, room, least, whole);

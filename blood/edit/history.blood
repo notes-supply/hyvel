@@ -62,6 +62,10 @@ pub fn Field.had_nothing(mut f: Field, again: bool) { if again { f.again = .No }
 
 /// True if it is up to the app.
 pub fn Field.undo(mut f: Field) -> bool {
+    // A reading that is open again because its conversion was taken back was typed, and goes like that. One that a conversion of
+    // its first part left open belongs to that.
+    let left = last_step(f) is .Some(step) && step.rest != "" && step.at == f.at + utf16(f.word)
+    if f.draft.keys != "" && !left { f.draft.was = .None; f.undone.clear() }
     if f.word != "" && !release(mut f) {
         // What was typed goes. What the app had there comes back.
         if f.watched { f.changes.push(.Did(.Dropped(f.word.clone()))) }
@@ -80,8 +84,10 @@ pub fn Field.undo(mut f: Field) -> bool {
         return true
     }
     if !stands(f, step) { lost(mut f); return false }
+    // Nobody sees it when a reading that was converted to itself is taken back, so what came before that goes too.
+    let same = step.put == step.gone
     take_back(mut f, move step, false)
-    false
+    if same { f.undo() } else { false }
 }
 
 /// True if it is up to the app.

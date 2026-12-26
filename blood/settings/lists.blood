@@ -26,7 +26,7 @@ fn App.languages(a: App, mut out: Vec<Row>) {
             title: x.name.clone()
             about: if coming != "" { coming } else if own == "" || how == "" { "$own$how" } else { "$own · $how" }
         })
-        if codes.len() > 1 { movers(mut out, .Languages, x.code, x.name, i, codes.len()) }
+        if codes.len() > 1 { out.push(grip(.Languages, x.code, x.name, i, codes.len())) }
         if fails { out.push(again(x.code, x.name)) }
     }
     out.push(action("languages", "plus", "Add or remove languages", .Ask(.Languages(codes.clone()))))
@@ -72,21 +72,21 @@ fn App.styles(a: App, mut out: Vec<Row>) {
             does: .Pick(.WritingStyle, style.clone())
         })
     }
-    out.push(note("styles", "The same keys without Shift, with two spaces in between."))
+    aside(mut out, "styles", "What the same keys write: no Shift, and two spaces between the sentences.")
 }
 
 fn App.packs(a: App, mut out: Vec<Row>) {
     let on = a.config.list(.WordPacks)
     let order = a.config.packs()
     out.push(note("packs", "Suggests these words as you type. Where two packs spell one differently, the higher one wins."))
+    card(mut out, "", "packs")
     for i in 0..order.len() {
         let p = config.PACKS[order[i]]
         let words = p.words.split("|")
-        next_card(mut out, p.id)
-        out.push(switch("pack ${p.id}", p.plain, "“${p.name}”\n${words[0]}  ·  ${words[1]}  ·  ${words[2]}", on.contains(p.id), .Pack(p.id.clone())))
-        out[out.len() - 1].words = p.about.clone()
-        out.push(Row { under: true, say: "View all ${words.len()} words in ${p.plain}", ..action("all ${p.id}", "", "View all ${words.len()}", .Ask(.Pack(order[i]))) })
-        movers(mut out, .PackOrder, p.id, p.plain, i, order.len())
+        out.push(switch("pack ${p.id}", p.plain, "“${p.name}”\n${words[0]} · ${words[1]} · ${words[2]}", on.contains(p.id), .Pack(p.id.clone())))
+        out[out.len() - 1].words = "${p.about} vocabulary pack words"
+        out.push(Row { beside: true, wide: false, say: "View all ${words.len()} words in ${p.plain}", ..action("all ${p.id}", "list", "", .Ask(.Pack(order[i]))) })
+        out.push(grip(.PackOrder, p.id, p.plain, i, order.len()))
     }
 }
 
@@ -105,7 +105,7 @@ fn App.tools(a: App, mut out: Vec<Row>) {
         let row = switch(if id == "gif" { "gif_search" } else { "tool $id" }, name, coming, at.is_some(), .Tool(id.clone()))
         // Without it there would be no way back here.
         out.push(if id == "settings" { Row { kind: .Words, about: "Always there", does: .Nothing, icon: id.clone(), ..row } } else { Row { icon: id.clone(), words: if id == "gif" { "toolbar emoji sticker reaction giphy search" } else { "" }, ..row } })
-        if at is .Some(n) { movers(mut out, .Tools, id, name, n, on.len()) }
+        if at is .Some(n) { out.push(grip(.Tools, id, name, n, on.len())) }
         if fails { out.push(again(id, name)) }
     }
 }

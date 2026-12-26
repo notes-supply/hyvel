@@ -25,7 +25,7 @@ classes (the keyboard and the update job, because Android has no alias for a ser
 
 ## What it weighs
 
-`check.sh` has a budget for each part of the APK, which is about 7.4 MB in all. In bytes, from before all languages but English and the GIFs
+`check.sh` has a budget for each part of the APK, which is about 7.3 MB in all. In bytes, from before all languages but English and the GIFs
 moved out of it (below):
 
 | | Before | Now | How |
@@ -35,7 +35,7 @@ moved out of it (below):
 | Hex's speech engines | 8,063,000 | 2,000,000 | `speech/`: one library, one ggml, two builds of its kernels |
 | Whistle | 2,369,000 | 611,000 | linked without what it never calls |
 | `libhyvel.so` | 4,369,000 | 3,387,000 | `small.sh`: what no key waits for is made small instead of quick |
-| Inter | 880,000 | 293,000 | `tools/font.py`: the one weight that is shown, with every letter |
+| Inter | 880,000 | 0 | the settings use the phone's own letters |
 
 ## What is fetched
 

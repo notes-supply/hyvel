@@ -151,12 +151,6 @@ Other dictation models
 
 {read("hex/mpl-1.1.txt")}
 
-Inter typeface (fonts/inter.ttf, the headings of the settings)
-  Inter 4.1 variable (InterVariable.ttf, https://github.com/rsms/inter/tree/v4.1),
-  at weight 600 only and without letterforms that text doesn't get by itself, SIL Open Font License 1.1 (below).
-
-{read("inter/OFL.txt")}
-
 Theme palettes (the key colour presets in the theme table)
   Colour values from Catppuccin, Tokyo Night, Dracula, Nord, Gruvbox,
   Solarized, One Dark, Rosé Pine, Kanagawa and Everforest, each at the
