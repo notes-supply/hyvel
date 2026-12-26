@@ -59,10 +59,11 @@ priv fn Screen.take(mut s: Screen, y: f32) -> bool {
         slides = i.row.kind == .Slider && i.part == .All && usable(i.row)
         if i.row.kind == .Grip && at.of == .Body {
             let p: view Pane = s.pane(at.pane)
-            let (first, last) = (i.band, i.band)
+            let band = p.body.bands.find_index({ b => at.n < b.to }) ?? 0
+            let (first, last) = (band, band)
             while first > 0 && p.body.bands[first].top != OUTER { first -= 1 }
             while last + 1 < p.body.bands.len() && p.body.bands[last].bottom != OUTER { last += 1 }
-            grip = .Some(Carry { band: i.band, from: y + p.scroll.at, first, last, slot: i.band })
+            grip = .Some(Carry { band, from: y + p.scroll.at, first, last, slot: band })
         }
     }
     s.held = move held

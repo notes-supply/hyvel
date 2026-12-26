@@ -68,9 +68,9 @@ priv fn Laid.faults(d: Laid, view: paint.Rect, where_: str) -> Vec<str> {
     let out: Vec<str> = []
     let end: f32 = -0.01
     for b in d.bands {
-        if b.at.y < end - 0.01 { out.push("$where_: ${d.items[b.items.from].row.id} begins over the line before it") }
+        if b.at.y < end - 0.01 { out.push("$where_: ${d.items[b.from].row.id} begins over the line before it") }
         end = b.at.bottom()
-        for i in b.items.from..b.items.to {
+        for i in b.from..b.to {
             let k: view Item = d.items[i]
             let id = "$where_: ${k.row.id}"
             if k.at.y < b.at.y - 0.6 || k.at.bottom() > b.at.bottom() + 0.6 || k.at.x < view.x || k.at.right() > view.right() + 0.6 { out.push("$id is outside its line: ${k.at} in ${b.at}") }
@@ -80,7 +80,7 @@ priv fn Laid.faults(d: Laid, view: paint.Rect, where_: str) -> Vec<str> {
                 if t.y < b.at.y - 1.0 || bottom > b.at.bottom() + 1.0 { out.push("$id has words outside: ${t.y} to $bottom in ${b.at}") }
                 if t.align == .Left && t.room == 0.0 { for l in t.lines { if t.x + l.width > view.right() - 4.0 { out.push("$id is too long: ${t.x} + ${l.width}") } } }
             }
-            for j in i + 1..b.items.to {
+            for j in i + 1..b.to {
                 let r = d.items[j].at
                 for t in k.texts { if d.items[j].part == .Reset && t.x < r.x && t.lines.any({ l => t.x + l.width > r.x + 8.0 }) { out.push("$id runs into its Reset") } }
                 if k.part == .All && d.items[j].part == .All && r.x < k.at.right() - 0.6 && k.at.x < r.right() - 0.6 && r.y < k.at.bottom() - 0.6 && k.at.y < r.bottom() - 0.6 { out.push("$id is under ${d.items[j].row.id}") }

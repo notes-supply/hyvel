@@ -129,7 +129,7 @@ priv fn Laid.draw(d: Laid, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
 
 priv fn Laid.band(d: Laid, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: How, origin: f32, n: u64, from: f32, to: f32) {
     let b: view Band = d.bands[n]
-    let main: view Item = d.items[b.items.from]
+    let main: view Item = d.items[b.from]
     let id = Moving { pane: h.pane, of: h.of, what: .Place, row: main.id }
     let held = h.carry is .Some(c) && c.band == n
     let goal = b.at.y + if h.carry is .Some(c) { d.aside(c, n) } else { 0.0 }
@@ -138,7 +138,7 @@ priv fn Laid.band(d: Laid, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
     let down = if h.pressed is .Some(p) && h.pane == .Some(p.pane) && p.of == h.of { p.n } else { d.items.len() }
     // A button, a tile and a slider show for themselves that they are pressed.
     let whole = !(main.row.kind is .Button | .Tile | .Chip | .Cap | .Pill | .Slider | .Field | .Picture | .Heading)
-    let press = m.turn(Moving { what: .PlatePress, ..id }, whole && down == b.items.from && usable(main.row), h.ms, QUICK, .Some(0.0))
+    let press = m.turn(Moving { what: .PlatePress, ..id }, whole && down == b.from && usable(main.row), h.ms, QUICK, .Some(0.0))
     let on = if main.row.kind is .Radio | .Link { m.turn(Moving { what: .PlateOn, ..id }, main.row.on, h.ms) } else { 0.0 }
     let ground = h.ground
     let plate = if !b.card { h.ground } else if b.fill != 0 { b.fill } else { t.card }
@@ -154,8 +154,8 @@ priv fn Laid.band(d: Laid, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
         if b.card && !held { pen.slab(b.at, plate, b.top, b.bottom) } else { pen.fill(b.at, plate, if held { OUTER } else { 16.0 }) }
         ground = plate
     }
-    for i in b.items.from..b.items.to { d.items[i].draw(mut pen, mut m, t, h, ground, down == i, from, to) }
-    for i in b.items.from..b.items.to { if d.items[i].id == h.focus && d.items[i].part == .All { pen.frame(d.items[i].at.inset(2.0), t.control, std.f32.max(b.top, b.bottom) - 2.0, 2.0) } }
+    for i in b.from..b.to { d.items[i].draw(mut pen, mut m, t, h, ground, down == i, from, to) }
+    for i in b.from..b.to { if d.items[i].id == h.focus && d.items[i].part == .All { pen.frame(d.items[i].at.inset(2.0), t.control, std.f32.max(b.top, b.bottom) - 2.0, 2.0) } }
 }
 
 fn usable(r: settings.Row) -> bool { r.live && !(r.does is .Nothing) }
@@ -169,7 +169,7 @@ priv fn Laid.aside(d: Laid, c: Carry, n: u64) -> f32 {
 
 /// Whether this line can be dragged.
 fn Laid.grips(d: Laid, n: u64) -> bool {
-    d.items.view_of()[d.bands[n].items.from..d.bands[n].items.to].any { i => i.row.kind == .Grip }
+    d.items.view_of()[d.bands[n].from..d.bands[n].to].any { i => i.row.kind == .Grip }
 }
 
 priv fn Shade.argb(s: Shade, t: paint.Theme) -> u32 { match s { .Words => t.page_text, .Quiet => t.page_hint, .Accent => t.control, .OnFilled => t.on_filled, .Own(c) => c } }
@@ -325,8 +325,7 @@ priv fn Screen.words(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     let room = std.f32.min(s.room.w - 48.0, 520.0)
     let size = 14.5 * s.room.text
     let lines = s.letters.lines(words, 500, size, room - 40.0)
-    let wide: f32 = 0.0
-    for l in lines { wide = std.f32.max(wide, l.width) }
+    let wide = widest(lines)
     let high = lines.len().to_f32() * size * 1.4 + 28.0
     let at = paint.Rect { x: (s.room.w - wide - 40.0) / 2.0, y: s.room.h - s.room.bottom - 20.0 - high, w: wide + 40.0, h: high }
     pen.layer(.None, paint.Shift { y: 16.0 * (1.0 - settled(much)) }, paint.FAST, much)
