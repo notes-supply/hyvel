@@ -26,9 +26,6 @@ pub struct Export {
     priv count: u64 = 0
     priv ended: bool = true
     priv hex: Hex
-    /// The file of hex's that isn't complete, and those that are.
-    priv part: str = ""
-    priv text: std.bytes.Bytes = std.bytes.Bytes.new()
     priv packed: zip.Archive = zip.Archive.new()
 }
 
@@ -100,7 +97,7 @@ priv fn Export.next(mut x: Export) -> Option<std.bytes.Bytes> needs { std.sys.Fs
 priv fn Export.write(mut x: Export, to: std.os.Fd, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     if bytes.len() == 0 { return }
     std.sys.Fs.write_all(to, bytes)?
-    for b in bytes { if b == '\n' { x.count += 1 } }
+    x.count += std.bytes.count_byte(bytes, '\n')
     x.ended = bytes[bytes.len() - 1] == '\n'
 }
 
@@ -119,8 +116,7 @@ priv fn Export.begin(mut x: Export, to: std.os.Fd) needs { std.sys.Fs } fails { 
         }
         .Hex { words, version, .. } => {
             x.hex.end(words, version)
-            x.pack()?
-            x.pack_part()?
+            x.pack(true)?
             std.sys.Fs.write_all(to, x.packed.to_bytes())?
             x.stage = .Done
         }
@@ -128,19 +124,12 @@ priv fn Export.begin(mut x: Export, to: std.os.Fd) needs { std.sys.Fs } fails { 
 }
 
 /// Puts what hex has into its files. One is complete when the next begins.
-priv fn Export.pack(mut x: Export) fails { NotPacked } {
-    for (name, text) in x.hex.take() {
-        if name != x.part {
-            x.pack_part()?
-            x.part = name.clone()
-            x.text.clear()
-        }
-        x.text.push_bytes(text.view_of())
+priv fn Export.pack(mut x: Export, done: bool = false) fails { NotPacked } {
+    let n = x.hex.parts.len().saturating_sub(if done { 0 } else { 1 })
+    for (name, text) in x.hex.parts[..n] {
+        x.packed.put(name, text.view_of(), .Deflated) catch { _ => fail NotPacked {} }
     }
-}
-
-priv fn Export.pack_part(mut x: Export) fails { NotPacked } {
-    if x.part != "" { x.packed.put(x.part, x.text.view_of(), .Deflated) catch { _ => fail NotPacked {} } }
+    x.hex.parts.drop_front(n)
 }
 
 /// What to tell the person once it is done.

@@ -31,35 +31,28 @@ struct Open {
 @derive(Copy, Eq, Show)
 enum End { Lifted, Overtaken, Lost }
 
-const NOTHING: Gesture = Gesture {
-    gesture: 0
-    source: .Touch
-    kind: "pointer"
-    field: .None
-    pointer: .None
-    device: .None
-    geometry_id: .None
-    layer: .None
-    key: .None
-    down: .None
-    up: .None
-    concurrent: 0
-    outcome: .Cancelled, phases: [], actions: [], repeats: 0, popup: .None, samples_truncated: 0
-    samples: Samples {
-        t_ms: []
-        x: []
-        y: []
-        pressure: []
-        size: []
-        touch_major: []
-        touch_minor: []
-        tool_major: []
-        tool_minor: []
-        orientation: []
-        tool_type: []
-        historical: []
-        event: []
+priv fn Log.gesture(g: Log, source: Source, kind: str, on_keys: bool) -> Gesture {
+    let it = Gesture {
+        gesture: 0
+        source
+        kind: kind.clone()
+        field: .Some(g.count.fields)
+        pointer: .None
+        device: .None
+        geometry_id: .None
+        layer: .None
+        key: .None
+        down: .None
+        up: .None
+        concurrent: g.open.len().to_u32()
+        outcome: .Cancelled, phases: [], actions: [], repeats: 0, popup: .None, samples_truncated: 0
+        samples: Samples.default()
     }
+    if on_keys && g.keys is .Some(k) {
+        it.geometry_id = .Some(k.id.clone())
+        it.layer = .Some(k.layer.clone())
+    }
+    it
 }
 
 fn Log.now(g: Log) -> Option<u64> { .Some(g.ms + g.ahead) }
@@ -91,26 +84,11 @@ pub fn Log.touch(mut g: Log, finger: u32, event: str, x: f32, y: f32, over: Opti
         // The end of its last touch got lost.
         g.close(finger, .Lost)
         if g.open.len() == 16 { return }
-        let (id, layer): (Option<str>, Option<str>) = if g.keys is .Some(k) {
-            (.Some(k.id.clone()), .Some(k.layer.clone()))
-        } else {
-            (.None, .None)
-        }
-        let field: Option<u64> = .Some(g.count.fields)
-        g.open.push(Open {
-            finger
-            since: g.ms
-            it: Gesture {
-                pointer: .Some(finger.to_i32())
-                device: how.device
-                field
-                geometry_id: id
-                layer
-                down: .Some(at)
-                concurrent: g.open.len().to_u32()
-                ..NOTHING.clone()
-            }
-        })
+        let it = g.gesture(.Touch, "pointer", true)
+        it.pointer = .Some(finger.to_i32())
+        it.device = how.device
+        it.down = .Some(at)
+        g.open.push(Open { finger, since: g.ms, it })
     }
     let i = g.open.find_index({ o => o.finger == finger }) ?? return
     let since = g.open[i].since
@@ -173,20 +151,10 @@ pub fn Log.press(mut g: Log, source: Source, kind: str, key: Option<Hit>, action
     g.count.gestures += 1
     g.by = .None
     g.cause = .Some(g.count.gestures)
-    let it = Gesture {
-        gesture: g.count.gestures
-        source
-        kind: kind.clone()
-        field: .Some(g.count.fields)
-        key: key.clone()
-        concurrent: g.open.len().to_u32()
-        outcome: .Activated
-        ..NOTHING.clone()
-    }
-    if source == .Accessibility && g.keys is .Some(k) {
-        it.geometry_id = .Some(k.id.clone())
-        it.layer = .Some(k.layer.clone())
-    }
+    let it = g.gesture(source, kind, source == .Accessibility)
+    it.gesture = g.count.gestures
+    it.key = key.clone()
+    it.outcome = .Activated
     if action is .Some(a) { it.actions.push(Act { ms: g.now(), action: a.clone(), via }) }
     let during = g.about()
     wait(mut g, .Gesture { it }, during)
@@ -222,18 +190,17 @@ pub fn Log.hands(mut g: Log, which: u64, hands: Vec<Hand>) {
             if h.doing == "layer_held" { o.it.actions.push(Act { ms, action: h.key.action.clone(), via: .Tap }) }
         }
         let .Some(m) = h.menu else { continue }
-        if o.it.popup is .None {
-            o.it.popup = .Some(Popup {
-                popup: 0
-                opened_ms: ms
-                cells: m.cells.clone()
-                items: m.items.clone()
-                r#default: m.pick
-                selections: []
-                committed: .None
-            })
+        let menu = o.it.popup.take() ?? Popup {
+            popup: 0
+            opened_ms: ms
+            cells: m.cells.clone()
+            items: m.items.clone()
+            r#default: m.pick
+            selections: []
+            committed: .None
         }
-        o.select(m.pick, ms)
+        menu.select(m.pick, ms)
+        o.it.popup = .Some(move menu)
     }
     for (finger, end) in gone { g.close(finger, end) }
 }
@@ -241,13 +208,9 @@ pub fn Log.hands(mut g: Log, which: u64, hands: Vec<Hand>) {
 fn Open.doing(o: Open) -> str { if o.it.phases.is_empty() { "" } else { o.it.phases[o.it.phases.len() - 1].phase.clone() } }
 
 /// Notes what is picked in the finger's menu, if that is another item.
-fn Open.select(mut o: Open, pick: Option<u64>, ms: Option<u64>) {
-    let .Some(old) = o.it.popup else { return }
-    let p = old.clone()
+priv fn Popup.select(mut p: Popup, pick: Option<u64>, ms: Option<u64>) {
     let was = if p.selections.is_empty() { p.r#default } else { p.selections[p.selections.len() - 1].index }
-    if was == pick || p.selections.len() == 64 { return }
-    p.selections.push(Selection { ms, index: pick })
-    o.it.popup = .Some(p)
+    if was != pick && p.selections.len() < 64 { p.selections.push(Selection { ms, index: pick }) }
 }
 
 fn Open.outcome(o: Open, end: End) -> Outcome {
@@ -275,17 +238,17 @@ priv fn Log.close(mut g: Log, finger: u32, end: End) {
     }
     o.it.outcome = o.came_to ?? o.outcome(end)
     if o.it.outcome == .Modifier && o.it.key is .Some(k) { o.it.actions.push(Act { ms, action: k.action.clone(), via: .Tap }) }
-    if o.it.popup is .Some(p) {
+    if move o.it.popup.take() is .Some(p) {
         let picked = if o.it.outcome == .PopupPick {
             p.items.find_index { item => item == o.it.actions[0].action }
         } else {
             Option<u64>.None
         }
-        if end == .Lifted { o.select(picked, ms) }
-        if o.it.popup is .Some(p) { o.it.popup = .Some(Popup { popup: o.it.gesture, committed: picked, ..p.clone() }) }
+        if end == .Lifted { p.select(picked, ms) }
+        o.it.popup = .Some(Popup { popup: o.it.gesture, committed: picked, ..p })
     }
     let during = if o.during.is_some() { o.during } else { g.about() }
-    wait(mut g, .Gesture { it: o.it.clone() }, during)
+    wait(mut g, .Gesture { it: o.it }, during)
 }
 
 /// The word being written.

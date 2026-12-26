@@ -20,7 +20,8 @@ struct Stream {
     keys: Map<str, Geometry> = Map.new()
     /// What the strip offered last.
     strip: Vec<Slot> = []
-    gestures: Vec<Gesture> = []
+    /// Only the first action tells how an edit was made. A gesture without one still occupies a place.
+    gestures: Vec<(u64, Option<Via>)> = []
     latest: u64 = 0
     /// Here a gesture is stored after what it did; hex wants it before.
     held: Vec<Record> = []
@@ -38,15 +39,7 @@ fn Stream.during(mut s: Stream, change: (mut Session) -> ()) {
 pub struct Hex {
     /// How far the phone's clock is ahead of UTC (ms).
     priv offset: i64
-    priv segment: Segment = Segment {
-        wall: .None
-        elapsed: .None
-        version: .Null
-        build: .Null
-        device: ""
-        system: ""
-        short: std.f64.INFINITY
-    }
+    priv segment: Segment = segment(.Null)
     priv runs: Vec<Stream> = []
     priv day: Option<i64> = .None
     /// Keys that this day's file has in full.
@@ -69,7 +62,7 @@ pub fn Hex.read(mut h: Hex, line: [u8]) {
         .Segment(s) => h.segment = s
         .Record(e) => {
             let i = h.source(e.run)
-            h.record(i, e)
+            h.record(i, move e)
         }
         _ => h.unreadable += 1
     }
@@ -80,11 +73,11 @@ pub fn Hex.end(mut h: Hex, words: Vec<(str, str, u64)>, version: str) {
     let order: Vec<(str, u64)> = [(h.runs[i].name.clone(), i) for i in 0..h.runs.len()]
     order.sort()
     for (_, i) in order {
-        for e in move std.mem.take(mut h.runs[i].held) { h.apply(i, e) }
+        for e in move std.mem.take(mut h.runs[i].held) { h.apply(i, move e) }
         h.end_session(i, "disappear")
     }
-    let (file, skipped) = hex_words(words, version)
-    h.terms = file.split("{\"term\":").len() - 1
+    let (file, skipped, terms) = hex_words(words, version)
+    h.terms = terms
     h.skipped = skipped
     for (name, text) in [("typing-replay-scorecard.json", h.card.write()), ("hex-words.hexwords", file)] {
         h.parts.push((name.clone(), std.bytes.Bytes.new()))
@@ -98,13 +91,6 @@ priv fn Hex.put(mut h: Hex, line: str) {
     h.parts[last].1.push_byte('\n')
 }
 
-/// What is ready so far. The last file may go on.
-pub fn Hex.take(mut h: Hex) -> Vec<(str, std.bytes.Bytes)> {
-    let all = std.mem.take(mut h.parts)
-    if !all.is_empty() { h.parts.push((all[all.len() - 1].0.clone(), std.bytes.Bytes.new())) }
-    all
-}
-
 priv fn Hex.source(mut h: Hex, name: str) -> u64 {
     if h.runs.find_index({ r => r.name == name }) is .Some(i) { return i }
     h.runs.push(Stream { name: name.clone() })
@@ -113,25 +99,26 @@ priv fn Hex.source(mut h: Hex, name: str) -> u64 {
 
 // The order of things.
 
-priv fn Hex.record(mut h: Hex, i: u64, e: Record) {
+priv fn Hex.record(mut h: Hex, i: u64, move e: Record) {
     if e.ms.is_some() { h.runs[i].ms = e.ms }
     if e.body is .Gesture { it } {
         h.runs[i].latest = std.num.max<u64>(h.runs[i].latest, it.gesture)
         h.touches(i, it)
-        h.runs[i].gestures.retain { g => g.gesture != it.gesture }
-        h.runs[i].gestures.push(it.clone())
+        let via: Option<Via> = if it.actions.is_empty() { .None } else { .Some(it.actions[0].via) }
+        h.runs[i].gestures.retain { g => g.0 != it.gesture }
+        h.runs[i].gestures.push((it.gesture, via))
         if h.runs[i].gestures.len() > KEPT { h.runs[i].gestures.drop_front(1) }
-        for held in move std.mem.take(mut h.runs[i].held) { h.record(i, held) }
+        for held in move std.mem.take(mut h.runs[i].held) { h.record(i, move held) }
         return
     }
     let waits = if e.body is .Edit { cause, .. } { cause is .Some(g) && g > h.runs[i].latest } else { !h.runs[i].held.is_empty() }
-    if waits && h.runs[i].held.len() < HELD { h.runs[i].held.push(e.clone()) } else { h.apply(i, e) }
+    if waits && h.runs[i].held.len() < HELD { h.runs[i].held.push(move e) } else { h.apply(i, move e) }
 }
 
-priv fn Hex.apply(mut h: Hex, i: u64, e: Record) {
+priv fn Hex.apply(mut h: Hex, i: u64, move e: Record) {
     let start: Option<u64> = if h.segment.elapsed is .Some(n) && n < 0 { .None } else { .Some((h.segment.elapsed ?? 0).to_u64()) }
     let ms = if e.ms.is_some() { e.ms } else if h.runs[i].ms.is_some() { h.runs[i].ms } else { start }
-    match e.body {
+    match move e.body {
         .Run { .. } => h.end_session(i, "replaced")
         .Context { it } => {
             if h.runs[i].session is .Some(s) && s.field == it.field { return }
@@ -144,7 +131,7 @@ priv fn Hex.apply(mut h: Hex, i: u64, e: Record) {
             h.write(.Skipped { at })
         }
         .Stop { .. } => h.end_session(i, "disabled")
-        .Geometry { it } => h.runs[i].keys.insert(it.geometry_id.clone(), it.clone())
+        .Geometry { it } => h.runs[i].keys.insert(it.geometry_id.clone(), move it)
         // A gap in the numbers is how hex shows lost lines.
         .Loss { .. } => h.runs[i].during { mut s => s.seq += 1 }
         .Candidates { items: .Some(items), autocorrect, .. } => {
@@ -160,13 +147,8 @@ priv fn Hex.apply(mut h: Hex, i: u64, e: Record) {
             if move h.at(i, ms) is .Some(at) { h.write(.Candidates { at, items: strip }) }
         }
         .Edit { cause, .. } => if e.op is .Some(op) {
-            let by = h.runs[i].gestures.find_index { g => cause == .Some(g.gesture) }
-            let via: Option<Via> = if by is .Some(n) && !h.runs[i].gestures[n].actions.is_empty() {
-                .Some(h.runs[i].gestures[n].actions[0].via)
-            } else {
-                .None
-            }
-            h.edit(i, ms, op, via)
+            let by = h.runs[i].gestures.find { g => cause == .Some(g.0) }
+            h.edit(i, ms, op, if by is .Some(g) { g.1 } else { .None })
         }
         _ => {}
     }
@@ -181,8 +163,7 @@ priv fn Hex.start_session(mut h: Hex, i: u64, c: Context, ms: Option<u64>) {
         if a.on { h.card.adaptive += 1 }
         if a.in_use { h.card.active += 1 }
     }
-    let own = std.json.Value.parse(c.settings) ?? .Null
-    let chosen = Chosen.of(own, c)
+    let chosen = Chosen.of(c)
     let traits = Traits {
         return_key_type: if c.enter_action { "send" } else { "default" }
         autocorrection: if chosen.autocorrect == .Bool(true) { "default" } else { "no" }
@@ -196,7 +177,8 @@ priv fn Hex.start_session(mut h: Hex, i: u64, c: Context, ms: Option<u64>) {
     })
 }
 
-priv fn Chosen.of(own: std.json.Value, c: Context) -> Chosen {
+priv fn Chosen.of(c: Context) -> Chosen {
+    let own = std.json.Value.parse(c.settings) ?? .Null
     let autocorrect = own.get("autocorrect") ?? .Null
     let strength = (own.get("haptics") ?? .Null).as_u64()
     let buzzes = (own.get("vibration_style") ?? .Null).as_str() != .Some("off")
@@ -207,7 +189,7 @@ priv fn Chosen.of(own: std.json.Value, c: Context) -> Chosen {
         keyboard_layout: c.language.clone()
         adaptive_touch: c.adaptive.map({ move a => a.on })
         adaptive_touch_active: c.adaptive.map({ move a => a.in_use })
-        hyvel: own.clone()
+        hyvel: move own
     }
 }
 
@@ -261,7 +243,7 @@ priv fn Hex.turn_page(mut h: Hex, t: i64) {
     h.day = .Some(day)
     h.described = Set.new()
     let name = "typing-logs/${civil(day)}"
-    let n = h.days.filter({ d => d.starts_with(name) }).len()
+    let n = h.days.count { d => d.starts_with(name) }
     h.days.push(if n == 0 { "$name.ndjson" } else { "$name-${n + 1}.ndjson" })
     h.parts.push((h.days[h.days.len() - 1].clone(), std.bytes.Bytes.new()))
 }
@@ -298,7 +280,7 @@ struct Spot { ms: f64, x: f32, y: f32, event: str, major: Option<f32> = .None, p
 
 /// Where the finger was: every sample, as far as all columns go, or else where it landed and lifted.
 priv fn Gesture.spots(g: Gesture, down: Point) -> Vec<Spot> {
-    let s = g.samples
+    let s: view Samples = g.samples
     let start = (down.ms ?? 0).to_f64()
     let n = s.t_ms.len()
     for m in [s.x.len(), s.y.len(), s.event.len(), s.touch_major.len(), s.pressure.len()] { n = std.num.min(n, m) }
@@ -322,12 +304,11 @@ priv fn Gesture.spots(g: Gesture, down: Point) -> Vec<Spot> {
 
 priv fn Hex.touches(mut h: Hex, i: u64, g: Gesture) {
     let .Some(id) = g.geometry_id else { return }
-    let .Some(found) = h.runs[i].keys.get_view_str(id) else { return }
+    let index = h.runs[i].keys.index_of_str_opt(id) ?? return
     let .Some(down) = g.down else { return }
     if h.runs[i].session is .None { return }
-    let geo = found.to_owned()
-    let points = geo.points()
-    let hash = geo.geometry_id[..geo.geometry_id.floor_char_boundary(std.num.min<u64>(geo.geometry_id.len(), 16))].clone()
+    let points = h.runs[i].keys.values_view()[index].points()
+    let hash = id[..id.floor_char_boundary(std.num.min<u64>(id.len(), 16))].clone()
     let key: Option<str> = if g.key is .Some(k) { .Some(key_name(k.action)) } else { .None }
     let spots = g.spots(down)
     // Many screens report the same pressure always, which says nothing.
@@ -336,7 +317,7 @@ priv fn Hex.touches(mut h: Hex, i: u64, g: Gesture) {
     let finger = (g.pointer ?? 0).to_i64()
     let last: Option<(f64, f64, f64)> = .None
     for n in 0..spots.len() {
-        let s = spots[n]
+        let s: view Spot = spots[n]
         let (x, y) = points.of(s.x, s.y)
         let ends = s.event is "up" | "cancel"
         let begins = last is .None && (s.event == "down" || !ends && n == spots.len() - 1)
@@ -345,10 +326,11 @@ priv fn Hex.touches(mut h: Hex, i: u64, g: Gesture) {
             continue
         }
         last = .Some((s.ms, x, y))
-        h.show_layout(i, geo, hash, points, s.ms)
+        h.show_layout(i, index, hash, points, s.ms)
         let .Some(at) = move h.at_exactly(i, s.ms) else { return }
-        let under: Option<str> = if ends && geo.keys.find_index({ k => k.hit.holds(s.x, s.y) }) is .Some(o) {
-            .Some(key_name(geo.keys[o].action))
+        let keys: view Vec<Key> = h.runs[i].keys.values_view()[index].keys
+        let under: Option<str> = if ends && keys.find_index({ k => k.hit.holds(s.x, s.y) }) is .Some(o) {
+            .Some(key_name(keys[o].action))
         } else {
             .None
         }
@@ -381,16 +363,17 @@ priv fn Hex.touches(mut h: Hex, i: u64, g: Gesture) {
 }
 
 /// The keys, before a touch on others than the session has shown, and in full once in every day's file.
-priv fn Hex.show_layout(mut h: Hex, i: u64, geo: Geometry, hash: str, points: Points, ms: f64) {
+priv fn Hex.show_layout(mut h: Hex, i: u64, index: u64, hash: str, points: Points, ms: f64) {
     h.turn_page(h.wall(ms))
     let full = !h.described.contains(hash)
     let .Some(open) = h.runs[i].session else { return }
     let shown = open.layout.clone()
     if !full && shown == hash { return }
     h.runs[i].during { mut s => s.layout = hash.clone() }
+    let .Some(at) = move h.at_exactly(i, ms) else { return }
+    let geo: view Geometry = h.runs[i].keys.values_view()[index]
     let (wide, high) = (geo.width_px.to_f64() / points.density, geo.height_px.to_f64() / points.density)
     let orientation = if geo.width_px.to_f64() > h.segment.short + 1.0 { "landscape" } else { "portrait" }
-    let .Some(at) = move h.at_exactly(i, ms) else { return }
     let keys: Vec<Drawn> = []
     if full {
         let _ = h.described.insert(hash.clone())

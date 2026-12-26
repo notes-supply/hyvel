@@ -509,7 +509,7 @@ pub fn Dictation.forget(mut d: Dictation) {
     let kept = d.recent.len() > 0 || d.state is .Loading { .. }
     d.recent.clear()
     d.end()
-    if d.state != .Idle { d.finish() }
+    if !(d.state is .Idle) { d.finish() }
     if kept { d.save() }
 }
 
@@ -545,7 +545,7 @@ pub fn Dictation.pick(mut d: Dictation, id: u64, how: Pick, here: Here) {
     let own = d.spoken_as() == .Some(id)
     let waits = d.state is .Ready(_, _) | .Inserting { .. }
     match how {
-        .Insert if d.state != .Idle && (!waits || d.unsaved() && !own) => d.orders.push(.Busy)
+        .Insert if !(d.state is .Idle) && (!waits || d.unsaved() && !own) => d.orders.push(.Busy)
         .Insert => {
             d.aim = .None
             d.state = .Ready(id, "")

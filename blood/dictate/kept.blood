@@ -133,7 +133,7 @@ pub fn Dictation.load(mut d: Dictation, list: str, draft: str, age: u64, engine:
         }
     }
     d.moved(here)
-    if asked && d.state == .Idle { d.start(d.options.clone(), d.place.clone(), here) }
+    if asked && d.state is .Idle { d.start(d.options.clone(), d.place.clone(), here) }
 }
 
 /// A kept draft, once there is a field to show it over. It never restarts the microphone or a request.

@@ -131,7 +131,7 @@ pub fn Log.edit(mut g: Log, did: Did) {
                 len: std.text.char_count(word)
             })
             if word != "" { return }
-            if w.was != "" { g.edited(Edit { put: "", gone: w.was.clone(), kept: w.seen, word: .None, typed: "", from: "delete" }) }
+            if w.was != "" { g.edited(Edit { gone: w.was.clone(), kept: w.seen, from: "delete" }) }
             g.word = .None
         }
         .TookUp(word) => g.took_up(word)
@@ -153,13 +153,13 @@ pub fn Log.edit(mut g: Log, did: Did) {
             let keep = from is .Typing | .Emoji
             g.note(.None, .Insert { origin: from.name(), text: kept(keep, text), redacted: !keep })
             g.gain(kept(keep, text))
-            g.edited(Edit { put: text.clone(), gone: "", kept: true, word: .None, typed: "", from: from.name() })
+            g.edited(Edit { put: text.clone(), kept: true, from: from.name() })
         }
         .Took(text) => {
             let ours = g.owns(text)
             g.note(.None, .Delete { utf16: std.utf16.utf8_to_utf16(text).len().to_u32(), removed: kept(ours, text) })
             g.lose(text)
-            g.edited(Edit { put: "", gone: text.clone(), kept: ours, word: .None, typed: "", from: "delete" })
+            g.edited(Edit { gone: text.clone(), kept: ours, from: "delete" })
         }
         .Turned { gone, put, back, again, of } => g.turned(gone, put, back, again, of)
         .Pressed { key, meta, gone } => {
@@ -196,10 +196,10 @@ priv fn Log.took_up(mut g: Log, word: str) {
     let last = g.last is .Some(l) && l.1 == word
     let resumes: Option<u64> = if last && g.last is .Some(l) { .Some(l.0) } else { .None }
     let ours = last || g.owns(word)
-    if ours && g.owns(word) { g.lose(word) } else { g.own = "" }
+    g.lose(word)
     g.last = .None
     // `allow` was told of it first where recording begins with it.
-    let w = if g.word is .Some(w) { w.clone() } else { begin_word(mut g, ours) }
+    let w = g.writes(ours)
     g.word = .Some(Word { was: word.clone(), ..w })
     g.note(.Some(w.id), .Adopt { len: std.text.char_count(word), resumes, text: kept(ours, word) })
 }
@@ -210,9 +210,9 @@ priv fn Log.commit(mut g: Log, did: Did) {
     // Two words that a fix changes together are told of together, or not at all.
     let ours = w.seen && (earlier == "" || g.owns(earlier))
     let keep = ours && fix != .Phrase
-    let body = put[..put.len() - after.len()].clone()
+    let body: view str = put[..put.len() - after.len()]
     let split = if earlier == "" { Option<u64>.None } else { (try body.rfind(" ")).ok() }
-    let last = if split is .Some(i) { body[i + 1..].clone() } else { body.clone() }
+    let last = if split is .Some(i) { body[i + 1..].clone() } else { body.to_owned() }
     let before = if split is .Some(i) { kept(keep, body[..i].clone()) } else { Option<str>.None }
     let revised: Option<Revised> = if earlier == "" {
         .None
@@ -241,7 +241,7 @@ priv fn Log.picked(mut g: Log, i: u64, typed: str, text: str, kind: str, put: st
     if typed == "" {
         g.note(.None, .PredictionPick { picked: text.clone(), index: i, strip, text: put.clone() })
         g.gain(.Some(put.clone()))
-        g.edited(Edit { put: put.clone(), gone: "", kept: true, word: .None, typed: "", from: "candidate" })
+        g.edited(Edit { put: put.clone(), kept: true, from: "candidate" })
         return
     }
     let w = g.writes()
@@ -257,8 +257,7 @@ priv fn Log.picked(mut g: Log, i: u64, typed: str, text: str, kind: str, put: st
     g.ended(w, keep, "$put$more", if kind == "typed" { w.was.clone() } else { typed.clone() }, w.seen, typed, text, "candidate")
     if more == "" { return }
     g.lose(more)
-    g.part = true
-    g.parted = g.count
+    g.parted = .Some(g.count)
     let rest = begin_word(mut g, w.seen)
     g.word = .Some(Word { was: more.clone(), ..rest })
     g.note(g.about(), .Compose {
@@ -283,14 +282,7 @@ priv fn Log.ended(mut g: Log, w: Word, keep: bool, put: str, gone: str, tells: b
 
 /// Undo, redo and a correction taken back. What comes back may be told only if it was seen since the last `allow`.
 priv fn Log.turned(mut g: Log, gone: str, put: str, back: bool, again: bool, of: str) {
-    let e = g.take_edit(gone, put, again) ?? Edit {
-        put: gone.clone()
-        gone: put.clone()
-        kept: false
-        word: .None
-        typed: ""
-        from: of.clone()
-    }
+    let e = g.take_edit(gone, put, again) ?? Edit { kept: false, from: of.clone() }
     let removed = kept(gone == "" || g.owns(gone), gone)
     let inserted = kept(put == "" || e.kept, put)
     let (origin, target_word) = (e.from.clone(), e.word)

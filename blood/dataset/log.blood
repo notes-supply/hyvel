@@ -34,12 +34,12 @@ struct Word {
 
 /// An edit that can be undone: `put` stands where `gone` was.
 struct Edit {
-    put: str
-    gone: str
+    put: str = ""
+    gone: str = ""
     /// `gone` may be told again.
     kept: bool
-    word: Option<u64>
-    typed: str
+    word: Option<u64> = .None
+    typed: str = ""
     from: str
     /// It was undone, so that only a redo does it again.
     undone: bool = false
@@ -73,7 +73,7 @@ pub struct Log {
     priv cause: Option<u64> = .None
     priv word: Option<Word> = .None
     /// Only a part of a reading was picked: what came before the rest needn't wait for it.
-    priv part: bool = false
+    priv parted: Option<Counts> = .None
     /// The text before the cursor, as far back as it was seen typed.
     priv own: str = ""
     priv last: Option<(u64, str)> = .None
@@ -88,9 +88,8 @@ pub struct Log {
     priv heavy: u64 = 0
     priv seq: u64 = 0
     priv count: Counts = Counts {}
-    /// The same without what waits, and when only a part was picked.
+    /// The same without what waits.
     priv sure: Counts = Counts {}
-    priv parted: Counts = Counts {}
     /// On their way to storage, from when on, and what had no room.
     priv leaving: Vec<Record> = []
     priv weight: u64 = 0
@@ -179,8 +178,7 @@ priv fn Log.stop(mut g: Log) {
 /// nothing is.
 pub fn Log.allow(mut g: Log, visit: u64, move place: Option<Context>, writing: bool) {
     let next = if g.run == "" || g.paused.is_some() { Option<Context>.None } else { place }
-    if next is .Some(new) {
-        let now = new.clone()
+    if move next is .Some(now) {
         // What ended with the field before is told of before this one begins.
         if g.visit != visit && g.word is .None { g.release() }
         if g.visit != visit || g.count.fields == 0 {
@@ -193,9 +191,9 @@ pub fn Log.allow(mut g: Log, visit: u64, move place: Option<Context>, writing: b
         now.field = g.count.fields
         if g.here is .Some(old) {
             // How learned touch stands changes with every word. It is told as it was when the rest changed.
-            now.adaptive = old.adaptive
+            let adaptive = std.mem.replace(mut now.adaptive, old.adaptive)
             if old == now { return }
-            now.adaptive = new.adaptive
+            now.adaptive = adaptive
         } else if writing { let _ = begin_word(mut g, false) }
         g.here = .Some(now.clone())
         send(mut g, .Context { it: now })
@@ -216,7 +214,7 @@ priv fn Log.forget(mut g: Log) {
     g.open.clear()
     g.cause = .None
     g.word = .None
-    g.part = false
+    g.parted = .None
     g.count = g.sure
     lose_text(mut g)
     g.edits.clear()
@@ -258,7 +256,7 @@ priv fn wait(mut g: Log, move body: Body, during: Option<u64>, move op: Option<O
     g.count = g.sure
     // The strip in view was told of, and is forgotten.
     g.count.strips += 1
-    g.part = false
+    g.parted = .None
     g.cause = .None
     for o in mut g.open {
         o.it.gesture = 0
@@ -276,24 +274,17 @@ pub fn Log.settle(mut g: Log) {
     g.by = .None
     g.cause = .None
     if g.waiting.is_empty() || g.open.any({ o => o.did }) { return }
-    if g.word is .None { g.release() } else if g.part { g.release_before() }
-    g.part = false
+    if g.word is .None { g.release() } else if g.parted.is_some() { g.release(g.parted) }
+    g.parted = .None
 }
 
-priv fn Log.release(mut g: Log) {
+/// A partial pick releases everything except the word that is still being written.
+priv fn Log.release(mut g: Log, partial: Option<Counts> = .None) {
     g.heavy = 0
-    g.sure = g.count
-    for w in move std.mem.take(mut g.waiting) { g.leave(w.0) }
-}
-
-/// Lets go of what isn't about the word being written.
-priv fn Log.release_before(mut g: Log) {
-    let now: Option<u64> = if g.word is .Some(w) { .Some(w.id) } else { .None }
-    let all = std.mem.take(mut g.waiting)
-    g.heavy = 0
-    g.sure = g.parted
-    for w in move all {
-        if w.1 == now {
+    g.sure = partial ?? g.count
+    let now = g.about()
+    for w in move std.mem.take(mut g.waiting) {
+        if partial.is_some() && w.1 == now {
             g.heavy += w.0.weight()
             g.waiting.push(move w)
         } else {
