@@ -16,6 +16,9 @@ import java.io.File;
 final class Phone {
     private Phone() {}
 
+    /** Whether its chip multiplies many small numbers at once. It hears several times as fast then. */
+    static boolean quick = Core.quick();
+
     /** `dirs`: where there may be files that it has use for. */
     static JSONObject of(Context c, File... dirs) {
         Configuration now = c.getResources().getConfiguration();

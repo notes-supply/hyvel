@@ -20,6 +20,7 @@ import android.widget.FrameLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 /** The settings app as Blood draws it (`screen`), and the one field that a person writes in, which is Android's own. */
 final class Pages extends Drawn {
@@ -51,12 +52,10 @@ final class Pages extends Drawn {
         }
     }
 
-    interface Asked { void shown(Stage now); }
-
     private final Context c;
     private final FrameLayout over;
     private final Runnable obeys;
-    private final Asked asked;
+    private final Consumer<Stage> shows;
     private final Player measures = new Player(null);
     private final float density;
     private ByteBuffer room = Surface.room(1 << 14);
@@ -65,11 +64,11 @@ final class Pages extends Drawn {
     Stage stage;
 
     /** `over` holds the surface, and the field that is written in. */
-    Pages(Context c, long app, FrameLayout over, Runnable obeys, Asked asked) {
+    Pages(Context c, long app, FrameLayout over, Runnable obeys, Consumer<Stage> shows) {
         this.c = c;
         this.over = over;
         this.obeys = obeys;
-        this.asked = asked;
+        this.shows = shows;
         core = app;
         density = c.getResources().getDisplayMetrics().density;
         over.addView(new Surface(c, this, false, null), -1, -1);
@@ -123,7 +122,7 @@ final class Pages extends Drawn {
         room = Core.all(room, out -> Core.stage(core, trial, SystemClock.uptimeMillis(), out));
         stage = Stage.read(room);
         write(stage.field());
-        asked.shown(stage);
+        shows.accept(stage);
     }
 
     // What a surface wants.

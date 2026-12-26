@@ -6,6 +6,7 @@
 #include <sys/syscall.h>
 #include <sys/utsname.h>
 #include <unistd.h>
+#include "speech/dot.h"
 
 int32_t blood_last_trap_code(void);
 const char *blood_last_trap_msg(void);
@@ -108,6 +109,8 @@ static jintArray ink(JNIEnv *e, jclass, jlong host) {
 
 static jint stage(JNIEnv *e, jclass, jlong app, jlong keys, jlong ms, jobject out) { return sound(hyvel_stage(app, keys, ms, at(e, out), size(e, out))); }
 static jint words(JNIEnv *e, jclass, jlong app, jobject out) { return sound(hyvel_words(app, at(e, out), size(e, out))); }
+
+static jboolean quick(JNIEnv *, jclass) { return dot(); }
 
 static jstring place(JNIEnv *e, jclass, jlong app) {
     char name[64] = {0};
@@ -214,6 +217,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"ink", "(J)[I", ink},
         {"stage", "(JJJLjava/nio/ByteBuffer;)I", stage},
         {"words", "(JLjava/nio/ByteBuffer;)I", words},
+        {"quick", "()Z", quick},
         {"place", "(J)Ljava/lang/String;", place},
         {"imported", "(Ljava/nio/ByteBuffer;[B)Ljava/lang/String;", imported},
         {"models", "()J", models},

@@ -387,14 +387,19 @@ public class KeyboardService extends InputMethodService {
             // Side by side, then in their order.
             long[] read = models.parallelStream().mapToLong(l -> { ByteBuffer file = pressed(places.get(l)); return file == null ? 0 : Core.read(file); }).toArray();
             for (int i = 0; i < read.length; i++) if (!Core.learn(box, read[i])) Log.w("Hyvel", "no words yet for " + models.get(i));
-            getMainExecutor().execute(() -> {
-                long began = Times.begin();
-                Core.equip(mine == loading ? keys.core : 0, box, SystemClock.uptimeMillis());
-                keys.obey();
-                Times.done("the typing models", began);
-            });
+            hand("the typing models", () -> Core.equip(mine == loading ? keys.core : 0, box, SystemClock.uptimeMillis()));
             words.forEach(this::unpack);
         }, "hyvel-models").start();
+    }
+
+    /** Gives Blood what another thread got ready. */
+    private void hand(String what, Runnable over) {
+        getMainExecutor().execute(() -> {
+            long began = Times.begin();
+            over.run();
+            keys.obey();
+            Times.done(what, began);
+        });
     }
 
     /** What the build made of a language: in the APK, or among the files that are fetched. Null while it isn't here. */
@@ -456,12 +461,7 @@ public class KeyboardService extends InputMethodService {
             for (String line : table.split("\n")) if (!line.isEmpty() && !line.startsWith("#")) drawn.append(paint.hasGlyph(line.split("\t", 3)[1]) ? '1' : '0');
             long all = Core.emoji(Errands.bytes(drawn.toString()), Errands.bytes(table));
             byte[] recents = Errands.bytes(emojis().getString("recent_emoji", ""));
-            getMainExecutor().execute(() -> {
-                long began = Times.begin();
-                Core.stock(keys.core, all, recents, SystemClock.uptimeMillis());
-                keys.obey();
-                Times.done("the emoji", began);
-            });
+            hand("the emoji", () -> Core.stock(keys.core, all, recents, SystemClock.uptimeMillis()));
         });
     }
 

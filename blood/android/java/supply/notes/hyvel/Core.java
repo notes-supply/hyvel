@@ -54,6 +54,8 @@ final class Core {
         return room;
     }
 
+    /** `speech/dot.h`. Any thread. */
+    static native boolean quick();
     /** The page to come back to, by name. */
     static native String place(long app);
     /** What a file can be called as a dictation model, or "". Any thread. */

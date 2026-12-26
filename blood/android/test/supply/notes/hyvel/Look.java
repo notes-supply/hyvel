@@ -55,7 +55,7 @@ public final class Look {
             var hyvel = new android.view.inputmethod.InputMethodInfo(app.getPackageName(), "supply.notes.devkeyboard.KeyboardService", "Hyvel", null);
             Shadows.shadowOf(app.getSystemService(android.view.inputmethod.InputMethodManager.class)).setEnabledInputMethodInfoList(on ? java.util.List.of(hyvel) : java.util.List.of());
             android.provider.Settings.Secure.putString(app.getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, on ? hyvel.getId() : "other/.Keyboard");
-            Speech.quick = phone.contains("strong");
+            Phone.quick = phone.contains("strong");
             if (rest.startsWith("{")) { int end = rest.indexOf("}:"); settings = rest.substring(0, end + 1); rest = rest.substring(end + 2); }
             RuntimeEnvironment.setQualifiers((phone.contains("rtl") ? "ar-rEG-ldrtl-" : "en-rUS-ldltr-") + (phone.contains("wide") ? "w884dp-h840dp" : "w411dp-h" + (phone.contains("tall") ? 2600 : 891) + "dp") + (phone.contains("dark") ? "-night" : "-notnight") + "-xhdpi");
             RuntimeEnvironment.setFontScale(phone.contains("large") ? 2 : 1);

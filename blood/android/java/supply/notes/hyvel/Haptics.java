@@ -38,17 +38,21 @@ final class Haptics {
         });
     }
 
+    /** Heavy, plain, light: the part Android composes it of, what it does where it can't, and else for how many ms. */
+    private static final int[][] WEIGHTS = {
+            {VibrationEffect.Composition.PRIMITIVE_THUD, VibrationEffect.EFFECT_HEAVY_CLICK, 30},
+            {VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.EFFECT_CLICK, 20},
+            {VibrationEffect.Composition.PRIMITIVE_TICK, VibrationEffect.EFFECT_TICK, 12}};
+
     private static void vibrate(Context c, int feel, int percent, String style) {
         Vibrator v = c.getSystemService(Vibrator.class);
         if (v == null || !v.hasVibrator() || Settings.System.getInt(c.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return;
-        // Heavy, plain, light.
-        int weight = feel == 1 || feel == 0 && style.equals("deep") ? 0 : feel == 0 && !style.equals("soft") ? 1 : 2;
-        int part = new int[] {VibrationEffect.Composition.PRIMITIVE_THUD, VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.Composition.PRIMITIVE_TICK}[weight];
-        int ready = feel == 4 ? VibrationEffect.EFFECT_DOUBLE_CLICK : new int[] {VibrationEffect.EFFECT_HEAVY_CLICK, VibrationEffect.EFFECT_CLICK, VibrationEffect.EFFECT_TICK}[weight];
+        int[] weight = WEIGHTS[feel == 1 || feel == 0 && style.equals("deep") ? 0 : feel == 0 && !style.equals("soft") ? 1 : 2];
+        int part = weight[0], ready = feel == 4 ? VibrationEffect.EFFECT_DOUBLE_CLICK : weight[1];
         var once = VibrationEffect.startComposition().addPrimitive(part, percent / 100f);
         VibrationEffect effect = v.arePrimitivesSupported(part)[0] ? (feel == 4 ? once.addPrimitive(part, percent / 100f, 90) : once).compose()
                 : v.areEffectsSupported(ready)[0] != Vibrator.VIBRATION_EFFECT_SUPPORT_NO ? VibrationEffect.createPredefined(ready)
-                : VibrationEffect.createOneShot(new int[] {30, 20, 12}[weight], v.hasAmplitudeControl() ? Math.max(1, 255 * percent / 100) : VibrationEffect.DEFAULT_AMPLITUDE);
+                : VibrationEffect.createOneShot(weight[2], v.hasAmplitudeControl() ? Math.max(1, 255 * percent / 100) : VibrationEffect.DEFAULT_AMPLITUDE);
         // As touch, so that Android applies the person's own choices for it.
         if (Build.VERSION.SDK_INT >= 33) v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
         else v.vibrate(effect, new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build());

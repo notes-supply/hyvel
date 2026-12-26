@@ -15,22 +15,17 @@ import android.os.SharedMemory;
 import android.system.OsConstants;
 
 import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
-import java.util.stream.Collectors;
 
 import ly.anoma.hex.speech.Parakeet;
 import ly.anoma.hex.speech.Whisper;
@@ -44,16 +39,6 @@ public final class Speech extends Service {
     private record Model(boolean parakeet, long handle) {}
     /** By their files' paths. */
     private static final Map<String, Model> loaded = new HashMap<>();
-
-    /** Whether this chip multiplies many small numbers at once. It hears several times as fast then: `speech/pick.cpp` asks the same. */
-    static boolean quick = quick();
-
-    private static boolean quick() {
-        try (var about = Files.lines(new File("/proc/cpuinfo").toPath())) {
-            var cores = about.filter(l -> l.startsWith("Features")).map(l -> List.of(l.split("[\\s:]+"))).collect(Collectors.toList());
-            return !cores.isEmpty() && cores.stream().allMatch(c -> c.containsAll(List.of("asimddp", "fphp", "asimdhp")));
-        } catch (IOException | UncheckedIOException e) { return false; }
-    }
 
     /** On the worker. Null when it failed. `how` is as in `wire.blood`. */
     static byte[] decode(Context c, Dictation to, long job, File file, String how, String languages, String hints, byte[] sound) {

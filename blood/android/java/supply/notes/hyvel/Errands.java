@@ -47,6 +47,7 @@ final class Errands {
     /** What stops the update under way, and the model. */
     private static volatile AtomicBoolean stop = new AtomicBoolean(), quit = new AtomicBoolean();
 
+    /** A number of `settings/orders.blood`, an amount and some text: what Blood asks, or what it is told. */
     interface Told { void by(int what, long n, String text); }
 
     private final Context c;
@@ -62,21 +63,19 @@ final class Errands {
 
     static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
 
-    interface Does { void one(int what, int n, String text); }
-
     /** Everything the settings app asks for now. Doing one may lead to more. */
-    static void asks(long app, Does does) {
+    static void asks(long app, Told does) {
         for (int n; (n = Core.orders(app, 0, NONE)) > 0; ) {
             // Doing one may lead here again, so what is asked for now has room of its own.
             ByteBuffer asks = Surface.room(n);
             Core.orders(app, 0, asks);
-            while (asks.hasRemaining()) does.one(asks.getInt(), asks.getInt(), Surface.text(asks));
+            while (asks.hasRemaining()) does.by(asks.getInt(), asks.getInt(), Surface.text(asks));
         }
     }
     private static final ByteBuffer NONE = Surface.room(0);
 
     /** The numbers are `settings/orders.blood`'s. False for one that needs a screen. */
-    boolean run(int what, int n, String[] t) {
+    boolean run(int what, long n, String[] t) {
         switch (what) {
             // On the keyboard's thread for files: it writes the words too.
             case 3 -> KeyboardService.DISK.execute(() -> {

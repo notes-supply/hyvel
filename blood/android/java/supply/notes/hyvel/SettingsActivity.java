@@ -212,7 +212,7 @@ public final class SettingsActivity extends Activity {
                     .put("exits", exits()).put("timings", Times.say(getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY)))
                     .put("width", now.screenWidthDp).put("text", Math.round(now.fontScale * 100))
                     .put("chosen", chosen()).put("keyboard", getSystemService(InputMethodManager.class).getEnabledInputMethodList().stream().anyMatch(i -> i.getPackageName().equals(getPackageName())))
-                    .put("memory", memory.totalMem >> 20).put("fast", Speech.quick).put("room", errands.models().getUsableSpace()).put("metered", net.isActiveNetworkMetered()).put("online", net.getActiveNetwork() != null).put("stuck", new JSONArray(Fetch.stuck()))
+                    .put("memory", memory.totalMem >> 20).put("fast", Phone.quick).put("room", errands.models().getUsableSpace()).put("metered", net.isActiveNetworkMetered()).put("online", net.getActiveNetwork() != null).put("stuck", new JSONArray(Fetch.stuck()))
                     .put("aside", new java.io.File(getNoBackupFilesDir(), "vault/unreadable-transcripts").exists()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).toString());
         } catch (JSONException | PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
         Watch.tell(this, app);
@@ -341,7 +341,7 @@ public final class SettingsActivity extends Activity {
 
     // ---- what Blood asks ----
 
-    private void obey(int what, int n, String text) {
+    private void obey(int what, long n, String text) {
         String[] t = text.split("\0", -1);
         switch (what) {
             case 2 -> save(text);
