@@ -45,7 +45,8 @@ priv fn Typist.word(mut t: Typist, word: str, stray: f32, mut n: trial.Noise) ->
 
 /// Whether each tap typed a letter. One that hit Shift, Backspace or a mark is another kind of slip.
 priv fn Word.has_letters(w: Word, meant: str) -> bool {
-    std.text.char_count(w.typed) == std.text.char_count(meant) && letters(w.typed).all { c => is_letter(c) }
+    for c in w.typed.chars() { if !std.text.is_alphabetic(c) { return false } }
+    std.text.char_count(w.typed) == std.text.char_count(meant)
 }
 
 priv fn Fate.count(mut f: Fate, w: Word, meant: str) {
@@ -56,9 +57,8 @@ priv fn Fate.count(mut f: Fate, w: Word, meant: str) {
 fn Typist.slips(mut t: Typist, each: u64, mut wrong: Vec<str>) -> Slips needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let s = Slips {}
     let n = trial.Noise.of(7)
-    for (l, language, count) in [(0u64, "en", 300u64), (1, "sv", 200)] {
-        // The first ones are too short to slip in.
-        let common = std.sys.Fs.read_text("$FOLDER/common-$language.txt")?.lines().slice(20, 20 + count)
+    for (l, language) in [(0u64, "en"), (1, "sv")] {
+        let common = std.sys.Fs.read_text("$FOLDER/common-$language.txt")?.lines()
         for i in 0..common.len() {
             if i % each != 0 { continue }
             let meant: view str = common[i]
@@ -69,9 +69,9 @@ fn Typist.slips(mut t: Typist, each: u64, mut wrong: Vec<str>) -> Slips needs { 
             let all = letters(meant)
             let at = 1 + i % std.num.max(all.len() - 1, 1)
             if at < all.len() && all[at] != all[at - 1] {
-                let slip = all.clone()
-                slip.swap(at - 1, at)
-                s.swapped[l].count(t.word(std.text.join(slip, ""), 0.0, mut n), meant)
+                all.swap(at - 1, at)
+                s.swapped[l].count(t.word(std.text.join(all, ""), 0.0, mut n), meant)
+                all.swap(at - 1, at)
             }
             if all.len() >= 4 {
                 let _ = all.try_remove(1 + i % (all.len() - 2))
@@ -83,7 +83,7 @@ fn Typist.slips(mut t: Typist, each: u64, mut wrong: Vec<str>) -> Slips needs { 
     let made = [r[1].clone() for r in rows("unlisted.tsv")?]
     for i in 0..chosen.len() + made.len() {
         if i % each != 0 { continue }
-        let meant = if i < chosen.len() { chosen[i].clone() } else { made[i - chosen.len()].clone() }
+        let meant: view str = if i < chosen.len() { chosen[i] } else { made[i - chosen.len()] }
         let w = t.word(meant, STRAY, mut n)
         if !w.has_letters(meant) { continue }
         if i < chosen.len() { s.chosen.count(w, meant) } else { s.made.count(w, meant) }
