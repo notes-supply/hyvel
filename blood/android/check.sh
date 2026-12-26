@@ -27,7 +27,6 @@ $([ "$own" ] && [ -z "${people:-}" ] && echo 4600000 || echo 3600000) lib/arm64-
 2050000 lib/arm64-v8a/libspeech.so
 650000 lib/arm64-v8a/libwhistle.so
 850000 assets/typing/
-300000 assets/fonts/
 350000 assets/(emoji|licenses|release|vocabulary|giphy)
 150000 classes.dex
 END

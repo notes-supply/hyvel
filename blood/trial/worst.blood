@@ -5,7 +5,7 @@ namespace trial.worst
 priv struct Try { typed: str = "", taps: Vec<Option<typing.Tap>> = [], ns: u64 = 0 }
 
 /// One tap within the letters, and the letter it types.
-priv fn tap(k: keyboard.Keyboard, mut n: trial.tail.Noise) -> (str, typing.Tap) {
+priv fn tap(k: keyboard.Keyboard, mut n: trial.Noise) -> (str, typing.Tap) {
     let keys = k.board.keys()
     loop {
         let key: view board.Key = keys[(n.next() * keys.len().to_f32()).to_u64()]
@@ -35,7 +35,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let args = std.os.args()
     if args.len() != 3 { std.sys.Stdio.eprintln("worst LANGUAGES TRIES SEED"); return 2 }
     let languages = args[0].split(",")
-    let n = trial.tail.Noise { state: (std.text.parse_u64(args[2]) ?? 1) | 1 }
+    let n = trial.Noise { state: (std.text.parse_u64(args[2]) ?? 1) | 1 }
     let k = keyboard.Keyboard.new()
     let _ = k.fit(411.0, 800.0)
     k.equip(rig.models(languages)?, 1000)

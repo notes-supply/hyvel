@@ -11,6 +11,6 @@ if [ "${1:-}" = check ]; then
     exit
 fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; to=android/out/files/languages; rm -rf "$to"; mkdir -p "$to"
-blood run --release pack.main -- "$PWD/../android/app/src/main/assets/typing" "$work" >&2
+blood run --release pack.main -- "$PWD/../data/typing" "$work" >&2
 rows "$work" | tee "$work/rows" | sed 's/^/    /'
 while IFS='"' read -r _ name _ digest _; do cp "$work/$name" "$to/${name%.pressed}-${digest:0:8}.pressed"; done < "$work/rows"

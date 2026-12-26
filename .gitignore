@@ -1,17 +1,8 @@
-/target/
-/android/.gradle/
-/android/build/
-/android/*/build/
-/android/local.properties
-/android/app/src/main/jniLibs/
 /.signing/
 /dist/
 *.iml
 .idea/
-/tools/dictgen/data/
-/tools/dictgen/target/
 __pycache__/
-/tools/perf/target/
 /.reports/
 
 *.p12

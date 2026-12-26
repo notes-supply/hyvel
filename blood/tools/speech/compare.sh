@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# tools/speech/compare.sh MODELS SOUND.wav...: whether libspeech.so hears what the old app heard, on an old chip and on one with
+# tools/speech/compare.sh MODELS SOUND.wav...: whether libspeech.so hears what Hex's own libraries hear, on an old chip and on one with
 # dot products. It links the objects of the libraries into programs that QEMU runs here (`qemu-aarch64`, or QEMU=...), and
 # asks both the same. MODELS is a folder of model files: "parakeet*" and "ultra*" are Parakeet's, "small*" are Whisper Small,
-# and others another Whisper. `android/speech.sh old` builds what it compares with.
+# and others another Whisper. `android/speech.sh hex` builds what it compares with.
 set -euo pipefail
 cd "$(dirname "$0")"; out=$(cd ../../android/out/speech && pwd); work=$out/probe; mkdir -p "$work"; models=$(realpath "$1"); shift
 . ../../android/env.sh; ndk=$llvm
@@ -25,23 +25,23 @@ for kind in "" -dot; do
 done
 one=$out/one; link one $(find "$one/CMakeFiles/speech.dir" -name '*.o') -Wl,--start-group "$one"/{any,dot}.a \
     $(find "$one/_deps" -name '*.a' ! -name 'libggml-cpu.a') -Wl,--end-group
-# What each hears goes to said/MODEL.CHIP.old and .new.
+# What each hears goes to said/MODEL.CHIP.hex and .ours.
 rm -rf "$work/said"; mkdir "$work/said"; sounds=$(realpath "$@")
-hear() { # any|-dot|one CHIP MODEL old|new
+hear() { # any|-dot|one CHIP MODEL hex|ours
     local how=whisper; case $(basename "$3") in parakeet* | ultra*) how=parakeet ;; small*) how=small ;; esac
     local program=one engine=whisper; [ $how != parakeet ] || engine=parakeet; [ "$1" = one ] || program=$engine${1#any}
     "${QEMU:-qemu-aarch64}" -cpu "$2" "$work/$program" -- $how "$3" "${LANGUAGES:-en,de,fr}" "${HINTS:-}" $sounds > "$work/said/$(basename "$3").$2.$4" 2> "$work/said/$(basename "$3").$2.$4.time" || echo "FAILED: $*"
 }
 export -f hear; export work sounds
 for model in "$models"/*; do
-    printf '%s\n' "any cortex-a53 $model old" "one cortex-a53 $model new" "-dot cortex-a76 $model old" "one cortex-a76 $model new"
+    printf '%s\n' "any cortex-a53 $model hex" "one cortex-a53 $model ours" "-dot cortex-a76 $model hex" "one cortex-a76 $model ours"
 done | xargs -P "${JOBS:-4}" -I{} bash -c 'hear {}'
 status=0
-for old in "$work"/said/*.old; do
-    new=${old%.old}.new; name=$(basename "${old%.old}")
+for theirs in "$work"/said/*.hex; do
+    ours=${theirs%.hex}.ours; name=$(basename "${theirs%.hex}")
     # Whisper's likelihoods, in millionths, are on lines of their own.
-    if diff <(grep -vE '^-?[0-9]+: ' "$old") <(grep -vE '^-?[0-9]+: ' "$new") > "$work/said/$name.diff"; then words="the same words"; else words="OTHER WORDS"; status=1; fi
-    off=$(paste <(grep -E '^-?[0-9]+: ' "$old") <(grep -E '^-?[0-9]+: ' "$new") | awk '{ for (i = 2; i <= 4; i++) { d = $i - $(i + 4); if (d < 0) d = -d; if (d > most) most = d } } END { print most + 0 }')
-    echo "$name: $words for $(grep -c '\.wav$' "$old") sounds, likelihoods at most $off millionths apart, seconds $(awk '{ s += $(NF - 1) } END { print s }' "$old.time") and $(awk '{ s += $(NF - 1) } END { print s }' "$new.time")"
+    if diff <(grep -vE '^-?[0-9]+: ' "$theirs") <(grep -vE '^-?[0-9]+: ' "$ours") > "$work/said/$name.diff"; then words="the same words"; else words="OTHER WORDS"; status=1; fi
+    off=$(paste <(grep -E '^-?[0-9]+: ' "$theirs") <(grep -E '^-?[0-9]+: ' "$ours") | awk '{ for (i = 2; i <= 4; i++) { d = $i - $(i + 4); if (d < 0) d = -d; if (d > most) most = d } } END { print most + 0 }')
+    echo "$name: $words for $(grep -c '\.wav$' "$theirs") sounds, likelihoods at most $off millionths apart, seconds $(awk '{ s += $(NF - 1) } END { print s }' "$theirs.time") and $(awk '{ s += $(NF - 1) } END { print s }' "$ours.time")"
 done
 exit $status

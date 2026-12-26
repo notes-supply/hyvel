@@ -19,12 +19,12 @@ defaults:
     shell: bash
 
 jobs:
-  host:
-    name: Rust and repository
+  repository:
+    name: Repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
-      # `mise run` installs whatever mise.toml names. These are the new app's.
+      # `mise run` installs whatever mise.toml names. Nothing is built here.
       MISE_DISABLE_TOOLS: java,github:anomalyco/blood
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,30 +34,16 @@ jobs:
       - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
         with:
           version: 2026.10.3
-          install_args: --locked python rust
-          cache_key_prefix: mise-host-v1
+          install_args: --locked python
+          cache_key_prefix: mise-repository-v1
           cache_save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           cache_save_post: true
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: |
-            . -> target
-            tools/dictgen -> target
-          shared-key: host-testopt1-workspace-v2
-          cache-workspace-crates: true
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - run: mise run fetch
-      - run: mise run host
       - run: mise run repo:check
-      - run: mise run docs:api
 
   android:
     name: Android
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      # `mise run` installs whatever mise.toml names. Rust is the old app's.
-      MISE_DISABLE_TOOLS: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,65 +82,16 @@ jobs:
           path: ~/.cache/hyvel
           key: ${{ steps.fetched.outputs.cache-primary-key }}
 
-  performance:
-    name: Performance
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      # `mise run` installs whatever mise.toml names. These are the new app's.
-      MISE_DISABLE_TOOLS: java,github:anomalyco/blood
-      RUSTFLAGS: -Clinker-features=-lld
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
-        with:
-          version: 2026.10.3
-          install_args: --locked python rust
-          cache_key_prefix: mise-perf-v1
-          cache_save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          cache_save_post: true
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: tools/perf -> target
-          shared-key: perf-workspace-v2
-          cache-workspace-crates: true
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - run: sudo apt-get update -o Acquire::Retries=3
-      - run: mise bootstrap packages apply --manager apt --yes
-      - name: Compare base and candidate
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-          PUSH_BASE: ${{ github.event.before }}
-        run: |
-          base="${PR_BASE:-${GROUP_BASE:-${PUSH_BASE:-}}}"
-          if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then
-            base="$(git rev-parse HEAD)"
-          fi
-          mise run perf:fetch "$base"
-          mise run perf:compare "$base"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
-        with:
-          name: performance
-          path: .reports/performance/
-          if-no-files-found: error
-          retention-days: 14
-
   gate:
     name: CI gate
     if: ${{ always() }}
-    needs: [host, android, performance]
+    needs: [repository, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every lane
         env:
-          HOST: ${{ needs.host.result }}
+          REPOSITORY: ${{ needs.repository.result }}
           ANDROID: ${{ needs.android.result }}
-          PERFORMANCE: ${{ needs.performance.result }}
         run: |
-          [[ "$HOST" == success && "$ANDROID" == success && "$PERFORMANCE" == success ]]
+          [[ "$REPOSITORY" == success && "$ANDROID" == success ]]

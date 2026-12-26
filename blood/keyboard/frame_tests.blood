@@ -146,7 +146,7 @@ test "every kind of frame and touch is cheap" {
         let m = Film { s: Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"},\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}") }
         m.s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, m.s.ms)
         for i in 0u64..20 { m.s.copy = "Copy number $i, long enough to need three lines on a phone because it goes on and on, and then on again until it ends somewhere here"; m.s.k.copying(.App, m.s.ms); m.s.obey() }
-        m.s.k.stock(shelf.Catalogue.on("", std.sys.Fs.read_text("../android/app/src/main/assets/emoji.tsv")?), "", m.s.ms)
+        m.s.k.stock(shelf.Catalogue.on("", std.sys.Fs.read_text("../data/emoji.tsv")?), "", m.s.ms)
         m.s.open(edit.Place {}, "")
         m.s.busy = true
         // Everything once, for the buffers.

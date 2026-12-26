@@ -54,7 +54,7 @@ priv fn trees() -> Trees {
     }
 }
 
-/// Presses a language's files, as hex and `tools/dictgen` made them.
+/// Presses a language's files, in the form that hex gave them.
 pub fn press(move l: Language) -> Vec<u8> {
     let t = trees()
     let counted = Coder { way: .Counts }

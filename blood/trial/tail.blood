@@ -2,28 +2,13 @@
 /// now and then takes a correction back, and writes a line for each finger that lifts: its best time in nanoseconds, what it
 /// did, and the word it did it to. `full` is with a typing log, fast taps, a long text and thousands of the person's own words.
 ///
-///     blood build trial.tail.main -o tail; ./tail full 400 3 ../crates/core/src/tests/data/typing_gate_{en,sv}.tsv | sort -rn | head
+///     blood build trial.tail.main -o tail; ./tail full 400 3 trial/gate/{en,sv}.tsv | sort -rn | head
 namespace trial.tail
-
-/// Deterministic noise (xorshift).
-@derive(Copy)
-struct Noise { state: u64 }
-
-@overflow(wrap)
-fn Noise.next(mut n: Noise) -> f32 {
-    n.state = n.state ^ n.state << 13
-    n.state = n.state ^ n.state >> 7
-    n.state = n.state ^ n.state << 17
-    (n.state >> 40).to_f32() / 16777216.0
-}
-
-/// Roughly normal, one unit wide.
-priv fn Noise.stray(mut n: Noise) -> f32 { 2.0 * (n.next() + n.next() + n.next()) - 3.0 }
 
 /// One finger that lifted: what it did, and the word it did it to.
 priv struct Lift { what: str, word: str, ns: u64 }
 
-priv struct Typist { k: keyboard.Keyboard, n: Noise, ms: u64 = 1_000_000, lifts: Vec<Lift> = [], hasty: bool = false }
+priv struct Typist { k: keyboard.Keyboard, n: trial.Noise, ms: u64 = 1_000_000, lifts: Vec<Lift> = [], hasty: bool = false }
 
 priv fn Typist.tap(mut t: Typist, word: str, what: str, sloppy: f32) {
     let keys = t.k.board.keys()
@@ -68,14 +53,14 @@ priv fn Typist.types(mut t: Typist, sentence: str) {
 }
 
 /// Made-up words, the same each time.
-fn made(count: u64, mut n: Noise) -> Vec<str> {
+fn made(count: u64, mut n: trial.Noise) -> Vec<str> {
     let parts: [str; 16] = ["ba", "ko", "ri", "ten", "sla", "mun", "der", "vik", "os", "pel", "ga", "nor", "ti", "ful", "hem", "za"]
     [std.text.join([parts[(n.next() * 16.0).to_u64()].clone() for _ in 0..2 + i % 3], "") for i in 0..count]
 }
 
 /// Thousands of words of their own, in Hyvel and in Android's dictionary, and a typing log.
 priv fn Typist.fill(mut t: Typist) {
-    let n = Noise { state: 99 }
+    let n = trial.Noise { state: 99 }
     let own: Vec<str> = []
     for w in once(made(4000, mut n)) {
         let origin = if own.len() % 4 == 0 { "saved" } else { "learned" }
@@ -109,7 +94,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let languages = rig.models(["en", "sv"])?
     let best: Vec<Lift> = []
     for round in 0..rounds {
-        let t = Typist { k: keyboard.Keyboard.new(), n: Noise { state: 200_001 }, hasty: full }
+        let t = Typist { k: keyboard.Keyboard.new(), n: trial.Noise { state: 200_001 }, hasty: full }
         let _ = t.k.fit(411.0, 800.0)
         t.k.appear(true, t.ms)
         t.k.reload(config.read(if full { "{\"fast_taps\":true}" } else { "{}" }), t.ms)

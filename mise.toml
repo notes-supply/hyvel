@@ -1,7 +1,6 @@
 min_version = "2026.10.3"
 
 [settings]
-idiomatic_version_file_enable_tools = ["rust"]
 lockfile_platforms = ["linux-x64"]
 
 [tool_config]
@@ -19,19 +18,15 @@ java = "temurin-21.0.12+8.0.LTS"
 "apt:clang" = "latest"
 "apt:curl" = "latest"
 "apt:unzip" = "latest"
-"apt:valgrind" = "latest"
 "apt:zip" = "latest"
 "pacman:base-devel" = "latest"
 "pacman:clang" = "latest"
 "pacman:curl" = "latest"
 "pacman:unzip" = "latest"
-"pacman:valgrind" = "latest"
 "pacman:zip" = "latest"
 
 [env]
 ANDROID_HOME = "{{ env.ANDROID_HOME | default(value=env.HOME ~ '/Android/Sdk') }}"
-
-# The app, in blood/.
 
 [tasks.default]
 depends = ["check"]
@@ -58,6 +53,17 @@ description = "Every package's tests, then the real Java and library in Robolect
 # Two of Blood's commands can't have one checkout at a time.
 wait_for = ["lint"]
 run = ["cd blood && blood test", "blood/android/test.sh"]
+
+[tasks."typing:gate"]
+description = "How well Hyvel types: held-out sentences and single words on the whole keyboard, beside the numbers that were kept"
+dir = "blood"
+run = """
+status=0
+rm -rf tools/out/gate
+blood run --release trial.gate.main -- tools/out/gate || status=$?
+diff -u trial/gate/baseline.tsv tools/out/gate/summary.tsv && echo 'As it was: trial/gate/baseline.tsv'
+exit $status
+"""
 
 [tasks.beside]
 description = "Build an app of its own beside an installed Hyvel, to try things in: blood/android/out/hyvel.apk"
@@ -126,90 +132,3 @@ run = "python tools/ci/release_verify.py"
 
 [tasks."release:manifest"]
 run = "python tools/ci/release_manifest.py"
-
-# The app before 0.8, in crates/ and android/. It is no longer shipped, and goes soon with all of these.
-
-[tasks.fetch]
-description = "The old app: fetch locked Cargo dependencies once; checks then run offline"
-run = [
-  "cargo fetch --locked",
-  "cargo fetch --locked --manifest-path tools/dictgen/Cargo.toml",
-]
-
-[tasks.host]
-description = "The old app: Rust tests/lints, licences and notices"
-tools.cargo-deny = "0.20.2"
-run = [
-  "env -u UPDATE_PROTOCOL cargo test --workspace --locked --offline",
-  "scripts/lint-rust.sh",
-  "cargo deny --locked --offline check licenses",
-  "python tools/licenses/gen.py --check",
-]
-
-[tasks."typing:gate"]
-description = "The old app: typing quality gate, held-out English and Swedish sentences through the real session (release); diff against the baseline"
-run = """
-status=0
-cargo test -p hyvel-core --release --locked --offline typing_gate::full_gate -- --ignored --nocapture || status=$?
-diff -u crates/core/src/tests/data/typing_gate_baseline.tsv target/typing-gate/summary.tsv || true
-exit $status
-"""
-
-[tasks.jvm]
-description = "The old app: JVM owner-boundary tests; no native compilation"
-run = "cd android && ./gradlew --console=plain :app:testReleaseUnitTest"
-
-[tasks."old:android"]
-description = "The old app: build its release APK and Android lint; stage native once"
-run = "cd android && ./gradlew --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease"
-
-[tasks."dataset:demo"]
-description = "The old app: export the synthetic agent-log demonstration session the way the phone does (host native library, real store and reading view)"
-usage = 'arg "<out>" help="Where to write the export (.jsonl)"'
-run = [
-  "cargo build --locked --offline -p hyvel-android",
-  'out="$(cd "$MISE_ORIGINAL_CWD" && realpath -m -- "${usage_out?}")"; lib="$(cargo metadata --format-version 1 --no-deps --offline | python -c "import json,sys; print(json.load(sys.stdin)[\"target_directory\"])")/debug"; cd android && HYVEL_HOST_NATIVE="$lib" HYVEL_DEMO_EXPORT="$out" ./gradlew --console=plain :app:testReleaseUnitTest --tests supply.notes.devkeyboard.DatasetDemoExportTest',
-]
-
-[tasks."docs:api"]
-description = "The old app: build Rust API reference; reject broken rustdoc links"
-env.RUSTDOCFLAGS = "-D rustdoc::broken_intra_doc_links"
-run = "cargo doc --workspace --no-deps --locked --offline"
-
-[tasks."perf:build"]
-description = "The old app: compile the isolated release benchmark harness"
-run = "cargo bench --manifest-path tools/perf/Cargo.toml --locked --offline --bench core --no-run"
-
-[tasks."perf:fetch"]
-description = "The old app: fetch locked benchmark dependencies for this checkout and an optional base"
-usage = 'arg "[base]" help="Full Git commit to compare"'
-run = [
-  "cargo fetch --manifest-path tools/perf/Cargo.toml --locked",
-  'if [ -n "${usage_base:-}" ]; then python tools/ci/perf_compare.py "$usage_base" --fetch-base; fi',
-]
-
-[tasks.perf]
-description = "The old app: core CPU instruction-count profile (requires Valgrind)"
-tools."github:gungraun/gungraun" = { version = "0.20.0", asset_pattern = "gungraun-runner-v0.20.0-x86_64-unknown-linux-gnu.tar.gz" }
-run = "cargo bench --manifest-path tools/perf/Cargo.toml --locked --offline --bench core --"
-
-[tasks."perf:compare"]
-description = "The old app: compare a Git base and this checkout using the identical harness"
-tools."github:gungraun/gungraun" = { version = "0.20.0", asset_pattern = "gungraun-runner-v0.20.0-x86_64-unknown-linux-gnu.tar.gz" }
-usage = 'arg "<base>" help="Full Git commit to compare"'
-run = 'python tools/ci/perf_compare.py "${usage_base?}"'
-
-[tasks.speech]
-description = "The old app: prepare the offline dictation libraries without downloading any models"
-run = "cd android && ./gradlew --console=plain :app:speechBuild :app:whistleBuild"
-
-[tasks.native]
-description = "The old app: Gradle-controlled native staging"
-run = "cd android && ./gradlew --console=plain :app:cargoBuild"
-
-[tasks."protocol:update"]
-description = "The old app: regenerate the Rust→Java protocol and dataset fixtures (Rust first, then the JVM tests that read them)"
-run = [
-  "UPDATE_PROTOCOL=1 cargo test --workspace --locked --offline",
-  "cd android && UPDATE_PROTOCOL=1 ./gradlew --console=plain :app:testReleaseUnitTest",
-]

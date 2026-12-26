@@ -1,6 +1,6 @@
 # Hex's two speech engines as one library, libspeech.so: Whisper and Parakeet each bring a copy of the same ggml, and here
 # they share one. Its kernels are built twice, for any phone and for chips with dot products, and `pick.cpp` chooses.
-# Sources, hashes and patches are those of the old app's library, read from its own CMakeLists.txt.
+# Sources, hashes and patches are those of Hex's own build, read from its CMakeLists.txt.
 cmake_minimum_required(VERSION 3.22)
 project(speech LANGUAGES C CXX)
 include(FetchContent)

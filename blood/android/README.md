@@ -11,7 +11,7 @@
 "Beside" is an app of its own, to try things in without touching the Hyvel you type with. Its id is from its first days and stays, since
 an installed one must keep updating. So does the test key, `android/out/test.ks`, which the first build makes: keep it.
 
-Version and build come from `../../android/app/build.gradle`, where the maintainer's release script reads them. `HYVEL_GIPHY_API_KEY` goes
+Version and build are in `AndroidManifest.xml`, where the maintainer's release script reads them too. `HYVEL_GIPHY_API_KEY` goes
 into the app. Private and public builds get full LTO; the build stops if Blood dropped it. There is only arm64: Blood 0.0.23 has no Android
 target for x86-64.
 
@@ -25,7 +25,7 @@ classes (the keyboard and the update job, because Android has no alias for a ser
 
 ## What it weighs
 
-`check.sh` has a budget for each part of the APK, which is about 7.4 MB in all. In bytes, from before all languages but English and the GIFs
+`check.sh` has a budget for each part of the APK, which is about 7.3 MB in all. In bytes, from before all languages but English and the GIFs
 moved out of it (below):
 
 | | Before | Now | How |
@@ -35,7 +35,7 @@ moved out of it (below):
 | Hex's speech engines | 8,063,000 | 2,000,000 | `speech/`: one library, one ggml, two builds of its kernels |
 | Whistle | 2,369,000 | 611,000 | linked without what it never calls |
 | `libhyvel.so` | 4,369,000 | 3,387,000 | `small.sh`: what no key waits for is made small instead of quick |
-| Inter | 880,000 | 293,000 | `tools/font.py`: the one weight that is shown, with every letter |
+| Inter | 880,000 | 0 | the settings use the phone's own letters |
 
 ## What is fetched
 
@@ -62,8 +62,9 @@ while there is no commit.
 
 ## Moving in
 
-`Moving.java` takes over what the old app sealed, before anything opens the vault: API keys, clips, dictations, their draft and
-vocabulary. Its test runs over a folder that the old app's own classes and core wrote (`moving/fill.sh`), killed after each of its writes.
+`Moving.java` takes over what Hyvel up to 0.7 sealed, before anything opens the vault: API keys, clips, dictations, their draft and
+vocabulary. Its test runs over a folder that the last of those wrote (`moving/old-app.zip`, by `moving/fill.sh` at the tag
+`v0.8.0-alpha`), killed after each of its writes.
 The rest is used where it lies:
 
 | What | Where |
@@ -76,12 +77,14 @@ The rest is used where it lies:
 A few versions later `Moving.java`, its calls in `Vault` and `Errands`,
 `MovingTest.java` and `moving/` can go.
 
-What the old app learned of typing, `no_backup/typing-learning`, is read by `typing/moving.blood` and stored as `typing-touch`; then
-it goes. `moving/typing-learning` is one that the old core wrote: `tools/parity/oracle.patch` says how.
+What that app learned of typing, `no_backup/typing-learning`, is read by `typing/moving.blood` and stored as `typing-touch`; then
+it goes. `moving/typing-learning` is one that it wrote.
+
+`moving/updater.sh` asks the updaters inside older builds, from their tags, whether they take the APK that `build.sh private` made.
 
 ## Trying the update on an emulator
 
-The last release of the old app as people have it, but signed with the test key.
+The last release before 0.8 as people have it, but signed with the test key.
 
 ```sh
 cd blood; android/build.sh private                       # without HYVEL_SIGNING_PROPERTIES and ../.signing
@@ -139,8 +142,8 @@ Pianissimo hears English too, but drops sentences of it. So what it writes in En
 
 `speech.sh` builds Whisper's and Parakeet's engines as one library with one ggml (`speech/CMakeLists.txt`), whose kernels are in it twice. With
 dot products, which most phones since 2019 have, a matrix takes 0.55 instead of 3.1 million instructions (Q8_0), 0.96 instead of 3.7 (Q4_K).
-Whisper's Q5 files gain a tenth only, which is why `small` and `base` are Q8_0. `tools/speech/compare.sh` asks this library and the four that
-the old app had the same, on a simulated old chip and a new one. Five models (`tiny`, `base`, `kb-base`, `parakeet`, `ultra`) gave
+Whisper's Q5 files gain a tenth only, which is why `small` and `base` are Q8_0. `tools/speech/compare.sh` asks this library and
+Hex's own (`speech.sh hex`) the same, on a simulated old chip and a new one. Five models (`tiny`, `base`, `kb-base`, `parakeet`, `ultra`) gave
 the same words and the same likelihoods to the millionth for nine recordings in eight languages. That isn't a matter of course: with the matrix
 kernels that Parakeet's ggml turns on, Whisper chose other words on new chips, so `speech/pick.cpp` keeps those to Parakeet.
-It takes as long as the old ones, to a hundredth.
+It takes as long as those, to a hundredth.

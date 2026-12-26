@@ -1,0 +1,94 @@
+/// Single words, each in an empty field: slips of common words, which should be put right, and real words that no dictionary of
+/// ours has, which should be left alone.
+namespace trial.gate
+
+/// What became of a kind of words: the one that was meant, what the taps typed, or another word.
+@derive(Copy, Eq, Show)
+pub struct Fate { meant: u64 = 0, typed: u64 = 0, other: u64 = 0 }
+
+pub fn Fate.all(f: Fate) -> u64 { f.meant + f.typed + f.other }
+
+pub fn Fate.percent(f: Fate, n: u64) -> f64 { Part { n, of: f.all() }.percent() }
+
+/// By language: English, then Swedish.
+pub struct Slips {
+    /// Sloppy taps that typed another word, and those that typed the right one.
+    missed: [Fate; 2] = [Fate {}; 2]
+    hit: [Fate; 2] = [Fate {}; 2]
+    /// Two letters swapped, or one left out, with every tap on its key.
+    swapped: [Fate; 2] = [Fate {}; 2]
+    dropped: [Fate; 2] = [Fate {}; 2]
+    /// Real words that we lack, typed with sloppy taps: chosen by hand, and made by a rule.
+    chosen: Fate = Fate {}
+    made: Fate = Fate {}
+    /// The chosen ones that changed although every tap was right.
+    lost: Vec<str> = []
+}
+
+/// What the taps typed, and what it became. Capitals don't matter.
+struct Word { typed: str, became: str }
+
+/// Types one word and a space.
+priv fn Typist.word(mut t: Typist, word: str, stray: f32, mut n: trial.Noise) -> Word {
+    t.field()
+    for own in letters(word) {
+        match own {
+            "å" | "ä" => t.hold("a", own)
+            "ö" => t.hold("o", own)
+            _ => t.tap(own, Aim.of(n.stray() * stray, n.stray() * stray))
+        }
+    }
+    let typed = std.text.lower(t.current())
+    t.tap("space")
+    Word { typed, became: std.text.lower(t.text()).trim() }
+}
+
+/// Whether each tap typed a letter. One that hit Shift, Backspace or a mark is another kind of slip.
+priv fn Word.has_letters(w: Word, meant: str) -> bool {
+    std.text.char_count(w.typed) == std.text.char_count(meant) && letters(w.typed).all { c => is_letter(c) }
+}
+
+priv fn Fate.count(mut f: Fate, w: Word, meant: str) {
+    if w.became == meant { f.meant += 1 } else if w.became == w.typed { f.typed += 1 } else { f.other += 1 }
+}
+
+/// Every one in `each` of the words.
+fn Typist.slips(mut t: Typist, each: u64, mut wrong: Vec<str>) -> Slips needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let s = Slips {}
+    let n = trial.Noise.of(7)
+    for (l, language, count) in [(0u64, "en", 300u64), (1, "sv", 200)] {
+        // The first ones are too short to slip in.
+        let common = std.sys.Fs.read_text("$FOLDER/common-$language.txt")?.lines().slice(20, 20 + count)
+        for i in 0..common.len() {
+            if i % each != 0 { continue }
+            let meant: view str = common[i]
+            let w = t.word(meant, STRAY, mut n)
+            if !w.has_letters(meant) { continue }
+            if w.typed == meant { s.hit[l].count(w, meant) } else { s.missed[l].count(w, meant) }
+            if w.became != meant { wrong.push("$language\tcommon\t\t$meant\t${w.typed}\t${w.became}") }
+            let all = letters(meant)
+            let at = 1 + i % std.num.max(all.len() - 1, 1)
+            if at < all.len() && all[at] != all[at - 1] {
+                let slip = all.clone()
+                slip.swap(at - 1, at)
+                s.swapped[l].count(t.word(std.text.join(slip, ""), 0.0, mut n), meant)
+            }
+            if all.len() >= 4 {
+                let _ = all.try_remove(1 + i % (all.len() - 2))
+                s.dropped[l].count(t.word(std.text.join(all, ""), 0.0, mut n), meant)
+            }
+        }
+    }
+    let chosen = std.sys.Fs.read_text("$FOLDER/keep.txt")?.lines()
+    let made = [r[1].clone() for r in rows("unlisted.tsv")?]
+    for i in 0..chosen.len() + made.len() {
+        if i % each != 0 { continue }
+        let meant = if i < chosen.len() { chosen[i].clone() } else { made[i - chosen.len()].clone() }
+        let w = t.word(meant, STRAY, mut n)
+        if !w.has_letters(meant) { continue }
+        if i < chosen.len() { s.chosen.count(w, meant) } else { s.made.count(w, meant) }
+        if w.became != meant && w.became != w.typed { wrong.push("all\tunlisted\t\t$meant\t${w.typed}\t${w.became}") }
+    }
+    for meant in chosen { if t.word(meant, 0.0, mut n).became != meant { s.lost.push(meant.clone()) } }
+    s
+}

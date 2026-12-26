@@ -1,6 +1,6 @@
 namespace press
 
-priv const SHIPPED: str = "../android/app/src/main/assets/typing"
+priv const SHIPPED: str = "../data/typing"
 
 test "a language comes back to the byte, and nothing comes of a damaged file" {
     provide { std.sys.Host } {

@@ -34,17 +34,22 @@ the repository secret of the same name. Pull requests use the keyless path.
 Run `mise run check` and open a PR against main. While you work, `blood test
 <package>` in `blood/` answers in seconds. Report which devices you tested.
 
-The app up to 0.7, in `crates/` and `android/`, isn’t shipped any more and goes
-soon. Only its version in `android/app/build.gradle`, its assets and its notices
-are still used. `mise tasks` marks what belongs to it.
+`mise run typing:gate` measures how well Hyvel types, in seconds. Run it when you
+change what is corrected, offered or read from a tap.
+
+What the app has besides code is in `data/`: typing models, dictionaries, emoji
+and GIFs. The version is in `blood/android/AndroidManifest.xml`.
 
 Use synthetic fixtures. Keep keys, recordings, personal vocabulary and logs
 out of Git. Contributions use the [MIT licence](LICENSE). Record compatible
-third-party sources and terms in [the notices generator](tools/licenses/gen.py).
+third-party sources and terms in [the notices](THIRD_PARTY_NOTICES.md), and in
+[those of the app](blood/android/notices.py) if it ships.
 
 ## Public prerelease
 
-Commit `releases/<versionName>.md` with each version bump. Use `##` headings,
+Set `android:versionCode` and `android:versionName` in
+`blood/android/AndroidManifest.xml` and commit `releases/<versionName>.md` with
+each version bump. Use `##` headings,
 paragraphs, `-` bullets, `**bold**` and `code` spans. The build bundles these
 notes in the APK. An `## Install` section shows only on GitHub. Leave out the
 signature.

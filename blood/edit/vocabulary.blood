@@ -1,7 +1,7 @@
 /// The file a person's words are kept in. They can export, change and import it too.
 namespace edit
 
-/// The file of versions 1 and 2, which the old keyboard wrote. Its counts have 32 bits, so there is always room to count on.
+/// The file of versions 1 and 2, which Hyvel up to 0.7 wrote. Its counts have 32 bits, so there is always room to count on.
 @derive(std.Json)
 struct File {
     version: u64 = 2

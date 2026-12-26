@@ -1,10 +1,10 @@
-/// Measures: a frame of the dictation bar (`blood run --release trial`), and for the profiler what a key and a frame cost.
+/// Someone types on the whole keyboard: how well it comes out (`gate.blood`), and what a key and a frame cost (`keys`, `tail`, `worst`).
 Package {
     name: "trial"
-    entry: "trial.main"
-    caps: [.Clock, .Env, .Fs, .Stdio]
+    entry: "trial.gate.main"
+    caps: [.Env, .Fs, .Stdio]
     deps: [
-        Dep { name: "dictate", caps: [] }, Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }
+        Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }
         Dep { name: "edit", caps: [] }, Dep { name: "keyboard", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "rig", caps: [.Env, .Fs, .Stdio] }
     ]
 }

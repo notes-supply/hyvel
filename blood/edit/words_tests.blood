@@ -6,7 +6,7 @@ priv fn knows(w: Words, word: str) -> bool {
     w.spellings().any({ s => typing.plain(s) == plain }) || w.barred().1.contains(plain)
 }
 
-test "the old keyboard's file is read, and nothing is lost by writing it again" {
+test "the file of Hyvel up to 0.7 is read, and nothing is lost by writing it again" {
     let old = """
         {"version": 1, "accepted": {"github": {"display": "GitHub", "count": 3}, "hyvel": {"display": "hyvel", "count": 2, "origin": "learned"}},
          "preferred": {"don’t": "Don’t"}, "never_correct": ["its"], "suppressed": ["foo"], "pending": {"quxz": 1}}
