@@ -53,6 +53,15 @@ test "Shift is for one key, locks on two quick taps, and turns digits into signs
     assert tap(mut b, "a", 3400) == [Does.Type("a")]
 }
 
+test "Shift for one letter after another isn't a double tap, however quick" {
+    let b = phone(Setup {})
+    for i in 0u64..3 {
+        assert tap(mut b, "shift", 1000 + 200 * i) == [Does.Hold(.Shift)] || !b.locked(.Shift)
+        let _ = tap(mut b, "a", 1100 + 200 * i)
+        assert !b.locked(.Shift)
+    }
+}
+
 test "a sentence's capital can be refused, or locked" {
     let b = phone(Setup {})
     b.field.capital = true

@@ -253,6 +253,8 @@ fn Board.release(mut b: Board, m: Mod) { if !b.locked(m) { b.latches[m.index()] 
 fn Board.spend(mut b: Board) {
     for f in mut b.fingers { if f.doing is .Held { m, .. } { f.doing = .Held { m, used: true } } }
     for l in mut b.latches { if l == .Once { l = .Off } }
+    // Two taps with a key between them aren't a quick two.
+    b.tapped = [0, 0, 0]
 }
 
 /// What a tap on the key does now.
