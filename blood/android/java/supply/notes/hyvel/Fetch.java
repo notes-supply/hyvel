@@ -63,8 +63,7 @@ public final class Fetch extends JobService {
     static void tidy(Context c) {
         KeyboardService.DISK.execute(() -> {
             List<String> wanted = wanted(c).stream().map(Wanted::name).collect(Collectors.toList());
-            File[] all = dir(c).listFiles();
-            if (all != null) for (File f : all) if (!wanted.contains(f.getName().replace(".part", ""))) f.delete();
+            for (File f : Errands.files(dir(c))) if (!wanted.contains(f.getName().replace(".part", ""))) f.delete();
             // And what was unpacked of a dictionary.
             for (File f : c.getCodeCacheDir().listFiles((d, n) -> n.startsWith("ja") || n.startsWith("zh"))) if (wanted.stream().noneMatch(w -> w.startsWith(f.getName().substring(0, 2)))) f.delete();
         });

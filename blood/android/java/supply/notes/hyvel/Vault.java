@@ -5,8 +5,8 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
@@ -34,10 +34,14 @@ final class Vault {
         return dir;
     }
 
-    private static synchronized Key key() throws GeneralSecurityException, IOException {
+    static KeyStore keys() throws GeneralSecurityException, IOException {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
-        Key old = store.getKey("hyvel-vault", null);
+        return store;
+    }
+
+    private static synchronized Key key() throws GeneralSecurityException, IOException {
+        Key old = keys().getKey("hyvel-vault", null);
         if (old != null) return old;
         KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         g.init(new KeyGenParameterSpec.Builder("hyvel-vault", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
@@ -49,36 +53,42 @@ final class Vault {
 
     /** The whole file or, if anything fails, what was there before. */
     void write(String name, String with, byte[] plain, int length) throws IOException {
-        File part = file(name + ".part");
-        try (FileOutputStream out = new FileOutputStream(part)) {
+        try {
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
             c.init(Cipher.ENCRYPT_MODE, key());
-            c.updateAAD((name + '\0' + with).getBytes(StandardCharsets.UTF_8));
-            out.write(c.getIV());
-            out.write(c.doFinal(plain, 0, length));
-            out.getFD().sync();
+            c.updateAAD(Errands.bytes(name + '\0' + with));
+            Errands.replace(file(name + ".part"), file(name), ByteBuffer.wrap(c.getIV()), ByteBuffer.wrap(c.doFinal(plain, 0, length)));
         } catch (GeneralSecurityException e) { throw new IOException(e); }
-        Errands.move(part, file(name));
+    }
+
+    void write(String name, String with, String text) throws IOException {
+        byte[] plain = Errands.bytes(text);
+        write(name, with, plain, plain.length);
     }
 
     /** Null when there is none; fails when it can't be opened. */
     byte[] read(String name, String with) throws IOException {
         if (!file(name).exists()) return null;
-        byte[] sealed = Files.readAllBytes(file(name).toPath());
-        try {
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, sealed, 0, 12));
-            c.updateAAD((name + '\0' + with).getBytes(StandardCharsets.UTF_8));
-            return c.doFinal(sealed, 12, sealed.length - 12);
-        } catch (GeneralSecurityException | IllegalArgumentException e) { throw new IOException(e); }
+        try { return open(key(), Files.readAllBytes(file(name).toPath()), name + '\0' + with); }
+        catch (GeneralSecurityException | IllegalArgumentException e) { throw new IOException(e); }
+    }
+
+    String text(String name, String with, String none) throws IOException {
+        byte[] plain = read(name, with);
+        return plain == null ? none : new String(plain, StandardCharsets.UTF_8);
+    }
+
+    /** What was sealed with this key and bound to `with`: 12 bytes to begin with, then the rest. */
+    static byte[] open(Key key, byte[] sealed, String with) throws GeneralSecurityException {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, sealed, 0, 12));
+        c.updateAAD(Errands.bytes(with));
+        return c.doFinal(sealed, 12, sealed.length - 12);
     }
 
     /** The files whose names start like this, in order. One that was still being written when the app ended is none. */
     File[] all(String start) {
-        File[] found = dir().listFiles((d, name) -> name.startsWith(start) && !name.endsWith(".part"));
-        if (found == null) return new File[0];
-        Arrays.sort(found);
-        return found;
+        return Arrays.stream(Errands.files(dir())).filter(f -> f.getName().startsWith(start) && !f.getName().endsWith(".part")).sorted().toArray(File[]::new);
     }
 
     void drop(String start) throws IOException { for (File f : all(start)) Files.delete(f.toPath()); }

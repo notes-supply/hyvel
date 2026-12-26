@@ -92,8 +92,7 @@ public class Watch extends JobService {
         SharedPreferences kept = kept(c);
         if (!offer.equals(kept.getString("offer", ""))) dismiss(c);
         kept.edit().putLong("checked", at).putLong("installed", build(c)).putString("offer", offer).putString("notes", notes).apply();
-        File[] all = new File(c.getCacheDir(), "updates").listFiles();
-        if (all != null) for (File f : all) if (!offer.startsWith(f.getName().replace(".part", "") + " ")) f.delete();
+        for (File f : Errands.files(new File(c.getCacheDir(), "updates"))) if (!offer.startsWith(f.getName().replace(".part", "") + " ")) f.delete();
     }
 
     /** The person has the offer in front of them. */

@@ -11,7 +11,6 @@ import android.view.inputmethod.InlineSuggestionsRequest;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.inline.InlineContentView;
 import android.widget.inline.InlinePresentationSpec;
 
 import java.util.ArrayList;

@@ -66,7 +66,9 @@ static size_t size(JNIEnv *e, jobject buffer) { return buffer ? (size_t)(*e)->Ge
 
 /// What a Java array holds, until the function that asked for it returns: `[[gnu::cleanup(let_go)]]` sees to that.
 typedef struct { JNIEnv *e; jbyteArray from; uint8_t *at; size_t size; } Bytes;
-static Bytes bytes(JNIEnv *e, jbyteArray from) { return (Bytes){e, from, (uint8_t *)(*e)->GetByteArrayElements(e, from, NULL), (size_t)(*e)->GetArrayLength(e, from)}; }
+static Bytes bytes(JNIEnv *e, jbyteArray from) {
+    return (Bytes){e, from, (uint8_t *)(*e)->GetByteArrayElements(e, from, NULL), (size_t)(*e)->GetArrayLength(e, from)};
+}
 static void let_go(Bytes *b) { (*b->e)->ReleaseByteArrayElements(b->e, b->from, (jbyte *)b->at, JNI_ABORT); }
 
 static jlong open_(JNIEnv *, jclass) { return sound(hyvel_open()); }
@@ -79,7 +81,9 @@ static void tell(JNIEnv *e, jclass, jlong host, jint what, jlong a, jlong b, jlo
     sound(0);
 }
 
-static jboolean touch(JNIEnv *, jclass, jlong host, jint finger, jint phase, jfloat x, jfloat y, jlong ms) { return sound(hyvel_touch(host, finger, phase, x, y, ms)); }
+static jboolean touch(JNIEnv *, jclass, jlong host, jint finger, jint phase, jfloat x, jfloat y, jlong ms) {
+    return sound(hyvel_touch(host, finger, phase, x, y, ms));
+}
 static jboolean ponder(JNIEnv *, jclass, jlong host, jlong ms) { return sound(hyvel_ponder(host, ms)); }
 static jint orders(JNIEnv *e, jclass, jlong host, jlong now, jobject out) { return sound(hyvel_orders(host, now, at(e, out), size(e, out))); }
 static jint draw(JNIEnv *e, jclass, jlong host, jlong ms, jobject out) { return sound(hyvel_draw(host, ms, at(e, out), size(e, out))); }

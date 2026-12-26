@@ -24,9 +24,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import javax.crypto.Cipher;
-import javax.crypto.spec.GCMParameterSpec;
-
 /**
  * Takes over what the app before Blood (builds up to 130 or so) had sealed: API keys, clips, dictations and their vocabulary.
  * The rest of what it kept is still used where it lies.
@@ -94,14 +91,9 @@ final class Moving {
     // ---- what was sealed ----
 
     private static byte[] open(String alias, byte[] sealed, String with) throws GeneralSecurityException, IOException {
-        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
-        store.load(null);
-        Key key = store.getKey(alias, null);
+        Key key = Vault.keys().getKey(alias, null);
         if (key == null || sealed.length < 28) throw new IOException("nothing to open");
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, sealed, 0, 12));
-        cipher.updateAAD(with.getBytes(StandardCharsets.UTF_8));
-        return cipher.doFinal(sealed, 12, sealed.length - 12);
+        return Vault.open(key, sealed, with);
     }
 
     private static String text(byte[] plain) { return new String(plain, StandardCharsets.UTF_8); }
@@ -223,8 +215,7 @@ final class Moving {
     private void retire(String alias, File... opens) {
         for (File f : opens) if (f.exists()) return;
         try {
-            KeyStore store = KeyStore.getInstance("AndroidKeyStore");
-            store.load(null);
+            KeyStore store = Vault.keys();
             if (!store.containsAlias(alias)) return;
             store.deleteEntry(alias);
             did.run();
@@ -234,8 +225,7 @@ final class Moving {
     /** Typing models unpacked from the APK, downloads that never ended, and what the old app measured of itself. */
     private void copies() {
         List<File> all = new ArrayList<>(List.of(new File(from, "typing"), new File(c.getCacheDir(), "hyvel-update.part")));
-        File[] halves = from.listFiles((dir, name) -> name.startsWith("speech-") && name.endsWith(".part"));
-        if (halves != null) all.addAll(Arrays.asList(halves));
+        for (File f : Errands.files(from)) if (f.getName().startsWith("speech-") && f.getName().endsWith(".part")) all.add(f);
         for (File f : all) if (f.exists()) { Errands.clear(f); did.run(); }
         forgetPrefs("hyvel-diagnostics");
     }

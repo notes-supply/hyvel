@@ -14,8 +14,6 @@ import android.graphics.Path;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.view.inputmethod.InputConnection;
@@ -44,7 +42,6 @@ final class Gifs implements Player.Pictures {
     private final Context c;
     private final Keys keys;
     private final ExecutorService work = Executors.newFixedThreadPool(2);
-    private final Handler main = new Handler(Looper.getMainLooper());
     private final java.util.Map<Integer, Drawable> pictures = new java.util.HashMap<>();
     /** Wanted, and not dropped again meanwhile. */
     private final java.util.Set<Integer> wanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -77,9 +74,8 @@ final class Gifs implements Player.Pictures {
     }
 
     private String key() throws IOException {
-        byte[] key = new Vault(c).read("gif key", GIPHY);
         // A person's own key goes first.
-        return key != null ? new String(key, StandardCharsets.UTF_8) : Giphy.KEY.isEmpty() ? null : Giphy.KEY;
+        return new Vault(c).text("gif key", GIPHY, Giphy.KEY.isEmpty() ? null : Giphy.KEY);
     }
 
     void ask(int ticket, String address) {
@@ -101,7 +97,7 @@ final class Gifs implements Player.Pictures {
                     int most = Math.max(info.getSize().getWidth(), info.getSize().getHeight()), room = small ? 240 : 560;
                     if (most > room) decoder.setTargetSampleSize((most + room - 1) / room);
                 });
-                main.post(() -> show(number, d));
+                c.getMainExecutor().execute(() -> show(number, d));
             } catch (IOException e) { /* Its name stays in its place. */ }
         });
     }
@@ -171,11 +167,10 @@ final class Gifs implements Player.Pictures {
             try {
                 File dir = new File(c.getCacheDir(), "gifs"), file = new File(dir, UUID.randomUUID() + ".gif");
                 dir.mkdirs();
-                File[] old = dir.listFiles();
-                if (old != null) for (File f : old) if (f.lastModified() < System.currentTimeMillis() - 86_400_000) f.delete();
+                for (File f : Errands.files(dir)) if (f.lastModified() < System.currentTimeMillis() - 86_400_000) f.delete();
                 Files.write(file.toPath(), bytes(c, source, 4 << 20));
                 Uri uri = new Uri.Builder().scheme("content").authority(c.getPackageName() + ".gifs").appendPath(file.getName()).build();
-                main.post(() -> {
+                c.getMainExecutor().execute(() -> {
                     if (!share && to == keys.field() && to != null && to.commitContent(new InputContentInfo(uri, new ClipDescription("GIF", new String[] {TYPE}), null), InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)) return;
                     Intent send = new Intent(Intent.ACTION_SEND).setType(TYPE).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     send.setClipData(ClipData.newRawUri("GIF", uri));

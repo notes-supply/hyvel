@@ -13,12 +13,11 @@ import android.os.SystemClock;
 import android.provider.Settings;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 /** The clipboard, the lock and the two sealed lists. Text is only read when Blood asks, and it says for what. */
 final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimaryClipChangedListener {
     /** Marks Hyvel's own copies, so that they never come back as something to keep. The clipboard outlives an update, so the name stays. */
-    private static final String OWN = "supply.notes.devkeyboard.extra.OWN_COPY", SENSITIVE = "android.content.extra.IS_SENSITIVE";
+    static final String OWN = "supply.notes.devkeyboard.extra.OWN_COPY", SENSITIVE = "android.content.extra.IS_SENSITIVE";
     private static final String[] SLOTS = {"pins", "recents"};
     /** As in `WANTS` in `wire.blood`. */
     private static final int SECRET = 1, OWNED = 2, PASTE = 5, LONGEST = 10_000;
@@ -52,16 +51,12 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
 
     /** Null when it can't be opened now; that says nothing about what is in it. */
     private String open(int slot) {
-        try {
-            byte[] list = vault.read(SLOTS[slot], "");
-            return list == null ? "[]" : new String(list, StandardCharsets.UTF_8);
-        } catch (IOException e) { return null; }
+        try { return vault.text(SLOTS[slot], "", "[]"); } catch (IOException e) { return null; }
     }
 
     void seal(int slot, String list) {
-        byte[] plain = list.getBytes(StandardCharsets.UTF_8);
         KeyboardService.DISK.execute(() -> {
-            try { vault.write(SLOTS[slot], "", plain, plain.length); }
+            try { vault.write(SLOTS[slot], "", list); }
             // Pins stay as they were. Recent copies must never be older than what the person sees.
             catch (IOException e) { if (slot == 1) wipe(slot); }
         });
@@ -104,11 +99,12 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
         keys.tell(Core.CLIPBOARD, want, 0, text);
     }
 
-    static void copy(Context c, String label, String text) {
+    /** With one of the two marks above on it, or without. */
+    static void copy(Context c, String label, String text, String mark, boolean on) {
         ClipData clip = ClipData.newPlainText(label, text);
-        PersistableBundle own = new PersistableBundle();
-        own.putBoolean(OWN, true);
-        clip.getDescription().setExtras(own);
+        PersistableBundle marks = new PersistableBundle();
+        marks.putBoolean(mark, on);
+        clip.getDescription().setExtras(marks);
         c.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
     }
 }

@@ -18,7 +18,6 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.text.Normalizer;
 import java.util.TimeZone;
@@ -50,7 +49,7 @@ final class TypingLog {
         this.c = c;
         chosen = c.getSharedPreferences("hyvel-dataset", Context.MODE_PRIVATE);
         epoch = chosen.getLong("epoch", 1);
-        store = Core.store(bytes(new File(c.getNoBackupFilesDir(), "personal-dataset").getPath()), epoch);
+        store = Core.store(Errands.bytes(new File(c.getNoBackupFilesDir(), "personal-dataset").getPath()), epoch);
     }
 
     private static ExecutorService quiet(String name) {
@@ -60,8 +59,6 @@ final class TypingLog {
             return t;
         });
     }
-
-    private static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
 
     // Recording.
 
@@ -91,7 +88,7 @@ final class TypingLog {
         if (batch == 0) return;
         storing = true;
         disk.execute(() -> {
-            Core.keep(store, batch, epoch, room(), System.currentTimeMillis(), SystemClock.elapsedRealtime(), bytes(phone().toString()));
+            Core.keep(store, batch, epoch, room(), System.currentTimeMillis(), SystemClock.elapsedRealtime(), Errands.bytes(phone().toString()));
             c.getMainExecutor().execute(() -> storing = false);
         });
     }
@@ -114,7 +111,7 @@ final class TypingLog {
             // hex reads words as they are composed.
             String words = hex ? Normalizer.normalize(Errands.read(Lexicon.file(c)), Normalizer.Form.NFC) : "";
             JSONObject app = app();
-            long export = Core.export(store, hex, wall, SystemClock.elapsedRealtime(), TimeZone.getDefault().getOffset(wall) / 60_000, bytes(app.optString("version") + '\0' + app + '\0' + words));
+            long export = Core.export(store, hex, wall, SystemClock.elapsedRealtime(), TimeZone.getDefault().getOffset(wall) / 60_000, Errands.bytes(app.optString("version") + '\0' + app + '\0' + words));
             away.execute(() -> {
                 boolean whole = false, gone = false;
                 if (export != 0) try (ParcelFileDescriptor file = c.getContentResolver().openFileDescriptor(to, "wt")) {

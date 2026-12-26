@@ -165,7 +165,9 @@ priv fn layers(pen: paint.Pen, doing: u32, mut out: [u8]) -> u64 {
 pub fn marks(host: u64, layer: u32, mut out: [u8]) -> u64 {
     with<Host>(host) { mut h => played(h.pen, layer, mut out) } + with<Desk>(host) { mut d => played(d.pen, layer, mut out) }
 }
-priv fn played(pen: paint.Pen, layer: u32, mut out: [u8]) -> u64 { if layer.to_u64() < pen.layers.len() { give(pen.layers[layer.to_u64()].bytes(), mut out) } else { 0 } }
+priv fn played(pen: paint.Pen, layer: u32, mut out: [u8]) -> u64 {
+    if layer.to_u64() < pen.layers.len() { give(pen.layers[layer.to_u64()].bytes(), mut out) } else { 0 }
+}
 
 /// Everything a screen reader can name, as `Screen.reader` says it of the settings app: its place, its number, what it is, its
 /// name and one more text. That is what holding it does (1024). Only a keyboard has what is typed by lifting off it (256), also in a menu (512).

@@ -19,7 +19,6 @@ import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PersistableBundle;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -204,21 +203,17 @@ public final class SettingsActivity extends Activity {
         try {
             var info = getPackageManager().getPackageInfo(getPackageName(), 0);
             Configuration now = getResources().getConfiguration();
-            JSONArray files = Phone.files(errands.models()), updates = Phone.files(errands.updates());
-            for (int i = 0; i < updates.length(); i++) files.put(updates.get(i));
-            JSONArray fetched = Phone.files(Fetch.dir(this));
-            for (int i = 0; i < fetched.length(); i++) files.put(fetched.get(i));
             var net = getSystemService(ConnectivityManager.class);
             var memory = new ActivityManager.MemoryInfo();
             getSystemService(ActivityManager.class).getMemoryInfo(memory);
-            Core.told(app, PHONE, 0, Phone.of(this)
+            Core.told(app, PHONE, 0, Phone.of(this, errands.models(), errands.updates(), Fetch.dir(this))
                     .put("version", info.versionName).put("build", info.getLongVersionCode()).put("package", getPackageName())
                     .put("device", "Android " + Build.VERSION.RELEASE + " · API " + Build.VERSION.SDK_INT + "\n" + Build.MANUFACTURER + " " + Build.MODEL + " · " + (android.os.Process.is64Bit() ? "64-bit" : "32-bit"))
                     .put("exits", exits()).put("timings", Times.say(getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY)))
                     .put("width", now.screenWidthDp).put("text", Math.round(now.fontScale * 100))
                     .put("chosen", chosen()).put("keyboard", getSystemService(InputMethodManager.class).getEnabledInputMethodList().stream().anyMatch(i -> i.getPackageName().equals(getPackageName())))
                     .put("memory", memory.totalMem >> 20).put("fast", Speech.quick).put("room", errands.models().getUsableSpace()).put("metered", net.isActiveNetworkMetered()).put("online", net.getActiveNetwork() != null).put("stuck", new JSONArray(Fetch.stuck()))
-                    .put("aside", new java.io.File(getNoBackupFilesDir(), "vault/unreadable-transcripts").exists()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).put("files", files).toString());
+                    .put("aside", new java.io.File(getNoBackupFilesDir(), "vault/unreadable-transcripts").exists()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).toString());
         } catch (JSONException | PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
         Watch.tell(this, app);
         Core.told(app, STORED, 0, Errands.settings(this));
@@ -358,14 +353,7 @@ public final class SettingsActivity extends Activity {
                 go(new Intent(t[0], data).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()), t[2]);
             }
             case 6 -> { picking = true; getSystemService(InputMethodManager.class).showInputMethodPicker(); }
-            case 7 -> {
-                ClipData clip = ClipData.newPlainText("Hyvel", t[1]);
-                PersistableBundle extras = new PersistableBundle();
-                extras.putBoolean("android.content.extra.IS_SENSITIVE", n == 1);
-                clip.getDescription().setExtras(extras);
-                getSystemService(ClipboardManager.class).setPrimaryClip(clip);
-                say(t[0]);
-            }
+            case 7 -> { Clips.copy(this, "Hyvel", t[1], Clips.SENSITIVE, n == 1); say(t[0]); }
             case 8 -> {
                 ClipData d = getSystemService(ClipboardManager.class).getPrimaryClip();
                 Core.told(app, PASTED, 0, d == null || d.getItemCount() == 0 ? "" : d.getItemAt(0).coerceToText(this).toString());
