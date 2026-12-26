@@ -1,6 +1,6 @@
 /// The word being typed: what a space puts in, what it changes about the word before, and what the strip shows.
 /// Rules from hex (`TypingWord.kt` at b174c41f), MIT, (c) 2026 Christopher Langton and the hex authors:
-/// licenses/hex-MIT.txt; read over every language in use at once. English's own rules apply to a word English claims.
+/// licenses/hex/LICENSE.txt; read over every language in use at once. English's own rules apply to a word English claims.
 namespace typing
 
 struct Word {

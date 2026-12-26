@@ -1,5 +1,5 @@
 /// Several words in one run of taps: spaces nobody tapped, and spaces that landed on the letters above the bar.
-/// Rules and numbers from hex (`SpatialDecoder.kt` at 05f2229f), MIT: licenses/hex-MIT.txt.
+/// Rules and numbers from hex (`SpatialDecoder.kt` at 05f2229f), MIT: licenses/hex/LICENSE.txt.
 namespace typing
 
 /// Words read one after another.

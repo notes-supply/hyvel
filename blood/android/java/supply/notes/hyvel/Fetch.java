@@ -77,7 +77,8 @@ public final class Fetch extends JobService {
         look(c);
     }
 
-    /** At once if there is a network, unless Hyvel had too many such jobs today: then when Android sees fit. */
+    /** At once if there is a network, unless Hyvel had too many such jobs today: then when Android sees fit. While the
+     * job runs this would end it, so the job itself looks for more to do instead. */
     private static void schedule(Context c) {
         for (boolean soon : new boolean[] {true, false}) {
             try {

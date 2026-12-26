@@ -1,6 +1,5 @@
 /// What the app before Blood learned, from its file `typing-learning`: where someone taps, how far they stray in haste, and
-/// which corrections they undid twice. A few versions later this file can go, with its calls in `touch.blood` and
-/// `Touch.refuses`.
+/// which corrections they undid twice.
 namespace typing
 
 const OLD: [u8; 4] = b"HYL1"

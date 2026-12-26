@@ -28,12 +28,8 @@ language the text is in, what the strip shows, and which word the last space end
 All that change the text end in `changed`, the only place that lengthens the trail. It drops the engine's answer. Taps, choices,
 corrections and what ends a sentence are `typing`'s own types and rules.
 
-## What the old code did only because there were two copies
+## What isn't here, on purpose
 
-- **Request ids, pending contexts, strip ids, shown anchors.** The engine answers at once, so no answer is late.
-- **A rollback guard for each risky edit.** After a refusal we know nothing, so we forget the text and read it again.
-- **Published and unacknowledged suppressions.** The word list has one owner, which tells the engine.
-- **Clearing the strip in 14 places.** The strip is a function of the answer, and `ask` drops the answer.
-- **A second text for fields without context.** It is the same `before`, not `known`.
-- **Language evidence kept, reset and seeded.** It is a function of the last eight words before the cursor.
-- **Waiting for a read before picking a word up again.** That protected the rollback guard, which is gone.
+The keyboard before this one kept two copies of the text. With one, there are no request ids or late answers, no guard to roll a risky
+edit back, no list of what each side has seen, and no flags to clear the strip: the engine answers at once, the strip is a function of
+that answer, and after a refusal we forget the text and read it again.

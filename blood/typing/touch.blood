@@ -1,7 +1,7 @@
 /// Where someone really lands on each key, and how much further when in haste: learned from words that stood, on this
 /// phone only. What is kept is sums of distances, never a word, a letter or a time.
 /// Method and numbers from hex (`AdaptiveTouch.kt`, `AdaptiveTouchModel.kt` and `AdaptiveTouchLabels.kt` at b174c41f,
-/// `FastTaps.kt` at f6c628d5), MIT, (c) 2026 Christopher Langton and the hex authors: licenses/hex-MIT.txt.
+/// `FastTaps.kt` at f6c628d5), MIT, (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt.
 namespace typing
 
 /// Only `learn` changes it. To forget it all, start with a `Touch.new()` and throw the stored bytes away.

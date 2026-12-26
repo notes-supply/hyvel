@@ -35,19 +35,7 @@ priv const ACCENTS: str = "2563eb 1f7a4c c2410c bc4059 007aff 5b4dbf c9b8f7"
 // one that failed 4.5:1 on its special keys.
 //
 // Light, Dark, White, Black (lifted a step, to show on a black window), Navy, Forest, Ember and Burgundy are hex's.
-// The others are their projects' official colours:
-//   Catppuccin   github.com/catppuccin/palette palette.json @07d02aa1, MIT
-//   Tokyo Night  github.com/folke/tokyonight.nvim extras/lua @d8e9ca64, Apache-2.0
-//   Dracula      github.com/dracula/dracula-theme @f7dd2bb6, dracula/visual-studio-code @b50e62e3, MIT
-//   Nord         github.com/nordtheme/nord src/nord.css @1cef7160, MIT
-//   One Dark     github.com/atom/atom packages/one-dark-ui, one-dark-syntax @1c3bd35c, MIT
-//   Gruvbox      github.com/morhetz/gruvbox colors/gruvbox.vim @ef8864bb, MIT/X11
-//   Solarized    github.com/altercation/solarized README @62f656a0, MIT
-//   Rosé Pine    github.com/rose-pine/palette palette.json @92af52b4, MIT
-//   Kanagawa     github.com/rebelot/kanagawa.nvim lua/kanagawa @bb85e4bf, MIT
-//   Everforest   github.com/sainnhe/everforest autoload/everforest.vim @85a86eb6, MIT
-//   Blood        github.com/anomalyco/blood site/vendor/landing-base/src/landing/landing.css @aa70b39, MIT: blood-lang.org
-//   Hemo         the same, site/Kawaii.css: the site's other mode
+// The others are their projects' official colours: licenses/themes/NOTICES.txt.
 priv const PALETTES: str = """
 light e5e8ec ffffff ced3da b7bdc6 191c20 575e68 5b4dbf ffffff d1382e 667894 cfc8f2 f0f2f5 ced3da
 dark 191c20 32363d 434952 585f69 f5f6f7 aeb3bc c9b8f7 1e1633 ff614f b3c7e6 4b4466 202329 434952
