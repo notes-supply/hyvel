@@ -160,7 +160,8 @@ final class Pages extends Drawn {
     // A real keyboard.
 
     boolean key(KeyEvent e) {
-        if (editor != null || e.getAction() != KeyEvent.ACTION_DOWN) return false;
+        // While someone writes the keys are for that, but Tab goes on to what comes after the field.
+        if (e.getAction() != KeyEvent.ACTION_DOWN || editor != null && e.getKeyCode() != KeyEvent.KEYCODE_TAB) return false;
         if (e.getKeyCode() == KeyEvent.KEYCODE_PAGE_DOWN || e.getKeyCode() == KeyEvent.KEYCODE_PAGE_UP) { leaf(-1, e.getKeyCode() == KeyEvent.KEYCODE_PAGE_DOWN); return true; }
         int way = switch (e.getKeyCode()) {
             case KeyEvent.KEYCODE_TAB -> e.isShiftPressed() ? 1 : 0;

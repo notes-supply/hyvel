@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -114,6 +115,40 @@ public final class SettingsTest {
         AccessibilityNodeInfo sound = reader.createAccessibilityNodeInfo(h.find("Key sound").id());
         assertTrue(sound.isCheckable() && sound.isChecked() && sound.getContentDescription().toString().startsWith("Key sound\n"));
         assertTrue(h.all().stream().anyMatch(n -> n.role() == Reader.Role.Heading && n.name().equals("Sound and touch")));
+    }
+
+    @Test public void newsIsSaidWhenItIsNewsAndNotWhenItOnlyMoved() throws Exception {
+        java.nio.file.Files.writeString(Lexicon.file(RuntimeEnvironment.getApplication()).toPath(), "{\"version\":2,\"accepted\":{\"github\":{\"display\":\"GitHub\",\"count\":1,\"origin\":\"saved\"}}}");
+        RuntimeEnvironment.setQualifiers("w411dp-h500dp");
+        var ears = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.view.accessibility.AccessibilityManager.class));
+        ears.setEnabled(true);
+        Hand h = new Hand("{}");
+        h.press("Words");
+        assertTrue(h.says("1 word"));
+        int before = said(ears).size();
+        Rect page = new Rect();
+        h.page().getGlobalVisibleRect(page);
+        h.drag(page.centerX(), page.bottom - 60, page.centerX(), page.bottom - 90);
+        assertEquals(said(ears).toString(), before, said(ears).size());
+        h.press("Add");
+        h.write("Word or name", "Quivora");
+        h.press("Add");
+        h.press("Back");
+        assertTrue(said(ears).toString(), said(ears).contains("2 words"));
+    }
+
+    private static List<String> said(org.robolectric.shadows.ShadowAccessibilityManager ears) {
+        return ears.getSentAccessibilityEvents().stream().filter(e -> e.getEventType() == android.view.accessibility.AccessibilityEvent.TYPE_ANNOUNCEMENT).map(e -> String.join("", e.getText())).toList();
+    }
+
+    @Test public void tabLeavesAFieldAndGoesOnFromThere() throws Exception {
+        Hand h = new Hand(CLOUD);
+        h.press("Dictation");
+        h.write("Provider", "https://example.com/v1");
+        for (int phase : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) h.screen.get().dispatchKeyEvent(new KeyEvent(phase, KeyEvent.KEYCODE_TAB));
+        Hand.settle();
+        assertNull(h.field());
+        assertTrue(Hand.saved(), Hand.saved().contains("https://example.com/v1"));
     }
 
     @Test public void theKeyboardToTryTypesIntoItsLine() throws Exception {
@@ -324,7 +359,7 @@ public final class SettingsTest {
         assertNull(h.field());
     }
 
-    /** Whatever is pressed, nothing breaks, everything has a name, and nothing is too small to hit. */
+    /** Whatever is pressed, nothing breaks, and everything has a name. How large things are is tested in Blood. */
     @Test public void anyoneCanPressAnything() throws Exception {
         for (int seed = 1; seed <= 6; seed++) {
             RuntimeEnvironment.setQualifiers(seed % 2 == 0 ? "w884dp-h840dp" : "w411dp-h891dp");
@@ -333,12 +368,8 @@ public final class SettingsTest {
             Random r = new Random(seed);
             for (int step = 0; step < 150; step++) {
                 List<Reader.Node> press = new ArrayList<>();
-                float d = h.root().getResources().getDisplayMetrics().density;
                 for (Reader.Node n : h.all()) if (!n.fixed() && !n.role().reads()) {
                     assertFalse("a " + n.role() + " without a name among " + h.names(), n.name().isEmpty());
-                    // A key of the board is as wide as it is, and what a grip does by name has half of it.
-                    boolean small = n.name().startsWith("Hold ") || n.name().startsWith("Replace ") || n.name().startsWith("Move ");
-                    assertTrue(n.name() + " is " + n.at().width() / d + " by " + n.at().height() / d, small || n.at().height() / d >= 43.5 && n.at().width() / d >= 43.5);
                     press.add(n);
                 }
                 EditText e = h.field();

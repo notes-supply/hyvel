@@ -75,7 +75,11 @@ final class Reader extends AccessibilityNodeProvider {
     void changed() {
         List<Node> now = listens() ? all() : List.of();
         if (now.equals(told)) return;
-        for (Node n : now) if (n.news && !told.isEmpty() && !told.contains(n)) view.announceForAccessibility(n.name);
+        // It may only have moved.
+        for (Node n : now) if (n.news && n.seen && !told.isEmpty()) {
+            Node was = find(told, n.id);
+            if (was == null || !was.name.equals(n.name)) view.announceForAccessibility(n.name);
+        }
         told = now;
         // The last one may have been turned off since, and Android allows no event for nobody.
         if (!listens()) return;

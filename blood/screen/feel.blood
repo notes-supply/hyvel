@@ -193,6 +193,12 @@ priv fn Screen.usables(s: Screen) -> Vec<(Which, Section, u64)> {
 
 /// False if it is none of our business.
 pub fn Screen.key(mut s: Screen, k: Key) -> bool {
+    // Out of a field that is being written in, and on from there.
+    if s.writing != "" {
+        let from = s.writing.clone()
+        s.done()
+        s.focus = from
+    }
     let all = s.usables()
     if all.is_empty() { return false }
     let now = if s.find(s.focus) is .Some(at) { all.find_index { a => a.0 == at.0 && a.1 == at.1 && a.2 == at.2 } } else { Option<u64>.None }
@@ -250,6 +256,11 @@ pub fn Screen.nodes(s: Screen) -> Vec<Node> {
                 if i.row.id == s.writing { continue }
                 let at = paint.Rect { y: i.at.y + p.origin(of), ..i.at }
                 let seen = of != .Body || at.bottom() > view.y + 1.0 && at.y < view.bottom() - 1.0
+                // What has gone behind the head isn't there to be found by a finger.
+                if of == .Body && seen {
+                    let top = std.f32.max(at.y, view.y)
+                    at = paint.Rect { y: top, h: std.f32.min(at.bottom(), view.bottom()) - top, ..at }
+                }
                 let name = i.row.name()
                 if i.part == .Reset { out.push(Node { id: number("${i.row.id} reset"), at, name: "Reset $name", seen }); continue }
                 if i.row.kind == .Grip {

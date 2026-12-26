@@ -111,13 +111,13 @@ pub fn Screen.show(mut s: Screen, move page: settings.Page, theme: paint.Theme, 
     let (another, opened) = (s.page.key != page.key, title_of(page) != title_of(s.page))
     let at: f32 = 0.0
     if turned && !first {
-        s.places.insert(s.page.place.clone(), s.main.scroll.at)
+        // On a narrow screen the first page is a pane of its own.
+        s.places.insert(s.page.place.clone(), if s.main.on { s.main.scroll.at } else { s.menu.scroll.at })
         let back = s.trail.find_index { p => p == page.place }
         if back is .Some(i) {
             s.trail.truncate(i)
             at = s.places.get_cloned_str(page.place) ?? 0.0
         } else { s.trail.push(s.page.place.clone()) }
-        // On a narrow screen the first page is a pane of its own.
         let old = if s.main.on { std.mem.replace(mut s.main, Pane {}) } else { std.mem.replace(mut s.menu, Pane {}) }
         s.turn = if s.room.still { .None } else { .Some(Turn { old, back: back.is_some(), since: ms }) }
         s.moves.forget("m")
@@ -133,7 +133,9 @@ pub fn Screen.show(mut s: Screen, move page: settings.Page, theme: paint.Theme, 
     s.arrange()
     // Other rows may have come before the one in a hand.
     if s.under is .Some(_) { s.under = s.find(s.held) }
-    if another { s.main.scroll.motion = .Rest; s.main.scroll.move_to(at) }
+    if another {
+        if s.main.on { s.main.scroll.motion = .Rest; s.main.scroll.move_to(at) } else { s.menu.scroll.motion = .Rest; s.menu.scroll.move_to(at) }
+    }
     if led { s.reveal(lit); s.lit = .Some((lit, ms)) }
     if s.writing != "" && s.find(s.writing) is .None { s.writing = "" }
     // A field that is there to be written in at once.

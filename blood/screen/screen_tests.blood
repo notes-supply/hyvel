@@ -145,6 +145,15 @@ test "going back leads to where one was, and going on to the top" {
     h.a.go(.Clips)
     h.settle()
     assert h.s.main.scroll.at == far
+    // The first page is a pane of its own, and is found again as it was too.
+    let g = hands("{}", Room { w: 411.0, h: 560.0 })
+    let _ = g.where_is("About")
+    let low = g.s.menu.scroll.at
+    assert low > 0.0
+    g.press("About")
+    assert g.s.main.on
+    g.press("Back")
+    assert g.a.page == .Home && g.s.menu.scroll.at == low
 }
 
 test "a slider goes with the hand and stays where a tap was, and the page doesn't scroll meanwhile" {
@@ -272,6 +281,30 @@ test "a screen reader and a real keyboard reach everything that a finger does" {
     assert h.s.key(.Press)
     h.settle()
     assert !h.a.config.on(.KeySound)
+    // Out of a field with many lines, where Enter is one more, to the button that saves it.
+    h.a.hear(.Found { name: "hints", is: .Secret, text: "Sigrid" })
+    h.settle()
+    assert h.s.writing == "sheet"
+    h.s.wrote("Sigrid\nQuivora")
+    for _ in 0u64..8 { if h.s.focus != "button 1" { assert h.s.key(.Next); h.settle() } }
+    assert h.s.writing == "" && h.s.key(.Press)
+    h.settle()
+    assert h.a.orders.any({ o => o is .Seal { text, .. } && text == "Sigrid\nQuivora" })
+}
+
+test "a finger that looks for the head never finds what has scrolled behind it" {
+    let h = hands(FULL, Room { w: 411.0, h: 560.0, top: 24.0 })
+    h.a.go(.Clips)
+    h.settle()
+    for at in 0u64..60 {
+        h.s.main.scroll.move_to(at.to_f32() * 7.0)
+        let view = h.s.main.view()
+        let (x, y) = (h.s.main.head.items[0].at.mid_x(), view.y - 20.0)
+        for n in h.s.nodes() {
+            if n.seen && n.at.holds(x, y) { assert n.name == "Back" }
+            if n.seen { assert n.at.h > 0.0 && n.at.bottom() <= 560.0 + 0.5 }
+        }
+    }
 }
 
 /// Another hand, that knows nothing of what it holds.
