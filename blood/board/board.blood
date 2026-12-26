@@ -1,0 +1,289 @@
+/// The keys: where they are, what each finger on them is doing, and what comes of it.
+namespace board
+
+/// What the field makes of the keys. The caller works these out from the text; the board only shows and types them.
+@derive(Eq, Show)
+pub struct Field {
+    /// What the comma key types here ("": a comma).
+    comma: str = ""
+    /// Enter searches.
+    searches: bool = false
+    /// Japanese or Chinese is written by conversion here, and a word is waiting to be converted.
+    converts: bool = false
+    converting: bool = false
+    /// Letters can be swiped.
+    swipes: bool = false
+    /// The next letter starts a sentence that is due a capital.
+    capital: bool = false
+    /// What the space bar shows and says of the language.
+    space: str = "space"
+    language: str = ""
+    /// What the keys that work on the text would do now, by their words. Asked for on the page that has them.
+    tools: Vec<Tool> = []
+}
+
+/// A key with a state, and its name with that.
+@derive(Eq, Show)
+pub struct Tool { word: str, state: paint.State, say: str }
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Down, Move, Up, Cancel }
+
+@derive(Copy, Eq, Show)
+pub struct Mods { shift: bool = false, ctrl: bool = false, alt: bool = false }
+
+/// A key did something. `Type` has the text as it is to be typed, capitals and all.
+@derive(Eq, Show)
+pub struct Press {
+    does: Does
+    mods: Mods
+    /// Where it was touched, as if on the first key with that letter; nowhere if picked from a menu or by a screen reader.
+    at: Option<(f32, f32)> = .None
+    /// How long the key has been held when it does this again (ms).
+    held: u64 = 0
+}
+
+/// How the phone should feel.
+@derive(Copy, Eq, Show)
+pub enum Feel { Press, Hold, Tick, Lift, No }
+
+@derive(Eq, Show)
+pub enum Event {
+    Key(Press)
+    /// Backspace slid left: select this many words before the cursor, or as many as there are. Tick if that changed.
+    Words(u64)
+    /// It lifted: delete them.
+    DeleteWords
+    /// The space bar was dragged: move the cursor so many characters, left if negative.
+    Cursor { steps: i32, mods: Mods }
+    /// A tap on Shift turned down the capital that the sentence was due.
+    Lower
+    /// `path` grew by most of a key: read it for a first guess.
+    Swiping
+    /// The finger lifted: `path` is the whole word, which starts with a `capital`.
+    Swiped { capital: bool }
+    Felt(Feel)
+    /// What comes next is this finger's doing. Only said while the board is `watched`.
+    By(u32)
+}
+
+@derive(Copy, Eq, Show)
+enum Latch { Off, Once, Locked }
+
+@derive(Copy, Eq, Show)
+pub struct Spot { x: f32, y: f32, at: u64 }
+
+pub struct Board {
+    field: Field = Field {}
+    /// A swipe's path; it stays to fade when the finger lifts. And where the finger is, however little it moved.
+    path: Vec<Spot> = []
+    tip: Spot = Spot { x: 0.0, y: 0.0, at: 0 }
+    /// The swipe's best word so far, shown by the finger.
+    guess: str = ""
+    /// The key or menu cell a screen reader is on.
+    focus: Option<u32> = .None
+    /// Something visible changed since this was last cleared.
+    stale: bool = true
+    /// Someone keeps a log.
+    watched: bool = false
+    /// Another number whenever the keys are others or elsewhere.
+    priv made: u64 = 0
+    priv setup: Setup = Setup {}
+    priv screen: Screen = Screen { width: 0.0 }
+    priv layers: Vec<Layer> = []
+    priv halves: bool = false
+    priv page: Page = .Letters
+    /// Letters instead of kana.
+    priv latin: bool = false
+    priv latches: [Latch; 3] = [.Off, .Off, .Off]
+    /// When each was last tapped, and when a key last typed.
+    priv tapped: [u64; 3] = [0, 0, 0]
+    priv typed: u64 = 0
+    priv fingers: Vec<Finger> = []
+    priv menu: Option<Menu> = .None
+    priv swiped: u64 = 0
+    priv did: Vec<Event> = []
+}
+
+/// `set` it up and `lay` it out before anything else.
+pub fn Board.new() -> Board { Board {} }
+
+pub fn Board.set(mut b: Board, move setup: Setup) {
+    if setup.language != b.setup.language { b.latin = false }
+    b.setup = move setup
+    b.page = .Letters
+    b.arrange()
+}
+
+/// Fits the keys to the screen. False, at no cost, if they already do.
+pub fn Board.lay(mut b: Board, screen: Screen) -> bool {
+    let at = if screen.height > 0.0 { screen } else { Screen { height: b.height(screen), ..screen } }
+    if at == b.screen { return false }
+    b.screen = at
+    if b.halves == (b.setup.split && at.splits()) && !b.layers.is_empty() { b.fit() } else { b.arrange() }
+    true
+}
+
+/// How tall the keys like to be.
+pub fn Board.height(b: Board, screen: Screen) -> f32 {
+    steps(b.setup, screen, b.setup.split && screen.splits()).natural(b.setup.numbers)
+}
+
+/// Another field: its first page, and no Shift left over from the last.
+pub fn Board.open(mut b: Board, move field: Field) {
+    b.drop()
+    b.field = move field
+    b.address()
+    b.page = .Letters
+    b.latin = false
+    for l in mut b.latches { if l == .Once { l = .Off } }
+}
+
+/// Lets go of every finger and menu; nothing is typed.
+pub fn Board.drop(mut b: Board) {
+    if b.swiping() { b.swiped = b.path[b.path.len() - 1].at }
+    b.fingers.clear()
+    b.menu = .None
+    b.stale = true
+}
+
+/// Makes the keys anew.
+priv fn Board.arrange(mut b: Board) {
+    b.halves = b.setup.split && b.screen.splits()
+    b.layers.clear()
+    for p in build(b.setup, b.halves) {
+        let keys: Vec<Key> = []
+        for r in 0..p.1.len() { for k in p.1[r] { keys.push(Key { row: r, ..k.clone() }) } }
+        b.layers.push(Layer { page: p.0, keys })
+    }
+    b.address()
+    b.fit()
+}
+
+/// Where an address is written, the period also has what one ends with.
+priv fn Board.address(mut b: Board) {
+    for l in mut b.layers { if l.page == .Letters { for k in mut l.keys { k.ends(b.setup.language, b.field.comma != "") } } }
+}
+
+/// Puts the keys where they belong on the screen.
+priv fn Board.fit(mut b: Board) {
+    b.drop()
+    b.made += 1
+    b.path.clear()
+    let s = steps(b.setup, b.screen, b.halves)
+    for l in mut b.layers { place(l.page, mut l.keys, s, b.screen, b.halves, b.setup.numbers) }
+}
+
+/// In two halves.
+pub fn Board.is_split(b: Board) -> bool { b.halves }
+
+/// The page in view: on a kana keyboard, the letters are kana or Latin.
+pub fn Board.shown(b: Board) -> Page {
+    if b.page != .Letters || !b.setup.kana || b.setup.language != "ja" { return b.page }
+    if b.latin { .Latin } else if b.field.converts { .Kana } else { .Letters }
+}
+
+/// Turns to a page, or back from it: the toolbar's way to the editing keys.
+pub fn Board.turn(mut b: Board, page: Page) {
+    b.menu = .None
+    b.page = if b.page == page { .Letters } else { page }
+    b.stale = true
+}
+
+fn Board.layer(b: Board, page: Page) -> u64 { b.layers.find_index({ l => l.page == page }) ?? 0 }
+
+pub fn Board.keys(b: Board) -> [Key] { b.layers[b.layer(b.shown())].keys.view_of() }
+
+/// Where each letter is, and every space bar (' '). Of a letter that a split keyboard has twice, the one that `Press.at` counts
+/// on comes first.
+pub fn Board.letters(b: Board) -> Vec<(u32, paint.Rect)> {
+    let out: Vec<(u32, paint.Rect)> = []
+    if b.layers.is_empty() { return out }
+    for k in b.layers[b.layer(.Letters)].keys {
+        let c: u32 = if k.word == "space" { ' ' } else if std.text.char_count(k.word) == 1 { std.text.decode_char(k.word, 0).c } else { continue }
+        out.push((c, k.at))
+    }
+    out
+}
+
+pub fn Board.key_at(b: Board, x: f32, y: f32) -> Option<u64> { hit(b.keys(), b.screen, x, y) }
+
+/// Kana keys are flicked; the digits above them are not.
+fn Board.flicks(b: Board, k: Key) -> bool { b.shown() == .Kana && k.menu.len() == 4 && !(b.setup.numbers && k.row == 0) }
+
+// Shift, Ctrl and Alt.
+
+fn Mod.index(m: Mod) -> u64 { match m { .Shift => 0, .Ctrl => 1, .Alt => 2 } }
+
+fn Board.holds(b: Board, m: Mod) -> bool { b.fingers.any { f => f.doing is .Held { m: held, .. } && held == m } }
+fn Board.locked(b: Board, m: Mod) -> bool { b.latches[m.index()] == .Locked }
+fn Board.on(b: Board, m: Mod) -> bool { b.holds(m) || b.latches[m.index()] is .Once | .Locked }
+
+/// Caps Lock.
+pub fn Board.caps(b: Board) -> bool { b.locked(.Shift) }
+
+/// What goes with a key. A locked Shift is for capitals only.
+pub fn Board.mods(b: Board) -> Mods { Mods { shift: b.holds(.Shift) || b.latches[0] == .Once, ctrl: b.on(.Ctrl), alt: b.on(.Alt) } }
+
+/// The field wants a capital, and there are letters to type one with.
+priv fn Board.due(b: Board) -> bool { b.field.capital && b.shown() == .Letters && !b.on(.Ctrl) && !b.on(.Alt) }
+
+/// The next letter is a capital.
+pub fn Board.capitals(b: Board) -> bool { b.on(.Shift) || b.due() }
+
+/// A tap turns it on for one key; two quick ones lock it; another turns it off. Where a capital is due anyway, the first
+/// tap turns that down.
+fn Board.tap_mod(mut b: Board, m: Mod, ms: u64) {
+    let i = m.index()
+    let quick = b.tapped[i] > 0 && ms <= b.tapped[i] + 300
+    let due = m == .Shift && b.due()
+    b.latches[i] = match b.latches[i] {
+        .Locked => .Off
+        .Once => if quick { .Locked } else { .Off }
+        .Off => if due { .Off } else if quick { .Locked } else { .Once }
+    }
+    if due && b.latches[i] == .Off { b.field.capital = false; b.did.push(.Lower) }
+    b.tapped[i] = ms
+}
+
+/// Let go of after typing with it.
+fn Board.release(mut b: Board, m: Mod) { if !b.locked(m) { b.latches[m.index()] = .Off } }
+
+/// A key was typed with them.
+fn Board.spend(mut b: Board) {
+    for f in mut b.fingers { if f.doing is .Held { m, .. } { f.doing = .Held { m, used: true } } }
+    for l in mut b.latches { if l == .Once { l = .Off } }
+}
+
+/// What a tap on the key does now.
+fn Board.does(b: Board, k: Key) -> Does {
+    let page = b.shown()
+    let m = b.mods()
+    let digit = page is .Letters | .Latin && b.setup.numbers && k.row == 0
+    if digit && m.shift && !b.locked(.Shift) && !m.ctrl && !m.alt { return .Type(k.menu[0].clone()) }
+    if page == .Letters && b.field.comma != "" && k.menu.any({ w => w == "settings" }) { return .Type(b.field.comma.clone()) }
+    if b.field.converts && !b.latin && page is .Letters | .Symbols | .More {
+        let wide = match k.word {
+            "," => if b.setup.language == "ja" { "、" } else { "，" }
+            "." => "。"
+            "!" => "！"
+            "?" => "？"
+            _ => ""
+        }
+        if wide != "" { return .Type(wide) }
+    }
+    meaning(k.word).does
+}
+
+/// Do it, with whatever Shift, Ctrl and Alt add.
+fn Board.act(mut b: Board, does: Does, at: Option<(f32, f32)>, held: u64) {
+    match does {
+        .Turn(page) => { b.menu = .None; b.page = page; return }
+        .Kana => { b.drop(); b.latin = !b.latin }
+        _ => {}
+    }
+    // What a menu has in more letters than one is written in one way only: a unit of time, the end of an address.
+    let typed = if does is .Type(t) && b.capitals() && std.text.char_count(t) == 1 { Does.Type(upper(b.setup.language, t)) } else { does.clone() }
+    b.did.push(.Key(Press { does: move typed, mods: b.mods(), at, held }))
+    if !does.elsewhere() { b.spend() }
+}

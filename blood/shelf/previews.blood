@@ -1,0 +1,329 @@
+/// The addresses sharing.sh can preview, and the short path each gets there. The same routes as the library `sharing-links`
+/// parser: what it reads here, the service reads there.
+namespace shelf
+
+@derive(Copy, Eq, Show)
+pub struct Lines { first: u64, last: u64 }
+
+/// What someone can still choose about a preview.
+@derive(Eq, Show)
+pub enum Edit { Nothing, Languages(Vec<str>), Lines(Option<Lines>) }
+
+priv struct Preview {
+    /// The page itself, spelled the one way.
+    original: str
+    path: str
+    edit: Edit = .Languages([])
+    /// A file or folder in a repository: the only names that may hold raw brackets and spaces.
+    stored: bool = false
+    file: bool = false
+}
+
+/// `L3`, `L3-L8` or `L3C1-L8C2`.
+priv fn read_lines(anchor: str) -> Option<Lines> {
+    let ends = cut(after(anchor, "L")?, "-L")
+    let first = line_of(if ends is .Some(e) { e.before } else { anchor[1..] })?
+    let last = if ends is .Some(e) { line_of(e.after)? } else { first }
+    if first <= last { .Some(Lines { first, last }) } else { .None }
+}
+
+priv fn line_of(s: str) -> Option<u64> {
+    let .Some(at) = cut(s, "C") else { return ordinal(s, SECONDS) }
+    ordinal(at.after, SECONDS)?
+    ordinal(at.before, SECONDS)
+}
+
+/// Reads a full address, one without its scheme, or a sharing.sh path.
+priv fn preview(input: str) -> Option<Preview> {
+    let (source, codes) = spoken(input)?
+    let found = place(source)?
+    if codes.len() > 0 && found.edit is .Languages(_) {
+        found.path = "/${std.text.join(codes, ",")}${found.path}"
+        found.edit = .Languages(codes)
+    }
+    .Some(found)
+}
+
+/// Takes a leading `/sv,es` off.
+priv fn spoken(input: str) -> Option<(str, Vec<str>)> {
+    let s = input.trim()
+    if s.len() > 4096 || s.find_byte_from(0, { b => b == '\\' || b == '\r' || b == '\n' || b == '\t' }).is_some() { return .None }
+    if (cut(after(s, "/") ?? "", "/")) is .Some(at) {
+        let could = (at.before.len() == 2 || at.before.contains(",")) && !among(at.before, "gh hf sc rd")
+        if could && !at.after.starts_with("status/") && !at.after.starts_with("statuses/") {
+            if languages(at.before) is .Some(codes) { return .Some((s[1 + at.before.len()..].clone(), codes)) }
+        }
+    }
+    .Some((s, []))
+}
+
+priv fn place(input: str) -> Option<Preview> {
+    let (path, ask) = opened(after(input, "/") ?? input.clone())
+    while path.ends_with("/") { path = path[..path.len() - 1].clone() }
+    let parts = path.splitn("/", 9)
+    let p = parts.view_of()
+    let scheme = std.text.ascii_lower_str(p[0])
+    if p.len() >= 3 && p[1] == "" && (scheme == "https:" || scheme == "http:") {
+        return page(before(p[2], if scheme == "https:" { ":443" } else { ":80" }) ?? p[2].clone(), p[3..], ask)
+    }
+    if p[0].contains(".") { return page(before(p[0], ":443") ?? p[0].clone(), p[1..], ask) }
+    if input.starts_with("/") { short(p, ask) } else { .None }
+}
+
+/// Names that a site with its domain replaced would route elsewhere.
+priv fn collides(user: str) -> bool { among(user, "status statuses p tv reel reels") }
+
+/// A path on sharing.sh.
+priv fn short(p: [str], ask: Ask) -> Option<Preview> {
+    if p[0] == "hf" && fits(p, "hf/status|statuses/*").is_none() { return hub(p[1..], ask) }
+    if p[0] == "sc" && p.len() > 1 && !collides(p[1]) { return soundcloud(p[1..], ask) }
+    if p[0] == "gh" { return github(p[1..], ask, true) }
+    if p[0] == "gist" { return gist(p[1..], ask) }
+    if fits(p, "x/*") is .Some(m) { return x(["status", m[0].clone()]) }
+    if fits(p, "x/*/*") is .Some(m) { if !collides(m[0]) { return x([m[0].clone(), "status", m[1].clone()]) } }
+    if fits(p, "x/*/*/*") is .Some(m) {
+        let kind = if m[2].starts_with("p") { "photo" } else if m[2].starts_with("v") { "video" } else { return .None }
+        return x([m[0].clone(), "status", m[1].clone(), kind, m[2][1..].clone()])
+    }
+    if fits(p, "a|artifact/*") is .Some(m) { return shared(if m[0] == "a" && m[1].len() == 36 { "public" } else { "artifact" }, m[1]) }
+    if fits(p, "public/artifacts/*") is .Some(m) { return shared("public", m[0]) }
+    if fits(p, "canvas/shared/*") is .Some(m) { return shared("canvas", m[0]) }
+    if fits(p, "canvas/*") is .Some(m) { return shared("canvas", m[0]) }
+    if fits(p, "g|s/*") is .Some(m) { return shared(if m[0] == "s" || m[1].starts_with("cx_") { "s" } else { "share" }, m[1]) }
+    if fits(p, "site/*") is .Some(m) { return shared("site", m[0]) }
+    if fits(p, "b/*/*") is .Some(m) { return bluesky(["profile", m[0].clone(), "post", m[1].clone()]) }
+    if fits(p, "rd/*") is .Some(m) { return reddit(m[0], "") }
+    if fits(p, "rd/*/comment/*") is .Some(m) { return reddit(m[0], "/${m[1]}") }
+    if fits(p, "r/*") is .Some(m) { return instagram(["reel", m[0].clone()], ask) }
+    if fits(p, "watch") is .Some(_) || fits(p, "shorts|live|embed/*") is .Some(_) { return youtube("youtube.com", p, ask) }
+    if p.len() == 1 && video_id(p[0]) { return youtube("youtu.be", p, ask) }
+    if fits(p, "profile/*/post/*") is .Some(_) { return bluesky(p) }
+    if fits(p, "*/status|statuses/*/**") is .Some(_) || fits(p, "i/web/status/*") is .Some(_) || fits(p, "status/*") is .Some(_) {
+        return x(p)
+    }
+    if fits(p, "p|reel|reels|tv/*") is .Some(_) || fits(p, "*/p|reel|reels|tv/*") is .Some(_) { return instagram(p, ask) }
+    if p.len() > 1 && among(p[0], "abs html pdf") { return research("arxiv", p, ask) }
+    if p.len() > 1 && p[0] == "overview" { return research("alpha", p, ask) }
+    research(p[0], p[1..], ask)
+}
+
+/// A path on the site it belongs to.
+priv fn page(named: str, p: [str], ask: Ask) -> Option<Preview> {
+    let full = std.text.ascii_lower_str(named)
+    if full == "redd.it" && p.len() == 1 { return reddit(p[0], "") }
+    if reddit_host(full) {
+        let rest = if p.len() > 1 && p[0] == "r" && handle(p[1], 24, "_") { p[2..] } else { p }
+        if fits(rest, "comments/*") is .Some(m) { return reddit(m[0], "") }
+        if fits(rest, "comments/*/*/**") is .Some(m) {
+            if !slug(m[1]) || m[2].contains("/") { return .None }
+            return reddit(m[0], if m[2] == "" && rest.len() == 3 { "" } else { "/${m[2]}" })
+        }
+        return .None
+    }
+    if before(full, ".chatgpt.site") is .Some(site) { return if p.len() == 0 { shared("site", site) } else { .None } }
+    if among(full, "soundcloud.com www.soundcloud.com m.soundcloud.com") { return soundcloud(p, ask) }
+    let host = after(full, "www.") ?? full
+    if among(host, "huggingface.co hf.co") { return hub(p, ask) }
+    if host == "github.com" { return github(p, ask, false) }
+    if host == "raw.githubusercontent.com" {
+        if p.len() < 2 { return .None }
+        let tail = joined(p[2..])
+        let file = either(after(tail, "refs/heads/"), after(tail, "refs/tags/")) ?? tail.clone()
+        return github([p[0].clone(), p[1].clone(), "blob", file], ask, false)
+    }
+    if host == "gist.github.com" { return gist(p, ask) }
+    if among(host, "x.com twitter.com mobile.twitter.com mobile.x.com fixupx.com fixvx.com vxtwitter.com fxtwitter.com") { return x(p) }
+    if among(host, "instagram.com ddinstagram.com uuinstagram.com") { return instagram(p, ask) }
+    if among(host, "youtube.com youtu.be m.youtube.com music.youtube.com youtube-nocookie.com") { return youtube(host, p, ask) }
+    if among(host, "bsky.app fxbsky.app") { return bluesky(p) }
+    if host == "claude.ai" {
+        if fits(p, "artifact/*") is .Some(m) { return shared("artifact", m[0]) }
+        return shared("public", fits(p, "public/artifacts/*")?[0])
+    }
+    if host == "chatgpt.com" {
+        if fits(p, "s|share/*") is .Some(m) { return shared(m[0], m[1]) }
+        return shared("canvas", fits(p, "canvas/shared/*")?[0])
+    }
+    if among(host, "arxiv.org export.arxiv.org") {
+        return if p.len() > 0 && among(p[0], "abs pdf html") { research("arxiv", p, ask) } else { .None }
+    }
+    if host == "openreview.net" { return research("openreview", [fits(p, "forum|pdf")?[0].clone(), query(ask.params, "id")?], ask) }
+    for (site, under, alias) in SITES {
+        if host == site {
+            if fits(p, if under == "" { "**" } else { "$under/**" }) is .Some(m) {
+                let rest: Vec<str> = if m[0] == "" { [] } else { m[0].splitn("/", 9) }
+                return research(alias, rest, ask)
+            }
+        }
+    }
+    .None
+}
+
+const SITES: [(str, str, str); 10] = [
+    ("alphaxiv.org", "", "alpha"), ("pubmed.ncbi.nlm.nih.gov", "", "pubmed"), ("ncbi.nlm.nih.gov", "pubmed", "pubmed"),
+    ("pmc.ncbi.nlm.nih.gov", "articles", "pmc"), ("ncbi.nlm.nih.gov", "pmc/articles", "pmc"), ("doi.org", "", "doi"),
+    ("dx.doi.org", "", "doi"), ("biorxiv.org", "content", "biorxiv"), ("medrxiv.org", "content", "medrxiv"), ("archive.org", "details", "archive"),
+]
+
+/// Claude artifacts and ChatGPT chats, canvases and sites.
+priv fn shared(kind: str, id: str) -> Option<Preview> {
+    let uuid = id.len() == 36 && hexes(id.replace("-", ""), 32, 32) && [8u64, 13, 18, 23].all { i => id.byte(i) == '-' }
+    let (good, url, path) = match kind {
+        "artifact" => (id.len() == 22 && handle(id, 22, "-_"), "claude.ai/artifact/$id", "a")
+        "public" => (uuid, "claude.ai/public/artifacts/$id", "a")
+        "canvas" => (hexes(id, 32, 32), "chatgpt.com/canvas/shared/$id", "canvas")
+        "share" => (uuid, "chatgpt.com/share/$id", "g")
+        "s" => (hexes(after(id, "cx_") ?? "", 32, 32), "chatgpt.com/s/$id", "g")
+        _ => (cut(id, ".").map_or(false) { move at => label(at.before) && label(at.after) }, "$id.chatgpt.site/", "site")
+    }
+    if good { .Some(Preview { original: "https://$url", path: "/$path/$id" }) } else { .None }
+}
+
+priv fn label(s: str) -> bool { handle(s, 63, "-") && !s.starts_with("-") && !s.ends_with("-") }
+
+priv fn reddit_host(host: str) -> bool { among(host, "reddit.com www.reddit.com old.reddit.com np.reddit.com m.reddit.com") }
+
+priv fn slug(s: str) -> bool {
+    let .Some(name) = decoded(s) else { return false }
+    name.len() <= 255 && name != "" && name != "." && name != ".." && name.find_byte_from(0, { b => b < 0x20 || b == 0x7F || b == '/' || b == '\\' }).is_none()
+}
+
+/// `comment` is empty, or a slash and its name.
+priv fn reddit(id: str, comment: str) -> Option<Preview> {
+    if !handle(id, 16, "") || comment != "" && !handle(comment[1..], 16, "") { return .None }
+    let key = std.text.ascii_lower_str(if comment == "" { id.clone() } else { "$id/comment$comment" })
+    .Some(Preview { original: "https://www.reddit.com/comments/$key", path: "/rd/$key" })
+}
+
+const SOUND_ROUTES: str = "discover stream upload search charts you settings messages notifications people tags stations pages signin signup logout apps mobile go creators pro oembed popular feed stats jobs imprint terms-of-use for sets"
+const SOUND_TABS: str = "tracks sets albums reposts likes following followers comments popular-tracks spotlight recommended"
+
+priv fn soundcloud(p: [str], ask: Ask) -> Option<Preview> {
+    if p.len() != 2 && p.len() != 3 || p.any({ s => !handle(s, 255, "-_") }) || secret(ask.params) { return .None }
+    let path = std.text.ascii_lower_str(joined(p))
+    let at = cut(path, "/")?
+    if among(at.before, SOUND_ROUTES) || among(at.after, SOUND_TABS) || p.len() == 3 && !at.after.starts_with("sets/") { return .None }
+    let found = Preview {
+        original: "https://soundcloud.com/$path"
+        path: "/${if collides(at.before) { "soundcloud.com" } else { "sc" }}/$path"
+    }
+    if !path.contains("/sets/") {
+        if clock_time(ask) is .Some(t) {
+            found.original.push("#t=${as_clock(t)}")
+            found.path.push("?t=$t")
+        }
+    }
+    .Some(found)
+}
+
+priv fn secret(params: str) -> bool {
+    for pair in params.split("&") {
+        let name = ""
+        std.enc.push_percent_decode_form_lossy(mut name, upto(pair, "="))
+        if std.text.ascii_lower_str(name) == "secret_token" { return true }
+    }
+    false
+}
+
+priv fn x(p: [str]) -> Option<Preview> {
+    let m: Vec<str> = []
+    if fits(p, "*/status|statuses/*/**") is .Some(at) { if handle(at[0], 15, "_") { m = [at[0].clone(), at[2].clone(), at[3].clone()] } }
+    if m.len() == 0 {
+        let at = either(fits(p, "i/web/status/*/**"), fits(p, "status/*/**"))?
+        m = ["i", at[0].clone(), at[1].clone()]
+    }
+    let user = m[0].clone()
+    let id = m[1].clone()
+    if ordinal(id, std.u64.MAX).is_none() { return .None }
+    if m[2] == "" && !p[p.len() - 1].is_empty() {
+        let path = if user == "i" { "/x/$id" } else if collides(user) { "/x.com/$user/status/$id" } else { "/x/$user/$id" }
+        return .Some(Preview { original: "https://x.com/$user/status/$id", path })
+    }
+    let at = fits(m[2].split("/"), "photo|video/*")?
+    let n = count(at[1], 4).filter { n => n > 0 }?
+    // X sends an address with only an ID on, but not with media after it.
+    .Some(Preview {
+        original: "https://x.com/${if user == "i" { "i/web" } else { user.clone() }}/status/$id/${at[0]}/$n"
+        path: "/x/$user/$id/${at[0][..1]}$n"
+    })
+}
+
+priv fn instagram(p: [str], ask: Ask) -> Option<Preview> {
+    if p.len() == 3 && !handle(p[0], 30, "._") || p.len() < 2 || p.len() > 3 { return .None }
+    let kind = p[p.len() - 2].clone()
+    let code = p[p.len() - 1].clone()
+    if kind == "reels" { kind = "reel" }
+    if !among(kind, "reel p tv") || !handle(code, 32, "_-") { return .None }
+    let found = Preview {
+        original: "https://www.instagram.com/$kind/$code/"
+        path: "/${if kind == "reel" { "r" } else { kind.clone() }}/$code"
+    }
+    if either(query(ask.params, "img_index"), query(ask.params, "i")) is .Some(number) {
+        let n = count(number, 20).filter { n => n > 0 }?
+        found.original.push("?img_index=$n")
+        found.path.push("?i=$n")
+    }
+    .Some(found)
+}
+
+priv fn video_id(id: str) -> bool { id.len() == 11 && handle(id, 11, "-_") }
+
+priv fn youtube(host: str, p: [str], ask: Ask) -> Option<Preview> {
+    let id = if host == "youtu.be" {
+        fits(p, "*")?[0].clone()
+    } else if fits(p, "watch") is .Some(_) {
+        query(ask.params, "v")?
+    } else {
+        fits(p, "shorts|live|embed/*")?[1].clone()
+    }
+    if !video_id(id) { return .None }
+    let picks: Vec<(str, str)> = []
+    let start = either(query(ask.params, "t"), either(query(ask.params, "start"), after(ask.fragment ?? "", "t=")))
+    if start is .Some(raw) { if timestamp(raw) is .Some(t) { if t > 0 { picks.push(("t", "$t")) } } }
+    if query(ask.params, "list") is .Some(list) {
+        if handle(list, 128, "_-") {
+            picks.push(("list", list.clone()))
+            if count(query(ask.params, "index") ?? "", 100_000) is .Some(n) { if n > 0 { picks.push(("index", "$n")) } }
+        }
+    }
+    if query(ask.params, "lc") is .Some(comment) { if handle(comment, 128, "._-") { picks.push(("lc", comment.clone())) } }
+    let found = Preview { original: "https://www.youtube.com/watch?v=$id", path: "/$id" }
+    for i in 0..picks.len() {
+        let (key, value) = picks[i].clone()
+        found.original.push("&$key=$value${if key == "t" { "s" } else { "" }}")
+        found.path.push("${if i == 0 { "?" } else { "&" }}$key=$value")
+    }
+    .Some(found)
+}
+
+priv fn bluesky(p: [str]) -> Option<Preview> {
+    let m = fits(p, "profile/*/post/*")?
+    let actor = std.text.ascii_lower_str(m[0])
+    let good = if after(actor, "did:plc:") is .Some(did) { handle(did, 24, "") } else { actor.contains(".") && handle(actor, 253, ".-") }
+    if !good || !handle(m[1], 32, "_-") { return .None }
+    .Some(Preview { original: "https://bsky.app/profile/$actor/post/${m[1]}", path: "/b/$actor/${m[1]}" })
+}
+
+/// An app's own link that only the service can follow: Reddit's `/s/` and SoundCloud's `on.` ones.
+priv fn app_link(input: str) -> Option<Preview> {
+    let (source, codes) = spoken(input)?
+    let (path, ask) = opened(after(source, "/") ?? source.clone())
+    let schemed = path.contains("://")
+    let scheme = if schemed { std.text.ascii_lower_str(upto(path, "://")) } else { "https" }
+    if scheme != "http" && scheme != "https" { return .None }
+    let at = cut(if schemed { past(path, "://") } else { path }, "/")?
+    let host = std.text.ascii_lower_str(before(at.before, if scheme == "http" { ":80" } else { ":443" }) ?? at.before.clone())
+    let rest = before(at.after, "/") ?? at.after.clone()
+    let url = ""
+    if reddit_host(host) {
+        let m = fits(rest.split("/"), "r/*/s/*")?
+        if !handle(m[0], 24, "_") || !handle(m[1], 32, "-_") { return .None }
+        url = "www.reddit.com/r/${m[0]}/s/${m[1]}"
+    } else {
+        if host != "on.soundcloud.com" || !handle(rest, 64, "-_") || secret(ask.params) { return .None }
+        url = "on.soundcloud.com/$rest"
+        if clock_time(ask) is .Some(t) { url.push("?t=$t") }
+    }
+    let spoken_path = if codes.len() == 0 { "" } else { "/${std.text.join(codes, ",")}" }
+    .Some(Preview { original: "https://$url", path: "$spoken_path/$url", edit: .Languages(codes) })
+}

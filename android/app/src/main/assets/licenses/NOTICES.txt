@@ -2546,6 +2546,34 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
+Other dictation models
+Dictation models that Hyvel offers to download. None of them is in the app, and Hyvel uses each file as its publisher
+made it.
+
+Whisper Small and Whisper Base, by OpenAI. MIT (text above).
+Converted to GGML and quantized to 8 bits by Georgi Gerganov:
+https://huggingface.co/ggerganov/whisper.cpp (revision 5359861c739e955e79d9a303bcbc70fb988958b1,
+files ggml-small-q8_0.bin and ggml-base-q8_0.bin).
+
+Parakeet Ultra, by Moondream, trained further from Parakeet TDT 0.6B v3 by NVIDIA. CC BY 4.0 (text above).
+https://huggingface.co/moondream/parakeet-ultra
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Changes: converted to GGUF and quantized (Q4_K_M) by the transcribe.cpp authors:
+https://huggingface.co/handy-computer/parakeet-ultra-gguf (revision a1539be1b849ea7463b88343e5277b373d0c4ea9,
+file parakeet-ultra-Q4_K_M.gguf).
+
+Klang Pianissimo, by Klang, trained further from Parakeet TDT 0.6B v3 by NVIDIA. CC BY 4.0 (text above).
+https://huggingface.co/KlangAI/pianissimo-sv
+Changes: converted to GGUF and quantized (Q4_K_M) by Klang:
+https://huggingface.co/KlangAI/pianissimo-sv-gguf (revision 3db1f0f9e0e8a26cf367416f5238420728332874,
+file pianissimo-sv-Q4_K_M.gguf).
+
+KB-Whisper Small and Base, by KBLab at the National Library of Sweden, trained further from OpenAI's Whisper.
+Apache License 2.0 (text above, with Cactus). Converted to GGML and quantized (Q5_0) by KBLab:
+https://huggingface.co/KBLab/kb-whisper-small (revision 3564d61a42fc210ceaa55a22a96dd64478959c78)
+https://huggingface.co/KBLab/kb-whisper-base (revision 1499d2d2f0c7ed545bd6f2eec85287cf8d8c8b38)
+file ggml-model-q5_0.bin in both.
+
 # Licencia
 
 El proyecto y los diccionarios se distribuyen bajo un triple esquema de

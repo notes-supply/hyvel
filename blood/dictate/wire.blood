@@ -1,0 +1,57 @@
+/// How orders reach `Dictation.java` and its answers come back: a number, a job or an amount, and some text.
+namespace dictate
+
+/// Fields within a text are parted by this.
+const NEXT: str = "\0"
+
+/// A model's file and what runs it; nothing for the cloud, which needs no model.
+priv fn runs(engine: str) -> str { if config.model(engine) is .Some(m) { "${m.file()}$NEXT${m.runs}" } else { NEXT.clone() } }
+
+pub fn Order.sent(o: Order) -> (u32, u64, str) {
+    match o {
+        .Record { job, engine, more } => (if more { 2 } else { 1 }, job, runs(engine))
+        .Stop(job) => (3, job, "")
+        .Cancel(job) => (4, job, "")
+        .Decode { job, engine, languages, hints, from, until } => {
+            let spoken = if config.model(engine) is .Some(m) && !m.asks { m.tongues.split("|")[0].clone() } else { std.text.replace(languages, "_", ",") }
+            (5, job, std.text.join([runs(engine), spoken, hints.clone(), "$from", if until == std.u64.MAX { "" } else { "$until" }], NEXT))
+        }
+        .Send { job, post } => (6, job, std.text.join([post.url.clone(), post.endpoint.clone(), post.kind.clone(), if post.sound { "sound" } else { "" }, post.head.clone(), post.tail.clone()], NEXT))
+        .Keep(draft) => (7, 0, draft.clone())
+        .Drop => (8, 0, "")
+        .Save { job, list } => (9, job, list.clone())
+        .Insert { job, text } => (10, job, text.clone())
+        .Copy(text) => (11, 0, text.clone())
+        .Settings => (13, 0, "")
+        .Recent => (14, 0, "")
+        .Busy => (15, 0, "")
+        .Warn(text) => (16, 0, text.clone())
+    }
+}
+
+/// Everything Android says about dictation: about a job, or (12) a step of sound, or (13) the files it found. `engine` is
+/// the one chosen in the settings now.
+pub fn Dictation.told(mut d: Dictation, what: u32, job: u64, n: u64, bytes: [u8], engine: str, here: Here) {
+    if what == 12 { d.hear(job, bytes, here); return }
+    let text = std.text.from_utf8_lossy(bytes)
+    if what == 13 {
+        let files = std.text.split(text, NEXT)
+        d.load(files[0], if files.len() > 1 { files[1] } else { "" }, n, engine, here)
+        return
+    }
+    let answer: Answer = match what {
+        // More than the longest there can be is a file that Android has misread.
+        1 => .Open(std.num.min(n, LONGEST_MS))
+        2 => .Silenced
+        3 => .Failed(text)
+        4 => .Empty
+        5 => .Progress(n.to_u8())
+        6 => .Words(text)
+        7 => .Reply { status: n.to_u32(), body: bytes.to_vec() }
+        8 => .Saved
+        9 => .Inserted
+        10 => .Refused
+        _ => .Nowhere
+    }
+    d.answer(job, answer, here)
+}

@@ -1,0 +1,105 @@
+namespace shelf
+
+priv fn list() -> Deck {
+    let d = Deck {}
+    d.grid(paint.Rect { x: 0.0, y: 100.0, w: 400.0, h: 200.0 }, 100, 4, 50.0)
+    d
+}
+
+test "a fling coasts, a touch stops it without tapping, and the next touch taps what is under it" {
+    let d = list()
+    assert d.visible() == (0, 16)
+    d.touch(1, .Down, 50.0, 280.0, 0)
+    for i in 1u64..6 { d.touch(1, .Move, 50.0, 280.0 - 30.0 * i.to_f32(), i * 10) }
+    d.touch(1, .Up, 50.0, 130.0, 55)
+    let left = d.scroll.at
+    d.step(100)
+    let later = d.scroll.at
+    assert left > 100.0 && later > left && d.scroll.wake(100) == .Some(100)
+    assert d.touch(1, .Down, 50.0, 200.0, 110) == .None
+    let stopped = d.scroll.at
+    assert d.touch(1, .Up, 50.0, 200.0, 130) == .None
+    d.step(400)
+    assert d.scroll.at == stopped && d.scroll.wake(400) == .None
+    d.touch(1, .Down, 150.0, 101.0, 500)
+    let row = (stopped + 1.0) / 50.0
+    assert d.touch(1, .Up, 150.0, 101.0, 550) == .Tap(row.to_u64() * 4 + 1)
+}
+
+test "a finger that lifts, taps or is waited for a little before the time of its last move does what it would have done" {
+    let d = list()
+    d.touch(1, .Down, 50.0, 280.0, 1000)
+    for i in 1u64..6 { d.touch(1, .Move, 50.0, 280.0 - 30.0 * i.to_f32(), 1000 + i * 10) }
+    d.touch(1, .Up, 50.0, 130.0, 1046)
+    assert d.scroll.moves()
+    d.step(1040)
+    d.step(1060)
+    assert d.scroll.at > 100.0
+    d.touch(1, .Down, 50.0, 200.0, 3000)
+    assert d.touch(1, .Up, 50.0, 200.0, 2996) != .None
+}
+
+test "coasting ends in the same place however often it is drawn, and never past the end" {
+    let ends: Vec<f32> = []
+    for gap in [4u64, 16, 90] {
+        let d = list()
+        d.scroll.motion = .Coast { from: 0.0, speed: 1.0, ms: 0 }
+        let now: u64 = 0
+        while d.scroll.wake(now) is .Some(_) { now += gap; d.step(now) }
+        ends.push(d.scroll.at)
+        d.scroll.motion = .Coast { from: 0.0, speed: 8.0, ms: 0 }
+        d.step(5000)
+        assert d.scroll.at == d.scroll.reach
+    }
+    assert std.f32.abs(ends[0] - ends[2]) < 8.0 && std.f32.abs(ends[0] - ends[1]) < 8.0
+}
+
+test "a resting finger holds once, and a slide across moves only its own cell" {
+    let d = list()
+    d.scroll.slides = true
+    d.touch(1, .Down, 50.0, 120.0, 0)
+    assert d.step(HOLD - 1) == .None && d.step(HOLD) == .Hold(0) && d.step(900) == .None
+    assert d.touch(1, .Up, 50.0, 120.0, 950) == .None
+    d.touch(1, .Down, 50.0, 120.0, 1000)
+    d.touch(1, .Move, 90.0, 125.0, 1010)
+    assert d.at(0).x == 40.0 && d.at(1).x == 100.0
+    assert d.touch(1, .Up, 90.0, 125.0, 1020) == .Slid { cell: 0, by: 40.0 }
+    assert d.at(0).x == 0.0
+}
+
+test "tools share the row, or leave half of one showing" {
+    assert share(400.0, 10, 40.0) == 40.0
+    let w = share(360.0, 10, 40.0)
+    assert w >= 40.0 && 360.0 / w - std.f32.floor(360.0 / w) == 0.5
+}
+
+test "text breaks at words, then inside a word too long, and says what it left out" {
+    assert wrap("one two\nthree", 15.0, 1000.0, 3) == ["one two", "three"]
+    let long = wrap("supercalifragilisticexpialidocious and more words after it to fill", 15.0, 100.0, 3)
+    assert long.len() == 3 && long[2].ends_with("…")
+    for line in long { assert width(line, 15.0) <= 116.0 }
+    assert width("é", 10.0) == width("e", 10.0)
+}
+
+test "every cell in sight is drawn by one layer, wherever the content was scrolled to" {
+    let room = paint.Rect { x: 0.0, y: 100.0, w: 400.0, h: 230.0 }
+    let decks: [Deck; 5] = [list(), Deck {}, Deck { sideways: true }, Deck { sideways: true }, Deck {}]
+    // Rows of emoji, with a gap where a category starts; two rows that scroll sideways; and cards as low and as high as they get.
+    for i in 0u64..400 { let line = i / 8; decks[1].cells.push(paint.Rect { x: 50.0 * (i % 8).to_f32(), y: 48.0 * line.to_f32() + 8.0 * (line / 3).to_f32(), w: 50.0, h: 48.0 }) }
+    decks[1].settle(room)
+    decks[2].row(paint.Rect { h: 48.0, ..room }, [48.0f32 for _ in 0..120])
+    decks[3].row(paint.Rect { h: 48.0, ..room }, [56.0f32 for _ in 0..24])
+    let y: f32 = 0.0
+    for i in 0u64..40 { let h: f32 = if i % 3 == 0 { 58.0 } else { 98.0 }; decks[4].cells.push(paint.Rect { x: 0.0, y, w: 400.0, h }); y += h }
+    decks[4].settle(room)
+    for d in mut decks {
+        let steps = 700u64
+        for step in 0..=steps {
+            d.scroll.move_to(d.scroll.reach * step.to_f32() / steps.to_f32())
+            let (from, to) = d.visible()
+            let drawn = [0u64 for _ in d.cells]
+            for n in 0..d.rows() { let (a, b) = d.row_of(n); for i in a..b { drawn[i] += 1 } }
+            for i in 0..drawn.len() { assert drawn[i] == (if i >= from && i < to { 1u64 } else { 0 }) }
+        }
+    }
+}

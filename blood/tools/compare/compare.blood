@@ -1,0 +1,168 @@
+namespace compare
+
+const PAGES: [(str, board.Page); 7] = [("base", .Letters), ("sym", .Symbols), ("sym2", .More), ("nav", .Editing), ("num", .Numbers), ("kana", .Kana), ("abc", .Latin)]
+
+priv fn real(s: str) -> f32 { (std.num.parse_f64(s) ?? 0.0).to_f32() }
+priv fn whole(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
+
+priv fn opened(w: Vec<str>) -> board.Board {
+    let shortcuts: Map<str, str> = Map.new()
+    if w[14] == "1" { for p in [("base:q", "=>"), ("sym:@", "::"), ("sym2:£", "&&"), ("base:ñ", "::")] { shortcuts.insert(p.0.clone(), p.1.clone()) } }
+    let b = board.Board.new()
+    b.set(board.Setup { language: w[1].clone(), arrangement: w[2].clone(), numbers: w[3] == "1", split: w[4] == "1", kana: w[5] == "1", height: whole(w[6]), shortcuts: move shortcuts })
+    let d = real(w[8])
+    let at = board.Screen { width: real(w[7]) / d, smallest: real(w[9]), sideways: w[10] == "1", above: (real(w[11]) * d).round() / d }
+    // The view has whole pixels.
+    let _ = b.lay(board.Screen { height: (b.height(at) * d).round() / d, ..at })
+    b.open(board.Field {
+        comma: match w[12] { "email" => "@", "url" => "/", _ => "" }
+        searches: w[12] == "search"
+        converts: w[12] == "text" && (w[1] == "ja" || w[1] == "zh")
+        space: ""
+        language: "?"
+    })
+    b
+}
+
+priv fn name(p: board.Page) -> str { PAGES[PAGES.find_index({ x => x.1 == p }) ?? 0].0.clone() }
+
+priv fn press(mut b: board.Board, word: str, ms: u64) {
+    let .Some(i) = b.keys().find_index({ k => k.word == word }) else { return }
+    let _ = b.press(b.nodes()[i].id, ms)
+}
+
+priv fn keys(w: Vec<str>, mut out: std.bytes.Bytes) {
+    let b = opened(w)
+    let d = real(w[8])
+    let high = (b.height(board.Screen { width: real(w[7]) / d, smallest: real(w[9]), sideways: w[10] == "1" }) * d).round()
+    out.push_str("height ${high.to_u64()}\n")
+    for t in 0..whole(w[13]) { press(mut b, "shift", 1000 + t * 100) }
+    let theme = paint.Theme.of(paint.Look {}, false)
+    for p in 0u64..(if b.shown() == .Kana { 6 } else { 5 }) {
+        if p == 5 { b.turn(.Numbers); press(mut b, "to-latin", 0) } else if p > 0 { b.turn(PAGES[p].1) }
+        let pen = paint.Pen.new()
+        b.draw(mut pen, theme, mut paint.Faces.new(), 0.0, 0)
+        let cap = if pen.marks()[0] is .Box { at, .. } { at } else { paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+        out.push_str("page ${name(b.shown())} gap ${b.keys()[0].at.w - cap.w} ${b.keys()[0].at.h - cap.h}\n")
+        let nodes = b.nodes()
+        for i in 0..nodes.len() {
+            let n = nodes[i]
+            let k = b.keys()[i].clone()
+            let f = b.face(k)
+            let tone = match f.tone { .Text => 0u64, .Special => 1, .On => 2, .Locked => 3, .Enter => 4 }
+            let hint = if n.menu == "" || b.flicks(k) { "" } else { board.meaning(k.menu[0]).label.clone() }
+            out.push_str("key ${n.at.x} ${n.at.y} ${n.at.w} ${n.at.h}¦${f.label}¦${f.icon}¦${n.say}¦$tone¦$hint¦${n.menu}¦${n.drags}\n")
+            if n.menu == "" || w[15] == "0" { continue }
+            b.unroll(n.id)
+            for c in b.nodes().view_of()[nodes.len()..] { out.push_str("cell ${c.at.x} ${c.at.y} ${c.at.w} ${c.at.h}¦${c.say}\n") }
+            b.close()
+        }
+        out.push_str("hits ")
+        let wide = real(w[7]) / d
+        for i in 0u64..23 * 9 {
+            let x = wide * ((i % 23).to_f32() + 0.37) / 23.0
+            let y = high / d * ((i / 23).to_f32() + 0.41) / 9.0
+            if b.key_at(x, y) is .Some(k) { out.push_str("$k,") } else { out.push_str("-1,") }
+        }
+        out.push_str("\n")
+    }
+}
+
+priv fn told(e: board.Event) -> str {
+    match e {
+        .Felt(f) => "H${match f { .Press => "Press", .Hold => "Hold", .Tick => "Tick", .Lift => "Release", .No => "No" }}"
+        .Cursor { steps, mods } => {
+            let one = " K${if steps < 0 { "left" } else { "right" }}:${meta(mods)}"
+            let all = ""
+            for _ in 0..steps.abs() { all.push(one) }
+            all.trim()
+        }
+        .Key(p) => {
+            let m = meta(p.mods)
+            match p.does {
+                .Type(t) => if m > 1 && t.len() == 1 && std.text.is_ascii_alnum(t.byte(0)) { "Kchar:${std.text.lower(t)}:$m" } else { "T$t" }
+                .Space => "T "
+                .Backspace => "Kdel:$m"
+                .Delete => "Kforward_del:$m"
+                .Enter => "Kenter:$m"
+                .Tab => "Ktab:$m"
+                .Escape => "Kescape:$m"
+                .Go(way) => match way {
+                    .Left => "Kleft:$m", .Right => "Kright:$m", .Up => "Kup:$m", .Down => "Kdown:$m", .Home => "Khome:$m", .End => "Kend:$m"
+                    .PageUp => "Kpage_up:$m", .PageDown => "Kpage_down:$m", .WordLeft => "Kleft:${m | 2}", .WordRight => "Kright:${m | 2}"
+                }
+                .SelectAll => "SelectAll", .Cut => "Cut", .Copy => "Copy", .Paste => "Paste"
+                .Settings => "settings", .Emoji => "emoji", .Clipboard => "clipboard", .OtherKeyboard => "keyboards"
+                // To a terminal, as the old core sends it.
+                .Undo => "Kchar:z:2"
+                _ => ""
+            }
+        }
+        _ => ""
+    }
+}
+
+priv fn meta(m: board.Mods) -> u64 { (if m.shift { 1u64 } else { 0 }) + (if m.ctrl { 2 } else { 0 }) + (if m.alt { 4 } else { 0 }) }
+
+priv fn play(mut b: board.Board, w: Vec<str>, mut out: std.bytes.Bytes) {
+    let now = whole(w[4])
+    let did: Vec<str> = []
+    while b.wake() is .Some(at) && at <= now { for e in b.tick(at) { did.push(told(e)) } }
+    let id = whole(w[1]).to_u32()
+    match w[0] {
+        "cancel" => b.drop()
+        "wait" => {}
+        a => for e in b.touch(id, if a == "down" { .Down } else if a == "move" { .Move } else { .Up }, real(w[2]), real(w[3]), now) { did.push(told(e)) }
+    }
+    did.retain { x => x != "" }
+    let cells = b.nodes().view_of()[b.keys().len()..]
+    let menu = if cells.len() == 0 { "-" } else if cells.find_index({ c => c.picked }) is .Some(i) { "$i" } else { "-1" }
+    let shift = if b.locked(.Shift) { 2u64 } else if b.on(.Shift) { 1 } else { 0 }
+    let down = ["$i" for i in 0..b.keys().len() if b.pressed(i)]
+    out.push_str("did ${std.text.join(did, " ")} page ${name(b.shown())} shift $shift menu $menu down [${std.text.join(down, ", ")}]\n")
+}
+
+/// Microseconds each, the best of ten rounds.
+priv fn time(what: str, n: u64, mut out: std.bytes.Bytes, run: u64 -> ()) needs { std.sys.Clock } {
+    let best = std.u64.MAX
+    for r in 0u64..10 {
+        let from = std.sys.Clock.now()
+        for i in 0..n { run(r * n + i) }
+        best = std.num.min(best, std.sys.Clock.now() - from)
+    }
+    out.push_str("$what ${best / n / 1000}.${best / n % 1000 / 10}\n")
+}
+
+priv fn speed(w: Vec<str>, mut out: std.bytes.Bytes) needs { std.sys.Clock } {
+    let b = opened(w)
+    let at = [(k.at.mid_x(), k.at.mid_y()) for k in b.keys()]
+    let theme = paint.Theme.of(paint.Look {}, true)
+    let list = std.bytes.Bytes.new()
+    time("tap", 2000, mut out, { i =>
+        let p = at[10 + i % 19]
+        let _ = b.touch(1, .Down, p.0, p.1, i * 100)
+        let _ = b.touch(1, .Up, p.0, p.1, i * 100 + 50)
+    })
+    time("draw", 500, mut out, { _ =>
+        let pen = paint.Pen.new()
+        list.clear()
+        b.draw(mut pen, theme, mut paint.Faces.new(), 96.0, 0)
+        list.push_bytes(pen.bytes())
+    })
+    time("resize", 200, mut out, { i => let _ = b.lay(board.Screen { width: 411.0 + (i % 2).to_f32(), smallest: 411.0, height: 290.0 }) })
+    time("settings", 200, mut out, { i => b.set(board.Setup { numbers: i % 2 == 0 }) })
+    out.push_str("bytes ${list.len()}\n")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let asked = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+    let out = std.bytes.Bytes.new()
+    let b = board.Board.new()
+    for line in asked.trim().split("\n") {
+        out.push_str("# $line\n")
+        let w = line.split(" ")
+        if w[0] == "keys" { keys(w, mut out) } else if w[0] == "speed" { speed(w, mut out) } else if w[0] == "play" { b = opened(w) } else { play(mut b, w, mut out) }
+    }
+    std.sys.Stdio.write_out(out.view_of())?
+    0
+}

@@ -1,0 +1,16 @@
+<resources>
+    <item type="id" name="index" />
+    <item type="id" name="page" />
+    <!-- What shows before Blood has said its colours. -->
+    <color name="page">#F5F4F9</color>
+    <color name="launcher_background">#11111B</color>
+    <style name="Settings" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/page</item>
+        <!-- Android 15 and later do this by themselves. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+</resources>

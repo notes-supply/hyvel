@@ -1,0 +1,41 @@
+/// What is particular to each language, as data.
+namespace typing
+
+/// What a model's language does with words.
+pub struct Tongue {
+    code: str
+    /// How much the words count beside the taps. English has richer word pairs.
+    weight: f64 = 1.25
+    /// Regular endings, read on the language's own words only.
+    endings: str = ""
+    /// The shortest word an ending goes on. A one-letter ending makes too many slips look like words.
+    stem: u64 = 4
+    /// Whether a short word doubles its last letter before a vowel: "shipped", so "shiping" is none.
+    doubles: bool = false
+    /// Whether a letter above the bar can be a missed space. Spanish has too many words of one and two letters.
+    low_spaces: bool = true
+    /// Whether a run nobody knows is split at a slip or into many words. German's nouns need capitals its model lacks.
+    long_runs: bool = true
+    /// The commonest words to start a sentence with, to go on with after a comma, and in general.
+    starters: str
+    clauses: str
+    common: str
+}
+
+/// Starters and endings from hex but for Swedish, which are Hyvel's own.
+priv const TONGUES: [Tongue; 8] = [
+    Tongue {
+        code: "en", weight: 1.5, doubles: true, endings: "s es ed d ing er ers"
+        starters: "I the I'm", clauses: "I but and", common: "the to and a I of"
+    }
+    Tongue {
+        code: "sv", stem: 5, endings: "s n t r a en et er ar or na de te ade at ande ende arna erna orna"
+        starters: "jag det vi", clauses: "och men jag", common: "och i att det som en"
+    }
+    Tongue { code: "de", long_runs: false, starters: "ich das die", clauses: "und aber ich", common: "und die der ich ist das" }
+    Tongue { code: "es", low_spaces: false, starters: "yo el la", clauses: "que pero y", common: "de que y la el en" }
+    Tongue { code: "fr", starters: "je le la", clauses: "et mais je", common: "de la et le je à" }
+    Tongue { code: "it", starters: "io il la", clauses: "e ma che", common: "di e che la il a" }
+    Tongue { code: "nb", starters: "jeg det vi", clauses: "og men jeg", common: "og i det er på som" }
+    Tongue { code: "pt", starters: "eu o a", clauses: "e mas que", common: "de a o que e em" }
+]

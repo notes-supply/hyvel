@@ -1,0 +1,142 @@
+/// The cases of `crates/core/src/links.rs`.
+namespace shelf
+
+const SHARED: str = "../crates/core/src/tests/data/links.tsv"
+
+priv fn embed_of(text: str) -> str { if sheet(text, .None, .None) is .Some(s) { s.embed ?? "" } else { "" } }
+
+test "shares keep where they lead and never use a proxy unasked" {
+    provide { std.sys.SystemFs } {
+        let seen: u64 = 0
+        for line in std.text.lines(std.sys.Fs.read_text(SHARED)?) {
+            if line.starts_with("#") || line == "" { continue }
+            let cols = line.split("\t")
+            let link = clean_link(cols[0], true)
+            let want: Option<Link> = if cols.len() < 2 { .None } else { .Some(Link { clean: cols[1].clone(), embed: cols.get_cloned(2) }) }
+            assert ("${cols[0]}", link) == ("${cols[0]}", want)
+            seen += 1
+            if cols.get_cloned(2) is .Some(url) {
+                assert sharing_link(url) == .Some(url.clone())
+                assert embed_of(cols[0]) == url
+                if !cols[0].contains(" ") { assert shortcut(cols[0]) == .Some(.Sharing(url.clone())) }
+            }
+        }
+        assert seen == 127
+        assert shortcut("notes https://x.com/u/status/123") == .None
+    }
+}
+
+test "the choices follow the page and keep what was selected" {
+    for entry in LANGUAGES.split("|") {
+        let code = entry.split(" ")[0].clone()
+        let short = "https://sharing.sh/$code/p/test?i=2"
+        assert sheet("https://instagram.com/p/test/?img_index=2", .Some([code]), .None).map({ move s => s.embed }) == .Some(.Some(short.clone()))
+        assert sheet(short, .Some(["el", "zh"]), .None).map({ move s => s.embed }) == .Some(.Some("https://sharing.sh/el,zh/p/test?i=2"))
+    }
+    for input in ["https://github.com/o/r/pull/42", "https://hf.co/org/blob", "https://hf.co/papers/1706.03762"] {
+        let .Some(s) = sheet(input, .None, .None) else {
+            assert false
+            return
+        }
+        assert s.embed.is_some() && s.lines.is_none() && s.languages.is_none()
+    }
+    for input in ["https://hf.co/posts/demo/1", "https://demo.team.chatgpt.site/"] {
+        assert sheet(input, .None, .None).map({ move s => s.languages }) == .Some(.Some([]))
+    }
+    let url = "https://hf.co/datasets/org/data/blob/main/test.py#L5-L7"
+    let nine = sheet(url, .None, .Some(("9", ""))).map({ move s => s.embed ?? "" }) ?? ""
+    assert nine == "https://sharing.sh/hf/datasets/org/data/blob/main/test.py?L9"
+    assert sheet(nine, .None, .Some(("", ""))).map({ move s => s.embed ?? "" }) == .Some("https://sharing.sh/hf/datasets/org/data/blob/main/test.py")
+    for (first, last) in [("", "2"), ("-1", ""), ("0", ""), ("3", "2"), ("1", "4294967296"), ("1#x", "")] {
+        assert sheet(url, .None, .Some((first.clone(), last.clone()))) == .None
+    }
+}
+
+test "a chosen file keeps the spaces in its name, and words after an address stay out of it" {
+    for (path, asked) in [("o/r/raw/main/model config.json", ""), ("datasets/o/r/resolve/v3/val split.json", "?download=true"), ("spaces/o/r/blob/main/demo app.py", "")] {
+        let url = "https://huggingface.co/$path$asked#L5"
+        let .Some(s) = sheet(url, .None, .None) else {
+            assert false
+            return
+        }
+        assert s.clean == url.replace(" ", "%20") && s.embed == sharing_link(url) && s.lines.is_some() == path.contains("/blob/")
+    }
+    let title = "https://github.com/o/r/blob/main/a.rs see #L5"
+    assert clean_link(title, true) == .Some(Link {
+        clean: "https://github.com/o/r/blob/main/a.rs"
+        embed: .Some("https://sharing.sh/gh/o/r/b/main/a.rs")
+    })
+    assert clean_link(title, false) == .None
+}
+
+test "clearing lines keeps plain Markdown only when it was asked for" {
+    let path = "https://sharing.sh/gh/o/r/b/main/README.md"
+    for (url, suffix) in [("https://github.com/o/r/blob/main/README.md#L2", ""), ("https://github.com/o/r/blob/main/README.md?plain=1#L2", "?plain=1"), ("https://sharing.sh/gh/o/r/b/main/README.md?L2", "")] {
+        assert sheet(url, .None, .Some(("", ""))).map({ move s => s.embed ?? "" }) == .Some("$path$suffix")
+    }
+}
+
+test "translated links keep the selection" {
+    let blog = sheet("https://sharing.sh/sv/hf/blog/smolagents", .None, .None)
+    assert blog.map({ move s => s.languages }) == .Some(.Some(["sv"]))
+    for (url, path, direct) in [
+        ("https://m.reddit.com/r/demo/s/Ab_C-1", "www.reddit.com/r/demo/s/Ab_C-1", "https://www.reddit.com/r/demo/s/Ab_C-1"),
+        ("https://on.soundcloud.com/AbC#t=1:23", "on.soundcloud.com/AbC?t=83", "https://on.soundcloud.com/AbC?t=83"),
+        ("https://arxiv.org/pdf/1706.03762v1#page=8", "arxiv/pdf/1706.03762v1?page=8", "https://arxiv.org/pdf/1706.03762v1#page=8"),
+        ("https://youtu.be/ABC_d3FZ-01?lc=abc&list=PLdemo&index=2", "ABC_d3FZ-01?list=PLdemo&index=2&lc=abc", "https://www.youtube.com/watch?v=ABC_d3FZ-01&list=PLdemo&index=2&lc=abc"),
+    ] {
+        let wrapped = "https://sharing.sh/sv,es/$path"
+        let .Some(s) = sheet(url, .Some(["sv", "es"]), .None) else {
+            assert false
+            return
+        }
+        assert s.clean == url && s.embed == .Some(wrapped.clone()) && shortcut(wrapped) == .None
+        let .Some(again) = sheet(wrapped, .None, .None) else {
+            assert false
+            return
+        }
+        assert again.wrapped && again.lines == .None && again.clean == direct && again.languages == .Some(["sv", "es"])
+        assert sheet(wrapped, .Some([]), .None).map({ move s => s.embed ?? "" }) == .Some("https://sharing.sh/$path")
+        assert sheet(wrapped, .Some(["sv", "sv"]), .None) == .None
+    }
+}
+
+test "a preview never revives a signed or unclear address" {
+    for url in [
+        "https://github.com/o/r/blob/main/demo?%74oken=secret&utm_id=track", "https://sharing.sh/gh/o/r?%73ig=secret&utm_id=track"
+        "https://youtu.be/ABC_d3FZ-01?%6cist=PLdemo&index=bad", "https://sharing.sh/sv/ABC_d3FZ-01?list=PLdemo&index=bad"
+        "https://sharing.sh/sv/ABC_d3FZ-01?t=10&start=20", "https://sharing.sh/es/on.soundcloud.com/AbC?%73ecret_token=test"
+        "https://on.soundcloud.com/token?%73ig=private&utm_id=keep", "https://hf.co/status/20"
+    ] {
+        assert ("$url", sharing_link(url)) == ("$url", .None)
+        assert sheet(url, .None, .None) == .Some(Sheet { clean: url.clone() })
+    }
+    assert sharing_link("https://github.com/o/r?extra=${"é".repeat(2048)}") == .None
+    assert sharing_link("https://github.com/o/r https://x.com/demo/status/42") == .None
+    assert sharing_link("https://github.com/o/r/blob/main/a.rs private words") == .None
+}
+
+/// What breaks an address: its own signs in the wrong place, and letters of two, three and four bytes.
+const ODD: [str; 20] = ["é", "漢", "👍", "\u{200D}", "%", "%2", "%zz", "/", "//", "?", "#", "=", "&", ":", "@", ".", "..", "[", "]", " "]
+
+// Anything that an app puts on the clipboard is read as an address. A slice that ends inside a letter would trap.
+@tag("edge")
+test "no copied text ends the keyboard, however its address is broken" (seed: u64) {
+    provide { std.sys.SystemFs } {
+        let rng = std.rand.seeded(seed)
+        let lines = std.sys.Fs.read_text(SHARED)?.split("\n")
+        for _ in 0u64..200 {
+            let line = lines[rng.below(lines.len())].split("\t")
+            let text = line[rng.below(line.len())].clone()
+            for _ in 0..1 + rng.below(4) {
+                let from = text.floor_char_boundary(rng.below(text.len() + 1))
+                let to = text.floor_char_boundary(std.num.min<u64>(from + rng.below(6), text.len()))
+                text = "${text[..from]}${ODD[rng.below(ODD.len())]}${text[to..]}"
+            }
+            let found = [clean_link(text, true).is_some(), clean_link(text, false).is_some(), sharing_link(text).is_some(), shortcut(text).is_some(), is_sharing_link(text)]
+            let codes: Option<Vec<str>> = if rng.below(2) == 0 { .None } else { .Some([ODD[rng.below(ODD.len())].clone(), "sv"]) }
+            let _ = sheet(text, codes, .Some((ODD[rng.below(ODD.len())].clone(), "3"))).is_some().black_box()
+            assert found[0] || !found[1]
+        }
+    }
+}

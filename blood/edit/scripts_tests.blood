@@ -1,0 +1,29 @@
+namespace edit
+
+test "marks and the last s follow the keys" {
+    for (keys, text) in [("κο´σμοσ", "κόσμος"), ("ασα ςΑ σ1 Σ", "ασα σΑ ς1 Σ"), ("´Α´ϊ´ϋ´´β´", "´Άΐΰ´β´")] {
+        assert Script.Greek.render(keys) == text
+    }
+    assert Script.Czech.render("Cˇesky´ kuˇnˇ") == "Český kůň" && Script.Czech.render("A˚U˚Uˇ´a´´bˇ") == "ÅŮŮ´á´bˇ"
+    assert Script.Slovak.render("Lˇu´bim Uˇuˇ") == "Ľúbim Uˇuˇ"
+}
+
+test "deleting from a hangul syllable goes back key by key" {
+    let keys = "ㄷㅏㄹㄱㅏ"
+    for shown in ["달가", "닭", "달", "다", "ㄷ"] {
+        assert Script.Hangul.render(keys) == shown
+        keys = keys[..std.text.char_start_before(keys, keys.len())].clone()
+    }
+    assert Script.Hangul.render("ㅗㅏ ㄱㅗㅏ ㄱㅗ ㅏㄴ ㄱㅏㄸㅏ") == "ㅘ 과 고 ㅏㄴ 가따"
+}
+
+test "roman keys become kana, and half a syllable stays as it is" {
+    let pairs = [
+        ("konnichiha", "こんにちは"), ("konn", "こん"), ("konnya", "こんにゃ"), ("kon'ya", "こんや"), ("ky", "ky"), ("matcha", "まっちゃ"), ("gakk", "がっk")
+        ("xtsuxyoxyu", "っょゅ"), ("ToukYou", "とうきょう"), ("ttatte", "ったって"), ("たべru", "たべる"), ("ko-hi-", "こーひー"), ("は゛゛", "ぱ"), ("gawkwa", "がwくぁ")
+    ]
+    for (keys, text) in pairs { assert Script.Kana.render(keys) == text }
+    assert katakana("ゔぁいお") == "ヴァイオ"
+    let breaks: Vec<(u64, u64)> = []
+    assert kana("kanjikyo", mut breaks) == "かんじきょ" && breaks == [(3, 2), (6, 3), (9, 5), (15, 8)]
+}

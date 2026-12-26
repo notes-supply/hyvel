@@ -1,0 +1,329 @@
+namespace dictate
+
+const HERE: Here = Here { ms: 1000, field: .Some(1) }
+const LOUD: [u8; 64] = [0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0, 0x40, 0x1F, 0xC0, 0xE0]
+
+priv fn ready() -> Dictation { let d = Dictation {}; d.load("", "", 0, "cloud", HERE); d }
+
+/// Recording in field 1, with some sound.
+priv fn recording(o: Options) -> Dictation {
+    let d = ready()
+    d.start(o, Place { app: "org.example.notes" }, HERE)
+    d.hear(d.job, LOUD, HERE)
+    d
+}
+
+priv fn transcribing(o: Options) -> Dictation { let d = recording(o); d.act(.Transcribe, HERE); d }
+priv fn words(text: str) -> Answer { .Reply { status: 200, body: std.bytes.of_str("{\"text\":${std.json.encode(text)}}") } }
+priv fn tidied(text: str) -> Answer {
+    let inner = std.json.encode("{\"text\":${std.json.encode(text)}}")
+    .Reply { status: 200, body: std.bytes.of_str("{\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\"},{\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":$inner}]}]}") }
+}
+priv fn answered(o: Options, a: Answer) -> Dictation { let d = transcribing(o); d.answer(d.job, a, HERE); d }
+priv fn saved(mut d: Dictation) { d.answer(d.job, .Saved, HERE) }
+/// Words that wait on the bar.
+priv fn waiting(text: str) -> Dictation { let d = transcribing(Options {}); d.left(); d.answer(d.job, words(text), HERE); saved(mut d); d }
+/// The orders since the last time, by name.
+priv fn taken(mut d: Dictation) -> str {
+    let out: Vec<str> = []
+    for o in d.orders {
+        out.push(match o {
+            .Record { more, .. } => if more { "more" } else { "record" }
+            .Stop(_) => "stop", .Cancel(_) => "cancel", .Decode { .. } => "decode", .Send { .. } => "send", .Keep(_) => "keep", .Drop => "drop", .Save { .. } => "save"
+            .Insert { .. } => "insert", .Copy(_) => "copy", .Busy => "busy", .Warn(_) => "warn", .Settings => "settings", .Recent => "recent"
+        })
+    }
+    d.orders.clear()
+    std.text.join(out, " ")
+}
+priv fn inserts(d: Dictation) -> Vec<str> { let out: Vec<str> = []; for o in d.orders { if o is .Insert { text, .. } { out.push(text.clone()) } }; out }
+
+test "each state offers one way on and one way back, and takes nothing else" {
+    let clean = Options { clean: true }
+    let paused = recording(clean)
+    paused.act(.Pause, HERE)
+    let cleaning = answered(clean, words("words"))
+    saved(mut cleaning)
+    let silenced = recording(clean)
+    silenced.answer(silenced.job, .Silenced, HERE)
+    let rows: [(Dictation, Look)] = [
+        (recording(clean), Look { shows: .Listening { open: true, db: loudness(LOUD) }, button: .Transcribe, tap: .Pause, back: .Discard, ring: 0.0 })
+        (paused, Look { shows: .Paused, button: .Transcribe, tap: .Resume, back: .Discard, ring: 0.0 })
+        (transcribing(clean), Look { shows: .Working, back: .Stop, ring: 0.0 })
+        (answered(clean, words(" \n ")), Look { shows: .Unheard, button: .Resume, tap: .Resume, back: .Discard, ring: 0.0 })
+        (answered(clean, .Reply { status: 1, body: [] }), Look { shows: .Words("Couldn't transcribe: no network connection."), button: .Retry, back: .Discard })
+        (silenced, Look { shows: .Words("Another app took the microphone. Tap to continue."), button: .Transcribe, tap: .Resume, back: .Discard })
+        (answered(clean, words("words")), Look { shows: .Working, ring: 0.0 })
+        (cleaning, Look { shows: .Working, button: .Skip, ring: 0.0 })
+        (waiting("Words."), Look { shows: .Words("Words."), button: .Insert, tap: .Recent, back: .Dismiss })
+    ]
+    for (d, shown) in rows {
+        let look = d.look(HERE)
+        assert Look { ring: std.f32.floor(look.ring), ..look.clone() } == shown
+        for act in [Act.Transcribe, .Retry, .Skip, .Insert, .Pause, .Resume, .Recent, .Discard, .Stop, .Dismiss] {
+            let one = Dictation { orders: [], ..d.clone() }
+            one.act(act, HERE)
+            assert one.orders.is_empty() != (look.button == act || look.tap == act || look.back == act)
+        }
+    }
+}
+
+test "from the first tap to text in the field" {
+    let d = ready()
+    d.start(Options {}, Place {}, HERE)
+    let first = d.job
+    assert taken(mut d) == "keep record"
+    d.hear(first, LOUD, HERE)
+    d.act(.Transcribe, HERE)
+    assert d.orders[1] is .Send { post, .. } && post.sound && post.url == "https://api.openai.com/v1/audio/transcriptions"
+    assert d.orders[0] == .Stop(first) && taken(mut d) == "stop send"
+    d.answer(d.job, words(" On my way. "), HERE)
+    // Kept twice before anything is inserted.
+    assert taken(mut d) == "keep save"
+    saved(mut d)
+    assert inserts(d) == ["On my way."]
+    d.orders.clear()
+    d.answer(first, .Failed("late"), HERE)
+    d.answer(d.job, .Inserted, HERE)
+    assert taken(mut d) == "drop" && d.state == .Idle && d.recent.len() == 1
+}
+
+test "words go by themselves only into the field they were asked for in" {
+    let d = waiting("mine")
+    d.moved(Here { field: .Some(2), ..HERE })
+    assert inserts(d).is_empty()
+    d.act(.Insert, Here { field: .Some(2), ..HERE })
+    assert inserts(d) == ["mine"]
+    d.answer(d.job, .Refused, HERE)
+    assert d.look(HERE).shows is .Words(w) && w.starts_with("The app didn't take the text")
+    d.act(.Insert, Here { field: .None, ..HERE })
+    assert d.look(HERE).shows is .Words(w) && w.starts_with("No text field")
+    // Interrupted, then asked for in another field: it goes there.
+    let there = Here { field: .Some(2), ..HERE }
+    let d = recording(Options {})
+    d.moved(there)
+    assert d.state == .Paused && d.orders.contains(.Stop(d.job))
+    d.act(.Transcribe, there)
+    d.answer(d.job, words("here"), there)
+    d.answer(d.job, .Saved, there)
+    assert inserts(d) == ["here"]
+}
+
+test "a private field ends a dictation unless its words are nowhere else" {
+    let private = Here { private: true, ..HERE }
+    let d = recording(Options {})
+    d.orders.clear()
+    d.moved(private)
+    assert taken(mut d) == "cancel drop" && d.state == .Idle
+    d.start(Options {}, Place {}, private)
+    assert taken(mut d) == ""
+    let d = answered(Options {}, words("only copy"))
+    d.answer(d.job, .Failed("disk full"), HERE)
+    assert d.look(HERE).shows is .Words(w) && w.starts_with("Couldn't save")
+    d.orders.clear()
+    d.moved(private)
+    assert d.look(private) == Look {} && !d.orders.contains(.Drop)
+    saved(mut d)
+    assert d.orders.contains(.Drop) && d.recent.len() == 1
+}
+
+test "words that were inserted before they could be saved are saved after" {
+    let d = answered(Options {}, words("only copy"))
+    d.answer(d.job, .Failed("disk full"), HERE)
+    d.act(.Insert, HERE)
+    d.orders.clear()
+    d.answer(d.job, .Inserted, HERE)
+    assert d.orders[0] is .Save { list, .. } && list.contains("only copy")
+    assert taken(mut d) == "save drop"
+}
+
+test "a cleanup that fails, is skipped or takes too long leaves the saved original" {
+    for how in 0u64..4 {
+        let d = answered(Options { clean: true, period: false }, words("Original words."))
+        assert d.orders.all({ o => !(o is .Send { post, .. } && !post.sound) })
+        saved(mut d)
+        let asked = d.job
+        let later = Here { ms: 9000, ..HERE }
+        match how {
+            0 => d.answer(asked, .Reply { status: 503, body: [] }, HERE)
+            1 => d.act(.Skip, HERE)
+            2 => { assert d.due() == .Some(9000); d.tick(later) }
+            _ => { d.answer(asked, tidied("Tidy words."), HERE); saved(mut d) }
+        }
+        d.answer(asked, tidied("late"), HERE)
+        assert inserts(d) == [if how == 3 { "Tidy words" } else { "Original words" }]
+        assert (how, d.orders.contains(.Cancel(asked))) == (how, how == 1 || how == 2)
+    }
+}
+
+test "a locked phone gives out only what was dictated on it" {
+    let locked = Here { locked: true, ..HERE }
+    let d = waiting("private words")
+    assert d.look(locked) == Look { shows: .Words("Unlock to use your dictation."), back: .Dismiss }
+    d.act(.Insert, locked)
+    assert inserts(d).is_empty()
+    let paused = recording(Options {})
+    paused.left()
+    assert paused.look(locked) == Look { shows: .Words("Unlock to use your dictation.") }
+    assert recording(Options {}).look(locked).button == .Transcribe
+}
+
+test "silence is never sent, and a recording ends itself" {
+    let hum = std.bytes.Bytes.new()
+    for i in 0u64..800 { hum.push_u16_le((i % 16).to_i16().wrapping_sub(8).to_u16()) }
+    let d = ready()
+    d.start(Options {}, Place {}, HERE)
+    for _ in 0u64..20 { d.hear(d.job, hum, HERE) }
+    d.act(.Transcribe, HERE)
+    assert d.state == .Unheard && !d.orders.any({ o => o is .Send { .. } })
+    // Quiet speech after a long pause counts.
+    d.act(.Resume, HERE)
+    let quiet = std.bytes.Bytes.new()
+    for i in 0u64..800 { quiet.push_u16_le((32.0f32 * std.f32.sin(i.to_f32() * 0.0785)).to_i16().to_u16()) }
+    d.hear(d.job, quiet, HERE)
+    while d.state is .Recording { .. } { d.hear(d.job, hum, HERE) }
+    assert d.spoken == .Some(120_000) && d.state is .Transcribing { .. }
+}
+
+test "a model on the phone gets more time only while it advances" {
+    let d = transcribing(Options { engine: "whisper" })
+    assert d.orders.any({ o => o is .Decode { engine, .. } && engine == "whisper" })
+    let at: u64 = 181_000
+    for percent in [33u8, 66] {
+        assert d.due() == .Some(at)
+        d.answer(d.job, .Progress(percent), HERE)
+        d.answer(d.job, .Progress(percent - 5), HERE)
+        assert d.look(HERE).ring == percent.to_f32() / 100.0
+        d.tick(Here { ms: at, ..HERE })
+        at += 60_000
+    }
+    d.answer(d.job, .Progress(99), HERE)
+    d.tick(Here { ms: at, ..HERE })
+    assert d.look(HERE).shows == .Words("Transcription took too long. Your recording is saved.") && d.look(HERE).button == .Retry
+}
+
+test "what was kept comes back, waiting to be asked for" {
+    let old = recording(Options { period: false })
+    let kept = if old.orders[0] is .Keep(text) { text.clone() } else { "" }
+    let d = Dictation {}
+    // Not over a private field, and not until there is a field.
+    d.load("", kept, 1000, "cloud", Here { field: .None, ..HERE })
+    d.moved(Here { private: true, ..HERE })
+    assert d.look(HERE) == Look {} && d.orders.is_empty()
+    d.moved(HERE)
+    assert d.look(HERE) == Look { shows: .Paused, button: .Transcribe, tap: .Resume, back: .Discard }
+    assert d.orders.is_empty() && !d.options.period
+    // A day old, or with dictation turned off since: gone.
+    for (age, voice) in [(86_400_001u64, Voice.Ready), (1000, .Off)] {
+        let d = Dictation {}
+        d.load("[{\"original\":\"kept\"}]", kept, age, "cloud", Here { voice, ..HERE })
+        assert d.state == .Idle && d.orders.contains(.Drop) && d.recent.is_empty() == (voice == .Off)
+    }
+    // A model on the phone takes over what was recorded for another engine, but a provider never gets it.
+    let d = Dictation {}
+    d.load("", kept, 1000, "tiny", HERE)
+    assert d.state == .Paused && d.options.engine == "tiny"
+    let local = d.draft()
+    let d = Dictation {}
+    d.load("", local, 1000, "cloud", HERE)
+    assert d.state == .Idle && taken(mut d) == "drop"
+    // A finished one is the same dictation as in the list, in the version that was in use.
+    let done = answered(Options { clean: true }, words("spoken words"))
+    saved(mut done)
+    done.left()
+    done.answer(done.job, tidied("Tidy words."), HERE)
+    let draft = ""
+    for o in done.orders { if o is .Keep(text) { draft = text.clone() } }
+    let d = Dictation {}
+    d.load(done.list(), draft, 1000, "cloud", HERE)
+    assert d.look(HERE).shows == .Words("Tidy words.") && d.recent.len() == 1
+    // Builds up to 126 could edit a transcript.
+    let d = Dictation {}
+    d.load("[{\"original\":\" \",\"version\":\"original\"},{\"original\":\"a\",\"cleaned\":null,\"edited\":\"My edit.\",\"version\":\"edited\"}]", "", 0, "cloud", HERE)
+    assert d.recent.len() == 1 && d.recent[0].text() == "My edit."
+}
+
+test "a draft that can't be read goes only after a second tap" {
+    let d = Dictation {}
+    d.load("?", "?", 1000, "cloud", HERE)
+    assert taken(mut d) == "warn"
+    d.start(Options {}, Place {}, HERE)
+    assert taken(mut d) == "warn"
+    d.start(Options {}, Place {}, Here { ms: 20_000, ..HERE })
+    assert taken(mut d) == "warn"
+    d.start(Options {}, Place {}, Here { ms: 21_000, ..HERE })
+    assert taken(mut d) == "drop keep record"
+}
+
+test "a tap before the kept files are read shows work, and becomes a dictation or the draft that was there" {
+    let old = recording(Options {})
+    let draft = old.draft()
+    for (found, then) in [("", "keep record"), (draft, "")] {
+        let d = Dictation {}
+        d.start(Options {}, Place {}, HERE)
+        assert taken(mut d) == "" && d.look(HERE).shows == .Working
+        d.load("", found, 1000, "cloud", HERE)
+        assert taken(mut d) == then && d.look(HERE).shows == (if found == "" { Shows.Listening { open: false, db: -120.0 } } else { .Paused })
+    }
+    // Whoever left meanwhile isn't recorded.
+    let d = Dictation {}
+    d.start(Options {}, Place {}, HERE)
+    d.moved(Here { field: .Some(2), ..HERE })
+    d.load("", "", 0, "cloud", HERE)
+    assert taken(mut d) == "" && d.state == .Idle
+}
+
+test "nothing recorded is a question that can be tried again, and is over once the field is left" {
+    let d = Dictation {}
+    d.load("", "", 0, "cloud", HERE)
+    d.start(Options {}, Place {}, HERE)
+    d.act(.Transcribe, HERE)
+    assert d.look(HERE).shows == .Unheard && d.look(HERE).button == .Resume
+    d.act(.Resume, HERE)
+    assert d.state is .Recording { .. }
+    d.act(.Transcribe, HERE)
+    d.moved(Here { field: .Some(2), ..HERE })
+    assert d.state == .Idle && d.orders.contains(.Drop)
+}
+
+test "a recent dictation can be inserted, copied, switched and dismissed" {
+    let d = answered(Options { clean: true }, words("spoken words"))
+    saved(mut d)
+    d.answer(d.job, tidied("Tidy words."), HERE)
+    let id = d.recent[0].id
+    d.pick(id, .Insert, HERE)
+    assert d.orders.contains(.Busy)
+    saved(mut d)
+    d.answer(d.job, .Inserted, HERE)
+    d.orders.clear()
+    d.pick(id, .Version, HERE)
+    d.pick(id, .Insert, HERE)
+    assert inserts(d) == ["spoken words"]
+    d.answer(d.job, .Nowhere, HERE)
+    d.pick(id, .Copy, HERE)
+    assert d.orders.contains(.Copy("spoken words")) && d.state == .Idle
+    d.pick(id, .Dismiss, Here { locked: true, ..HERE })
+    assert d.recent.len() == 1
+    d.pick(id, .Dismiss, HERE)
+    assert d.recent.is_empty() && d.orders[d.orders.len() - 1] is .Save { list: "[]", .. }
+}
+
+test "another model goes on with what one began, and a provider never gets it" {
+    let d = recording(Options { engine: "tiny" })
+    d.left()
+    d.changed("parakeet", HERE)
+    d.act(.Transcribe, HERE)
+    assert d.orders.any({ o => o is .Decode { engine, .. } && engine == "parakeet" })
+    d.changed("cloud", HERE)
+    assert d.state == .Idle && d.orders.contains(.Cancel(d.job))
+}
+
+test "a dictation that can't start yet leads to its setup" {
+    for voice in [Voice.Off, .Missing] {
+        let d = Dictation { state: .Idle }
+        d.start(Options {}, Place {}, Here { voice, ..HERE })
+        assert taken(mut d) == "settings" && d.state == .Idle
+        d.start(Options {}, Place {}, Here { voice, private: true, ..HERE })
+        assert taken(mut d) == ""
+    }
+}

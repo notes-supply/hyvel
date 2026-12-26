@@ -1,0 +1,233 @@
+/// The store on a disk that fails, fills up and loses power, and exports that something gets in the way of.
+namespace dataset
+
+const DIR: str = "/log"
+
+/// Records with these words in them.
+priv fn batch(epoch: u64, words: str) -> Batch {
+    Batch {
+        epoch
+        records: [Record {
+            run: "r"
+            seq: .None
+            ms: .Some(5)
+            body: .Edit { cause: .None, field: .Some(1), word: .None }
+            op: .Some(.Insert { origin: "typing", text: .Some(w.clone()), redacted: false })
+        } for w in words.split(" ")]
+    }
+}
+
+const ROOM: u64 = 1 << 40
+
+priv fn now(free: u64 = ROOM) -> Moment {
+    Moment { free, wall: 1_795_000_000_000, elapsed: 990_000, about: "{\"app\":{\"version\":\"1\"}}" }
+}
+
+/// Files of about four lines.
+priv fn small(epoch: u64) -> Store { Store { segment: 600, ..Store.open(DIR, epoch) } }
+
+/// Every word that is stored, in order. A line can be broken where the power or a write failed, but never read as another.
+priv fn words() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for name in small(0).segments()? {
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read("$DIR/$name")?)
+        let lines = text.split("\n")
+        for i in 0..lines.len() {
+            match read(std.bytes.of_str(lines[i])) {
+                .Record(r) => if r.op is .Some(.Insert { text: .Some(w), .. }) { out.push(w.clone()) }
+                .Segment(_) => assert i == 0
+                .Strange { .. } => assert false
+                _ => {}
+            }
+        }
+    }
+    std.text.join(out, " ")
+}
+
+// Power.
+
+/// Stores on top of what was there.
+priv layer std.sim.CutSweepTarget.Keep: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } {
+        let s = small(1)
+        s.keep(batch(1, "a b c d e"), now())
+    }
+    fn run() fails { std.sys.IoError } {
+        let s = small(1)
+        s.keep(batch(1, "f g h i j"), now())
+        s.keep(batch(1, "k"), now())
+        if s.losses().write_errors > 0 { fail std.sys.IoError { kind: .Invalid, path: DIR } }
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        // What was on the disk stays, of what came after some may be missing, and it goes on.
+        let there = words()?
+        let order = there.split(" ")
+        order.sort()
+        let s = small(1)
+        s.keep(batch(1, "z"), now())
+        there.starts_with("a b c d e") && std.text.join(order, " ") == there && words()? == "$there z"
+    }
+}
+
+/// Clears, and records on.
+priv layer std.sim.CutSweepTarget.Clear: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } {
+        let s = small(1)
+        s.keep(batch(1, "a b c d e f g h i j k l"), now())
+    }
+    fn run() fails { std.sys.IoError } {
+        let s = small(1)
+        s.clear(2)?
+        s.keep(batch(1, "late"), now())
+        s.keep(batch(2, "new"), now())
+        if s.losses().write_errors > 0 { fail std.sys.IoError { kind: .Invalid, path: DIR } }
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        // All or nothing of what was there before, and never beside what is new.
+        let s = small(2)
+        let known = s.look(true, ROOM).known
+        let there = words()?
+        known && there is "a b c d e f g h i j k l" | "" | "new"
+    }
+}
+
+test "wherever the power fails, what was stored is still there, and what was cleared is gone or was never cleared" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sim.CutSweepTarget.Keep } {
+        let sweep = std.sim.sim_fs_cut_sweep()?
+        assert sweep.baseline() && sweep.edges() > 8 && sweep.passed()
+    }
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sim.CutSweepTarget.Clear } {
+        let sweep = std.sim.sim_fs_cut_sweep()?
+        assert sweep.baseline() && sweep.edges() > 8 && sweep.passed()
+    }
+}
+
+test "a disk that fails or is full loses lines, counts every one of them, and is used again once it works" {
+    for at in 1u64..14 {
+        provide { std.sim.SimDisk, std.sys.SimFs } {
+            let s = small(1)
+            std.sim.Disk.faults(if at % 2 == 0 { std.sim.SimFsFaults { eio_at: at, space: 0 } } else { std.sim.SimFsFaults { eio_at: 0, space: 0, short_write_at: at } })
+            for some in ["a b c d e", "f g", "h i j"] { s.keep(batch(1, some), now()) }
+            let stored = words()?
+            let n: u64 = if stored == "" { 0 } else { stored.split(" ").len() }
+            // A write that failed late may have left lines that count as lost.
+            assert n + s.losses().lines >= 10 && (s.losses().lines > 0) == (s.losses().write_errors > 0)
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+            s.keep(batch(1, "z"), now())
+            assert words()?.ends_with("z")
+            let next = small(1)
+            assert next.look(true, 0).lost_lines == s.losses().lines
+        }
+    }
+    provide { std.sys.MemFs } {
+        // The log's own bound, and the room the phone keeps.
+        let s = Store { most: 1500, ..small(1) }
+        for _ in 0u64..9 { s.keep(batch(1, "a b c"), now()) }
+        let there = s.look(true, ROOM)
+        assert there.bytes <= 1500 && there.full && !there.phone_low && there.lost_batches > 4
+        assert words()?.split(" ").len() + there.lost_lines == 27
+        let low = small(1)
+        low.clear(1)?
+        low.keep(batch(1, "a b"), now(low.spare + 100))
+        let there = low.look(true, low.spare + 100)
+        assert words()? == "" && there.phone_low && !there.full && there.lost_lines == 2
+        low.keep(batch(1, "${"x".repeat(700)} c"), now())
+        assert words()? == "c" && low.look(true, ROOM).lost_lines == 3
+    }
+}
+
+test "a folder that can't be read is never taken for an empty one" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write(DIR, b"in the way")?
+        let s = small(1)
+        s.keep(batch(1, "a b"), now())
+        assert !s.look(true, ROOM).known && (try s.clear(2)).is_err() && (try s.segments()).is_err()
+        std.sys.Fs.remove(DIR)?
+        let there = s.look(true, ROOM)
+        assert there.known && there.errors == 1 && there.lost_lines == 2
+    }
+}
+
+// Exports.
+
+priv fn whole() -> For { .Reading { now: Moment { about: "{\"version\":\"1\"}", ..now() } } }
+priv fn for_hex() -> For { .Hex { words: [("github", "GitHub", 3), ("--", "--", 9)], offset: 60, version: "0.7.1" } }
+
+/// Does `x` to its end. Before step `at` something `happens`.
+priv fn all_of(mut x: Export, path: str, at: u64, mut s: Store, happens: (mut Store) -> ()) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, Cleared, NotPacked } {
+    let n: u64 = 0
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    loop {
+        if n == at { happens(mut s) }
+        n += 1
+        if x.step(fd, s.epoch)? { return n }
+    }
+}
+
+test "an export has the view, every file and a count, whatever is stored meanwhile; clearing ends it" {
+    let steps: u64 = 1
+    let at: u64 = 0
+    while at < steps {
+        for hex in [false, true] {
+            provide { std.sys.MemFs } {
+                let s = small(1)
+                let shown = Record {
+                    run: "r"
+                    seq: .None
+                    ms: .Some(5)
+                    op: .None
+                    body: .Context { it: Context { field: 1, editor_kind: "text", multiline: true, enter_action: false, language: "en", content_profile: "prose", window_profile: "narrow", config_id: "x", adaptive: .None } }
+                }
+                s.keep(Batch { epoch: 1, records: [shown] }, now())
+                s.keep(batch(1, "a b c d e f"), now())
+                // A crash cut the last line.
+                let names = s.segments()?
+                let file = "$DIR/${names[names.len() - 1]}"
+                std.sys.Fs.write(file, std.bytes.of_str("${std.sys.Fs.read_text(file)?}{\"cut\":"))?
+                let x = s.export(if hex { for_hex() } else { whole() })?
+                steps = all_of(mut x, "/out", at, mut s) { mut s => s.keep(batch(1, "zebra"), now()) }?
+                assert words()?.ends_with("zebra")
+                let out = std.sys.Fs.read("/out")?
+                if hex {
+                    let packed = zip.Archive.from_bytes(out)?
+                    assert [e.path.clone() for e in packed.entries()] == ["typing-logs/2026-11-18.ndjson", "typing-replay-scorecard.json", "hex-words.hexwords"]
+                    assert x.says() == "Exported for hex: 1 day of typing logs, the scorecard and 1 words (1 left out: 1 noLetters). 1 stored line could not be read and were left out."
+                } else {
+                    let lines = std.text.from_utf8_lossy(out).split("\n")
+                    let n = lines.len() - 1
+                    assert lines[n] == "" && lines[n - 1] == "{\"type\":\"end\",\"lines\":${n - 1}}" && lines[n - 2] == "{\"cut\":"
+                    assert lines[0].contains("\"segments\":${names.len()}}") && lines[1].contains("How to read this") && !lines.any({ l => l.contains("zebra") }) && lines.any({ l => l.contains("\"passage\"") })
+                }
+                // The same, cleared at that moment.
+                let x = s.export(if hex { for_hex() } else { whole() })?
+                let ended = try {
+                    let _ = all_of(mut x, "/out2", at, mut s) { mut s => s.clear(2) catch { std.sys.IoError { .. } => assert false } }?
+                    "whole"
+                } catch { Cleared {} => "cleared", std.sys.IoError { .. } => "failed", NotPacked {} => "not packed" }
+                assert ended == "cleared" && !std.text.from_utf8_lossy(std.sys.Fs.read("/out2")?).contains("\"end\"")
+            }
+        }
+        at += 1
+    }
+    assert at > 5
+}
+
+test "an export into something that takes no more says so" {
+    for hex in [false, true] {
+        for space in [300u64, 12_000] {
+            provide { std.sim.SimDisk, std.sys.SimFs } {
+                let s = small(1)
+                s.keep(batch(1, "a b c d e f"), now())
+                let x = s.export(if hex { for_hex() } else { whole() })?
+                std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space })
+                let ended = try {
+                    let _ = all_of(mut x, "/out", 99, mut s) { mut _s => {} }?
+                    "whole"
+                } catch { Cleared {} => "cleared", std.sys.IoError { .. } => "failed", NotPacked {} => "not packed" }
+                // hex's files are small.
+                assert ended == (if hex && space > 300 { "whole" } else { "failed" })
+            }
+        }
+    }
+}

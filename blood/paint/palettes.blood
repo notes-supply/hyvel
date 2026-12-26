@@ -1,0 +1,83 @@
+/// The colour themes, as data.
+namespace paint
+
+/// Settings › Look › All themes, in its order: a heading ("" goes on under the one above), then each choice and its name.
+pub const CHOICES: [str; 10] = [
+    "System|auto=System|dynamic=Wallpaper",
+    "Hyvel|light=Light|dark=Dark|white=White|black=Black|navy=Navy|forest=Forest|ember=Ember|burgundy=Burgundy",
+    "Catppuccin|catppuccin=Auto|catppuccin-latte=Latte|catppuccin-frappe=Frappé|catppuccin-macchiato=Macchiato|catppuccin-mocha=Mocha",
+    "Tokyo Night|tokyonight=Auto|tokyonight-day=Day|tokyonight-storm=Storm|tokyonight-moon=Moon|tokyonight-night=Night",
+    "Blood|blood=Blood|blood-hemo=Hemo",
+    "Developer|dracula=Dracula|nord=Nord|onedark=One Dark|kanagawa=Kanagawa",
+    "|gruvbox=Gruvbox|gruvbox-light=Light|gruvbox-dark=Dark",
+    "|solarized=Solarized|solarized-light=Light|solarized-dark=Dark",
+    "|rosepine=Rosé Pine|rosepine-dawn=Dawn|rosepine-main=Main|rosepine-moon=Moon",
+    "|everforest=Everforest|everforest-light=Light|everforest-dark=Dark",
+]
+
+/// Choices that follow the phone: the choice, its day palette, its night palette.
+priv const PAIRS: [(str, str, str); 7] = [
+    ("auto", "light", "dark"),
+    ("catppuccin", "catppuccin-latte", "catppuccin-mocha"),
+    ("tokyonight", "tokyonight-day", "tokyonight-night"),
+    ("gruvbox", "gruvbox-light", "gruvbox-dark"),
+    ("solarized", "solarized-light", "solarized-dark"),
+    ("rosepine", "rosepine-dawn", "rosepine-main"),
+    ("everforest", "everforest-light", "everforest-dark"),
+]
+
+/// hex's action colours, offered beside Hyvel's own palettes.
+priv const ACCENTS: str = "2563eb 1f7a4c c2410c bc4059 007aff 5b4dbf c9b8f7"
+
+// A palette: its name; window, key, special key, pressed key, label, hint, accent, ink on the accent, failure and
+// working; then, where it has them, shift on, pop-up and pop-up rim. After "|", the rest of its colours, offered when
+// editing. Colours are hex, alpha first when they aren't opaque. A label that isn't the palette's own text colour is
+// one that failed 4.5:1 on its special keys.
+//
+// Light, Dark, White, Black (lifted a step, to show on a black window), Navy, Forest, Ember and Burgundy are hex's.
+// The others are their projects' official colours:
+//   Catppuccin   github.com/catppuccin/palette palette.json @07d02aa1, MIT
+//   Tokyo Night  github.com/folke/tokyonight.nvim extras/lua @d8e9ca64, Apache-2.0
+//   Dracula      github.com/dracula/dracula-theme @f7dd2bb6, dracula/visual-studio-code @b50e62e3, MIT
+//   Nord         github.com/nordtheme/nord src/nord.css @1cef7160, MIT
+//   One Dark     github.com/atom/atom packages/one-dark-ui, one-dark-syntax @1c3bd35c, MIT
+//   Gruvbox      github.com/morhetz/gruvbox colors/gruvbox.vim @ef8864bb, MIT/X11
+//   Solarized    github.com/altercation/solarized README @62f656a0, MIT
+//   Rosé Pine    github.com/rose-pine/palette palette.json @92af52b4, MIT
+//   Kanagawa     github.com/rebelot/kanagawa.nvim lua/kanagawa @bb85e4bf, MIT
+//   Everforest   github.com/sainnhe/everforest autoload/everforest.vim @85a86eb6, MIT
+//   Blood        github.com/anomalyco/blood site/vendor/landing-base/src/landing/landing.css @aa70b39, MIT: blood-lang.org
+//   Hemo         the same, site/Kawaii.css: the site's other mode
+priv const PALETTES: str = """
+light e5e8ec ffffff ced3da b7bdc6 191c20 575e68 5b4dbf ffffff d1382e 667894 cfc8f2 f0f2f5 ced3da
+dark 191c20 32363d 434952 585f69 f5f6f7 aeb3bc c9b8f7 1e1633 ff614f b3c7e6 4b4466 202329 434952
+white e3e4e8 ffffff c5c5c9 d8dce4 000000 525763 007aff ffffff d1382e 667894 bfd7ff ffffff c5c5c9
+black 000000 1c1c1e 2c2c2e 48484a ffffff b3ffffff 007aff ffffff ff614f b3c7e6 3a3a3c 1c1c1e 48484a
+navy 15243b 294875 345381 416190 ffffff b3ffffff 2563eb ffffff ff614f b3c7e6 4f70a0 345381 4f70a0
+forest 112a1d 215339 2d5e44 3b6d51 ffffff b3ffffff 1f7a4c ffffff ff614f b3c7e6 4a7b5f 2d5e44 4a7b5f
+ember 371b12 6e3524 7a402e 894e3c ffffff b3ffffff c2410c ffffff ff614f b3c7e6 995d4a 7a402e 995d4a
+burgundy 38181e 6f303c 7c3b47 8b4955 ffffff b3ffffff bc4059 ffffff ff614f b3c7e6 9b5763 7c3b47 9b5763
+catppuccin-latte dce0e8 eff1f5 ccd0da bcc0cc 4c4f69 6c6f85 8839ef eff1f5 d20f39 1e66f5 | dc8a78 dd7878 ea76cb e64553 fe640b df8e1d 40a02b 179299 04a5e5 209fb5 7287fd
+catppuccin-frappe 292c3c 414559 51576d 626880 c6d0f5 a5adce ca9ee6 232634 e78284 8caaee | f2d5cf eebebe f4b8e4 ea999c ef9f76 e5c890 a6d189 81c8be 99d1db 85c1dc babbf1
+catppuccin-macchiato 1e2030 363a4f 494d64 5b6078 cad3f5 a5adcb c6a0f6 181926 ed8796 8aadf4 | f4dbd6 f0c6c6 f5bde6 ee99a0 f5a97f eed49f a6da95 8bd5ca 91d7e3 7dc4e4 b7bdf8
+catppuccin-mocha 181825 313244 45475a 585b70 cdd6f4 a6adc8 cba6f7 11111b f38ba8 89b4fa | f5e0dc f2cdcd f5c2e7 eba0ac fab387 f9e2af a6e3a1 94e2d5 89dceb 74c7ec b4befe
+tokyonight-day d0d5e3 e1e2e7 c4c8da 92a6d5 2e5857 68709a 2e7de9 e1e2e7 c64343 007197 | 188092 9854f1 7847bd b15c00 8c6c3e 587539 118c74 f52a65
+tokyonight-storm 1f2335 292e42 3b4261 545c7e c0caf5 737aa2 7aa2f7 1f2335 db4b4b 7dcfff | 2ac3de bb9af7 9d7cd8 ff9e64 e0af68 9ece6a 1abc9c f7768e
+tokyonight-moon 1e2030 2f334d 3b4261 545c7e c8d3f5 828bb8 82aaff 1e2030 c53b53 86e1fc | 65bcff c099ff fca7ea ff966c ffc777 c3e88d 4fd6be ff757f
+tokyonight-night 16161e 292e42 3b4261 545c7e c0caf5 737aa2 7aa2f7 16161e db4b4b 7dcfff | 2ac3de bb9af7 9d7cd8 ff9e64 e0af68 9ece6a 1abc9c f7768e
+dracula 191a21 282a36 44475a 6272a4 f8f8f2 6272a4 bd93f9 282a36 ff5555 8be9fd | ff79c6 50fa7b ffb86c f1fa8c
+nord 2e3440 3b4252 434c5e 4c566a eceff4 d8dee9 88c0d0 2e3440 bf616a 81a1c1 | 8fbcbb 5e81ac d08770 ebcb8b a3be8c b48ead
+onedark 21252b 353b45 282c34 5c6370 d7dae0 828997 61afef 282c34 e06c75 56b6c2 | c678dd 98c379 d19a66 e5c07b 528bff
+gruvbox-light ebdbb2 fbf1c7 d5c4a1 bdae93 3c3836 7c6f64 b57614 fbf1c7 9d0006 076678 | 79740e 8f3f71 427b58 af3a03
+gruvbox-dark 282828 3c3836 504945 665c54 ebdbb2 a89984 fabd2f 282828 fb4934 83a598 | b8bb26 d3869b 8ec07c fe8019
+solarized-light eee8d5 fdf6e3 93a1a1 839496 073642 586e75 268bd2 fdf6e3 dc322f 2aa198 | b58900 cb4b16 d33682 6c71c4 859900
+solarized-dark 002b36 073642 586e75 657b83 fdf6e3 93a1a1 268bd2 fdf6e3 dc322f 2aa198 | b58900 cb4b16 d33682 6c71c4 859900
+rosepine-dawn f2e9e1 fffaf3 faf4ed 9893a5 464261 797593 d7827e 464261 b4637a 56949f | ea9d34 286983 907aa9
+rosepine-main 191724 26233a 1f1d2e 6e6a86 e0def4 908caa ebbcba 191724 eb6f92 9ccfd8 | f6c177 31748f c4a7e7
+rosepine-moon 232136 393552 2a273f 6e6a86 e0def4 908caa ea9a97 232136 eb6f92 9ccfd8 | f6c177 3e8fb0 c4a7e7
+kanagawa 16161d 2a2a37 363646 54546d dcd7ba 938aa9 7e9cd8 16161d e82424 7fb4ca | 957fb8 7aa89f 98bb6c e6c384 ffa066 d27e99 e46876
+everforest-light efebd4 fdf6e3 f4f0d9 bdc3af 5c6a72 829181 3a94c5 fdf6e3 f85552 35a77c | f57d26 dfa000 8da101 df69ba
+blood 0a0a0a 1c1c1c 262626 4b1a26 ffffff 8a8a8a dc1f3a 0a0a0a ff4258 8a8a8a 4c1f2e 141414 dc1f3a | f23652 c0182f f2f2f2 686868
+blood-hemo 161127 3d2240 544061 8a6f9e fff3ec c5b0ce ff93ae 2a1626 ff5e90 cdb8ff 8a6f9e 1d1730 ff93ae | ffe6a3 ffb8cc ff86a7 f1d5e3
+everforest-dark 232a2e 343f44 475258 56635f d3c6aa 859289 a7c080 2d353b e67e80 7fbbb3 | e69875 dbbc7f 83c092 d699b6
+"""

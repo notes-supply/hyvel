@@ -1,0 +1,212 @@
+/// Vocabulary packs: names, abbreviations and slang a person turned on. They complete what is typed, also when its marks are
+/// left out ("cicd"), and the end of a phrase after its start ("Model Context" Protocol). Never put in by a space.
+namespace typing
+
+struct Term {
+    text: str
+    /// Slang takes the capitals you type. The other terms have their own.
+    casual: bool
+}
+
+/// How a term matches what is typed, the best first.
+@derive(Copy, Eq)
+enum How { Whole, Unmarked, Ending, Start }
+
+struct Hit { text: str, how: How, pack: u64, casual: bool }
+
+/// Whether the word typed is itself a term, and then not to be corrected as if nobody knew it.
+@derive(Copy, Eq)
+enum Named { No, OtherCapitals, Yes }
+
+struct Hits { all: Vec<Hit> = [], named: Named = .No, whole: u64 = 0, unmarked: u64 = 0 }
+
+/// Replaces the packs: each its id and its terms with "|" between them, the one to prefer first.
+pub fn Languages.pack(mut l: Languages, packs: Vec<(str, str)>) {
+    let chat: Vec<str> = []
+    for (id, terms) in packs { if id == "chat" { chat = terms.split("|") } }
+    l.packs = []
+    for (id, terms) in packs {
+        l.packs.push([Term { text: t.clone(), casual: id == "chat" || id == "underclass" && chat.contains(t) } for t in terms.split("|")])
+    }
+}
+
+/// The terms that go on from `typed`.
+fn Languages.hits(l: Languages, typed: str, before: str) -> Hits {
+    let h = Hits {}
+    if l.packs.is_empty() || typed == "" { return h }
+    let leads = l.leads(before)
+    for p in 0..l.packs.len() {
+        for lead in leads {
+            for t in l.packs[p] {
+                if t.text.len() > lead.len() && begins(t.text, lead) { h.match_term(typed, t, t.text[lead.len()..], .Ending, p) }
+            }
+        }
+        if typed.len() > 1 { for t in l.packs[p] { h.match_term(typed, t, t.text, .Start, p) } }
+    }
+    h
+}
+
+/// The two words before and the last one alone, as a phrase would start with them.
+priv fn Languages.leads(l: Languages, before: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let end = before.len()
+    if !before.ends_with(" ") { return out }
+    let from = end
+    for _ in 0..2 {
+        let word_end = trimmed(before[..from]).len()
+        from = word_end
+        while from > 0 && !is_blank(last_char(before[..from])) { from = last(before[..from]) }
+        let word: view str = before[from..word_end]
+        if word == "" || word.len() > 32 || !word.is_ascii() || l.words.hides(word) { break }
+        out.push(if out.is_empty() { "$word " } else { "$word ${out[0]}" })
+    }
+    out.reverse()
+    out
+}
+
+priv fn same_letter(a: u8, b: u8) -> bool { std.text.ascii_lower(a) == std.text.ascii_lower(b) }
+priv fn begins(text: str, start: str) -> bool {
+    text.len() >= start.len() && same_letter(text.byte(0), start.byte(0)) && std.bytes.eq_ignore_ascii_case(text, 0, start.len(), start)
+}
+priv fn has_capital(text: str) -> bool { std.text.ascii_lower_str(text) != text }
+
+priv fn Hits.match_term(mut h: Hits, typed: str, t: Term, text: view str, how: How, pack: u64) {
+    if !same_letter(text.byte(0), typed.byte(0)) { return }
+    let hit = Hit { text: text.to_owned(), how, pack, casual: t.casual }
+    if std.text.eq_ignore_ascii_case(text, typed) {
+        if text == typed || !has_capital(text) || std.text.upper(typed) == typed {
+            h.named = .Yes
+        } else if h.named == .No {
+            h.named = .OtherCapitals
+        }
+        if h.whole == 0 {
+            hit.how = .Whole
+            h.all.insert(0, hit) ?? ()
+            h.whole = 1
+        }
+        return
+    }
+    // These have one letter without their marks.
+    let key = match text { "C++" => "cpp", "C#" => "csharp", _ => text.to_owned() }
+    let at: u64 = 1
+    for i in 1..typed.len() {
+        let c = typed.byte(i)
+        if is_plain(c) { while at < key.len() && !is_plain(key.byte(at)) { at += 1 } }
+        if at == key.len() || !same_letter(key.byte(at), c) { return }
+        at += 1
+    }
+    let rest: view str = key[at..]
+    // Only what is left of a phrase's last word is offered.
+    if rest.contains(" ") { return }
+    if h.all.find_index({ o => std.text.eq_ignore_ascii_case(o.text, text) }) is .Some(i) {
+        if h.all[i].how == .Start && how == .Ending { h.all[i].how = .Ending }
+        return
+    }
+    let more = false
+    for i in 0..rest.len() { if is_plain(rest.byte(i)) { more = true } }
+    if more {
+        h.all.push(hit)
+        return
+    }
+    hit.how = .Unmarked
+    h.all.insert(h.whole + h.unmarked, hit) ?? ()
+    h.unmarked += 1
+}
+
+/// A letter or a digit.
+priv fn is_plain(c: u8) -> bool { (c >= '0' && c <= '9') || (c | 32 >= 'a' && c | 32 <= 'z') }
+
+/// A term as it goes in: your spelling of each word, or else the pack's.
+priv fn Word.termed(w: Word, h: Hit, caps: bool) -> str {
+    let out: Vec<str> = []
+    for part in h.text.split(" ") {
+        out.push(if w.words.spelled(part) is .Some(own) { own.clone() }
+            else if !h.casual || part != h.text { part.clone() }
+            else if caps { upper(part) } else { cased_as(w.typed, part) })
+    }
+    std.text.join(out, " ")
+}
+
+/// Whether this is an everyday word, or one of yours.
+priv fn Word.is_common(w: Word, text: str) -> bool {
+    let word = plain(text)
+    w.words.has(word) || w.readers.any { r =>
+        let id = r.model.word(word) ?? NONE
+        id != NONE && std.f64.min(r.model.rarity(id).to_f64() * 0.125, r.model.cost(r.before, id)) + r.penalty <= YOURS
+    }
+}
+
+/// How many places the strip has.
+const PLACES: u64 = 5
+
+/// Puts terms in the strip: after the word as typed and what a space puts in, or at the end where everyday words compete.
+fn Word.name(w: Word, h: Hits, caps: bool, mut a: Answer) {
+    if h.named != .No { a.known = true }
+    let everyday = w.is_common(w.typed)
+    let compete = everyday || a.strip.view_of()[std.num.min<u64>(1, a.strip.len())..].any { c =>
+        begins(c.text, w.typed) && w.is_common(c.text)
+    }
+    let hits = [x.clone() for x in h.all if !w.words.hides(x.text)]
+    let ending = hits.any({ x => x.how == .Ending })
+    let last_only = compete && !ending
+    hits.retain { x => !everyday || x.how != .Start || w.typed.len() * 2 > x.text.len() }
+    let kept = (a.strip.find_index { c => c.kind == .Fix } ?? w.apostrophe(a) ?? 0) + 1
+    let at = if last_only { a.strip.len() } else { kept }
+    let most = if last_only { at + 1 } else { 4 }
+    let wants_ending = at < 3 && ending
+    let next: u64 = 0
+    let before: Option<(u64, How)> = .None
+    while at < most && at <= a.strip.len() {
+        let from = if last_only { kept } else { at }
+        let .Some(i) = w.fresh(hits, next, a.strip.view_of()[..from], caps, false) else { break }
+        next = i + 1
+        // The third place is for the end of a phrase, if none has come before.
+        if at == 3 && wants_ending && hits[i].how == .Start && w.fresh(hits, next, a.strip.view_of()[..from], caps, true) is .Some(e) {
+            i = e
+            next = e + 1
+        }
+        let how = hits[i].how
+        let text = w.termed(hits[i], caps)
+        if how == .Ending { wants_ending = false }
+        let there = a.strip.view_of()[from..].find_index { c => std.text.eq_ignore_ascii_case(c.text, text) }
+        if there is .Some(t) {
+            if last_only {
+                if how != .Start || (!everyday && !w.is_common(text)) { a.strip[from + t].text = text }
+                break
+            }
+            let _ = a.strip.try_remove(from + t)
+        }
+        let same = before == .Some((hits[i].pack, how))
+        before = .Some((hits[i].pack, how))
+        let rank = if same { a.strip[at - 1].rank } else { at }
+        a.strip.insert(at, Choice { text, kind: .Word, rank }) ?? ()
+        at += 1
+    }
+    a.strip.truncate(PLACES)
+}
+
+/// The first of `hits` from `next` on that isn't in `shown`.
+priv fn Word.fresh(w: Word, hits: Vec<Hit>, next: u64, shown: [Choice], caps: bool, ending: bool) -> Option<u64> {
+    for i in next..hits.len() {
+        if ending && hits[i].how != .Ending { continue }
+        let text = w.termed(hits[i], caps)
+        if !shown.any({ c => c.text == text || c.kind != .Typed && std.text.eq_ignore_ascii_case(c.text, text) }) { return .Some(i) }
+    }
+    .None
+}
+
+/// Where the strip has this word with its apostrophe, if that is the first thing it offers.
+priv fn Word.apostrophe(w: Word, a: Answer) -> Option<u64> {
+    if a.strip.len() < 2 { return .None }
+    let text = a.strip[1].text
+    let bare = text.replace("'", "").replace("’", "")
+    if bare != text && std.text.eq_ignore_ascii_case(bare, w.typed) { .Some(1) } else { .None }
+}
+
+/// Which choices may trade places while the word is typed: those before the terms, equal terms, and those after them.
+fn Word.rank(w: Word, mut a: Answer) {
+    let own = w.apostrophe(a)
+    for i in 1..a.strip.len() {
+        if own == .Some(i) { a.strip[i].rank = i } else if a.strip[i].rank == 0 && a.strip[i - 1].rank > 0 { a.strip[i].rank = PLACES }
+    }
+}

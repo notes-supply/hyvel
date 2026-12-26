@@ -1,0 +1,148 @@
+/// A text field as an app has it: what Android does with a keyboard's edits, and what it reports back.
+/// Offsets are in UTF-16.
+namespace rig
+
+@derive(Copy, Eq, Show)
+pub struct Told { a: u64, b: u64, word: Option<(u64, u64)> }
+
+pub struct App {
+    text: Vec<u16> = []
+    a: u64 = 0
+    b: u64 = 0
+    word: Option<(u64, u64)> = .None
+    /// Gives no text around the cursor.
+    mute: bool = false
+    reports: Vec<Told> = []
+    told: Told = Told { a: 0, b: 0, word: .None }
+    /// The app changed its text after the keyboard last read it, and nothing told the keyboard.
+    unseen: bool = false
+}
+
+/// How much text around the cursor the keyboard asks for.
+const CONTEXT: u64 = 64
+
+pub fn App.open(before: str, after: str, mute: bool) -> App {
+    let text = std.utf16.utf8_to_utf16(before)
+    let at = text.len()
+    std.utf16.utf8_to_utf16_into(after, mut text)
+    App { text, a: at, b: at, mute, told: Told { a: at, b: at, word: .None } }
+}
+
+pub fn App.string(app: App) -> str { std.utf16.utf16_to_utf8_lossy(app.text) }
+
+pub fn App.part(app: App, from: u64, to: u64) -> str { std.utf16.utf16_to_utf8_lossy(app.text.view_of()[from..to]) }
+
+/// The end of a batch. Android reports only a cursor or a composing word that changed.
+pub fn App.report(mut app: App) {
+    let now = Told { a: app.a, b: app.b, word: app.word }
+    if now != app.told { app.told = now; app.reports.push(now) }
+}
+
+priv fn App.splice(mut app: App, from: u64, to: u64, with: str) -> u64 {
+    let new = app.text.slice(0, from)
+    std.utf16.utf8_to_utf16_into(with, mut new)
+    let end = new.len()
+    new.append_copy(app.text.slice(to, app.text.len()))
+    app.text = new
+    end
+}
+
+/// Android puts text where the composing word is, or else where the selection is.
+priv fn App.put(mut app: App, t: str, composing: bool) {
+    let at = app.word ?? (std.num.min<u64>(app.a, app.b), std.num.max<u64>(app.a, app.b))
+    let end = app.splice(at.0, at.1, t)
+    app.a = end
+    app.b = end
+    app.word = if composing && t != "" { .Some((at.0, end)) } else { .None }
+}
+
+priv fn App.ends_with(app: App, t: str) -> bool {
+    let n = edit.utf16(t)
+    !app.mute && app.a == app.b && n <= app.a && app.part(app.a - n, app.a) == t
+}
+
+/// Applies one change. False if it named text that isn't there, and then nothing has changed.
+pub fn App.apply(mut app: App, c: edit.Change) -> bool {
+    match c {
+        .Commit(t) => app.put(t, false)
+        .Compose(t) => app.put(t, true)
+        .Settle => app.word = .None
+        .Replace { gone, put } => {
+            if !app.ends_with(gone) { return false }
+            app.a = app.splice(app.a - edit.utf16(gone), app.a, put)
+            app.b = app.a
+            app.word = .None
+        }
+        .Adopt { start, end, text, next } => {
+            let after = app.part(app.a, app.text.len())
+            if app.a != end || !app.ends_with(text) || end - start != edit.utf16(text) { return false }
+            if !after.starts_with(next) || next == "" && after != "" { return false }
+            app.word = .Some((start, end))
+        }
+        .Select { start, end, text } => {
+            if text != "" && (app.mute || end > app.text.len() || app.part(start, end) != text) { return false }
+            app.select(start, end)
+        }
+        .Press { key, meta } => if meta == 0 { app.key(key) }
+        // The app sends the text and clears its field.
+        .Act => { app.text.clear(); app.word = .None; app.select(0, 0) }
+        .Menu(_) | .Read | .No(_) | .Did(_) => {}
+    }
+    true
+}
+
+pub fn App.select(mut app: App, a: u64, b: u64) {
+    app.a = std.num.min<u64>(a, app.text.len())
+    app.b = std.num.min<u64>(b, app.text.len())
+}
+
+priv fn App.key(mut app: App, key: edit.Key) {
+    let (from, to) = (std.num.min<u64>(app.a, app.b), std.num.max<u64>(app.a, app.b))
+    let one = from == to
+    let (before, after) = (app.part(0, from), app.part(to, app.text.len()))
+    let back = if before == "" { 0 } else { edit.utf16(before[std.text.char_start_before(before, before.len())..]) }
+    let on = if after == "" { 0 } else { edit.utf16(after[..std.text.decode_char(after, 0).len]) }
+    let len = app.text.len()
+    match key {
+        .Backspace if one && from > 0 => {
+            let at = from - edit.utf16(before[std.text.prev_grapheme(before, before.len())..])
+            let _ = app.splice(at, from, "")
+            app.select(at, at)
+        }
+        .Delete if one => { let _ = app.splice(from, from + on, "") }
+        .Backspace | .Delete => { let _ = app.splice(from, to, ""); app.select(from, from) }
+        .Enter => { let end = app.splice(from, to, "\n"); app.select(end, end) }
+        .Left => { let at = if one { from - back } else { from }; app.select(at, at) }
+        .Right => { let at = if one { to + on } else { to }; app.select(at, at) }
+        _ => {}
+    }
+    // A word that was still marked isn't once a key has changed the text.
+    if app.text.len() != len { app.word = .None }
+}
+
+/// The app changes its own text. The cursor moves along.
+pub fn App.edit(mut app: App, start: u64, end: u64, with: str) {
+    let (from, to) = (std.num.min<u64>(start, app.text.len()), std.num.min<u64>(end, app.text.len()))
+    let n = edit.utf16(with)
+    let (a, b) = (moved(app.a, from, to, n), moved(app.b, from, to, n))
+    if app.word is .Some(w) {
+        app.word = if from >= w.1 { .Some(w) } else if to <= w.0 { .Some((moved(w.0, from, to, n), moved(w.1, from, to, n))) } else { .None }
+    }
+    let _ = app.splice(from, to, with)
+    app.select(a, b)
+}
+
+priv fn moved(at: u64, from: u64, to: u64, n: u64) -> u64 {
+    if at >= to { at - (to - from) + n } else if at > from { from + n } else { at }
+}
+
+/// The cursor and the text around it.
+pub fn App.around(app: App) -> edit.Report {
+    let (from, to) = (std.num.min<u64>(app.a, app.b), std.num.max<u64>(app.a, app.b))
+    if app.mute { return edit.Report { start: from, end: to } }
+    let start = if from > CONTEXT { from - CONTEXT } else { 0 }
+    let end = std.num.min<u64>(to + CONTEXT, app.text.len())
+    if start > 0 && std.utf16.is_low_surrogate(app.text[start]) { start += 1 }
+    if end < app.text.len() && std.utf16.is_low_surrogate(app.text[end]) { end -= 1 }
+    edit.Report { start: from, end: to, before: .Some(app.part(start, from)), after: .Some(app.part(to, end)) }
+}

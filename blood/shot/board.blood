@@ -1,0 +1,114 @@
+/// The keys alone: `board-THEME` for any theme, or one of the moments below.
+namespace shot
+
+/// What a phone with a blue wallpaper might give.
+const BLUE: [u32; 11] = [0x191C24, 0x2E323D, 0x444A5A, 0x5C6374, 0xF2F4FB, 0xC4CADA, 0xAEC6FF, 0x10305F, 0x2A4678, 0x2E323D, 0x5C6374]
+
+/// Draws the scene and says how big it is, or nothing if there is none of that name.
+priv fn board_scene(name: str, mut pen: paint.Pen) -> Option<(f32, f32)> {
+    if !name.starts_with("board-") { return .None }
+    let what = name[6..].clone()
+    let setup = board.Setup {}
+    let field = board.Field { space: "EN · SV", language: "automatic, 2 languages", swipes: true }
+    let screen = board.Screen { width: 411.0, above: 96.0 }
+    let theme = "dark"
+    match what {
+        "split" | "split-numbers" => screen.width = 750.0
+        "sideways" => screen = board.Screen { width: 860.0, smallest: 411.0, sideways: true, above: 60.0 }
+        "small" => setup.height = 75
+        "kana" | "flick" => { setup.language = "ja"; setup.kana = true; field.converts = true; field.space = "日本語" }
+        "arabic" => { setup.language = "ar"; setup.arrangement = "auto"; field.space = "العربية" }
+        "swedish" => { setup.language = "sv"; setup.arrangement = "auto"; setup.numbers = false; field.space = "Svenska"; field.searches = true }
+        "menu" | "period" | "lock" | "trail" | "preview" | "symbols" | "more" | "editing" | "numbers" | "focus" => {}
+        _ => theme = what.clone()
+    }
+    let look = paint.Look { theme: move theme }
+    if what == "lock" { look.changes.insert("edge", "1") }
+    if what == "symbols" { look.changes.insert("edge", "2"); look.theme = "catppuccin-latte" }
+    let t = if look.theme == "dynamic" { paint.Theme.wallpaper(BLUE, look, true) } else { paint.Theme.of(look, true) }
+
+    let b = board.Board.new()
+    b.set(move setup)
+    b.lay(screen)
+    b.open(move field)
+    let now: u64 = 1000
+    match what {
+        "menu" => { hold(mut b, "e", now); now = 1300; let _ = b.tick(now); slip(mut b, "e", 40.0, -40.0, now + 50) }
+        "period" => { hold(mut b, ".", now); now = 1300; let _ = b.tick(now) }
+        "lock" => for i in 0u64..2 { hold(mut b, "shift", now + 100 * i); lift(mut b, "shift", now + 100 * i + 40) }
+        "preview" => { hold(mut b, "p", now); hold(mut b, "shift", now + 40) }
+        "flick" => { hold(mut b, "な", now); slip(mut b, "な", 0.0, 30.0, now + 50) }
+        "symbols" => b.turn(.Symbols)
+        "more" => b.turn(.More)
+        "editing" => b.turn(.Editing)
+        "numbers" | "split-numbers" => b.turn(.Numbers)
+        "focus" => b.focus = .Some(b.nodes()[29].id)
+        "trail" => {
+            hold(mut b, "h", now)
+            let from = mid(b, "h")
+            for word in ["e", "l", "l", "o"] {
+                let to = mid(b, word)
+                for i in 1u64..=8 {
+                    let k = i.to_f32() / 8.0
+                    now += 9
+                    let _ = b.touch(1, .Move, from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k + 8.0 * k * (1.0 - k), now)
+                }
+                from = to
+            }
+            b.guess = "hello"
+        }
+        _ => {}
+    }
+    let high = b.height(screen)
+    pen.clear()
+    pen.fill(paint.Rect { x: 0.0, y: 0.0, w: screen.width, h: screen.above + high }, t.background, 0.0)
+    b.draw(mut pen, t, mut paint.Faces.new(), screen.above, now)
+    .Some((screen.width, screen.above + high))
+}
+
+priv fn mid(b: board.Board, word: str) -> (f32, f32) {
+    let at = b.keys()[b.keys().find_index({ k => k.word == word }) ?? 0].at
+    (at.mid_x(), at.mid_y())
+}
+
+priv fn hold(mut b: board.Board, word: str, ms: u64) {
+    let at = mid(b, word)
+    let _ = b.touch(if word == "shift" { 2 } else { 1 }, .Down, at.0, at.1, ms)
+}
+priv fn lift(mut b: board.Board, word: str, ms: u64) {
+    let at = mid(b, word)
+    let _ = b.touch(if word == "shift" { 2 } else { 1 }, .Up, at.0, at.1, ms)
+}
+priv fn slip(mut b: board.Board, word: str, dx: f32, dy: f32, ms: u64) {
+    let at = mid(b, word)
+    let _ = b.touch(1, .Move, at.0 + dx, at.1 + dy, ms)
+}
+
+/// Hold menus side by side: `menus-THEME`.
+priv fn menus(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> {
+    let name = after_dash(full, "menus-")?
+    let t = paint.Theme.of(paint.Look { theme: name.clone() }, name != "light")
+    let screen = board.Screen { width: 411.0, above: 96.0 }
+    let held: [(board.Page, str); 12] = [
+        (.Letters, "h"), (.Letters, "m"), (.Letters, "e"), (.Letters, "v"), (.Letters, "a"), (.Letters, "o"), (.Letters, "c"), (.Letters, "."), (.Letters, "t"), (.Symbols, "$"), (.Symbols, "-"), (.More, "π")
+    ]
+    pen.clear()
+    let high: f32 = 0.0
+    for i in 0..held.len() {
+        let b = board.Board.new()
+        b.set(board.Setup {})
+        b.lay(screen)
+        b.open(board.Field { space: "English (US)", swipes: true })
+        b.turn(held[i].0)
+        hold(mut b, held[i].1, 1000)
+        let _ = b.tick(2000)
+        high = screen.above + b.height(screen)
+        let by = paint.Shift { x: 421.0 * (i % 4).to_f32(), y: (high + 10.0) * (i / 4).to_f32() }
+        let one = paint.Pen.new()
+        one.fill(paint.Rect { x: 0.0, y: 0.0, w: screen.width, h: high }, t.background, 0.0)
+        b.draw(mut one, t, mut paint.Faces.new(), screen.above, 2000)
+        pen.layer(.Some(paint.Rect { x: by.x, y: by.y, w: 411.0, h: high }), by)
+        pen.play(one.marks())
+    }
+    .Some((421.0 * 4.0, (high + 10.0) * 3.0))
+}

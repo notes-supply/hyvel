@@ -1,0 +1,241 @@
+/// Scripts where a key can change the letter before it. The text is rendered again from all the keys of a word, so
+/// that delete can take back one key. The rules are Hex's (HangulComposer, GreekTyping, CzechTyping), MIT, see
+/// `licenses/hex-MIT.txt`.
+namespace edit
+
+/// `None` types what its keys say.
+@derive(Copy, Eq, Show)
+pub enum Script { None, Czech, Slovak, Greek, Hangul, Kana, Pinyin }
+
+/// The word being written is a reading, and a pick turns it into the other script.
+pub fn Script.converts(s: Script) -> bool { s is .Kana | .Pinyin }
+
+/// Keys that go on with a word although they aren't letters.
+pub fn Script.marks(s: Script) -> str {
+    match s { .Czech | .Slovak => "´ˇ˚", .Greek => "´", .Kana => "-ー゛", _ => "" }
+}
+
+pub fn Script.render(s: Script, keys: str) -> str {
+    let c: Vec<u32> = []
+    for x in keys.chars() { c.push(x + 0) }
+    match s {
+        .Czech | .Slovak | .Greek => accents(s, c)
+        .Hangul => hangul(c)
+        .Kana => kana(keys, mut [])
+        .None | .Pinyin => keys.clone()
+    }
+}
+
+/// A mark, the letters it goes on, and the letters with it.
+const CZECH: [(str, str, str); 3] = [
+    ("´", "aceilnorsuyzACEILNORSUYZ", "áćéíĺńóŕśúýźÁĆÉÍĹŃÓŔŚÚÝŹ")
+    ("ˇ", "cdelnrstzuCDELNRSTZU", "čďěľňřšťžůČĎĚĽŇŘŠŤŽŮ")
+    ("˚", "auAU", "åůÅŮ")
+]
+const GREEK: [(str, str, str); 1] = [("´", "αεηιουωΑΕΗΙΟΥΩϊϋ", "άέήίόύώΆΈΉΊΌΎΏΐΰ")]
+const SIGMA: u32 = 0x3C3
+const LAST_SIGMA: u32 = 0x3C2
+
+priv fn accents(s: Script, keys: Vec<u32>) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < keys.len() {
+        let c = keys[i]
+        let next = keys.get_cloned(i + 1) ?? 0
+        let both = if s == .Greek {
+            marked(GREEK, c, next)
+        } else if s == .Slovak && next == 0x2C7 && (c == 'u' || c == 'U') {
+            0
+        } else {
+            marked(CZECH, c, next)
+        }
+        if both > 0 {
+            out.push_scalar(both)
+            i += 2
+            continue
+        }
+        // The s has its own form at the end of a word.
+        let sigma = s == .Greek && (c == SIGMA || c == LAST_SIGMA)
+        out.push_scalar(if !sigma { c } else if next > 0 && std.text.is_alphabetic(std.text.Char(next)) { SIGMA } else { LAST_SIGMA })
+        i += 1
+    }
+    out
+}
+
+/// `letter` with `mark` on it, or 0.
+priv fn marked(table: [(str, str, str)], letter: u32, mark: u32) -> u32 {
+    for (m, plain, accented) in table { if std.text.scalar_at(m, 0) == mark { return swapped(plain, accented, letter) } }
+    0
+}
+
+/// The character of `to` that is where `c` is in `from`, or 0.
+priv fn swapped(from: str, to: str, c: u32) -> u32 {
+    let at: u64 = 0
+    for x in from.chars() {
+        let y = std.text.decode_char(to, at)
+        if x == c { return std.text.scalar_at(to, at) }
+        at += y.len
+    }
+    0
+}
+
+const INITIALS: str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+const FINALS: str = "ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
+/// Two letters, and the one they become.
+const PAIRS: str = "ㅗㅏㅘ ㅗㅐㅙ ㅗㅣㅚ ㅜㅓㅝ ㅜㅔㅞ ㅜㅣㅟ ㅡㅣㅢ ㄱㅅㄳ ㄴㅈㄵ ㄴㅎㄶ ㄹㄱㄺ ㄹㅁㄻ ㄹㅂㄼ ㄹㅅㄽ ㄹㅌㄾ ㄹㅍㄿ ㄹㅎㅀ ㅂㅅㅄ"
+
+/// Which character of `set` `c` is, from 1, or 0.
+priv fn place(set: str, c: u32) -> u32 {
+    let n: u32 = 0
+    for x in set.chars() {
+        n += 1
+        if x == c { return n }
+    }
+    0
+}
+
+priv fn pair(a: u32, b: u32) -> u32 {
+    if a == 0 || b == 0 { return 0 }
+    let both = "${std.text.from_scalar(a)}${std.text.from_scalar(b)}"
+    for p in PAIRS.split(" ") { if p.starts_with(both) { return std.text.scalar_at(p, both.len()) } }
+    0
+}
+
+priv fn is_vowel(c: u32) -> bool { c >= 0x314F && c <= 0x3163 }
+
+priv fn hangul(keys: Vec<u32>) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < keys.len() {
+        let initial = place(INITIALS, keys[i])
+        let at = if initial > 0 { i + 1 } else { i }
+        let vowel = keys.get_cloned(at) ?? 0
+        if !is_vowel(vowel) {
+            out.push_scalar(keys[i])
+            i += 1
+            continue
+        }
+        i = at + 1
+        let joined = pair(vowel, keys.get_cloned(i) ?? 0)
+        if joined > 0 {
+            vowel = joined
+            i += 1
+        }
+        if initial == 0 {
+            out.push_scalar(vowel)
+            continue
+        }
+        // A consonant before a vowel starts the next syllable, also when it was the second of a pair.
+        let tail: u32 = 0
+        while i < keys.len() && !is_vowel(keys.get_cloned(i + 1) ?? 0) {
+            let next = if tail == 0 {
+                if place(INITIALS, keys[i]) > 0 && place(FINALS, keys[i]) > 0 { keys[i] } else { 0 }
+            } else {
+                pair(tail, keys[i])
+            }
+            if next == 0 { break }
+            tail = next
+            i += 1
+        }
+        out.push_scalar(0xAC00 + ((initial - 1) * 21 + vowel - 0x314F) * 28 + if tail == 0 { 0 } else { place(FINALS, tail) })
+    }
+    out
+}
+
+/// The consonants of a syllable, and what it is with a, i, u, e and o.
+const SYLLABLES: [(str, str); 40] = [
+    ("", "あ い う え お"), ("k c", "か き く け こ"), ("s", "さ し す せ そ"), ("t", "た ち つ て と"), ("n", "な に ぬ ね の")
+    ("h", "は ひ ふ へ ほ"), ("m", "ま み む め も"), ("y", "や い ゆ いぇ よ"), ("r", "ら り る れ ろ"), ("w", "わ うぃ う うぇ を")
+    ("g", "が ぎ ぐ げ ご"), ("z", "ざ じ ず ぜ ぞ"), ("d", "だ ぢ づ で ど"), ("b", "ば び ぶ べ ぼ"), ("p", "ぱ ぴ ぷ ぺ ぽ")
+    ("f", "ふぁ ふぃ ふ ふぇ ふぉ"), ("v", "ゔぁ ゔぃ ゔ ゔぇ ゔぉ"), ("ky", "きゃ きぃ きゅ きぇ きょ"), ("sh sy", "しゃ し しゅ しぇ しょ")
+    ("ch cy ty", "ちゃ ち ちゅ ちぇ ちょ"), ("ts", "つぁ つぃ つ つぇ つぉ"), ("ny", "にゃ にぃ にゅ にぇ にょ"), ("hy", "ひゃ ひぃ ひゅ ひぇ ひょ")
+    ("my", "みゃ みぃ みゅ みぇ みょ"), ("ry", "りゃ りぃ りゅ りぇ りょ"), ("gy", "ぎゃ ぎぃ ぎゅ ぎぇ ぎょ"), ("j jy zy", "じゃ じ じゅ じぇ じょ")
+    ("dy", "ぢゃ ぢぃ ぢゅ ぢぇ ぢょ"), ("by", "びゃ びぃ びゅ びぇ びょ"), ("py", "ぴゃ ぴぃ ぴゅ ぴぇ ぴょ"), ("fy", "ふゃ ふぃ ふゅ ふぇ ふょ")
+    ("vy", "ゔゃ ゔぃ ゔゅ ゔぇ ゔょ"), ("th", "てゃ てぃ てゅ てぇ てょ"), ("dh", "でゃ でぃ でゅ でぇ でょ"), ("tw", "とぁ とぃ とぅ とぇ とぉ")
+    ("dw", "どぁ どぃ どぅ どぇ どぉ"), ("kw q", "くぁ くぃ く くぇ くぉ"), ("gw", "ぐぁ ぐぃ ぐぅ ぐぇ ぐぉ"), ("wh", "うぁ うぃ う うぇ うぉ")
+    ("x l", "ぁ ぃ ぅ ぇ ぉ")
+]
+/// Syllables on their own, whole.
+const SMALL: str = " xtsu:っ ltsu:っ xtu:っ ltu:っ xya:ゃ xyi:ぃ xyu:ゅ xye:ぇ xyo:ょ lya:ゃ lyi:ぃ lyu:ゅ lye:ぇ lyo:ょ xwa:ゎ lwa:ゎ xka:ゕ xke:ゖ lka:ゕ lke:ゖ "
+/// The modifier key goes from one form of a kana to the next.
+const FORMS: str = "あぁ いぃ うぅゔ えぇ おぉ かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ やゃ ゆゅ よょ わゎ"
+
+/// `breaks` gets the places where a reading can be split: after how much of the text, and of the keys.
+pub fn kana(raw: str, mut breaks: Vec<(u64, u64)>) -> str {
+    let keys = std.text.ascii_lower_str(raw)
+    let out = ""
+    let at: u64 = 0
+    while at < keys.len() {
+        let rest: view str = keys[at..]
+        let c = std.text.decode_char(rest, 0)
+        let after: view str = rest[c.len..]
+        if c.c == 'n' && !starts_in(after, "aiueoy") {
+            out.push("ん")
+            at += if after.starts_with("n") && !starts_in(after[1..], "aiueoy") {
+                2
+            } else if after.starts_with("'") {
+                2
+            } else if after.starts_with("’") {
+                4
+            } else {
+                1
+            }
+        } else if after.starts_with(rest[..c.len]) && starts_in(rest, "bcdfghjklmpqrstvwxyz") || rest.starts_with("tch") {
+            out.push("っ")
+            at += 1
+        } else if syllable(rest) is .Some(s) {
+            out.push(s.0)
+            at += s.1
+        } else {
+            // Half a syllable, a mark, or a kana that was typed as such.
+            out.push(if c.c == '-' { "ー" } else { rest[..c.len] })
+            at += c.len
+        }
+        while keys[at..].starts_with("゛") && next_form(out) is .Some(next) {
+            out = "${out[..std.text.char_start_before(out, out.len())]}$next"
+            at += "゛".len()
+        }
+        breaks.push((out.len(), at))
+    }
+    out
+}
+
+priv fn starts_in(s: str, set: str) -> bool { first(s) is .Some(c) && is_in(c, set) }
+
+/// The syllable that `keys` start with, and how many keys it takes.
+priv fn syllable(keys: str) -> Option<(str, u64)> {
+    for n in 3..5u64 {
+        if n > keys.len() || !keys.is_char_boundary(n) { break }
+        let at = SMALL.find(" ${keys[..n]}:") ?? SMALL.len()
+        if at < SMALL.len() { return .Some((std.text.from_scalar(std.text.scalar_at(SMALL, at + n + 2)), n)) }
+    }
+    let n: u64 = 0
+    while n < 3 && n < keys.len() && !is_vowel_key(keys.byte(n)) { n += 1 }
+    if n == 3 || n == keys.len() { return .None }
+    let column = "aiueo".find(keys[n..n + 1]) ?? 0
+    for (rows, kana) in SYLLABLES {
+        if rows.split(" ").contains(keys[..n].clone()) { return .Some((kana.split(" ")[column].clone(), n + 1)) }
+    }
+    .None
+}
+
+priv fn is_vowel_key(b: u8) -> bool { b == 'a' || b == 'i' || b == 'u' || b == 'e' || b == 'o' }
+
+priv fn next_form(text: str) -> Option<str> {
+    if text == "" { return .None }
+    let last = text[std.text.char_start_before(text, text.len())..].clone()
+    for forms in FORMS.split(" ") {
+        let at = forms.find(last) ?? forms.len()
+        if at == forms.len() { continue }
+        let next = if at + last.len() < forms.len() { at + last.len() } else { 0 }
+        return .Some(std.text.from_scalar(std.text.scalar_at(forms, next)))
+    }
+    .None
+}
+
+/// The same sounds in the other kana.
+pub fn katakana(kana: str) -> str {
+    let out = ""
+    for c in kana.chars() { out.push_scalar(if c >= 0x3041 && c <= 0x3096 || c == 0x309D || c == 0x309E { c + 0x60 } else { c }) }
+    out
+}

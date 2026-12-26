@@ -1,0 +1,2 @@
+/// How words and dictionaries lie in the APK, and the way back: half the size of a ZIP, and open within a tenth of a second.
+Package { name: "press", caps: [], test_caps: [.Fs], deps: [Dep { name: "typing", caps: [] }] }

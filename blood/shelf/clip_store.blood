@@ -1,0 +1,119 @@
+/// The clipboard as Android stores it, sealed. The same lists that older versions wrote, so pins come along.
+namespace shelf
+
+priv fn Place.write(p: Place, mut out: std.bytes.Bytes) {
+    out.push_str("{\"locked\":${p.locked},\"password\":${p.password},\"private\":${p.private}}")
+}
+
+priv fn Place.ordinary(p: Place) -> bool { !p.locked && !p.password && !p.private }
+
+/// Pins hold no time and secrets never leave memory.
+fn Clips.written(c: Clips, slot: Slot) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    for clip in c.list(slot) {
+        if clip.secret || slot == .Recents && !c.rules().saves() { continue }
+        if out.len() > 1 { out.push_str(",") }
+        if slot == .Pins && clip.from.ordinary() {
+            std.json.push_str(mut out, clip.text)
+            continue
+        }
+        out.push_str("{\"text\":")
+        std.json.push_str(mut out, clip.text)
+        out.push_str(",\"source\":")
+        clip.from.write(mut out)
+        out.push_str(",\"at\":")
+        if slot == .Pins { out.push_str("null}") } else {
+            let wall = c.clock.wall.saturating_sub(clip.age(c.clock.ms))
+            // The app before Blood counted the phone's sleep in this one, and wrote it so.
+            let time = clip.at + c.clock.slept.to_i64()
+            out.push_str("{\"wall\":$wall,\"time\":$time,\"boot\":${c.clock.boot}}}")
+        }
+    }
+    out.push_str("]")
+    out.to_str() ?? "[]"
+}
+
+fn Clips.save(mut c: Clips, slot: Slot) {
+    let .Some(old) = (if slot == .Pins { c.pins_stored.clone() } else { c.recents_stored.clone() }) else { return }
+    let new = c.written(slot)
+    if new == old { return }
+    c.orders.push(if new == "[]" { .Wipe(slot) } else { .Seal(slot, new.clone()) })
+    if slot == .Pins { c.pins_stored = .Some(new) } else { c.recents_stored = .Some(new) }
+}
+
+/// Empties a slot now, also one that hasn't been read yet: a read still on its way then brings nothing back.
+fn Clips.forget(mut c: Clips, slot: Slot) {
+    if slot == .Pins { c.pinned.clear() } else { c.recent.clear() }
+    let known = if slot == .Pins { c.pins_stored.clone() } else { c.recents_stored.clone() }
+    if known.is_some() { return }
+    c.orders.push(.Wipe(slot))
+    if slot == .Pins { c.pins_stored = .Some("[]") } else { c.recents_stored = .Some("[]") }
+}
+
+/// No clock has run for longer (ms). One that says so is damaged, and its copy is as old as can be.
+const AGES: i64 = 1 << 53
+
+priv struct Kept { text: str, from: Place, at: Option<Clock> }
+
+priv fn kept(list: str) -> Vec<Kept> fails { std.json.Bad } {
+    let all: Vec<Kept> = []
+    let items = std.json.Cursor.new(list)
+    while items.next_elem()? is .Some(item) {
+        if item.kind()? == .Str {
+            all.push(Kept { text: item.as_str()?, from: Place {}, at: .None })
+            continue
+        }
+        let from = item.field("source")?
+        let at: Option<Clock> = .None
+        if item.field("at")?.kind()? != .Null {
+            let stamp = item.field("at")?
+            let (time, wall) = (stamp.field("time")?.as_i64()?, stamp.field("wall")?.as_u64()?)
+            at = .Some(Clock { ms: std.num.clamp(time, -AGES, AGES).to_u64(), wall, boot: stamp.field("boot")?.as_i64()? })
+        }
+        let source = Place {
+            locked: from.field("locked")?.as_bool()?
+            password: from.field("password")?.as_bool()?
+            private: from.field("private")?.as_bool()?
+        }
+        all.push(Kept { text: item.field("text")?.as_str()?, from: source, at })
+    }
+    all
+}
+
+/// When a stored copy was made, on this start's clock. What is stored counts sleep in `ms`. Nothing if the wall clock now says it hasn't been made yet.
+priv fn Clock.since(now: Clock, then: Clock) -> Option<i64> {
+    if now.wall < then.wall { return .None }
+    let age = (now.wall - then.wall).to_i64()
+    if now.boot >= 0 && now.boot == then.boot {
+        let run = (now.ms + now.slept).to_i64() - then.ms.to_i64()
+        if run < 0 { return .None }
+        age = std.num.max<i64>(age, run)
+    }
+    .Some(now.ms.to_i64() - age)
+}
+
+/// What Android found in storage, `.None` for pins it couldn't open: those are left alone until next time. It joins
+/// behind whatever was copied meanwhile.
+pub fn Clips.opened(mut c: Clips, pins: Option<str>, recents: str) {
+    let rules = c.rules()
+    if c.pins_stored.is_none() && pins is .Some(list) {
+        c.pins_stored = .Some(list.clone())
+        for k in kept(list) ?? [] {
+            if !rules.history || !keepable(k.text) || rules.bars(k.from).is_some() || c.pinned.len() == MOST { continue }
+            if c.pinned.any({ p => p.text == k.text }) || c.recent.any({ r => r.secret && r.text == k.text }) { continue }
+            c.recent.retain { r => r.text != k.text }
+            c.pinned.push(c.clip(k.text, 0, k.from, false))
+        }
+    }
+    if c.recents_stored.is_none() {
+        c.recents_stored = .Some(recents.clone())
+        for k in kept(recents) ?? [] {
+            let at: Option<i64> = if k.at is .Some(then) { c.clock.since(then) } else { .None }
+            if at.is_none() || !rules.saves() || !keepable(k.text) || rules.bars(k.from).is_some() || c.recent.len() == MOST { continue }
+            if c.pinned.any({ p => p.text == k.text }) || c.recent.any({ r => r.text == k.text }) { continue }
+            c.recent.push(c.clip(k.text, at ?? 0, k.from, false))
+        }
+    }
+    c.tidy(c.clock.ms)
+}

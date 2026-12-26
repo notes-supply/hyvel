@@ -1,0 +1,165 @@
+/// A row of buttons: the toolbar, the suggestions, a panel's header, its tabs. All of them are this.
+namespace shelf
+
+@derive(Copy, Eq, Show)
+pub enum Tone {
+    Plain
+    Soft
+    /// Tinted: it is active, or worth noticing.
+    Lit
+    /// The page that is showing.
+    On
+    /// On a chip of its own.
+    Chip
+    /// The one thing to do next.
+    Main
+}
+
+pub struct Button {
+    does: Did
+    held: Did = .Nothing
+    icon: str = ""
+    label: str = ""
+    /// A few letters in the icon's place, or beside the words.
+    badge: str = ""
+    tone: Tone = .Plain
+    /// The name of its face, for one that has states: what tapping it would do now.
+    face: str = ""
+    state: paint.State = .Rest
+    /// 0 takes an equal share of what the others leave.
+    w: f32 = 48.0
+    /// Neighbours with the same number share a ground; 0 has none.
+    group: u8 = 0
+}
+
+pub struct Bar {
+    buttons: Vec<Button> = []
+    deck: Deck = Deck {}
+    size: f32 = 14.0
+    /// A line between two buttons without a chip.
+    ruled: bool = false
+    /// On a chip of its own, like the tools that unfold.
+    tray: bool = false
+    /// What the finger went down on. The row may change before it lifts.
+    down: Button = Button { does: .Nothing }
+    widths: Vec<f32> = []
+    /// What its groups stand on; 0 is the theme's own.
+    rail: u32 = 0
+}
+
+/// Until it is laid again there is nothing to press, not even where the buttons were.
+pub fn Bar.clear(mut b: Bar) { b.buttons.clear(); b.deck.cells.clear() }
+/// Also forgets what a finger last went down on.
+pub fn Bar.forget(mut b: Bar) { b.clear(); b.down = Button { does: .Nothing } }
+pub fn Bar.add(mut b: Bar, move button: Button) { b.buttons.push(button) }
+
+pub fn Bar.lay(mut b: Bar, room: paint.Rect) {
+    let left = room.w
+    let shares: f32 = 0.0
+    for k in b.buttons { left -= k.w; if k.w == 0.0 { shares += 1.0 } }
+    b.widths.clear()
+    for k in b.buttons { b.widths.push(if k.w == 0.0 { std.f32.max(left, 0.0) / shares } else { k.w }) }
+    b.deck.row(room, b.widths)
+}
+
+/// The buttons in as many rows as they need.
+pub fn Bar.flow(mut b: Bar, room: paint.Rect, height: f32) {
+    b.widths.clear()
+    for k in b.buttons { b.widths.push(k.w) }
+    b.deck.flow(room, b.widths, height)
+}
+
+/// In a layer of its own.
+pub fn Bar.draw(b: Bar, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64) { b.deck.layer(mut pen); b.paint(mut pen, theme, mut faces, ms) }
+
+/// All of it, before it scrolls.
+pub fn Bar.paint(b: Bar, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64) {
+    let ground = if b.tray { theme.key } else if b.rail == 0 { theme.rail } else { b.rail }
+    let first: u64 = 0
+    for i in 0..b.buttons.len() {
+        let g = b.buttons[i].group
+        if i + 1 < b.buttons.len() && b.buttons[i + 1].group == g { continue }
+        if g > 0 && !b.tray {
+            let (from, to) = (b.deck.place(first), b.deck.place(i))
+            pen.fill(paint.Rect { x: from.x + EDGE, y: from.mid_y() - GROUND / 2.0, w: to.right() - from.x - 2.0 * EDGE, h: GROUND }, ground, GROUND / 2.0)
+        }
+        first = i + 1
+    }
+    for i in 0..b.buttons.len() {
+        let k = b.buttons[i]
+        let at = b.deck.place(i)
+        if b.ruled && i > 0 && k.tone != .Chip && b.buttons[i - 1].tone != .Chip { pen.fill(paint.Rect { x: at.x, y: at.mid_y() - 10.0, w: 1.0, h: 20.0 }, theme.divider, 0.0) }
+        let pose = if k.face == "" { paint.Pose { state: k.state, was: k.state } } else { faces.pose(k.face, k.state, ms) }
+        let pressed = b.deck.pressed(i)
+        if pressed && !pose.no && !faces.still { pose.size = 1.0 - paint.SQUEEZE }
+        let rolled = if k.face != "" && k.label == "" { faces.roll(k.face, k.badge, ms) } else { 1.0 }
+        // The ends of a ground push what is there inward, so that what is on keeps an even edge.
+        let ends = k.group > 0 && !b.tray
+        let from = if ends && (i == 0 || b.buttons[i - 1].group != k.group) { EDGE + INSET } else { 0.5 }
+        let to = if ends && (i + 1 == b.buttons.len() || b.buttons[i + 1].group != k.group) { EDGE + INSET } else { 0.5 }
+        k.draw(mut pen, theme, paint.Rect { x: at.x + from, w: at.w - from - to, ..at }, b.size, pressed || pose.no, if k.group > 0 || b.tray { ground } else { theme.background }, pose, rolled, if rolled < 1.0 { faces.letters(k.face) } else { "" })
+    }
+}
+
+/// How far a ground stays from its buttons' ends, how high it is, and how far what is on stays from its edge.
+const EDGE: f32 = 3.0
+const GROUND: f32 = 36.0
+const INSET: f32 = 3.0
+
+priv fn Button.draw(k: Button, mut pen: paint.Pen, theme: paint.Theme, at: paint.Rect, size: f32, pressed: bool, behind: u32, pose: paint.Pose, rolled: f32, old: str) {
+    // Words that read on the strip may not on a key.
+    let plain = if k.tone == .Chip { theme.text } else if behind == theme.background { theme.strip_text } else if behind == theme.key { theme.text } else { theme.rail_text }
+    let ink = match k.tone { .Plain | .Chip => plain, .Soft => theme.strip_hint, .On | .Lit => theme.lit(plain, behind), .Main => theme.on_accent }
+    let worded = k.label != ""
+    let pill = paint.Rect { x: at.x + 3.5, y: at.mid_y() - 15.0, w: at.w - 7.0, h: 30.0 }
+    let on = if k.tone == .On { 1.0 } else { pose.on() }
+    let fill = if k.tone == .Main { theme.accent } else if pressed { theme.pressed } else if worded { 0 } else { paint.faint(theme.accent, 0.2 * on) }
+    if k.tone == .Chip && !pressed {
+        let w = std.f32.min(pill.w, width(k.label, size) + if k.icon == "" { 20.0 } else { 44.0 })
+        pen.fill(if k.icon == "" { paint.Rect { x: at.mid_x() - w / 2.0, w, ..pill } } else { pill }, theme.key, 15.0)
+    } else if fill >> 24 != 0 {
+        // What comes on grows into its place.
+        let grown = if pressed || worded { 1.0 } else { 0.7 + 0.3 * on }
+        let (w, h) = (std.f32.min(40.0, at.w) * grown, (GROUND - 2.0 * INSET) * grown)
+        pen.fill(if worded { pill } else { paint.Rect { x: at.mid_x() - w / 2.0, y: at.mid_y() - h / 2.0, w, h } }, fill, if worded { 15.0 } else { h / 2.0 })
+    }
+    if !worded {
+        let under = paint.over(fill, behind)
+        // Letters stand for the icon, and roll over when they change.
+        if k.badge != "" {
+            let (x, y) = (at.mid_x() + pose.aside, at.mid_y())
+            let ink = paint.Ink { argb: pose.ink(theme, ink, under), size: 14.0 * pose.size, weight: 700, room: at.w - 8.0, least: 9.0 }
+            if rolled < 1.0 { pen.words(paint.Ink { argb: paint.faint(ink.argb, 1.0 - rolled), ..ink }, x, y - 11.0 * rolled, old) }
+            pen.words(paint.Ink { argb: paint.faint(ink.argb, rolled), ..ink }, x, y + 11.0 * (1.0 - rolled), k.badge)
+            return
+        }
+        pose.draw(mut pen, theme, k.icon, at.mid_x(), at.mid_y(), 21.0, ink, under)
+        return
+    }
+    let x = at.x + pose.aside
+    ink = pose.ink(theme, ink, behind)
+    if k.icon == "" {
+        pen.words(paint.Ink { argb: ink, size, room: at.w - 16.0, least: size * 0.75 }, x + at.w / 2.0, at.mid_y(), k.label)
+        if k.tone == .On { pen.fill(paint.Rect { x: at.mid_x() - 12.0, y: at.bottom() - 7.0, w: 24.0, h: 2.0 }, theme.accent, 1.0) }
+        if k.badge != "" { pen.words(paint.Ink { argb: ink, size: 9.0, weight: 700, align: .Right }, x + at.w - 2.0, at.mid_y() - 12.0, k.badge) }
+    } else {
+        pen.icon(k.icon, x + 23.0, at.mid_y(), 18.0, ink)
+        pen.words(paint.Ink { argb: ink, size, align: .Left, room: at.w - 48.0 }, x + 36.0, at.mid_y(), k.label)
+    }
+}
+
+/// How wide a button with these words must be.
+fn worded(label: str, size: f32, iconed: bool, most: f32) -> f32 { std.f32.min(most, width(label, size) + if iconed { 52.0 } else { 24.0 }) }
+
+pub fn Bar.touch(mut b: Bar, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
+    let press = b.deck.touch(finger, phase, x, y, ms)
+    if phase == .Down && b.deck.room.holds(x, y) {
+        b.down = if b.deck.under is .Some(i) { b.buttons[i].clone() } else { Button { does: .Nothing } }
+        b.deck.scroll.holds = b.down.held != .Nothing
+    }
+    b.did(press)
+}
+
+pub fn Bar.step(mut b: Bar, ms: u64) -> Did { let press = b.deck.step(ms); b.did(press) }
+
+priv fn Bar.did(b: Bar, press: Press) -> Did { match press { .Tap(_) => b.down.does.clone(), .Hold(_) => b.down.held.clone(), _ => .Nothing } }

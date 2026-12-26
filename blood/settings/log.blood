@@ -1,0 +1,39 @@
+/// The typing log: agreeing to it, how much there is, and taking it elsewhere. The keyboard records it.
+namespace settings
+
+const NEVER: str = "Hyvel skips password, private (incognito) and other sensitive fields, terminals, numbers, web addresses and email. It excludes clipboard contents, dictation and text already in the app. The log stays on this phone and is excluded from backups and diagnostics."
+const READABLE: str = "everything you typed while recording, readable word by word, with timing and touch positions"
+
+priv fn stored(g: dataset.Stored) -> str {
+    if !g.known { return "Stored: unknown (storage busy or unreadable)." }
+    let (whole, tenths) = (g.bytes >> 20, (g.bytes & 0xF_FFFF) * 10 >> 20)
+    let out = "Stored: $whole.$tenths MB in ${g.files} ${if g.files == 1 { "segment" } else { "segments" }}"
+    if g.lost_batches > 0 { out.push("\nNot stored: ${g.lost_batches} batches, ${g.lost_lines} records") }
+    if g.errors > 0 { out.push("\nStorage errors: ${g.errors} (their records are counted as not stored)") }
+    if g.full { out.push("\nThe log's 256 MB limit is reached: export and clear to continue recording.") }
+    else if g.phone_low {
+        out.push("\nRecording paused: the phone has less than 1 GB free. Free some space (or export and clear) and it continues.")
+    }
+    out
+}
+
+fn App.typing_log(a: App, mut out: Vec<Row>) {
+    let on = a.log.on
+    card(mut out)
+    out.push(switch("log", "Record a typing log", if on { "The mark above the keys dims while it is paused" } else { "It can show what you wrote. It stays on this phone until you export it." }, on,
+        if on { .Record(false) } else { .Ask(asks("Record what you type?", "Records how you type in ordinary text fields: every touch (position, timing, pressure and contact size where the screen reports them), the exact key layout it hit, the key or action chosen, suggestions shown and picked, corrections, and the words you type. It is meant for training a model or designing a layout for you later.\n\nThe recording can reproduce what you wrote. $NEVER", "Start recording", .Record(true))) }))
+    out.push(note("stored", stored(a.log)))
+}
+
+fn log_deed(name: str) -> Msg {
+    match name {
+        "log" => .Ask(asks("Export the typing log?", "The file contains $READABLE. Anyone who gets the file can read it. Choose where to save it; a cloud folder uploads it.", "Choose file", .Send(.Export {
+            hex: false
+            type: "application/x-ndjson"
+            name: "hyvel-typing-dataset-"
+            ending: ".jsonl"
+        })))
+        "hex" => .Ask(asks("Export for hex?", "The typing logs contain $READABLE, and the words file your personal words. Anyone who gets the file can read it. Choose where to save it; a cloud folder uploads it.", "Choose file", .Send(.Export { hex: true, type: "application/zip", name: "hyvel-for-hex-", ending: ".zip" })))
+        _ => .Ask(asks("Delete the typing log?", "Everything recorded so far is deleted from this phone. Exported copies are not affected.", "Delete", .Send(.ClearLog)))
+    }
+}

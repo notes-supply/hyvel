@@ -1,0 +1,238 @@
+/// The dictation bar: one step back, the dots or something to read, and one button that always takes the next step.
+/// Every state fills the same three places, so nothing ever moves.
+namespace dictate
+
+pub struct Bar {
+    scope: Scope = Scope {}
+    /// The dictation the dots belong to, and when they last moved.
+    began: u64 = 0
+    at: u64 = 0
+    finger: Option<Finger> = .None
+    /// When its button was asked for last by someone who has to finish here first.
+    beat: u64 = 0
+}
+
+/// A finger does what its place meant when it came down, whatever that has become since.
+@derive(Copy, Eq, Show)
+pub struct Finger { id: u32, place: u64, act: Act }
+
+/// Width of the two outer places.
+const PLACE: f32 = 44.0
+
+priv fn place(at: paint.Rect, n: u64) -> paint.Rect {
+    match n {
+        0 => paint.Rect { w: PLACE, ..at }
+        1 => paint.Rect { x: at.x + PLACE, w: at.w - 2.0 * PLACE, ..at }
+        _ => paint.Rect { x: at.right() - PLACE, w: PLACE, ..at }
+    }
+}
+
+pub fn Bar.press(mut b: Bar, id: u32, x: f32, y: f32, at: paint.Rect, look: Look) {
+    for n in 0u64..3 {
+        if b.finger.is_none() && place(at, n).holds(x, y) { b.finger = .Some(Finger { id, place: n, act: [look.back, look.tap, look.button][n] }) }
+    }
+}
+
+/// What the lifted finger asks for, if it is still where it came down. `Dictation.act` takes only what is on offer.
+pub fn Bar.lift(mut b: Bar, id: u32, x: f32, y: f32, at: paint.Rect) -> Act {
+    let .Some(f) = b.finger else { return .Nothing }
+    if f.id != id { return .Nothing }
+    b.finger = .None
+    if place(at, f.place).holds(x, y) { f.act } else { .Nothing }
+}
+
+/// The finger is gone without asking for anything.
+pub fn Bar.lose(mut b: Bar, id: u32) { if b.finger is .Some(f) && f.id == id { b.finger = .None } }
+
+priv fn Look.stage(look: Look) -> Option<Stage> {
+    match look.shows {
+        .Listening { open, .. } => .Some(if open { .Recording } else { .Starting })
+        .Working => .Some(.Working)
+        .Paused => .Some(.Paused)
+        .Unheard => .Some(.Unheard)
+        .Nothing | .Words(_) => .None
+    }
+}
+
+/// Frames a second that show all there is to see in the dots: half of what a finger's trail deserves. And how long to wait
+/// for the next one: on a screen of 120, the frame after next.
+const LIVELY: f32 = 60.0
+const STEP_MS: u64 = 12
+const SLOW_MS: u64 = 50
+
+/// When the bar should be drawn again without being asked.
+pub fn Bar.wake(b: Bar, look: Look, still: bool) -> Option<u64> {
+    let .Some(stage) = look.stage() else { return .None }
+    if still || b.scope.rests(stage) { return .None }
+    .Some(b.at + if stage == .Working || b.scope.settled(stage) { SLOW_MS } else { STEP_MS })
+}
+
+const BEAT: u64 = 480
+
+/// The button swells once: this is what must be finished first.
+pub fn Bar.ask(mut b: Bar, ms: u64) { b.beat = ms }
+priv fn Bar.asks(b: Bar, ms: u64) -> bool { b.beat > 0 && ms < b.beat + BEAT }
+/// When to draw it again for that.
+pub fn Bar.swells(b: Bar, ms: u64, still: bool) -> Option<u64> { if !b.asks(ms) { .None } else if still { .Some(b.beat + BEAT) } else { .Some(ms) } }
+
+/// Two minutes of speech outlast most screen timeouts, which would end the recording.
+pub fn Look.awake(look: Look) -> bool { look.shows is .Listening { .. } | .Working }
+
+/// What a screen reader says of the middle. Nothing is announced into an open microphone.
+pub fn Look.says(look: Look) -> str {
+    match look.shows {
+        .Nothing => ""
+        .Listening { .. } => "Recording"
+        .Working if look.ring > 0.0 => "Transcribing ${(look.ring * 100.0 + 0.5).to_u64()}%"
+        .Working => "Transcribing"
+        .Paused => "Paused"
+        .Unheard => "No speech was recognized"
+        .Words(text) => text.clone()
+    }
+}
+
+pub fn Act.says(a: Act) -> str {
+    match a {
+        .Nothing => ""
+        .Transcribe => "Finish and transcribe"
+        .Retry => "Try again"
+        .Skip => "Skip cleanup"
+        .Insert => "Insert dictation"
+        .Pause => "Pause"
+        .Resume => "Continue recording"
+        .Recent => "Open recent dictations"
+        .Discard => "Discard recording"
+        .Stop => "Stop transcribing and keep the recording"
+        .Dismiss => "Close and keep in recent dictations"
+    }
+}
+
+/// Its three places for a screen reader, which of them there is something to say of.
+pub fn Bar.nodes(_b: Bar, at: paint.Rect, look: Look) -> Vec<(u32, paint.Rect, str)> {
+    let says = look.says()
+    // Some already end with a period.
+    let middle = if look.tap == .Nothing { says.clone() } else if says.ends_with(".") { "$says ${look.tap.says()}" } else { "$says. ${look.tap.says()}" }
+    [(n.0, place(at, n.0.to_u64()), n.1.clone()) for n in [(0u32, look.back.says()), (1, middle), (2, look.button.says())] if n.1 != ""]
+}
+
+/// Draws the bar in `at`, in a layer for its ends and one for what moves between them. `still` is for people who turned
+/// animations off.
+pub fn Bar.draw(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, here: Here, theme: paint.Theme, still: bool) {
+    let look = d.look(here)
+    if b.began != d.began { b.scope.reset(); b.began = d.began; b.at = 0; b.finger = .None }
+    pen.layer()
+    pen.fill(at, theme.background, 0.0)
+    let (left, middle, right) = (place(at, 0), place(at, 1), place(at, 2))
+    let down: u64 = if b.finger is .Some(f) && f.act != .Nothing { f.place } else { 3 }
+    if look.back != .Nothing {
+        if down == 0 { disc(mut pen, left, 20.0, theme.divider) }
+        pen.icon("close", left.mid_x(), left.mid_y(), 22.0, theme.strip_text)
+    }
+    // Skipping is a shortcut, not the recommended step.
+    let solid = look.button != .Nothing && look.button != .Skip
+    let swell = if !b.asks(here.ms) { 0.0 } else if still { 4.0 } else { 4.0 * std.f32.sin(std.f32.PI * here.ms.saturating_sub(b.beat).to_f32() / BEAT.to_f32()) }
+    disc(mut pen, right, if down == 2 { 14.0 } else { 15.5 + swell }, if solid { theme.accent } else { theme.key })
+    if look.ring >= 0.0 {
+        arc(mut pen, right, 1.0, theme.divider)
+        // It grows by what can be seen.
+        arc(mut pen, right, (look.ring * 480.0).floor() / 480.0, if look.shows == .Paused || look.shows == .Unheard { theme.paused } else { theme.accent })
+    }
+    let name = match look.button { .Retry => "retry", .Resume => "mic", .Skip => "arrow_right", _ => "check" }
+    pen.icon(name, right.mid_x(), right.mid_y(), 18.0, if solid { theme.on_accent } else if look.button == .Skip { theme.strip_text } else { theme.strip_hint })
+
+    if look.shows is .Words(text) {
+        b.at = 0
+        pen.layer()
+        if down == 1 { pen.fill(middle, theme.divider, 0.0) }
+        read(mut pen, middle, text, theme.strip_text)
+    } else if look.stage() is .Some(stage) {
+        let dt = if b.at == 0 { 0.005 } else { (std.num.max(here.ms, b.at) - b.at).to_f32() / 1000.0 }
+        b.at = here.ms
+        b.scope.lay(middle.w, middle.h)
+        b.scope.frame(dt, stage, if look.shows is .Listening { db, .. } { db } else { -120.0 }, still)
+        let top = std.mem.replace(mut pen.top, 0.0)
+        pen.layer(.None, paint.Shift { x: middle.x, y: middle.y + top }, LIVELY)
+        b.dots(mut pen, theme)
+        pen.top = top
+    }
+}
+
+/// One mark per brightness: its dots grow and move from the ink toward the lit core.
+priv fn Bar.dots(b: Bar, mut pen: paint.Pen, theme: paint.Theme) {
+    let cool = b.scope.cooled()
+    let inks = [(mix(theme.scope, theme.scope_cool, cool), mix(theme.scope_core, theme.scope_cool, cool)), (theme.paused, theme.paused_core)]
+    for n in 0..b.scope.lit.len() {
+        let part = (n % LEVELS).to_f32() / (LEVELS - 1).to_f32()
+        let (ink, core) = inks[n / LEVELS]
+        let points: view Vec<f32> = b.scope.lit[n]
+        if part == 0.0 || points.is_empty() { continue }
+        let argb = mix(ink, core, least(0.9, part * part)) & 0xFFFFFF | (part * 255.0 + 0.5).to_u32() << 24
+        pen.dots(argb, PITCH * (0.25 + 0.17 * std.f32.pow(part, 0.75)), points.view_of())
+    }
+}
+
+/// `a` toward `b`, channel by channel.
+priv fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let out: u32 = 0
+    for shift in [0u32, 8, 16, 24] {
+        let (x, y) = ((a >> shift & 255).to_f32(), (b >> shift & 255).to_f32())
+        out |= (x + (y - x) * t + 0.5).to_u32() << shift
+    }
+    out
+}
+
+priv fn disc(mut pen: paint.Pen, at: paint.Rect, r: f32, argb: u32) {
+    pen.fill(paint.Rect { x: at.mid_x() - r, y: at.mid_y() - r, w: 2.0 * r, h: 2.0 * r }, argb, r)
+}
+
+/// `part` of the ring around the button, from the top.
+priv fn arc(mut pen: paint.Pen, at: paint.Rect, part: f32, argb: u32) { pen.arc(at.mid_x(), at.mid_y(), 19.25, part, 2.25, argb) }
+
+/// How wide a character is in Inter, roughly, for its height. The view shrinks or ends a line that is wider after all.
+priv fn wide_as(c: std.text.Char) -> f32 {
+    if c >= 0x2E80 { 1.0 } else if is(c, "ijl.,:;'’|!I ") { 0.28 } else if is(c, "mwMW") { 0.86 } else if upper(c) || c >= '0' && c <= '9' { 0.66 } else { 0.56 }
+}
+
+/// Up to two lines, as large as fits.
+priv fn read(mut pen: paint.Pen, at: paint.Rect, text: str, argb: u32) {
+    for size in [14.0f32, 13.0, 12.0, 11.0] {
+        let lines = wrap(text, at.w / size)
+        if lines.len() > 2 && size > 11.0 { continue }
+        let y = at.mid_y() - (std.num.min<u64>(lines.len(), 2) - 1).to_f32() * size * 0.605
+        for i in 0..std.num.min<u64>(lines.len(), 2) {
+            let line = lines[i].clone()
+            if i == 1 && lines.len() > 2 { line.push(" ${lines[2]}") }
+            pen.words(paint.Ink { argb, size, align: .Left, room: at.w, least: std.f32.max(10.0, size - 1.0) }, at.x, y + i.to_f32() * size * 1.21, line)
+        }
+        return
+    }
+}
+
+/// The text in lines of at most `room` heights, broken at spaces, or anywhere in writing without them. Stops at three.
+priv fn wrap(text: str, room: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    for paragraph in std.text.lines(text) {
+        let line = ""
+        let used: f32 = 0.0
+        for word in std.text.split_whitespace(paragraph) {
+            let w: f32 = 0.0
+            for c in word.chars() { w += wide_as(c) }
+            if line != "" && used + 0.28 + w > room {
+                out.push(line)
+                if out.len() == 3 { return out }
+                line = ""
+                used = 0.0
+            }
+            if line != "" { line.push(" "); used += 0.28 }
+            for c in word.chars() {
+                let more = wide_as(c)
+                if used + more > room { out.push(line); if out.len() == 3 { return out }; line = ""; used = 0.0 }
+                std.text.push_char(mut line, c)
+                used += more
+            }
+        }
+        if line != "" { out.push(line) }
+        if out.len() >= 3 { return out }
+    }
+    out
+}

@@ -1,0 +1,237 @@
+/// What each kind of frame and touch costs: `blood test keyboard -k "every kind" --release --show-output`.
+namespace keyboard
+
+/// Times and allocations by the name of what was done, and for a frame its marks and bytes.
+struct Costs { names: Vec<str> = [], times: Vec<Vec<u64>> = [], made: Vec<u64> = [], marks: Vec<u64> = [], bytes: Vec<u64> = [] }
+
+fn Costs.add(mut c: Costs, name: str, ns: u64, made: u64, marks: u64 = 0, bytes: u64 = 0) {
+    let i = c.names.find_index({ n => n == name }) ?? c.names.len()
+    if i == c.names.len() { c.names.push(name.clone()); c.times.push([]); c.made.push(0); c.marks.push(0); c.bytes.push(0) }
+    c.times[i].push(ns)
+    c.made[i] += made
+    c.marks[i] += marks
+    c.bytes[i] += bytes
+}
+
+priv fn us(ns: u64) -> str { "${ns / 1000}.${ns / 100 % 10}" }
+
+fn Costs.say(mut c: Costs) needs { std.sys.Stdio } {
+    for i in 0..c.names.len() {
+        c.times[i].sort()
+        let n = c.times[i].len()
+        let drawn = if c.bytes[i] > 0 { ", ${c.marks[i] / n} marks, ${c.bytes[i] / n} bytes" } else { "" }
+        std.sys.Stdio.eprintln("${c.names[i]}: ${us(c.times[i][n / 2])} / ${us(c.times[i][n * 95 / 100])} / ${us(c.times[i][n * 99 / 100])} us, ${c.made[i] * 10 / n} allocations in ten$drawn, of $n")
+    }
+}
+
+struct Film { s: Stage, pen: paint.Pen = paint.Pen.new(), costs: Costs = Costs {} }
+
+/// Draws a frame as Android would, once something moved.
+fn Film.frame(mut m: Film, name: str) {
+    let made = std.perf.heap_allocs()
+    let from = std.perf.now_ns()
+    m.s.k.draw(mut m.pen, m.s.ms)
+    let ns = std.perf.now_ns() - from
+    let made = std.perf.heap_allocs() - made
+    let (marks, bytes): (u64, u64) = (0, 0)
+    // Only what is stale crosses over and is played.
+    for l in m.pen.layers { if l.stale { marks += l.marks_of().len(); bytes += l.bytes().len() } }
+    m.costs.add("frame, $name", ns, made, marks, bytes)
+    m.s.obey()
+}
+
+fn Film.finger(mut m: Film, name: str, phase: board.Phase, x: f32, y: f32) {
+    let made = std.perf.heap_allocs()
+    let from = std.perf.now_ns()
+    m.s.k.touch(1, phase, x, y, m.s.ms)
+    let ns = std.perf.now_ns() - from
+    m.costs.add("touch, $name", ns, std.perf.heap_allocs() - made)
+    m.s.obey()
+    if !m.s.ponders { return }
+    m.s.ponders = false
+    let guess = std.perf.now_ns()
+    loop {
+        let from = std.perf.now_ns()
+        let made = std.perf.heap_allocs()
+        let more = m.s.k.ponder(m.s.ms)
+        m.costs.add("a slice of a guess", std.perf.now_ns() - from, std.perf.heap_allocs() - made)
+        if !more { break }
+        continue
+    }
+    m.costs.add("a guess, all slices", std.perf.now_ns() - guess, 0)
+    m.s.obey()
+}
+
+/// Something moves by itself, and wants its next frame.
+fn Film.moves(m: Film) -> bool { m.s.alarm is .Some(at) && at <= m.s.ms + FRAME }
+
+/// A frame of time on a screen of 120 Hz, with whatever is due in it.
+fn Film.wait(mut m: Film, ms: u64 = 8) { m.s.pass(ms) }
+
+/// Keys down and up, a frame after each.
+fn Film.types(mut m: Film, text: str) {
+    for c in text.chars() {
+        let (x, y) = m.s.key(if c == ' ' { "space" } else { std.text.from_scalar(c) })
+        m.finger("key down", .Down, x, y)
+        m.frame("key down")
+        m.wait(48)
+        m.finger("key up", .Up, x, y)
+        m.frame("key up")
+        m.wait(48)
+    }
+}
+
+/// A finger over the keys of a word, a letter each 80 ms.
+fn Film.swipes(mut m: Film, word: str) {
+    let last: Option<(f32, f32)> = .None
+    for c in word.chars() {
+        let to = m.s.key(std.text.from_scalar(c))
+        if last is .Some(from) {
+            for i in 1..=10u64 {
+                let share = i.to_f32() / 10.0
+                m.wait()
+                m.finger("swiping", .Move, from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share)
+                m.frame("swiping")
+            }
+        } else { m.finger("key down", .Down, to.0, to.1) }
+        last = .Some(to)
+    }
+    let end = last ?? (0.0, 0.0)
+    m.wait()
+    m.finger("swipe lifted", .Up, end.0, end.1)
+    m.frame("swipe lifted")
+    for _ in 0..30 { if m.moves() { m.wait(); m.frame("trail fading") } }
+    m.wait(200)
+}
+
+/// Drags, flings and coasts to rest, up and down again.
+fn Film.scrolls(mut m: Film, name: str, x: f32, y: f32, dx: f32, dy: f32) {
+    for round in 0u64..8 {
+        let way: f32 = if round % 2 == 0 { -1.0 } else { 1.0 }
+        m.finger("$name down", .Down, x, y)
+        for i in 1..=6u64 {
+            m.wait()
+            m.finger("scrolling", .Move, x + way * dx * i.to_f32(), y + way * dy * i.to_f32())
+            m.frame("scrolling $name")
+        }
+        m.wait()
+        m.finger("scroll lifted", .Up, x + way * dx * 6.0, y + way * dy * 6.0)
+        for _ in 0..200 { if m.moves() { m.wait(); m.frame("coasting $name") } }
+        m.wait(100)
+    }
+}
+
+const SOUND: u64 = 1280
+
+/// Speaks so many frames, with a piece of sound every 40 ms.
+fn Film.speaks(mut m: Film, frames: u64) {
+    let job = m.s.work[m.s.work.len() - 1].0
+    for i in 0..frames {
+        if i % 5 == 0 {
+            let loud: Vec<u8> = []
+            for n in 0u64..SOUND { loud.push(if n % 4 == 1 { (0x10 + i % 0x30).to_u8() } else if n % 4 == 3 { 0xE0 } else { 0 }) }
+            let from = std.perf.now_ns()
+            let made = std.perf.heap_allocs()
+            m.s.k.dictated(12, job, 0, loud, m.s.ms)
+            m.costs.add("a piece of sound", std.perf.now_ns() - from, std.perf.heap_allocs() - made)
+            m.s.obey()
+        }
+        m.wait()
+        m.frame("listening")
+    }
+}
+
+test "every kind of frame and touch is cheap" {
+    provide { std.sys.Host } {
+        let m = Film { s: Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"},\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}") }
+        m.s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, m.s.ms)
+        for i in 0u64..20 { m.s.copy = "Copy number $i, long enough to need three lines on a phone because it goes on and on, and then on again until it ends somewhere here"; m.s.k.copying(.App, m.s.ms); m.s.obey() }
+        m.s.k.stock(shelf.Catalogue.on("", std.sys.Fs.read_text("../android/app/src/main/assets/emoji.tsv")?), "", m.s.ms)
+        m.s.open(edit.Place {}, "")
+        m.s.busy = true
+        // Everything once, for the buffers.
+        for round in 0u64..2 {
+            if round == 1 { m.costs = Costs {} }
+            m.types(SAID)
+            for word in SAID.trim().split(" ") { m.swipes(word) }
+            m.s.press("Redo")
+            while m.moves() { m.wait(); m.frame("a button shakes") }
+            m.s.k.show(.Emoji)
+            m.s.k.finish(m.s.ms)
+            m.s.obey()
+            m.frame("panel opened")
+            m.scrolls("emoji", 200.0, 200.0, 0.0, 18.0)
+            m.s.k.show(.Clips)
+            m.s.k.finish(m.s.ms)
+            m.s.obey()
+            m.frame("panel opened")
+            m.scrolls("copies", 100.0, 200.0, 0.0, 18.0)
+            m.s.k.back(m.s.ms)
+            m.s.obey()
+            m.s.press("Dictate")
+            let job = m.s.work[m.s.work.len() - 1].0
+            m.s.k.dictated(1, job, 0, [], m.s.ms)
+            m.s.obey()
+            m.speaks(240)
+            m.s.tap_at((205.0, m.s.k.shelf.row.mid_y()))
+            for _ in 0..240 { m.wait(); m.frame("paused") }
+            m.s.tap_at((20.0, m.s.k.shelf.row.mid_y()))
+            m.s.pass(500)
+        }
+        m.costs.say()
+        // One in five may be the first of something, such as more dots of one brightness than ever before.
+        for name in ["swiping", "trail fading", "scrolling emoji", "coasting emoji", "scrolling copies", "coasting copies", "listening", "paused"] {
+            let i = m.costs.names.find_index({ n => n == "frame, $name" }) ?? 0
+            assert m.costs.made[i] * 5 <= m.costs.times[i].len()
+        }
+    }
+}
+
+/// Draws every frame that is asked for until all is still, and says which layers were ever drawn again, and in how many frames.
+priv fn Stage.watch(mut s: Stage) -> (Vec<u64>, u64) {
+    let (drawn, frames): (Vec<u64>, u64) = ([], 0)
+    while s.alarm is .Some(at) && at < s.ms + 1500 && frames < 1000 {
+        s.pass(std.num.max(at, s.ms + FRAME) - s.ms)
+        s.frame()
+        let any = false
+        for i in 0..s.pen.layers.len() { if s.pen.layers[i].stale { any = true; if !drawn.contains(i) { drawn.push(i) } } }
+        if any { frames += 1 }
+    }
+    (drawn, frames)
+}
+
+test "a button that shakes or checks is drawn with its own row and nothing else, and a still one not at all" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place {}, "")
+        s.types("hello there ")
+        s.pass(5000)
+        s.frame()
+        s.frame()
+        assert s.alarm.is_none() && s.watch() == ([], 0) && s.pen.layers.all { l => !l.stale }
+        // Nothing to redo: the arrow shakes its head. The layer of the toolbar is the first after the background.
+        s.press("Redo")
+        let (rows, frames) = s.watch()
+        assert rows == [1] && s.pen.layers[1].around.h <= 48.0 && frames > 20 && frames < 80
+        s.frame()
+        assert s.alarm.is_none() && s.pen.layers.all { l => !l.stale }
+        // Among the editing keys the same arrow is a key, and one face for both.
+        s.press("Text editing")
+        let _ = s.watch()
+        s.tap("redo")
+        let (both, _) = s.watch()
+        for i in both { assert i == 1 || s.pen.layers[i].around.y >= 96.0 }
+        assert both.len() <= 3
+        let _ = s.watch()
+        s.frame()
+        assert s.pen.layers.all { l => !l.stale }
+        // In a private field the microphone refuses too, in the strip.
+        s.open(edit.Place { private: true }, "")
+        s.pass(5000)
+        s.frame()
+        s.frame()
+        s.press("Dictate")
+        let (strip, shakes) = s.watch()
+        assert strip.len() == 1 && strip != rows && shakes > 20 && shakes < 80
+    }
+}

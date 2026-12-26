@@ -1,0 +1,257 @@
+/// Finding a newer Hyvel on GitHub, and getting it as far as Android's installer.
+namespace settings
+
+const FEED: str = "https://api.github.com/repos/notes-supply/hyvel/releases?per_page=30"
+const REPO: str = "https://github.com/notes-supply/hyvel/releases/"
+
+@derive(Eq, Show)
+pub struct Offer { version: str, build: u64, size: u64, digest: str }
+
+@derive(Copy, Eq, Show)
+pub enum Step { Rest, Checking, Proving, Downloading, Verifying }
+
+pub struct Updates { step: Step = .Rest, offer: Option<Offer> = .None, notes: str = "", problem: str = "", ready: bool = false
+    /// Looking in the background: whether it does, whether Android lets it alert, and when anyone last looked.
+    watch: bool = false, blocked: bool = false, last: str = ""
+}
+
+pub fn Offer.name(o: Offer) -> str { "hyvel-${o.version}-${o.build}.apk" }
+pub fn Offer.saved(o: Offer) -> str { "${o.name()} ${o.size} ${o.digest}" }
+pub fn Offer.url(o: Offer) -> str { "${REPO}download/v${o.version}/${o.name()}" }
+pub fn release_page(version: str) -> str { "${REPO}tag/v$version" }
+
+/// The version and build in "hyvel-0.7.66-alpha-126.apk".
+priv fn named(file: str) -> Option<(str, u64)> {
+    if !file.starts_with("hyvel-") || !file.ends_with(".apk") { return .None }
+    let name = file[6..file.len() - 4].clone()
+    let dash = name.rfind("-") ?? return .None
+    let build = std.num.parse_u64(name[dash + 1..]) ?? return .None
+    let version = name[..dash].clone()
+    let numbers = version.split("-")[0].split(".")
+    if numbers.len() != 3 { return .None }
+    for n in numbers { let _ = std.num.parse_u64(n) ?? return .None }
+    .Some((version, build))
+}
+
+priv fn Offer.whole(o: Offer) -> bool {
+    o.size > 0 && o.size <= 256 * 1024 * 1024 && o.digest.starts_with("sha256:") && o.digest.len() == 71
+}
+
+/// What Android kept of the last look, as `Found` said it. An offer that was installed since is none.
+pub fn Updates.recall(mut u: Updates, saved: str, notes: str, installed: u64) {
+    if u.step != .Rest { return }
+    u.offer = .None
+    u.notes = notes.clone()
+    let part = saved.split(" ")
+    if part.len() != 3 { return }
+    let .Some((version, build)) = named(part[0]) else { return }
+    let o = Offer { version, build, size: std.num.parse_u64(part[1]) ?? 0, digest: part[2].clone() }
+    if o.whole() && o.build > installed { u.offer = .Some(o) }
+}
+
+/// Whether the offer's file is here already.
+pub fn Updates.keep(mut u: Updates, p: Phone) {
+    if u.step == .Rest { u.ready = u.offer is .Some(o) && p.files.contains("${o.name()}=${o.size}") }
+}
+
+/// Its file is here, or its installer is open; or not.
+fn Updates.fetched(mut u: Updates, ok: bool) {
+    let checking = u.step == .Verifying
+    u.step = .Rest
+    if !ok {
+        u.problem = if checking {
+            "The saved update couldn’t be verified. Download it again."
+        } else {
+            "Download failed. Check your connection and free space, then try again."
+        }
+    }
+}
+
+pub fn Updates.fail_with(mut u: Updates, why: str) {
+    u.step = .Rest
+    u.problem = why.clone()
+}
+
+const NO_CHECK: str = "Couldn’t check GitHub. Try again later."
+const NO_PROOF: str = "Couldn’t verify this release with your installed app’s signing key."
+
+/// The highest public build wins. One that is incomplete is an error, never "you're up to date" or an older offer.
+pub fn Updates.weigh(mut u: Updates, text: str, installed: u64, mut orders: Vec<Order>) {
+    let found = try { newest(text, installed)? }
+    let .Ok(best) = found else { return u.fail_with(NO_CHECK) }
+    u.offer = .None
+    u.notes = best.1.clone()
+    let .Some(o) = best.0 else {
+        u.step = .Rest
+        orders.push(.Found { saved: "", notes: "" })
+        return
+    }
+    let mark = "<!-- hyvel-android-v1:"
+    let at = best.2.find(mark) ?? return u.fail_with(NO_PROOF)
+    let from = at + mark.len()
+    let end = best.2.find_from(" -->", from) ?? return u.fail_with(NO_PROOF)
+    if end - from > 1100 || best.2[from..].contains(mark) { return u.fail_with(NO_PROOF) }
+    u.step = .Proving
+    orders.push(.Prove {
+        text: "Hyvel Android release v1\nsupply.notes.devkeyboard.dev\n${o.saved()}\n"
+        signature: best.2[from..end].clone()
+    })
+    u.offer = .Some(o.clone())
+}
+
+pub fn Updates.proven(mut u: Updates, ok: bool, mut orders: Vec<Order>) {
+    u.step = .Rest
+    let proven = if ok { u.offer.clone() } else { Option<Offer>.None }
+    if proven is .Some(o) { orders.push(.Found { saved: o.saved(), notes: u.notes.clone() }) } else {
+        u.offer = .None
+        u.notes = ""
+        u.problem = NO_PROOF
+    }
+}
+
+@derive(std.Json)
+struct Asset { name: str = "", size: u64 = 0, digest: Option<str> = .None, browser_download_url: str = "", state: str = "" }
+@derive(std.Json)
+struct Release { tag_name: str, draft: bool, body: Option<str> = .None, assets: Vec<Asset> }
+
+priv fn Release.said(r: Release) -> str { if r.body is .Some(b) { b.clone() } else { "" } }
+
+@derive(Copy)
+struct NoRelease {}
+
+/// The newest offer, the notes of every newer build, and the newest one's own text.
+priv fn newest(text: str, installed: u64) -> (Option<Offer>, str, str) fails { NoRelease } {
+    let best: Option<Offer> = .None
+    let body = ""
+    let sure = false
+    let history: Vec<(u64, str)> = []
+    let all = std.json.decode<Vec<Release>>(text) ?? fail NoRelease {}
+    for r in all {
+        if r.draft { continue }
+        let newer = installed
+        for x in r.assets {
+            let .Some(n) = named(x.name) else { continue }
+            let o = Offer { version: n.0.clone(), build: n.1, size: x.size, digest: if x.digest is .Some(d) { d.clone() } else { "" } }
+            let whole = o.whole() && r.tag_name == "v${o.version}" && x.browser_download_url == o.url() && x.state == "uploaded"
+            if whole { newer = std.num.max(newer, o.build) }
+            if best is .Some(b) {
+                if o.build < b.build { continue }
+                if o.build == b.build { sure = sure && whole && o == b } else { sure = whole }
+            } else { sure = whole }
+            best = .Some(move o)
+            body = r.said()
+        }
+        let notes = clean(r.said())
+        if newer > installed && notes != "" { history.push((newer, "# Hyvel ${r.tag_name[1..]}\n\n$notes")) }
+    }
+    if !sure { fail NoRelease {} }
+    if best is .Some(b) && b.build <= installed { return (.None, "", "") }
+    history.sort_by { a, b => b.0.cmp(a.0) }
+    (move best, together([h.1.clone() for h in history]), body)
+}
+
+const ROOM: u64 = 32 * 1024
+
+/// Every release gets a fair share of the room, so a huge one can't hide the rest.
+pub fn together(all: Vec<str>) -> str {
+    let whole = std.text.join(all, "\n\n")
+    if whole.len() <= ROOM { return whole }
+    let share = ROOM / all.len() - 5
+    std.text.join([if one.len() <= share { one.clone() } else { "${one[..one.floor_char_boundary(share)]}…" } for one in all], "\n\n")
+}
+
+/// The one button: look, download, allow, install or cancel.
+pub fn App.update_step(mut a: App) {
+    a.updates.problem = ""
+    if a.updates.step == .Downloading {
+        a.updates.step = .Rest
+        a.orders.push(.Stop)
+        return
+    }
+    if a.updates.step != .Rest { return }
+    let .Some(o) = a.updates.offer else { return a.recheck() }
+    if a.updates.ready {
+        if a.phone.installs {
+            a.updates.step = .Verifying
+            a.orders.push(.Install(o.saved()))
+        } else {
+            a.orders.push(settings_page("android.settings.MANAGE_UNKNOWN_APP_SOURCES"))
+        }
+        return
+    }
+    a.updates.step = .Downloading
+    a.fetched = 0
+    a.orders.push(.Fetch { url: o.url(), name: o.name(), size: o.size, digest: o.digest[7..].clone() })
+}
+
+pub fn App.recheck(mut a: App) {
+    if a.updates.step == .Rest {
+        a.updates.step = .Checking
+        a.updates.problem = ""
+        a.orders.push(.Releases(FEED))
+    }
+}
+
+/// Title, what it means, and the button's words (empty while there is nothing to press).
+pub fn App.update_words(a: App) -> (str, str, str) {
+    let u = a.updates
+    let size = if u.offer is .Some(o) { megabytes(o.size) } else { "" }
+    let (version, build) = if u.offer is .Some(o) { (o.version.clone(), "${o.build}") } else { ("", "") }
+    match u.step {
+        .Checking | .Proving => ("Checking for updates…", "Looking for public releases on GitHub.", "")
+        .Verifying => ("Verifying update…", "Checking the saved file before opening Android’s installer.", "")
+        .Downloading => ("Downloading $version", if a.fetched == 100 { "Checking the app and its signature…" } else { "${a.fetched}% of $size" }, "Cancel download")
+        .Rest => if u.offer is .None {
+            if u.last != "" && u.problem == "" { ("You’re up to date", "Last checked ${u.last}", "Check for updates") }
+            else { ("App updates", "Check GitHub for new public releases, including alphas.", "Check for updates") }
+        } else if !u.ready { ("Update to $version", "Build $build is available on GitHub.", "Download · $size") }
+        else if !a.phone.installs {
+            ("Update to $version", "Build $build downloaded. Allow this source in Android settings, then return to install.", "Allow updates from Hyvel")
+        }
+        else { ("Update to $version", "Build $build downloaded. Android will ask you to confirm installation.", "Install update") }
+    }
+}
+
+/// To the nearest tenth. Halves are counted first, so that no number is too large to round.
+pub fn megabytes(bytes: u64) -> str {
+    let tenths = (bytes / 50_000 + 1) / 2
+    "${tenths / 10}.${tenths % 10} MB"
+}
+
+const CREDITS: str = "MIT licence. Offline typing and dictation. Cloud voice is optional.\n\nTyping, corrections and swipe typing: a port of Hex's typing core (github.com/anomalyco/hex, MIT licence). English typing model: Hex's, from Google Books Ngram (CC BY 3.0), SCOWL and the Leipzig Corpora Collection (CC BY 4.0). Swedish typing model: Språkbanken Text word statistics and sentences (CC BY 4.0).\n\nEmoji data: Unicode emoji-test.txt (Unicode License v3).\n\nHold-menu characters: AOSP LatinIME (Apache-2.0) and Hex (MIT). Theme colours: the Catppuccin, Tokyo Night (Apache-2.0), Dracula, Nord, Gruvbox, Solarized, One Dark, Rosé Pine, Kanagawa and Everforest palettes (MIT). Icons are original line art made for Hyvel."
+
+fn App.update(a: App, mut out: Vec<Row>) {
+    let u = a.updates
+    let (title, about, press) = a.update_words()
+    let busy = u.step != .Rest
+    out.push(Row { news: true, ..heading("update", title, 20) })
+    out.push(Row { under: true, ..note("update about", about) })
+    if u.problem != "" { out.push(Row { under: true, news: true, ink: a.theme.danger, ..note("problem", u.problem) }) }
+    if busy {
+        out.push(Row { id: "progress", kind: .Progress, under: true, now: if u.step == .Downloading { a.fetched.to_i64() } else { -1 } })
+    }
+    // Another button for another step: a finger held on Cancel must never let go on Install.
+    out.push(Row { live: press != "", ..button("press ${u.step} ${u.ready}", if press == "" { title } else { press }, true, .Update) })
+    if u.offer is .Some(o) && !busy {
+        out.push(Row {
+            under: true
+            say: "Update release notes"
+            ..action("notes", "", "Release notes", if u.notes == "" { browse(release_page(o.version)) } else { .Go(.Update) })
+        })
+        out.push(Row { beside: true, wide: false, ..action("again", "", "Check again", .Recheck) })
+    }
+}
+
+fn App.watch(a: App, mut out: Vec<Row>) {
+    let u = a.updates
+    out.push(switch("watch", "Notify about updates", "Looks on GitHub about once a day. You choose when to download.", u.watch, .Send(.Watch(!u.watch))))
+    if u.blocked {
+        out.push(link("blocked", "Notification settings", "Android blocks these notifications", .Send(settings_page("android.settings.APP_NOTIFICATION_SETTINGS"))))
+    }
+}
+
+/// What a person can read and send on: never typed text, sound or keys.
+fn App.report(a: App) -> str {
+    let p = a.phone
+    "Hyvel ${p.version} · Build ${p.build}\n${p.package}\n${p.device}\n\n${p.timings}\n\nAndroid ended Hyvel${p.exits}\n\nVocabulary packs · ${a.config.list(.WordPacks).len()} of ${config.PACKS.len()} enabled"
+}

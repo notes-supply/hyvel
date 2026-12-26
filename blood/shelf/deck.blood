@@ -1,0 +1,139 @@
+/// Cells in a room that scrolls. The toolbar, the suggestions and every panel are one of these.
+namespace shelf
+
+@derive(Copy, Eq, Show)
+pub enum Press { None, Tap(u64), Hold(u64), Slid { cell: u64, by: f32 } }
+
+pub struct Deck {
+    room: paint.Rect = paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    /// From the start of the content, in reading order.
+    cells: Vec<paint.Rect> = []
+    sideways: bool = false
+    scroll: Scroll = Scroll {}
+    under: Option<u64> = .None
+    /// Where the finger went down.
+    x: f32 = 0.0
+}
+
+/// Cells of these widths side by side, as high as the room.
+pub fn Deck.row(mut d: Deck, room: paint.Rect, widths: [f32]) {
+    d.sideways = true
+    d.cells.clear()
+    let x: f32 = 0.0
+    for w in widths { d.cells.push(paint.Rect { x, y: 0.0, w, h: room.h }); x += w }
+    d.settle(room)
+}
+
+pub fn Deck.grid(mut d: Deck, room: paint.Rect, count: u64, columns: u64, height: f32) {
+    d.cells.clear()
+    let w = room.w / columns.to_f32()
+    for i in 0..count { d.cells.push(paint.Rect { x: w * (i % columns).to_f32(), y: height * (i / columns).to_f32(), w, h: height }) }
+    d.settle(room)
+}
+
+/// Cells of these widths, going on to a new line where the room ends.
+pub fn Deck.flow(mut d: Deck, room: paint.Rect, widths: [f32], height: f32) {
+    d.cells.clear()
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    for w in widths {
+        if x > 0.0 && x + w > room.w { x = 0.0; y += height }
+        d.cells.push(paint.Rect { x, y, w: std.f32.min(w, room.w), h: height })
+        x += w
+    }
+    d.settle(room)
+}
+
+/// Takes the cells as they are now. The place scrolled to stays, if it still exists.
+pub fn Deck.settle(mut d: Deck, room: paint.Rect) {
+    d.room = room
+    let end = if d.cells.get_view(d.cells.len().saturating_sub(1)) is .Some(last) { if d.sideways { last.right() } else { last.bottom() } } else { 0.0 }
+    d.scroll.reach = std.f32.max(0.0, end - if d.sideways { room.w } else { room.h })
+    d.scroll.move_to(d.scroll.at)
+}
+
+pub fn Deck.top(mut d: Deck) { d.scroll = Scroll { at: 0.0, motion: .Rest, ..d.scroll } }
+
+/// Out of sight: no finger holds it, and nothing coasts on.
+pub fn Deck.rest(mut d: Deck) { d.scroll.motion = .Rest; d.under = .None }
+
+/// The cells to draw: `from` up to `to`.
+pub fn Deck.visible(d: Deck) -> (u64, u64) {
+    let start = d.scroll.at
+    let end = start + if d.sideways { d.room.w } else { d.room.h }
+    let low: u64 = 0
+    let high = d.cells.len()
+    while low < high {
+        let mid = (low + high) / 2
+        let c = d.cells[mid]
+        if (if d.sideways { c.right() } else { c.bottom() }) <= start { low = mid + 1 } else { high = mid }
+    }
+    while high < d.cells.len() && (if d.sideways { d.cells[high].x } else { d.cells[high].y }) < end { high += 1 }
+    (low, high)
+}
+
+/// Where the cell is on the screen now.
+pub fn Deck.at(d: Deck, i: u64) -> paint.Rect { let (c, by) = (d.place(i), d.moved()); paint.Rect { x: c.x + by.x, y: c.y + by.y, ..c } }
+
+/// Where it is before anything scrolls, and how far that has taken it.
+pub fn Deck.place(d: Deck, i: u64) -> paint.Rect {
+    let c = d.cells[i]
+    let slid = if !d.sideways && d.under == .Some(i) { d.scroll.slide() } else { 0.0 }
+    paint.Rect { x: d.room.x + c.x + slid, y: d.room.y + c.y, ..c }
+}
+fn Deck.moved(d: Deck) -> paint.Shift { if d.sideways { paint.Shift { x: -d.scroll.at } } else { paint.Shift { y: -d.scroll.at } } }
+
+/// What is drawn next at its `place` is a layer that scrolls with the cells.
+pub fn Deck.layer(d: Deck, mut pen: paint.Pen) {
+    let rate = if d.scroll.moves() { paint.FAST } else { 0.0 }
+    pen.layer(if d.scroll.reach > 0.0 { .Some(d.room) } else { .None }, d.moved(), rate)
+}
+
+/// At most one row of cells, or one cell of a row that scrolls sideways, starts in a stretch this long; and no cell is
+/// longer than that.
+const STRETCH: f32 = 48.0
+const TALLEST: f32 = 100.0
+
+/// Many cells are drawn in so many layers. Each has the cells of `row`, which are drawn when they come into sight, and then
+/// only move until they are out of sight and the layer is another row's.
+pub fn Deck.rows(d: Deck) -> u64 { (((if d.sideways { d.room.w } else { d.room.h }) + TALLEST) / STRETCH).to_u64() + 2 }
+
+/// The cells, `from` up to `to`, that layer `n` has now.
+pub fn Deck.row_of(d: Deck, n: u64) -> (u64, u64) {
+    let (from, to) = d.visible()
+    let first = from
+    while first < to && d.turn_of(first) != n { first += 1 }
+    let end = first
+    while end < to && d.turn_of(end) == n { end += 1 }
+    (first, end)
+}
+priv fn Deck.turn_of(d: Deck, i: u64) -> u64 { ((if d.sideways { d.cells[i].x } else { d.cells[i].y }) / STRETCH).to_u64() % d.rows() }
+
+pub fn Deck.pressed(d: Deck, i: u64) -> bool { d.under == .Some(i) && d.scroll.pressed() }
+
+pub fn Deck.touch(mut d: Deck, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Press {
+    if phase == .Down {
+        if !d.room.holds(x, y) { return .None }
+        d.scroll.step(ms)
+        d.under = .None
+        d.x = x
+        let (from, to) = d.visible()
+        for i in from..to { if d.at(i).holds(x, y) { d.under = .Some(i) } }
+    }
+    let felt = if d.sideways { d.scroll.touch(finger, phase, x, y, ms) } else { d.scroll.touch(finger, phase, y, x, ms) }
+    d.press(felt)
+}
+
+/// Moves on to `ms`; a hold is felt here.
+pub fn Deck.step(mut d: Deck, ms: u64) -> Press { let felt = d.scroll.step(ms); d.press(felt) }
+
+priv fn Deck.press(d: Deck, felt: Felt) -> Press {
+    let .Some(cell) = d.under else { return .None }
+    match felt { .Nothing => .None, .Tap => .Tap(cell), .Hold => .Hold(cell), .Slid(by) => .Slid { cell, by } }
+}
+
+/// One width for `count` cells: an even share, or where they must scroll, a width that leaves half a cell showing.
+pub fn share(room: f32, count: u64, least: f32) -> f32 {
+    if count.to_f32() * least <= room { return room / std.num.max<u64>(count, 1).to_f32() }
+    room / (std.f32.max(1.0, std.f32.floor(room / least - 0.5)) + 0.5)
+}

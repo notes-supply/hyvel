@@ -1,0 +1,162 @@
+/// What outlives the process. Android seals both texts; nothing here names a field's contents or an API key.
+namespace dictate
+
+/// How dictation was set up when it started.
+@derive(Eq, Show, std.Json)
+pub struct Options {
+    /// `cloud`, or an on-device model.
+    engine: str = "cloud"
+    endpoint: str = "https://api.openai.com/v1"
+    model: str = "gpt-transcribe"
+    /// `auto`, or up to three joined by "_".
+    languages: str = "auto"
+    /// Send the words to be tidied before they are used.
+    clean: bool = false
+    cleanup_model: str = "gpt-6-luna"
+    /// Pay OpenAI for a faster cleanup.
+    fast: bool = false
+    /// Replaces the built-in cleanup guidance.
+    prompt: str = ""
+    capitals: bool = true
+    period: bool = true
+    /// Words the models on the phone should know, as `hints` allows them.
+    hints: str = ""
+}
+
+/// `hints` are kept apart from the settings, sealed.
+pub fn Options.of(c: config.Config, hints: str) -> Options {
+    Options {
+        engine: c.word(.VoiceEngine), endpoint: c.word(.Endpoint), model: c.word(.VoiceModel), languages: c.expects()
+        clean: c.on(.CleanUp), cleanup_model: c.word(.CleanupModel), fast: c.on(.FastCleanup), prompt: c.word(.CleanupPrompt)
+        capitals: c.on(.SentenceCapitals), period: c.on(.FinalPeriod), hints: std.text.join(config.hints(hints) ?? [], ", ")
+    }
+}
+
+pub fn Options.cloud(o: Options) -> bool { o.engine == "cloud" }
+
+/// Where the words go, told to the cleanup: the app's package, and `text`, `message`, `search`, `email`, `url`,
+/// `number` or `code`.
+@derive(Eq, Show, std.Json)
+pub struct Place { app: str = "", field: str = "text", profile: str = "prose" }
+
+/// A finished dictation.
+@derive(Eq, Show)
+pub struct Transcript {
+    id: u64
+    /// When it was spoken; unknown for one from before a restart.
+    at: Option<u64> = .None
+    /// The list Android holds has it. Until then the draft does.
+    saved: bool = false
+    original: str
+    cleaned: Option<str> = .None
+    tidy: bool = false
+}
+
+pub fn Transcript.text(t: Transcript) -> str { if t.tidy && t.cleaned is .Some(c) { c.clone() } else { t.original.clone() } }
+
+/// `version` is `original` or `cleaned`; builds up to 126 also wrote `edited`.
+@derive(std.Json)
+priv struct Written {
+    original: str
+    cleaned: Option<str> = .None
+    version: str = "original"
+    @std.Json(omit_empty: true) edited: Option<str> = .None
+}
+
+@derive(std.Json)
+priv struct Draft { options: Options, place: Place, words: Option<Written> = .None }
+
+const LONGEST: u64 = 16_000
+
+pub fn usable(text: str) -> bool { !text.trim_view().is_empty() && plain(text, LONGEST) }
+
+/// At most `most` characters and no control characters but line breaks and tabs.
+pub fn plain(text: str, most: u64) -> bool {
+    let n: u64 = 0
+    for c in text.chars() {
+        n += 1
+        if n > most || c == 127 || c < 32 && c != '\n' && c != '\r' && c != '\t' || c >= 128 && c < 160 { return false }
+    }
+    true
+}
+
+priv fn written(t: Transcript) -> Written {
+    Written { original: t.original.clone(), cleaned: t.cleaned.clone(), version: if t.tidy { "cleaned" } else { "original" } }
+}
+
+priv fn restored(w: Written, id: u64) -> Transcript {
+    // An edit in use replaced the original.
+    let cleaned = if w.version == "edited" && w.edited is .Some(e) && usable(e) { w.edited.clone() } else { w.cleaned.clone() }
+    Transcript { id, original: w.original.clone(), tidy: w.version != "original" && cleaned.is_some(), cleaned }
+}
+
+/// The recent dictations as Android keeps them.
+pub fn Dictation.list(d: Dictation) -> str {
+    let all: Vec<Written> = []
+    for t in d.recent { all.push(written(t)) }
+    std.json.encode(all)
+}
+
+pub fn Dictation.draft(d: Dictation) -> str {
+    let words: Option<Written> = if d.spoken_as() is .Some(id) && d.find(id) is .Some(i) { .Some(written(d.recent[i])) } else { .None }
+    std.json.encode(Draft { options: d.options.clone(), place: d.place.clone(), words })
+}
+
+const DAY: u64 = 86_400_000
+
+/// What Android found when it started: the list, the unfinished draft and that one's age. Nothing found is "", and what
+/// it can't unseal is anything that isn't JSON. Sound recorded for a model on the phone isn't kept for a provider, so nothing
+/// is sent anywhere it wasn't meant for.
+pub fn Dictation.load(mut d: Dictation, list: str, draft: str, age: u64, engine: str, here: Here) {
+    if here.voice == .Off {
+        d.forget()
+        return
+    }
+    if list != "" {
+        let all = std.json.decode<Vec<Written>>(list) catch {
+            std.json.Bad { .. } => {
+                d.orders.push(.Warn("Saved dictations couldn’t be read. They were set aside."))
+                []
+            }
+        }
+        for w in all {
+            if usable(w.original) && d.recent.len() < RECENT { d.recent.push(Transcript { saved: true, ..restored(w, d.fresh()) }) }
+        }
+    }
+    let asked = d.state == .Loading { asked: true }
+    d.state = .Idle
+    d.engine = engine.clone()
+    if draft != "" {
+        let found = (try std.json.decode<Draft>(draft)).ok()
+        let left = found is .Some(f) && f.words.is_none() && engine == "cloud" && !f.options.cloud()
+        if age > DAY || left {
+            d.orders.push(.Drop)
+        } else {
+            d.state = if found.is_some() { .Found(draft.clone()) } else { .Unreadable(0) }
+        }
+    }
+    d.moved(here)
+    if asked && d.state == .Idle { d.start(d.options.clone(), d.place.clone(), here) }
+}
+
+/// A kept draft, once there is a field to show it over. It never restarts the microphone or a request.
+pub fn Dictation.reopen(mut d: Dictation, text: str) {
+    let draft = std.json.decode<Draft>(text) catch { std.json.Bad { .. } => return }
+    d.began = d.fresh()
+    d.options = draft.options.clone()
+    if d.engine != "cloud" { d.options.engine = d.engine.clone() }
+    d.place = draft.place.clone()
+    d.spoken = .None
+    d.state = .Paused
+    let .Some(words) = draft.words else { return }
+    let t = restored(words, d.fresh())
+    let same = d.recent.find_index { o => o.original == t.original && o.cleaned == t.cleaned }
+    if same is .Some(i) {
+        d.recent[i].tidy = t.tidy
+        d.state = .Ready(d.recent[i].id, "")
+        return
+    }
+    d.state = .Ready(t.id, "")
+    d.add(move t)
+    d.save()
+}

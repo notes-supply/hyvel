@@ -1,0 +1,176 @@
+/// Settings as text: settings.json, and config.toml, which it replaced.
+namespace config
+
+/// The settings as Android has them: settings.json, or config.toml where there is none yet, or a fresh start in the phone's language.
+pub fn stored(json: str, toml: str, tag: str) -> Config {
+    if json != "" { read(json) } else if toml != "" { read_toml(toml) } else { fresh(from_phone(tag)) }
+}
+
+/// Never fails: what can't be used is as if it had never been chosen.
+pub fn read(text: str) -> Config {
+    let c = Config {}
+    let all = std.json.Value.parse(text) ?? return c
+    for r in ROWS {
+        if r.path == "" { continue }
+        if at(all, r.path) is .Some(v) && r.kind.take(v) is .Some(got) { c.put(r.key, move got) }
+    }
+    c.catch_up(all)
+    c.settle()
+    c.vouch()
+    c
+}
+
+/// The value at "name" or "section.name".
+priv fn at(all: std.json.Value, path: str) -> Option<view std.json.Value> {
+    let dot = path.find(".") ?? return all.get_view(path)
+    all.get_view(path[..dot])?.get_view(path[dot + 1..])
+}
+
+priv fn word_at(all: std.json.Value, path: str) -> Option<str> { if at(all, path) is .Some(v) { v.as_str() } else { .None } }
+
+/// A stored value, if it is one this setting could have.
+priv fn Kind.take(k: Kind, v: std.json.Value) -> Option<Value> {
+    match k {
+        .Switch(_) => .Some(.Flag(v.as_bool()?))
+        .Either { off, on, .. } => {
+            let w = v.as_str()?
+            if w == on { .Some(.Flag(true)) } else if w == off { .Some(.Flag(false)) } else { .None }
+        }
+        .Number { least, most, .. } => .Some(.Number(std.num.clamp(v.as_i64()?, least, most)))
+        .Stops { .. } => {
+            let n = v.as_i64()?
+            .Some(.Number(if n == 0 { 0 } else { std.num.clamp(n, 1000, 4000) }))
+        }
+        .Choice { of, .. } => {
+            let w = v.as_str()?
+            if of == "" || pairs(of).any({ p => p.0 == w }) { .Some(.Word(move w)) } else { .None }
+        }
+        .Text { .. } => .Some(.Word(v.as_str()?))
+        .List(_) => {
+            let .List { items } = v else { return .None }
+            let out: Vec<str> = []
+            for i in 0..items.len() { if items[i].as_str() is .Some(w) { out.push(move w) } }
+            if out.is_empty() { .None } else { .Some(.List(move out)) }
+        }
+        .Map => {
+            let .Object { keys, values } = v else { return .None }
+            let out: Vec<(str, str)> = []
+            for i in 0..keys.len() { if values[i].as_str() is .Some(w) { out.push((keys[i].clone(), move w)) } }
+            .Some(.Map(move out))
+        }
+        _ => .None
+    }
+}
+
+/// What earlier versions stored under other names.
+priv fn Config.catch_up(mut c: Config, all: std.json.Value) {
+    let first = word_at(all, "primary")
+    let second = word_at(all, "secondary")
+    let listed = if at(all, "languages") is .Some(v) { v.len() > 0 } else { false }
+    if !listed && (first is .Some(_) || second is .Some(_)) {
+        c.put(.Languages, .List([if language(first ?? "") is .Some(_) { first ?? "" } else { "en" }, second ?? "sv"]))
+    }
+    if all.get_view("keyboard_size") is .Some(v) && v.as_u64() is .Some(size) {
+        let heights: [i64; 7] = [75, 83, 92, 100, 108, 117, 125]
+        c.put(.KeyboardHeight, .Number(heights[std.num.min(size, 6)]))
+    }
+    if all.get_view("haptics") is .Some(v) && v.as_i64() is .Some(0) {
+        c.put(.Vibration, .Word("off"))
+        c.put(.Haptics, .Number(25))
+    }
+    // The app before this one stored everything, also what nobody chose, and a hold took 300 ms then.
+    if c.number(.HoldMs) == 300 && ROWS.any({ r => r.kind is .Switch(_) && at(all, r.path) is .Some(v) && r.kind.take(v) == .Some(r.kind.start()) }) { c.reset(.HoldMs) }
+}
+
+/// Dictation that can't be used as stored starts over, switched off, rather than sending sound somewhere unexpected.
+priv fn Config.vouch(mut c: Config) {
+    if c.trouble() is .None { return }
+    for r in ROWS { if r.path.starts_with("voice.") { c.reset(r.key) } }
+}
+
+priv fn Row.within(r: Row, section: str) -> bool {
+    r.path != "" && (if section == "" { !r.path.contains(".") } else { r.path.starts_with("$section.") })
+}
+
+/// Only what was chosen, so the old app reads it the same way.
+pub fn Config.write(c: Config) -> str { written(c, false) }
+
+/// Everything as it is now, for the typing log, but not what a person wrote themselves.
+pub fn Config.describe(c: Config) -> str { written(c, true) }
+
+priv fn Config.is_chosen(c: Config, r: Row) -> bool { r.key != .None && c.get(r.key) != r.kind.start() }
+
+priv fn written(c: Config, all: bool) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    for section in ["", "clipboard", "voice"] {
+        if section != "" {
+            if !all && !ROWS.any({ r => r.within(section) && c.is_chosen(r) }) { continue }
+            w.key(section)
+            w.begin_object()
+        }
+        for r in ROWS {
+            if !r.within(section) { continue }
+            if if all { r.kind is .Text { .. } || r.key == .Discard } else { !c.is_chosen(r) } { continue }
+            let v = c.get(r.key)
+            if all && (v == Value.List([]) || v == Value.Map([])) { continue }
+            w.key(if section == "" { r.path.clone() } else { r.path[section.len() + 1..].clone() })
+            match v {
+                .Flag(on) => if r.kind is .Either { off, on: yes, .. } { w.str(if on { yes } else { off }) } else { w.bool(on) }
+                .Number(n) => w.i64(n)
+                .Word(s) => w.str(s)
+                .List(ids) => {
+                    w.begin_array()
+                    for s in ids { w.str(s) }
+                    w.end_array()
+                }
+                .Map(pairs) => {
+                    w.begin_object()
+                    for p in pairs {
+                        w.key(p.0)
+                        w.str(p.1)
+                    }
+                    w.end_object()
+                }
+            }
+        }
+        if section != "" { w.end_object() }
+    }
+    w.end_object()
+    w.finish()
+}
+
+/// The few settings a person chose in the old configuration file.
+pub fn read_toml(text: str) -> Config {
+    let c = Config {}
+    let all = toml.parse(text) ?? return c
+    for r in ROWS {
+        if r.was == "" { continue }
+        if r.kind.take(old(all, r.was)) is .Some(got) { c.put(r.key, move got) }
+    }
+    if (old(all, "appearance.mode").as_str() ?? "") == "compact" { c.put(.SplitWide, .Flag(false)) }
+    let felt = old(all, "feedback.haptics")
+    let strength = felt.as_i64() ?? match felt.as_str() ?? "" { "off" => 0, "medium" => 55, "strong" => 100, _ => 25 }
+    if strength <= 0 { c.put(.Vibration, .Word("off")) } else { c.put(.Haptics, .Number(std.num.clamp(strength, 5, 100))) }
+    c.settle()
+    c.vouch()
+    c
+}
+
+priv fn old(all: toml.Value, path: str) -> std.json.Value {
+    let dot = path.find(".") ?? return .Null
+    let section = all.get(path[..dot]) ?? return .Null
+    match section.get(path[dot + 1..]) ?? return .Null {
+        .Str(s) => .Str(s.clone()), .Int(n) => std.json.Value.from_i64(n), .Bool(b) => .Bool(b), _ => .Null
+    }
+}
+
+/// A fresh install follows the phone: its language, with English beside it, to type and to speak.
+pub fn fresh(code: str) -> Config {
+    let c = Config {}
+    c.put(.Arrangement, .Word("auto"))
+    c.put(.VoiceLanguage, .Word("typed"))
+    c.put(.Languages, .List(if code == "en" || code == "en-GB" { [code.clone()] } else { [code.clone(), "en"] }))
+    c.settle()
+    c
+}

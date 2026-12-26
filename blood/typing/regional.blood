@@ -1,0 +1,113 @@
+/// American and British spelling. Both use one model, and what you type stays as you typed it; completions, next words
+/// and fixes come in the spelling you chose. Only words listed here change, never any word that ends alike.
+namespace typing
+
+@derive(Copy, Eq, Show)
+pub enum English { American, British }
+
+/// The one that a language stands for, by its code.
+pub fn English.of(language: str) -> Option<English> {
+    match language { "en" => .Some(.American), "en-GB" => .Some(.British), _ => .None }
+}
+
+/// These end in "or" or "our", also with an s.
+const OUR: str = " arb arm behavi cand clam col discol endeav fav flav harb hon hum lab neighb od parl rum sav splend vig vap "
+/// "ize" or "ise", and so "izes", "ized" and "izing"; the second list has "ization" as well.
+const ISE: str = " apolog bapt critic emphas equal internal memor public recogn summar "
+const ISATION: str = """
+     author capital categor central character civil custom digit final general global harmon immun initial international
+     legal local maxim minim mobil modern normal optim organ personal priorit privat real reorgan special stabil synchron
+     standard util visual
+    """
+/// `american:british`, also with an s. Pairs with a use each in Britain, such as practice and practise, are left out.
+const NOUNS: str = """
+     favorite:favourite neighborhood:neighbourhood theater:theatre center:centre fiber:fibre liter:litre
+     kilometer:kilometre centimeter:centimetre millimeter:millimetre caliber:calibre specter:spectre
+     maneuver:manoeuvre defense:defence offense:offence pretense:pretence catalog:catalogue dialog:dialogue
+     monolog:monologue mold:mould mustache:moustache installment:instalment airplane:aeroplane counselor:counsellor
+     traveler:traveller encyclopedia:encyclopaedia checkbook:chequebook plow:plough judgment:judgement
+     acknowledgment:acknowledgement
+    """
+const OTHERS: str = """
+     favoritism:favouritism favorable:favourable unfavorable:unfavourable colored:coloured coloring:colouring
+     colorful:colourful colorless:colourless multicolor:multicolour behavioral:behavioural neighboring:neighbouring
+     favored:favoured favoring:favouring honored:honoured honorable:honourable flavored:flavoured savory:savoury
+     humorless:humourless centered:centred centering:centring gray:grey somber:sombre jewelry:jewellery
+     aluminum:aluminium pajamas:pyjamas analyze:analyse analyzed:analysed analyzing:analysing traveled:travelled
+     traveling:travelling canceled:cancelled canceling:cancelling labeled:labelled labeling:labelling modeled:modelled
+     modeling:modelling fueled:fuelled fueling:fuelling marvelous:marvellous drafty:draughty cozy:cosy aging:ageing
+     pediatric:paediatric odorless:odourless
+    """
+
+/// How the other side spells `word`, which is in small letters, and whether `word` is the British one.
+priv fn other(word: str) -> Option<(str, bool)> {
+    if across(OTHERS, word) is .Some(o) { return .Some(o) }
+    let ends = if word.ends_with("s") { "s" } else { "" }
+    let one: view str = word[..word.len() - ends.len()]
+    if across(NOUNS, one) is .Some(o) { return .Some(("${o.0}$ends", o.1)) }
+    for (is, to, british) in [("our", "or", true), ("or", "our", false)] {
+        if one.ends_with(is) {
+            return if listed(OUR, one[..one.len() - is.len()]) { .Some(("${one[..one.len() - is.len()]}$to$ends", british)) } else { .None }
+        }
+    }
+    for (is, to, british) in [("is", "iz", true), ("iz", "is", false)] {
+        for end in ["e", "es", "ed", "ing", "ation", "ations"] {
+            if !word.ends_with("$is$end") { continue }
+            let root: view str = word[..word.len() - is.len() - end.len()]
+            if listed(ISATION, root) || !end.starts_with("a") && listed(ISE, root) { return .Some(("$root$to$end", british)) }
+        }
+    }
+    .None
+}
+
+/// The other half of the pair `word` is in, and whether `word` is the second.
+priv fn across(list: str, word: str) -> Option<(str, bool)> {
+    if beside(list, word) is .Some(british) { return .Some((british, false)) }
+    let at = list.find(":$word") catch { NotFound {} => return .None }
+    let end = at + 1 + word.len()
+    if end < list.len() && !is_blank(char_at(list, end)) { return .None }
+    let from = at
+    while list.byte(from - 1) > ' ' { from -= 1 }
+    .Some((list[from..at].clone(), true))
+}
+
+/// `text` as this English spells it, if the two spell it apart, with its capitals. One with capitals of its own is a name.
+fn English.spells(e: English, text: str) -> Option<str> {
+    if text.len() < 3 || (inner_capital(text) && !is_shouted(text)) { return .None }
+    let word = std.text.lower(text)
+    let (there, british) = other(word)?
+    .Some(cased_as(text, if british == (e == .British) { word } else { there }))
+}
+
+/// What to show or put in for `text`, if this English spells it otherwise. Your own words keep their spelling, and a word you
+/// hid doesn't come back in its other one.
+priv fn Word.local(w: Word, e: English, text: str) -> Option<str> {
+    let local = e.spells(text)?
+    if w.words.has(text) || w.words.kept.contains(plain(text)) || w.words.hides(local) { return .None }
+    .Some(if w.words.spelled(local) is .Some(own) { w.yours(own) } else { local })
+}
+
+/// An English word that was swiped, spelled this way. Your own, the ones you want left alone and hidden ones stay.
+fn Words.respelled(w: Words, e: English, text: str) -> str {
+    if w.has(text) || w.kept.contains(plain(text)) || w.hides(text) { text.clone() } else { e.spells(text) ?? text.clone() }
+}
+
+/// Spells an answer about the word this way.
+fn Word.respell(w: Word, e: English, mut a: Answer) {
+    let local = e.spells(w.typed)
+    if local.is_some() {
+        a.known = true
+        // Either spelling of the word itself is right, and only the word before may still change.
+        if a.fix is .Some(f) && !" ${f.put}".ends_with(" ${w.typed}") { a.fix = .None }
+    }
+    if a.fix is .Some(f) && f.gone == w.typed && w.local(e, f.put) is .Some(put) { a.fix = .Some(Fix { gone: f.gone.clone(), put }) }
+    for c in mut a.strip { if c.kind != .Typed && w.local(e, c.text) is .Some(text) { c.text = text } }
+    if local != .Some(w.typed.clone()) && !w.words.hides(w.typed) && w.local(e, w.typed) is .Some(text) {
+        a.strip.insert(1, Choice { text, kind: .Word }) ?? ()
+    }
+    let all = std.mem.take(mut a.strip)
+    for c in move all {
+        if a.fix.is_none() && c.kind == .Fix { c.kind = .Word }
+        if a.strip.len() < 5 && !a.strip.any({ o => o.text == c.text }) { a.strip.push(move c) }
+    }
+}

@@ -1,0 +1,81 @@
+/// Every state of every button in the shelf, one above the other: `buttons-THEME`, where `odd` is a theme nobody made well.
+namespace shot
+
+const ODD: str = "hyvel-theme:light,accent=c7d400,background=f2d7ee,key=6b2d5c,special=3d9970,text=ffe600"
+
+priv fn buttons(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> {
+    let name = after_dash(full, "buttons-")?
+    let theme = if name == "odd" { paint.Theme.of(paint.Look.paste(ODD) ?? paint.Look {}, false) } else { paint.Theme.of(paint.Look { theme: name.clone() }, name != "light") }
+    let scenes = ["everything can be used", "nothing can", "a new copy, and no log in this field", "private mode, log paused with 11 minutes left", "a private field, 4 minutes left", "the phone is locked", "copied", "refused, 40 ms on"
+        "refused, 110 ms on", "text editing", "the clipboard, with 20 pins", "looking for a GIF", "folded: private mode", "folded: a new copy", "unfolded, the phone is locked", "someone's own six", "and three"]
+    let tall: f32 = 14.0
+    pen.clear()
+    pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 2000.0 }, theme.background, 0.0)
+    for i in 0..scenes.len() {
+        pen.top = tall
+        pen.layer()
+        pen.words(paint.Ink { argb: theme.strip_hint, size: 10.0, align: .Left }, 8.0, -2.0, scenes[i])
+        let s = stage(i)
+        s.draw(mut paint.Pen.new(), theme, WIDTH, 0.0, NOW)
+        let ms = NOW + 5000
+        match i {
+            6 => s.answer("copy", .Done, "", ms - 400)
+            7 | 8 => for face in ["paste", "undo", "mic", "record", "shield"] { s.answer(face, .No, "", ms - if i == 7 { 40 } else { 110 }) }
+            _ => {}
+        }
+        s.draw(mut paint.Pen.new(), theme, WIDTH, 0.0, ms - 1000)
+        s.draw(mut pen, theme, WIDTH, 0.0, ms)
+        tall += s.height() + 22.0
+    }
+    pen.top = 0.0
+    .Some((WIDTH, tall - 8.0))
+}
+
+/// What a tap does, every 45 ms from the left: `taps-THEME`. Each tool is a line, and the last is a change of language.
+priv fn taps(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> {
+    let name = after_dash(full, "taps-")?
+    let theme = paint.Theme.of(paint.Look { theme: name.clone() }, name != "light")
+    let tools: [(str, u64); 9] = [("clipboard", 0), ("paste", 2), ("copy", 3), ("undo", 4), ("redo", 5), ("settings", 9), ("shield", 8), ("edit", 7), ("globe", 6)]
+    pen.clear()
+    pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 2000.0 }, theme.background, 0.0)
+    for i in 0..tools.len() {
+        let s = stage(0)
+        s.draw(mut paint.Pen.new(), theme, WIDTH, 0.0, NOW)
+        s.faces.tap(tools[i].0, NOW)
+        match tools[i].0 { "shield" => s.now.secrecy = .Chosen, "edit" => s.now.editing = true, "globe" => s.now.language = "EN", _ => {} }
+        for n in 0u64..10 {
+            pen.layer(.Some(paint.Rect { x: 40.0 * n.to_f32() + 2.0, y: 48.0 * i.to_f32(), w: 38.0, h: 48.0 }), paint.Shift { x: 40.0 * n.to_f32() - s.tools.deck.at(tools[i].1).x, y: 48.0 * i.to_f32() })
+            let one = paint.Pen.new()
+            s.draw(mut one, theme, WIDTH, 0.0, NOW + 45 * n)
+            // The toolbar alone, where this tool comes to stand in its place.
+            pen.play(one.layers[0].marks_of())
+        }
+    }
+    .Some((WIDTH, 48.0 * tools.len().to_f32()))
+}
+
+priv fn after_dash(full: str, start: str) -> Option<str> { (try full.strip_prefix(start)).ok() }
+
+priv fn stage(i: u64) -> shelf.Shelf {
+    let s = shelf.Shelf { compact: i > 11 && i < 15 }
+    s.clips.policy = shelf.Policy { history: true, keep: .Day }
+    s.clips.look(shelf.Clock { ms: NOW, wall: 1_800_000_000_000, boot: 1 }, i is 5 | 14)
+    s.enter(.Some(shelf.Place { private: i is 3 | 4 | 12 }))
+    s.now = shelf.Now { takes: true, undo: true, redo: true, selected: true, language: "SV" }
+    s.strip.log = .Recording
+    s.suggest(words(["tesr", "test", "tester"]))
+    match i {
+        1 => { s.now = shelf.Now { language: "SV", secrecy: .Own }; s.clips.clipboard = .Empty; s.strip.log = .Off }
+        2 | 13 => { s.copied("Meet at the station at nine", .App, NOW); s.typed(NOW); s.strip.log = .Elsewhere }
+        3 | 12 => { s.now.secrecy = .Chosen; s.now.takes = false; s.strip.log = .Paused(11) }
+        4 => { s.now.secrecy = .Own; s.now.takes = false; s.strip.log = .Paused(4) }
+        9 => s.now.editing = true
+        10 => { for n in 0u64..20 { s.copied("copy $n", .App, NOW + n); s.clips.pin(s.clips.recent[0].id, NOW + n) }; s.show(.Clips) }
+        11 => { s.have([f.file() for f in config.FILES]); s.show(.Gifs) }
+        14 => { s.revealed = true; s.revealed_at = 1 }
+        15 => s.want(["undo", "redo", "clipboard", "paste", "shield", "settings"])
+        16 => s.want(["globe", "clipboard", "settings"])
+        _ => {}
+    }
+    s
+}

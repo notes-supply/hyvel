@@ -1,0 +1,75 @@
+/// Dictation: what it must know of the keyboard, and what becomes of its words.
+namespace keyboard
+
+/// What dictation knows of the moment.
+fn Keyboard.around(k: Keyboard, ms: u64) -> dictate.Here {
+    dictate.Here { ms, field: if k.here { .Some(k.visits) } else { .None }, private: k.field.is_private(), locked: k.shelf.clips.here.locked, voice: k.voice }
+}
+
+fn Keyboard.find_voice(k: Keyboard) -> dictate.Voice {
+    if !k.config.on(.Voice) { return .Off }
+    let engine = k.config.word(.VoiceEngine)
+    if k.phone.microphone && (engine == "cloud" || config.model(engine) is .Some(m) && m.is_in(k.phone.files)) { .Ready } else { .Missing }
+}
+
+/// The microphone key.
+fn Keyboard.speak(mut k: Keyboard, ms: u64) {
+    k.field.settle()
+    k.dictation.start(dictate.Options.of(k.config, k.hints), dictate.Place { app: k.app.clone(), field: name(k.field.place), profile: if name(k.field.place) is "code" | "url" | "email" { "code" } else { "prose" } }, k.around(ms))
+}
+
+/// The setup that the microphone key led to is done.
+fn Keyboard.set_up(mut k: Keyboard, ms: u64) { if k.setup is .Some(s) { k.setup = .Some((s.0.clone(), ms)) } }
+
+/// The keyboard is in sight. Back from the setup, dictation starts, as the person asked. It never does later or elsewhere.
+fn Keyboard.shown(mut k: Keyboard, ms: u64) {
+    let .Some((app, done)) = k.setup.clone() else { return }
+    if app != k.app { return }
+    k.setup = .None
+    if done == 0 || ms > done + 10_000 || k.voice != .Ready { return }
+    k.speak(ms)
+    k.finish(ms)
+}
+
+priv fn name(p: edit.Place) -> str {
+    match p.kind { .Search => "search", .Email => "email", .Url => "url", .Number => "number", .Address | .Terminal => "code", _ => if p.enter == .Act { "message" } else { "text" } }
+}
+
+/// Everything Android says about dictation; the numbers are dictation's own.
+pub fn Keyboard.dictated(mut k: Keyboard, what: u32, job: u64, n: u64, bytes: [u8], ms: u64) {
+    k.dictation.told(what, job, n, bytes, k.config.word(.VoiceEngine), k.around(ms))
+    k.discard()
+    k.finish(ms)
+}
+
+/// The settings are others: what a person agreed to lose goes, once Android has said what there is.
+fn Keyboard.discard(mut k: Keyboard) {
+    let what = k.config.word(.Discard)
+    if what == "" || k.dictation.state is .Loading { .. } { return }
+    k.dictation.discard(what == "all")
+    k.config.asked()
+    k.order(.Discarded)
+}
+
+/// Does what dictation orders of the other parts, and passes on the rest.
+fn Keyboard.listen(mut k: Keyboard, ms: u64) {
+    for o in std.mem.take(mut k.dictation.orders) {
+        match o {
+            .Busy => { k.bar.ask(ms); k.feel(.No); k.tell("Finish the current dictation first"); k.stale = true }
+            .Warn(text) => k.warnings.push(text.clone())
+            .Settings => { k.setup = .Some((k.app.clone(), 0)); k.order(.Settings("dictate")) }
+            .Recent => { k.shelf.show(.Clips); k.shelf.clip_panel.show(.Voice); k.stale = true }
+            // It goes in as the field's own text, spaced, and Android says whether the app took it.
+            .Insert { job, text } => {
+                k.field.settle()
+                k.field.insert(dictate.spaced(k.field.before, text, k.field.after ?? ""), .Voice)
+                k.order(.Dictate(.Insert { job, text: "" }))
+            }
+            _ => k.order(.Dictate(o.clone()))
+        }
+    }
+    let spoken = [shelf.Spoken { id: t.id, text: t.text(), at: t.at, version: if t.cleaned.is_none() { .Only } else if t.tidy { .Cleaned } else { .Original } } for t in k.dictation.recent]
+    if spoken != k.shelf.spoken { k.shelf.spoken = spoken; k.shelf.stale = true; k.stale = true }
+    let covered = k.shelf.open == .Keys && k.dictation.look(k.around(ms)).shows != .Nothing
+    if covered != k.shelf.covered { k.shelf.covered = covered; k.stale = true }
+}

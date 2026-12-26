@@ -1,0 +1,270 @@
+/// What the taps most likely meant, in every language at once, and whether a space should put it in.
+/// Method and numbers from hex (`SpatialDecoder.kt` at b174c41f and 05f2229f), MIT: licenses/hex-MIT.txt.
+namespace typing
+
+/// The taps as words, and what that costs in nats.
+@derive(Eq, Show)
+pub struct Reading { text: str, cost: f64 }
+
+/// What was meant instead of the word as typed.
+pub struct Decision {
+    /// What a space puts in.
+    replace: Option<str> = .None
+    /// The likeliest three that beat the word as typed.
+    readings: Vec<Reading> = []
+    /// What the word as typed costs; infinity when it isn't read.
+    typed: f64 = std.f64.INFINITY
+}
+
+/// The word as typed, in one language.
+@derive(Copy)
+struct Literal { cost: f64, word: Option<u64>, known: bool, listed: bool }
+
+fn Reader.literal(r: Reader, typed: str, yours: bool) -> Literal {
+    let m = r.model
+    let word = m.list.find(r.typed)
+    let listed: Option<f64> = if word.is_some() || yours { .None } else { m.listed_cost(typed) }
+    let known = word.is_some() || yours || m.listed(typed)
+    let cost: f64 = if word is .Some(w) { m.cost(r.before, w) } else { listed ?? (if known { LISTED } else { UNKNOWN }) }
+    let words: f64 = 1.0
+    if yours && YOURS < cost + r.penalty {
+        cost = YOURS
+        words = 0.0
+    }
+    Literal { cost: r.weigh(cost, words) + r.exact(0, r.typed), word, known, listed: listed.is_some() }
+}
+
+/// Every reading that competes: one word, one of your own, a known word with an ending, and two words with a space
+/// missed between them or tapped on the bottom row. Those that cost `most` or more can't win and are left out.
+fn Reader.readings(
+    r: Reader, mut beam: Beam, literal: Option<u64>, yours: Option<view Words>, ends: bool, gap: f64, most: f64, mut out: Vec<Reading>,
+) {
+    let m = r.model
+    let n = r.typed.len()
+    for f in r.search(mut beam, Stretch { from: 0, end: n, before: r.before, most: 5 }) {
+        if literal == .Some(f.word) { continue }
+        let cost = f.cost + r.word_cost(r.before, f.word)
+        if cost < most { out.push(Reading { text: m.text(f.word), cost }) }
+    }
+    if yours is .Some(w) {
+        for f in r.search(mut beam, Stretch { from: 0, end: n, before: r.before, own: true }) {
+            if m.yours.list.spelled(f.word) == r.typed.view_of() { continue }
+            out.push(Reading { text: w.texts[m.yours.ids[f.word]].clone(), cost: f.cost + m.tongue.weight * YOURS })
+        }
+    }
+    if ends { r.with_endings(mut beam, most, mut out) }
+    if n < 3 { return }
+    for k in 1..n {
+        let left = r.half(mut beam, 0, k, r.before)
+        left.retain { a => a.cost + gap + r.weigh(r.model.cost(r.before, a.word), 2.0) < most }
+        if !left.is_empty() { r.pair(left, r.half(mut beam, k, n, NONE), gap, most, mut out) }
+        if k + 1 == n { continue }
+        if r.aims[k].below {
+            if !left.is_empty() { r.pair(left, r.half(mut beam, k + 1, n, NONE), gap, most, mut out) }
+        } else if r.aims[k].upper < std.f64.INFINITY {
+            // Both words as typed only, so a name's middle letter is never a space with slips around it.
+            r.pair(r.as_typed(0, k), r.as_typed(k + 1, n), r.aims[k].upper, most, mut out)
+        }
+    }
+}
+
+/// "gooyled" is "googled": a stem with a slip and an ending as tapped, no cheaper than a word on a list.
+fn Reader.with_endings(r: Reader, mut beam: Beam, most: f64, mut out: Vec<Reading>) {
+    let m = r.model
+    let n = r.typed.len()
+    for len in 1..=4u64 {
+        if len + STEM > n { return }
+        if !m.endings.any({ e => e.letters.len() == len && r.exact(n - len, e.letters) + r.weigh(LISTED, 1.0) < most }) { continue }
+        let stems = r.search(mut beam, Stretch { from: 0, end: n - len, before: r.before, least: STEM })
+        for e in m.endings {
+            if e.letters.len() != len { continue }
+            let tail = r.exact(n - len, e.letters)
+            for f in stems {
+                let word = m.list.spelled(f.word).to_vec()
+                word.push_bytes(e.letters)
+                if word == r.typed || m.list.find(word).is_some() { continue }
+                let cost = r.weigh(std.f64.max(LISTED, m.cost(r.before, f.word) + ENDING), 1.0)
+                let all = f.cost + tail + cost
+                if all < most { out.push(Reading { text: "${m.text(f.word)}${e.text}", cost: all }) }
+            }
+        }
+    }
+}
+
+fn Reader.half(r: Reader, mut beam: Beam, from: u64, end: u64, before: u64) -> Vec<Found> {
+    let found = r.search(mut beam, Stretch { from, end, before, slips: 0 })
+    found.retain { f => r.stands_alone(f.word) }
+    found
+}
+
+fn Reader.as_typed(r: Reader, from: u64, end: u64) -> Vec<Found> {
+    let letters = r.typed.view_range(from, end)
+    if r.model.list.find(letters) is .Some(word) && r.stands_alone(word) && !r.model.bars(NONE, word) {
+        return [Found { word, cost: r.exact(from, letters) }]
+    }
+    []
+}
+
+fn Reader.pair(r: Reader, left: Vec<Found>, right: Vec<Found>, gap: f64, most: f64, mut out: Vec<Reading>) {
+    let m = r.model
+    for a in left {
+        for b in right {
+            if m.bars_after(a.word, b.word) { continue }
+            let words = r.weigh(m.cost(r.before, a.word) + m.cost(a.word, b.word), 2.0)
+            let cost = a.cost + b.cost + gap + words
+            if cost < most { out.push(Reading { text: "${m.text(a.word)} ${m.text(b.word)}", cost }) }
+        }
+    }
+}
+
+/// What a reading must win by over a word that is known, and over one nobody knows.
+priv const OVER_KNOWN: f64 = 6.5
+priv const OVER_UNKNOWN: f64 = 2.0
+
+/// What was meant by `typed` (plain), read by every language in `readers`, likeliest first. If anything goes in at all,
+/// `preferred` does where it is likely enough as well.
+/// `named`: it is a pack's term, so no less a word than one on a list.
+priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: bool, preferred: str = "") -> Decision {
+    let n = std.text.char_count(typed)
+    let live: Vec<u64> = []
+    for i in 0..readers.len() { if readers[i].reads() { live.push(i) } }
+    if n < 2 || n > LONGEST || live.is_empty() { return Decision {} }
+    if readers.any({ r => r.model.bars_text(r.before, typed) }) { return Decision {} }
+    let yours = words.has(typed)
+    let beam = Beam.new(n)
+    let literals: Vec<Literal> = []
+    let cost = std.f64.INFINITY
+    let most: f64 = 0.0
+    for i in live {
+        let l = readers[i].literal(typed, yours)
+        cost = std.f64.min(cost, l.cost)
+        most = std.f64.max(most, l.cost)
+        literals.push(l)
+    }
+    if cost == std.f64.INFINITY { return Decision {} }
+    let inflected = inflects(typed, readers, words)
+    let known = inflected || named || literals.any({ l => l.known })
+    let listed = !named && literals.any({ l => l.listed }) && !literals.any({ l => l.word.is_some() })
+    let all: Vec<(Reading, u64)> = []
+    for k in 0..live.len() {
+        let found: Vec<Reading> = []
+        let own: Option<view Words> = if k == 0 && words.texts.len() > 0 { .Some(words) } else { .None }
+        readers[live[k]].readings(mut beam, literals[k].word, own, !inflected, gap, most, mut found)
+        for f in move found { all.push((move f, k)) }
+    }
+    all.sort_by { a, b => match a.0.cost.cmp(b.0.cost) { .Equal => a.0.text.cmp(b.0.text), o => o } }
+    let d = Decision { typed: cost }
+    let other = all.find_index { r => preferred != "" && std.text.eq_fold(r.0.text, preferred) }
+    let prefers = false
+    for i in 0..all.len() {
+        if i > 0 && other != .Some(i) { continue }
+        let (r, k) = all[i]
+        let split = r.text.contains(" ")
+        // A known word is compared at its cheapest; one nobody knows is held to its own language when it's split.
+        let in_it = readers[live[k]]
+        let against = if named {
+            std.f64.min(cost, in_it.weigh(LISTED, 1.0) + in_it.exact(0, in_it.typed))
+        } else if known || !split {
+            cost
+        } else {
+            literals[k].cost
+        }
+        let same = same_but_accents(in_it.model, r.text, typed)
+        let margin = if known && !same && (split || !listed) { OVER_KNOWN } else { OVER_UNKNOWN }
+        if against - r.cost < margin { continue }
+        if i == 0 { d.replace = .Some(r.text.clone()) }
+        if other == .Some(i) { prefers = true }
+    }
+    for (r, _) in all {
+        if r.cost >= cost || std.text.eq_fold(r.text, typed) { continue }
+        if !d.readings.any({ s => std.text.eq_fold(s.text, r.text) }) { d.readings.push(r.clone()) }
+    }
+    if d.replace.is_none() && !known && n >= 5 {
+        let found: Option<Reading> = .None
+        for k in 0..live.len() {
+            let r = readers[live[k]]
+            if r.model.tongue.long_runs { cheaper(mut found, r.unspaced(mut beam, gap, literals[k].cost)) }
+        }
+        d.take(move found)
+    }
+    if d.replace.is_none() && !known && n >= 4 {
+        let found: Option<Reading> = .None
+        for k in 0..live.len() { cheaper(mut found, readers[live[k]].over_bar(mut beam, gap, literals[k].cost)) }
+        d.take(move found)
+    }
+    if d.replace is .Some(s) && preferred != "" && (prefers || std.text.eq_fold(s, preferred)) { d.replace = .Some(preferred.clone()) }
+    d.readings.truncate(3)
+    d
+}
+
+priv fn cheaper(mut best: Option<Reading>, move r: Option<Reading>) {
+    let .Some(new) = r else { return }
+    if best is .Some(b) && b.cost <= new.cost { return }
+    best = .Some(new.clone())
+}
+
+/// Puts `found` in unless a likelier reading only missed its margin.
+fn Decision.take(mut d: Decision, move found: Option<Reading>) {
+    let .Some(f) = found else { return }
+    if d.readings.len() > 0 && f.cost > d.readings[0].cost && !std.text.eq_fold(d.readings[0].text, f.text) { return }
+    d.replace = .Some(f.text.clone())
+    d.readings.retain { s => !std.text.eq_fold(s.text, f.text) }
+    let readings: Vec<Reading> = [f.clone()]
+    readings.append_move(std.mem.take(mut d.readings))
+    d.readings = move readings
+}
+
+/// Whether two spellings differ in accents alone: putting those back is no correction.
+priv fn same_but_accents(m: Model, a: str, b: str) -> bool {
+    let x = m.encode(std.text.lower(a))
+    let y = m.encode(b)
+    if x.len() != y.len() { return false }
+    for i in 0..x.len() { if x[i] == 0 || m.bases[x[i].to_u64()] != m.bases[y[i].to_u64()] { return false } }
+    true
+}
+
+priv const VOWELS: str = "aeiouyåäö"
+
+/// Whether `typed` is a known word with a regular ending: "rebased", "kontoret". Before a vowel the stem may have lost
+/// an e ("rebasing") or doubled its last letter ("shipped"), and y may have become i ("tried").
+priv fn inflects(typed: str, readers: Vec<Reader>, words: Words) -> bool {
+    for r in readers {
+        let m = r.model
+        for e in m.endings {
+            let ending: view str = e.text
+            if !typed.ends_with(ending) || typed.len() == ending.len() { continue }
+            let stem = typed[..typed.len() - ending.len()].clone()
+            let vowel = VOWELS.contains(ending[..std.text.scalar_len(ending.byte(0))])
+            let shorter = stem[..last(stem)].clone()
+            let end = last_char(stem)
+            if known_stem(m, words, stem) && !(m.tongue.doubles && vowel && doubles(stem)) { return true }
+            if vowel && known_stem(m, words, "${stem}e") { return true }
+            if vowel && last_char(shorter) == end && !is_vowel(end) && known_stem(m, words, shorter) { return true }
+            if end == 'i' && known_stem(m, words, "${shorter}y") { return true }
+        }
+    }
+    false
+}
+
+priv fn is_vowel(c: u32) -> bool {
+    for v in VOWELS.chars() { if v == c { return true } }
+    false
+}
+
+priv fn known_stem(m: Model, words: Words, stem: str) -> bool {
+    std.text.char_count(stem) >= m.tongue.stem && (m.word(stem).is_some() || words.has(stem) || m.listed(stem))
+}
+
+/// Whether `stem` is one that doubles its last letter: one group of vowels, then a single consonant.
+priv fn doubles(stem: str) -> bool {
+    let groups: u64 = 0
+    let shape: Vec<bool> = []
+    for c in stem.chars() {
+        let v = is_vowel(c)
+        if v && (shape.is_empty() || !shape[shape.len() - 1]) { groups += 1 }
+        shape.push(v)
+    }
+    let n = shape.len()
+    let end = last_char(stem)
+    groups == 1 && n >= 3 && !shape[n - 1] && end != 'w' && end != 'x' && end != 'y' && shape[n - 2] && !shape[n - 3]
+}

@@ -1,0 +1,443 @@
+/// Driven by fingers at the places things are drawn.
+namespace shelf
+
+const KEYS: f32 = 270.0
+
+priv fn shelf_with(names: str) -> Shelf {
+    let s = Shelf {}
+    s.clips = started(Policy { history: true, keep: .Day })
+    s.catalogue = Catalogue.read("hands\t👋\twaving hand\twaving hand\tvinkande hand\thello\t-\nhands\t👋🏽\twaving hand: medium\twaving hand: medium\tvinkande hand\thello\t👋\nfood\t☕\thot beverage\thot beverage\tkopp kaffe\tcoffee\t-") ?? Catalogue {}
+    let words: Vec<typing.Choice> = [typing.Choice { text: w.clone(), kind: .Word } for w in names.split(" ") if w != ""]
+    s.suggest(words)
+    show(mut s, 0)
+    s
+}
+
+priv fn show(mut s: Shelf, ms: u64) -> paint.Pen {
+    let pen = paint.Pen.new()
+    s.draw(mut pen, paint.Theme.of(paint.Look {}, true), 411.0, KEYS, ms)
+    pen
+}
+
+/// Where the button that does this is.
+priv fn button(s: Shelf, did: Did) -> (f32, f32) {
+    let bars = [s.tools.clone(), s.strip.before.clone(), s.strip.slots.clone(), s.strip.after.clone(), s.header.clone(), s.arrow.clone(), s.conversions.clone(), s.emoji.tabs.clone(), s.gifs.foot.clone(), s.clip_panel.choices.clone()]
+    for b in bars { for i in 0..b.buttons.len() { if b.buttons[i].does == did { let at = b.deck.at(i); return (at.mid_x(), at.mid_y()) } } }
+    assert false
+    (0.0, 0.0)
+}
+
+priv fn tap_at(mut s: Shelf, at: (f32, f32), ms: u64) -> Did {
+    s.touch(1, .Down, at.0, at.1, ms)
+    let did = s.touch(1, .Up, at.0, at.1, ms + 30)
+    show(mut s, ms + 30)
+    did
+}
+
+priv fn tap(mut s: Shelf, did: Did, ms: u64) -> Did { let at = button(s, did); tap_at(mut s, at, ms) }
+
+priv fn hold_at(mut s: Shelf, at: (f32, f32), ms: u64) -> Did {
+    s.touch(1, .Down, at.0, at.1, ms)
+    assert s.wake(ms) == .Some(ms + HOLD)
+    let did = s.step(ms + HOLD)
+    s.touch(1, .Up, at.0, at.1, ms + 600)
+    show(mut s, ms + 600)
+    did
+}
+
+priv fn slide(mut s: Shelf, from: (f32, f32), by: f32, ms: u64) -> Did {
+    s.touch(1, .Down, from.0, from.1, ms)
+    s.touch(1, .Move, from.0 + by / 2.0, from.1, ms + 20)
+    s.touch(1, .Move, from.0 + by, from.1, ms + 40)
+    let did = s.touch(1, .Up, from.0 + by, from.1, ms + 60)
+    show(mut s, ms + 60)
+    did
+}
+
+priv fn card(s: Shelf, i: u64) -> (f32, f32) { let at = s.clip_panel.deck.at(i); (at.x + 60.0, at.mid_y()) }
+
+test "three words share the room without cutting any, or keep their widths and scroll" {
+    let least: Vec<f32> = [56.0, 72.0, 80.0]
+    for step in 0u64..=420 {
+        let room = step.to_f32()
+        let widths: Vec<f32> = [56.0, 90.0, 100.0, 84.0]
+        fit(room, mut widths, least, 3)
+        if room < 208.0 { assert widths == [56.0f32, 90.0, 100.0, 84.0]; continue }
+        assert std.f32.abs(widths[0] + widths[1] + widths[2] - room) < 0.01 && widths[3] == 84.0
+        for i in 0u64..3 { assert widths[i] >= least[i] - 0.01 }
+        if room <= 246.0 { assert widths[0] == 56.0 }
+    }
+    let two: Vec<f32> = [56.0, 56.0]
+    fit(175.0, mut two, [56.0, 56.0], 2)
+    assert two == [87.5f32, 87.5]
+}
+
+test "a word is picked by a tap and asked about by a hold, but never one that changed under the finger" {
+    let s = shelf_with("the test words")
+    assert tap(mut s, .Pick(1), 10) == .Pick(1)
+    let at = button(s, .Pick(2))
+    assert hold_at(mut s, at, 100) == .WordMenu(2)
+    s.touch(1, .Down, at.0, at.1, 1000)
+    s.suggest([typing.Choice { text: w.clone(), kind: .Word } for w in ["other", "ones", "now"]])
+    show(mut s, 1010)
+    assert s.touch(1, .Up, at.0, at.1, 1020) == .Nothing
+}
+
+test "nothing grows: every panel and search is drawn inside the room the keyboard has" {
+    for width in [320.0f32, 411.0, 616.0, 852.0] {
+        for compact in [false, true] {
+            for open in [Open.Keys, .Clips, .Emoji, .Gifs, .Conversions] {
+                let s = shelf_with("the test words")
+                s.compact = compact
+                s.now.split = width > 600.0
+                for i in 0u64..12 { s.copied("copy $i with some more words so that it needs a second line on a phone", .App, i) }
+                let tall = s.height()
+                if open == .Conversions { s.suggest([typing.Choice { text: "word $i", kind: .Reading(0) } for i in 0u64..60]) }
+                if open != .Keys { s.show(open) }
+                for part in 0u64..2 {
+                    if part == 1 && (open == .Emoji || open == .Gifs) { s.typing = true; s.write("h") }
+                    let pen = paint.Pen.new()
+                    s.draw(mut pen, paint.Theme.of(paint.Look {}, true), width, KEYS, 30)
+                    assert s.height() == tall
+                    let bottom = tall + if s.covers_keys() { KEYS } else { 0.0 }
+                    let clips: Vec<paint.Rect> = []
+                    for m in pen.marks() {
+                        match m {
+                            .Clip { at, .. } => clips.push(at)
+                            .End => { let _ = clips.pop() ?? paint.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+                            .Box { at, .. } => { let r = clips.get_cloned(clips.len().saturating_sub(1)) ?? at; assert r.x >= -0.1 && r.y >= -0.1 && r.right() <= width + 0.1 && r.bottom() <= bottom + 0.1 }
+                            .Words { x, y, .. } => assert clips.len() > 0 || x >= 0.0 && x <= width && y >= 0.0 && y <= bottom
+                            _ => {}
+                        }
+                    }
+                    assert clips.len() == 0
+                }
+            }
+        }
+    }
+}
+
+test "a copy is pasted by a tap, kept by a slide right, deleted by a slide left, and says what else it can" {
+    let s = shelf_with("")
+    s.copied("first", .App, 1)
+    s.copied(POST, .App, 2)
+    s.copied("last", .App, 3)
+    show(mut s, 3)
+    assert tap(mut s, .Tool(.Clipboard), 10) == .Nothing && s.covers_keys()
+    slide(mut s, card(s, 2), 100.0, 100)
+    assert texts(s.clips.pinned) == ["first"] && texts(s.clips.recent) == ["last", POST]
+    slide(mut s, card(s, 0), -40.0, 300)
+    assert s.clips.recent.len() == 2
+    slide(mut s, card(s, 0), -100.0, 500)
+    assert texts(s.clips.recent) == [POST]
+    let id = s.clips.recent[0].id
+    assert hold_at(mut s, card(s, 0), 1000) == .Felt(.Hold) && s.clip_panel.opened == .Some(id)
+    assert tap(mut s, .Paste { from: .List, id, what: .Shortcut }, 2000) == typed_did(SHORT) && !s.covers_keys()
+    tap(mut s, .Tool(.Clipboard), 3000)
+    tap(mut s, .Here(.Clips(.Pinned)), 3100)
+    assert tap_at(mut s, card(s, 0), 3200) == typed_did("first") && s.open == .Keys
+    tap(mut s, .Tool(.Clipboard), 4000)
+    s.enter(.Some(Place { private: true }))
+    assert s.open == .Keys
+    tap(mut s, .Tool(.Clipboard), 4100)
+    assert s.clip_panel.cards.len() == 0 && s.clip_panel.message != ""
+}
+
+priv fn typed_did(text: str) -> Did { .Type { text: text.clone(), secret: false } }
+
+test "a copy leaves the open panel and the chip at its minute, without a touch" {
+    let s = shelf_with("a b c")
+    s.clips.choose(Policy { history: true, keep: .TenMinutes })
+    s.copied("brief", .App, 0)
+    show(mut s, 0)
+    // Once the dot on the clipboard is there, nothing moves until it goes.
+    assert s.wake(0) == .Some(0) && s.wake(500) == .Some(CHIP) && s.strip.before.buttons.len() == 1
+    s.step(CHIP)
+    show(mut s, CHIP)
+    assert s.strip.before.buttons.len() == 0
+    s.show(.Clips)
+    show(mut s, CHIP)
+    assert s.clip_panel.cards.len() == 1 && s.wake(CHIP + 500) == .Some(HOUR / 6)
+    s.step(HOUR / 6)
+    show(mut s, HOUR / 6)
+    assert s.clip_panel.cards.len() == 0 && s.wake(HOUR / 6) == .None
+}
+
+/// The tones that show.
+priv fn tones(s: Shelf) -> Vec<paint.Rect> { if s.emoji.tones is .Some(t) { t.menu.cells.clone() } else { [] } }
+
+priv fn mid(at: paint.Rect) -> (f32, f32) { (at.mid_x(), at.mid_y()) }
+
+test "emoji: a tone by holding, recents next time but never from a private field, and a search with the keys" {
+    let s = shelf_with("")
+    s.show(.Emoji)
+    show(mut s, 0)
+    let hand = mid(s.emoji.deck.at(0))
+    // Lifted where it was held, the tones wait for a tap; beside them it only closes them.
+    assert hold_at(mut s, hand, 100) == .Felt(.Hold) && tones(s).len() == 2
+    assert tap_at(mut s, (300.0, 300.0), 800) == .Nothing && tones(s).len() == 0 && s.open == .Emoji
+    hold_at(mut s, hand, 900)
+    let toned = mid(tones(s)[1])
+    assert tap_at(mut s, toned, 1600) == .Emoji("👋🏽") && s.open == .Emoji
+    assert s.take_orders().contains(.Recents("👋🏽"))
+    // Or the finger slides to one.
+    s.touch(1, .Down, hand.0, hand.1, 2000)
+    s.step(2000 + HOLD)
+    let next = mid(tones(s)[1])
+    assert s.touch(1, .Move, next.0, next.1, 2400) == .Felt(.Tick) && s.touch(1, .Up, next.0, next.1, 2450) == .Emoji("👋🏽") && tones(s).len() == 0
+    s.show(.Emoji)
+    show(mut s, 3000)
+    assert s.emoji.recent == 1 && s.catalogue.all[s.emoji.cells[0]].text == "👋🏽"
+    assert tap(mut s, .Here(.Query), 3100) == .Nothing && s.takes_typing() && !s.covers_keys()
+    for c in ["k", "a", "f", "x"] { s.write(c) }
+    s.erase()
+    show(mut s, 3200)
+    // What it finds is right above the keys. The keys write in the app after that, which ends the search.
+    let cup = s.emoji.deck.at(0)
+    assert cup.y >= ROW && cup.bottom() <= s.height() && tap_at(mut s, mid(cup), 3300) == .Emoji("☕") && !s.takes_typing() && !s.covers_keys()
+    assert tap_at(mut s, mid(cup), 3400) == .Emoji("☕")
+    tap(mut s, .Here(.Query), 3500)
+    assert s.takes_typing() && s.query == "kaf"
+    tap_at(mut s, mid(cup), 3600)
+    s.typed(3700)
+    assert s.open == .Keys && !s.typing
+    s.enter(.Some(Place { private: true }))
+    s.take_orders()
+    s.show(.Emoji)
+    show(mut s, 4000)
+    tap_at(mut s, mid(s.emoji.deck.at(0)), 4100)
+    assert s.take_orders().len() == 0 && s.recents.list == ["☕", "👋🏽"]
+}
+
+test "one way back from each place among the emoji, and every place has the bar below but the search" {
+    for compact in [false, true] {
+        let s = shelf_with("")
+        s.compact = compact
+        s.show(.Emoji)
+        show(mut s, 0)
+        // Nothing but the search is above them, and it is at the top.
+        assert s.header.deck.at(0).y == 0.0 && s.emoji.deck.room.y == ROW && s.header.buttons.len() == 1
+        tap(mut s, .Here(.Query), 100)
+        s.write("hand")
+        s.submit()
+        show(mut s, 200)
+        assert s.covers_keys() && s.emoji.cells.len() == 1 && s.emoji.tabs.buttons.all({ k => k.tone != .On })
+        // A category is where it was before the search.
+        tap(mut s, .Here(.Emoji(2)), 300)
+        assert s.query == "" && s.emoji.cells.len() == 2
+        tap(mut s, .Here(.Query), 400)
+        s.write("hand")
+        show(mut s, 450)
+        s.close(500)
+        show(mut s, 500)
+        assert s.covers_keys() && s.query == "" && s.emoji.cells.len() == 2
+        tap(mut s, .Here(.Open(.Keys)), 600)
+        assert s.open == .Keys
+    }
+}
+
+test "a held Backspace below the emoji goes on until the finger lifts" {
+    let s = shelf_with("")
+    s.show(.Emoji)
+    show(mut s, 0)
+    let at = button(s, .Erase)
+    assert tap_at(mut s, at, 10) == .Erase
+    s.touch(1, .Down, at.0, at.1, 1000)
+    let ms = 1000u64
+    for _ in 0..5 {
+        ms = s.wake(ms) ?? 0
+        assert s.step(ms) == .Erase
+    }
+    assert ms == 1000 + HOLD + 4 * ERASING && s.touch(1, .Up, at.0, at.1, ms + 10) == .Nothing && s.wake(ms + 10) == .None
+}
+
+test "what is typed last stays in sight, also where a search shares its row" {
+    for compact in [false, true] {
+        let s = shelf_with("")
+        s.compact = compact
+        for (open, query) in [(Open.Emoji, "hand"), (.Gifs, "hand"), (.Emoji, "a rather long question about hands")] {
+            s.show(open)
+            show(mut s, 0)
+            s.typing = true
+            s.write(query)
+            show(mut s, 10)
+            let label = s.header.buttons[1].label
+            let at = s.header.deck.at(1)
+            assert query.ends_with(label) && label.ends_with("hand") || label.ends_with("hands") && query.ends_with(label)
+            assert width(label, 14.0) <= at.w - 48.0
+        }
+    }
+}
+
+test "folded tools unfold over the suggestions, and typing folds them again" {
+    let s = shelf_with("a b c")
+    s.compact = true
+    show(mut s, 10)
+    let word = button(s, .Pick(0))
+    assert s.height() == ROW && tap(mut s, .Here(.Reveal), 1000) == .Nothing
+    assert s.wake(1050) == .Some(1050) && tap_at(mut s, word, 1050) == .Nothing
+    show(mut s, 1500)
+    // They stay for a moment to be used again, or to show what came of it.
+    assert s.wake(1500) == .None && tap(mut s, .Tool(.Copy), 1500) == .Tool(.Copy) && s.revealed
+    s.typed(1600)
+    show(mut s, 2000)
+    assert tap_at(mut s, word, 2100) == .Pick(0)
+    tap(mut s, .Here(.Reveal), 3000)
+    show(mut s, 3500)
+    tap(mut s, .Tool(.Undo), 3500)
+    assert s.wake(3600) == .Some(3530 + LINGER)
+    s.step(3530 + LINGER)
+    show(mut s, 5000)
+    assert tap_at(mut s, word, 5000) == .Pick(0)
+}
+
+const ANSWER: str = "{\"data\":[{\"title\":\"Wave\",\"url\":\"https://giphy.com/gifs/test\",\"images\":{\"fixed_height_small\":{\"url\":\"https://media3.giphy.com/media/id/small.gif?q=1&b=2\"},\"downsized\":{\"url\":\"https://media.giphy.com/media/id/giphy.gif\"}}}]}"
+
+test "GIPHY is asked only on submit, and an answer nobody waits for changes nothing" {
+    let s = shelf_with("")
+    s.gifs.keyed = true
+    s.gifs.takes = true
+    s.have([f.file() for f in config.FILES])
+    s.show(.Gifs)
+    show(mut s, 0)
+    assert s.gifs.gifs.len() == 24
+    tap(mut s, .Here(.Online(true)), 10)
+    s.write("vän &rating=r")
+    show(mut s, 20)
+    for o in s.take_orders() { assert !(o is .Fetch(.Ask { .. })) }
+    s.submit()
+    show(mut s, 30)
+    let asked: Vec<u64> = []
+    for o in s.take_orders() { if o is .Fetch(.Ask { ticket, address }) { asked.push(ticket); assert address.ends_with("&limit=24&offset=0&q=v%C3%A4n+%26rating%3Dr") } }
+    assert asked.len() == 1
+    s.gifs.answered(asked[0] + 1, ANSWER, "")
+    assert s.gifs.gifs.len() == 0
+    s.gifs.answered(asked[0], ANSWER, "")
+    show(mut s, 40)
+    let loads: Vec<u32> = []
+    for o in s.take_orders() { if o is .Fetch(.Load { number, small, .. }) { assert small; loads.push(number) } }
+    let picture = s.gifs.deck.at(0)
+    assert loads.len() == 1 && tap_at(mut s, (picture.mid_x(), picture.mid_y()), 50) == .Nothing && s.gifs.chosen == .Some(0)
+    for o in s.take_orders() { if o is .Fetch(.Load { number, .. }) { s.gifs.loaded(number) } }
+    show(mut s, 60)
+    let full = "https://media.giphy.com/media/id/giphy.gif"
+    assert tap(mut s, .Gif { source: full.clone(), share: false }, 70) == .Gif { source: full, share: false } && s.open == .Keys
+    let dropped: u64 = 0
+    for o in s.take_orders() { if o is .Fetch(.Drop(_)) { dropped += 1 } }
+    assert dropped == 2
+}
+
+test "Hyvel's own GIFs come in their order whenever each arrives, and the one being looked at stays" {
+    let s = shelf_with("")
+    let files = [f.file() for f in config.gifs()]
+    assert files.len() == PACK.len()
+    s.show(.Gifs)
+    let steps: Vec<(Vec<u64>, str)> = [([], "24 GIFs are on their way"), ([5], "23 more are on their way"), ([5, 9, 5, 0], "21 more are on their way"), ([i for i in 0u64..23], "One more is on its way"), ([i for i in 0u64..24], "")]
+    for (here, words) in steps {
+        s.have([files[i].clone() for i in here])
+        let marks = show(mut s, 0).marks()
+        assert words == "" || marks.any({ m => m is .Words { text, .. } && text == words }) && s.nodes(0).any({ n => n.say == words })
+        assert !marks.any { m => m is .Words { text, .. } && text.contains("way") && text != words }
+        let order = [files.find_index({ f => f == g.full }) ?? 99 for g in s.gifs.gifs]
+        let sorted = here.clone()
+        sorted.sort()
+        sorted.dedup()
+        assert order == sorted
+    }
+    // Party is looked at while another comes before it.
+    s.have([files[5].clone()])
+    show(mut s, 0)
+    let at = s.gifs.deck.at(0)
+    let _ = tap_at(mut s, (at.mid_x(), at.mid_y()), 0)
+    s.have([files[0].clone(), files[5].clone()])
+    assert s.gifs.chosen == .Some(1) && s.gifs.gifs[1].title == "Party"
+}
+
+test "Hyvel's own GIFs are found in several languages, and GIPHY's answers can't lead elsewhere" {
+    let all = [f.file() for f in config.FILES]
+    for (query, name) in [("thank YOU", "Thanks"), ("ty", "Thanks"), ("yes", "Yes"), ("😂", "Laugh"), ("fiest", "Party"), ("  hjärta ", "Love")] { assert own_gifs(query, all).0[0].title == name }
+    assert own_gifs("NOT IN ANY TAG", all).0.len() == 0 && own_gifs("thank", []) == ([], 1)
+    let found = read_giphy(ANSWER) ?? []
+    assert found == [Gif { title: "Wave", small: "https://media3.giphy.com/media/id/small.gif?q=1&b=2", full: "https://media.giphy.com/media/id/giphy.gif", link: "https://giphy.com/gifs/test" }]
+    assert read_giphy("{\"data\":[]}") == .Some([]) && read_giphy("[]") == .None
+    assert read_giphy(ANSWER.replace("\"https://media.giphy.com/media/id/giphy.gif\"", "\"\"")).map({ move g => g[0].full.clone() }) == .Some("https://media3.giphy.com/media/id/small.gif?q=1&b=2")
+    for bad in ["http://media.giphy.com", "https://media.giphy.com.example.org", "https://media.giphy.com@evil.example", "file:///data", "https://media.giphy.com:9000", "https://mediax.giphy.com"] { assert read_giphy(ANSWER.replace("https://media.giphy.com", bad)) == .None }
+    assert read_giphy(ANSWER.replace("https://giphy.com", "https://example.com")) == .None
+    assert !takes_gifs("") && !takes_gifs("image/webp,image/jpeg") && takes_gifs("image/png,image/gif") && takes_gifs("image/*") && takes_gifs("*/*")
+}
+
+/// Every place on the screen's side that can hold a copy's text.
+priv fn remembers(s: Shelf, text: str) -> bool {
+    for b in [s.strip.before.clone(), s.clip_panel.choices.clone(), s.header.clone()] { if b.down.label.contains(text) || b.buttons.any({ k => k.label.contains(text) }) { return true } }
+    s.clip_panel.cards.any({ k => k.lines.any({ l => l.contains(text) }) })
+}
+
+test "once a copy is gone no part of the screen still holds its words" {
+    for how in ["expires", "locks", "private", "off"] {
+        let s = shelf_with("a b c")
+        s.clips.choose(Policy { history: true, keep: .TenMinutes, clear_on_lock: true })
+        s.copied("zebra", .App, 0)
+        show(mut s, 0)
+        let chip = s.strip.before.deck.at(0)
+        s.touch(1, .Down, chip.mid_x(), chip.mid_y(), 10)
+        s.touch(1, .Cancel, chip.mid_x(), chip.mid_y(), 20)
+        s.show(.Clips)
+        show(mut s, 30)
+        assert remembers(s, "zebra")
+        s.show(.Keys)
+        let ms: u64 = 40
+        match how {
+            "expires" => ms = HOUR / 6
+            "locks" => s.clips.look(Clock { ms, wall: WALL + ms, boot: 1 }, true)
+            "private" => s.enter(.Some(Place { private: true }))
+            _ => s.clips.choose(Policy {})
+        }
+        s.step(ms)
+        show(mut s, ms)
+        assert (how.clone(), remembers(s, "zebra")) == (how.clone(), false)
+    }
+}
+
+test "GIPHY's mark is drawn once Android has it" {
+    let s = shelf_with("")
+    s.gifs.keyed = true
+    s.show(.Gifs)
+    s.gifs.open(true, "")
+    let marked = [false, false]
+    for i in 0u64..2 {
+        for m in show(mut s, i).marks() { if m is .Picture { number, .. } && number == POWERED { marked[i] = true } }
+        s.gifs.loaded(POWERED)
+    }
+    assert marked == [false, true]
+}
+
+test "the bar has the tools someone wants, in their order, and a split one parts no pair" {
+    let faces = ["clipboard", "gif", "paste", "copy", "undo", "redo", "globe", "edit", "shield", "settings"]
+    for n in 1..=faces.len() {
+        for split in [false, true] {
+            let s = Shelf { now: Now { split } }
+            let wanted = [faces[(3 * i) % 10].clone() for i in 0..n]
+            s.want(wanted)
+            s.lay(if split { 700.0 } else { 411.0 }, 200.0, 0)
+            assert tools_of(s) == wanted
+            let ends: Vec<paint.Rect> = []
+            for i in 0..s.tools.buttons.len() { if s.tools.buttons[i].does != .Nothing { ends.push(s.tools.deck.at(i)) } }
+            assert ends.all { at => at.w >= 40.0 && at.w <= WIDEST && at.x >= 0.0 && at.right() <= s.top.w + 0.1 }
+            if !split { assert (ends[0].x - (411.0 - ends[n - 1].right())).abs() < 0.1 }
+        }
+    }
+    for left in [faces[..].to_vec(), [f.clone() for f in faces if f != "gif"], [f.clone() for f in faces if f != "undo" && f != "redo"]] {
+        let s = Shelf { now: Now { split: true } }
+        s.want(left)
+        s.lay(700.0, 200.0, 0)
+        let gap = s.tools.buttons.find_index({ b => b.does == .Nothing }) ?? 0
+        assert gap >= 3 && gap <= 6 && s.tools.buttons[gap - 1].group != s.tools.buttons[gap + 1].group
+    }
+    // What nobody knows is left out.
+    let s = Shelf {}
+    s.want(["undo", "teleport", "cut"])
+    s.lay(411.0, 200.0, 0)
+    assert tools_of(s) == ["undo"]
+}
+
+priv fn tools_of(s: Shelf) -> Vec<str> { [b.face.clone() for b in s.tools.buttons if b.does != .Nothing] }

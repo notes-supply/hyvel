@@ -1,0 +1,66 @@
+/// Looks for the word that takes the longest to read: `worst LANGUAGES TRIES SEED`. It starts from sloppy taps all over the
+/// letters, keeps each change that made the reading slower, and starts again now and then.
+namespace trial.worst
+
+priv struct Try { typed: str = "", taps: Vec<Option<typing.Tap>> = [], ns: u64 = 0 }
+
+/// One tap within the letters, and the letter it types.
+priv fn tap(k: keyboard.Keyboard, mut n: trial.tail.Noise) -> (str, typing.Tap) {
+    let keys = k.board.keys()
+    loop {
+        let key: view board.Key = keys[(n.next() * keys.len().to_f32()).to_u64()]
+        if std.text.char_count(key.word) != 1 || !std.text.is_alphabetic(std.text.decode_char(key.word, 0).c) { continue }
+        let (x, y) = (key.at.x + n.next() * key.at.w, key.at.y + n.next() * key.at.h)
+        return (key.word.clone(), typing.Tap { x, y, haste: 1.0 })
+    }
+}
+
+priv fn asked(t: Try, languages: [str]) -> typing.Moment {
+    typing.Moment { typed: t.typed.clone(), taps: t.taps.clone(), before: "so ", in_use: [typing.InUse { language: l.clone() } for l in languages] }
+}
+
+/// The best of a few, since only the reading is wanted and not what else this computer does.
+priv fn cost(k: keyboard.Keyboard, keys: typing.Keys, m: typing.Moment) -> u64 {
+    let best = std.u64.MAX
+    for _ in 0..3 {
+        let from = std.perf.now_ns()
+        let a = k.languages.read(keys, m)
+        best = std.num.min(best, std.perf.now_ns() - from)
+        if a.strip.len().black_box() > 9 { return 0 }
+    }
+    best
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    let args = std.os.args()
+    if args.len() != 3 { std.sys.Stdio.eprintln("worst LANGUAGES TRIES SEED"); return 2 }
+    let languages = args[0].split(",")
+    let n = trial.tail.Noise { state: (std.text.parse_u64(args[2]) ?? 1) | 1 }
+    let k = keyboard.Keyboard.new()
+    let _ = k.fit(411.0, 800.0)
+    k.equip(rig.models(languages)?, 1000)
+    let keys = k.keys.clone()
+    // Learned centres are read as well as those drawn, which is twice the work.
+    keys.learned = true
+    keys.hurry = 0.8
+    let (now, worst) = (Try {}, Try {})
+    for i in 0..std.text.parse_u64(args[1]) ?? 1 {
+        if i % 2000 == 0 {
+            now = Try {}
+            for _ in 0..8 + (n.next() * 24.0).to_u64() { let (c, at) = tap(k, mut n); now.typed.push(c); now.taps.push(.Some(at)) }
+            now.ns = cost(k, keys, asked(now, languages))
+        }
+        let next = Try { typed: now.typed.clone(), taps: now.taps.clone() }
+        let at = (n.next() * next.taps.len().to_f32()).to_u64()
+        let (c, to) = tap(k, mut n)
+        if n.next() < 0.2 && next.taps.len() < typing.LONGEST { next.typed.push(c); next.taps.push(.Some(to)) } else {
+            next.typed = "${next.typed[..at]}$c${next.typed[at + 1..]}"
+            next.taps[at] = .Some(to)
+        }
+        next.ns = cost(k, keys, asked(next, languages))
+        if next.ns > now.ns { now = move next }
+        if now.ns > worst.ns { worst = Try { typed: now.typed.clone(), taps: now.taps.clone(), ns: now.ns } }
+    }
+    std.sys.Stdio.write_out("${worst.ns / 1000} us: ${worst.typed}\n")?
+    0
+}

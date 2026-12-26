@@ -1,0 +1,150 @@
+/// The lines of hex's typing logs (iPhone Hex's "Record typing logs", schema 1; `ios/docs/typing-logs.md` in anomalyco/hex,
+/// MIT). A default is what Hyvel always answers. `omit_empty` marks what a line only has when it says something; a null in
+/// any other field means that nobody knows.
+namespace dataset
+
+/// How every line begins.
+@derive(std.Json)
+struct Stamp {
+    v: u64 = 1
+    /// Since 1970, and since the phone started (ms).
+    t: i64
+    mt: f64
+    @std.Json(omit_empty) session: Option<str> = .None
+    @std.Json(omit_empty) seq: Option<u64> = .None
+}
+
+@derive(std.Json)
+@std.Json(tag: "type", rename_all: "snake_case", rename_all_fields: "camelCase")
+enum HexLine {
+    SessionStart {
+        @std.Json(flatten) at: Stamp
+        trigger: str
+        surface: str = "full"
+        document: str
+        traits: Traits
+        device: str
+        system: str
+        version: std.json.Value
+        build: std.json.Value
+        keyboard_language: str
+        full_access: bool = true
+        settings: Chosen
+    }
+    SessionEnd {
+        @std.Json(flatten) at: Stamp
+        reason: str
+        touches: u64
+        edits: u64
+        dictations: u64 = 0
+        @std.Json(rename: "durationMS") duration: f64
+    }
+    /// Recording was paused.
+    Skipped { @std.Json(flatten) at: Stamp, reason: str = "not_recorded", surface: str = "full" }
+    Layout {
+        @std.Json(flatten) at: Stamp
+        hash: str
+        cause: str
+        layer: str
+        shift: str = "off"
+        field: str = "text"
+        orientation: str
+        width: f64
+        height: f64
+        view: Vec<f64>
+        /// The first time in a file. After that the line says that it repeats.
+        @std.Json(omit_empty) keys: Option<Vec<Drawn>>
+        @std.Json(omit_empty) repeat: Option<bool>
+    }
+    Touch {
+        @std.Json(flatten) at: Stamp
+        phase: str
+        id: i64
+        x: f64
+        y: f64
+        ts: f64
+        layout: str
+        key: Option<str>
+        @std.Json(omit_empty) r: Option<f64>
+        @std.Json(omit_empty) force: Option<f64>
+        @std.Json(omit_empty) max_force: Option<f64>
+        /// The key it ended on, if that is another; null for none.
+        @std.Json(omit_empty) under: Option<Option<str>>
+    }
+    Candidates { @std.Json(flatten) at: Stamp, items: Vec<Slot> }
+    Edit { @std.Json(flatten) at: Stamp, @std.Json(flatten) it: Change }
+    Ui { @std.Json(flatten) at: Stamp, @std.Json(flatten) it: Swiping }
+    Dictation { @std.Json(flatten) at: Stamp, source: str = "keyboard" }
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Traits { keyboard_type: str = "default", return_key_type: str, secure: bool = false, autocorrection: str, multiline: bool }
+
+/// Hyvel's settings by hex's names, and then as they are.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Chosen {
+    autocorrect: std.json.Value
+    spatial_autocorrect: std.json.Value
+    swipe_typing: std.json.Value
+    haptics: Option<bool>
+    learn_how_i_type: std.json.Value
+    keyboard_layout: str
+    adaptive_touch: Option<bool>
+    adaptive_touch_active: Option<bool>
+    /// Nothing here ever moves where a key is touched.
+    adaptive_touch_hit_test: bool = false
+    hyvel: std.json.Value
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Drawn { id: str, label: str, row: u64, frame: Vec<f64>, hit_frame: Vec<f64> }
+
+@derive(Eq, std.Json)
+struct Slot { slot: u64, text: str, kind: str, @std.Json(omit_empty) auto: Option<bool> }
+
+/// An edit in hex's words.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Change {
+    op: str
+    @std.Json(omit_empty) src: str = ""
+    @std.Json(omit_empty) deleted: Option<str> = .None
+    @std.Json(omit_empty) inserted: Option<str> = .None
+    @std.Json(omit_empty) deleted_count: Option<u32> = .None
+    @std.Json(omit_empty, rename: "decode_us") us: Option<u64> = .None
+    // A correction.
+    @std.Json(omit_empty) from: Option<str> = .None
+    @std.Json(omit_empty) to: Option<str> = .None
+    @std.Json(omit_empty) edit_dist: Option<u64> = .None
+    @std.Json(omit_empty) key_dist: Option<u64> = .None
+    @std.Json(omit_empty) from_in_dict: Option<bool> = .None
+    @std.Json(omit_empty) to_in_dict: Option<bool> = .None
+    // Something from the strip.
+    @std.Json(omit_empty) slot: Option<u64> = .None
+    @std.Json(omit_empty) text: Option<str> = .None
+    @std.Json(omit_empty) candidates: Option<Vec<Slot>> = .None
+    // Another key.
+    @std.Json(omit_empty) key: Option<str> = .None
+    @std.Json(omit_empty) return_key_type: Option<str> = .None
+    @std.Json(omit_empty) send: Option<bool> = .None
+}
+
+/// A swipe that starts, or ends in a word or in nothing.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Swiping {
+    action: str
+    @std.Json(omit_empty) id: Option<i64> = .None
+    /// The number of a reading, or "miss".
+    @std.Json(omit_empty) chosen_rank: Option<std.json.Value> = .None
+    @std.Json(omit_empty) readings: Option<Vec<Guess>> = .None
+    @std.Json(omit_empty) top_score: Option<f64> = .None
+    @std.Json(omit_empty) margin: Option<f64> = .None
+    @std.Json(omit_empty) ms: Option<f64> = .None
+}
+
+@derive(std.Json)
+struct Guess { text: str, score: f64 }

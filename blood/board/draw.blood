@@ -1,0 +1,286 @@
+/// The keys, what the fingers do to them, a menu and a swipe's trail: a layer for each, as they change at different times.
+namespace board
+
+@derive(Copy, Eq, Show)
+enum Tone { Text, Special, On, Locked, Enter }
+
+/// How a key looks at the moment. A space bar says the language, quietly.
+struct Face { label: str, icon: str, tone: Tone, state: paint.State = .Rest, space: bool = false }
+
+fn Board.face(b: Board, k: Key) -> Face {
+    let w = meaning(k.word)
+    let kana = b.shown() == .Kana
+    let ja = b.setup.language == "ja"
+    let f = Face { label: w.label.clone(), icon: w.icon.clone(), tone: match w.does {
+        .Type(_) => if w.word == "" { .Text } else { .Special }
+        .Space => if kana { .Special } else { .Text }
+        .Enter => .Enter
+        _ => .Special
+    } }
+    match w.does {
+        .Type(_) => if w.word == "" && b.does(k) is .Type(t) {
+            f.label = if b.capitals() { upper(b.setup.language, t) } else { t.clone() }
+        }
+        .Space => {
+            f.space = !kana
+            if k.word == "space" { f.label = b.field.space.clone() }
+            if b.field.converting { f.label = if ja { "変換" } else { "转换" } }
+        }
+        .Enter => {
+            if b.field.converting { f.label = if ja { "確定" } else { "原文" }; f.icon = "" }
+            else if b.field.searches && b.mods() == (Mods {}) { f.icon = "search" }
+        }
+        // On a kana keyboard the letters are kana.
+        .Turn(.Letters) => if b.setup.kana && ja && b.field.converts && !b.latin { f.label = "かな" }
+        .Hold(m) => {
+            if b.locked(m) {
+                f.tone = .Locked
+                if m == .Shift { f.icon = "shift_locked" }
+            } else if b.on(m) || (m == .Shift && b.capitals()) { f.tone = .On }
+        }
+        _ => for t in b.field.tools { if t.word == k.word { f.state = t.state } }
+    }
+    f
+}
+
+/// What a screen reader calls it.
+fn Board.says(b: Board, k: Key) -> str {
+    let f = b.face(k)
+    let own = meaning(k.word)
+    let say = own.say.clone()
+    match own.does {
+        .Type(_) => if own.word == "" { return f.label.clone() }
+        .Space => {
+            if b.field.converting { say.push(", convert") }
+            say.push(", ${b.field.language}")
+            if b.shown() != .Editing { say.push(", drag sideways to move the cursor") }
+        }
+        .Enter => if f.icon == "" { return "Enter, keep as typed" } else if f.icon == "search" { return "Search" }
+        .Turn(.Letters) => if f.label == "かな" { return "Japanese kana" }
+        .Hold(_) => if f.tone == .Locked { say.push(", locked") } else if f.tone == .On { say.push(", on") }
+        _ => for t in b.field.tools { if t.word == k.word { return t.say.clone() } }
+    }
+    say
+}
+
+// Labels, as hex has them: these sizes on a keycap this big, following the keycap and never the system's font size. A
+// label stays inside its keycap and off its hint, which it may sit beside or below.
+const CAP_W: f32 = 35.43
+const CAP_H: f32 = 47.0
+const STRETCH: f32 = 1.17
+const LETTER: f32 = 26.0
+const LABEL: f32 = 17.0
+const SPACE: f32 = 14.0
+const HINT: f32 = 9.5
+const HINT_TOP: f32 = 3.0
+const HINT_END: f32 = 4.5
+// Inter's ascent, half its line, and how far a capital centred on the line reaches up.
+const ASCENT: f32 = 0.969
+const HALF_LINE: f32 = 0.605
+const RISE: f32 = 0.363
+/// The trail: how old its points get while the finger moves, and how long it takes to go when it lifts.
+const TRAIL: u64 = 420
+const FADE: u64 = 200
+
+pub fn Board.draw(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, top: f32, ms: u64) {
+    pen.top += top
+    let keys = b.keys()
+    let cap = b.gaps()
+    pen.layer()
+    for k in keys { b.draw_key(mut pen, theme, mut faces, k, keycap(k, cap), false, ms) }
+    b.draw_fingers(mut pen, theme, mut faces, ms)
+    b.draw_trail(mut pen, theme, ms)
+    b.draw_guess(mut pen, theme)
+    pen.top -= top
+}
+
+/// Keys that are down, over the same keys at rest, and what they open.
+priv fn Board.draw_fingers(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64) {
+    let keys = b.keys()
+    let cap = b.gaps()
+    let flick = b.fingers.find_index { f => f.doing is .Flick(_) }
+    pen.layer()
+    for i in 0..keys.len() {
+        if !b.pressed(i) { continue }
+        pen.fill(keys[i].at, theme.background, 0.0)
+        b.draw_key(mut pen, theme, mut faces, keys[i], keycap(keys[i], cap), true, ms)
+    }
+    if b.focus is .Some(id) && b.key_of(id) is .Some(i) { ring(mut pen, theme, keycap(keys[i], cap), theme.radius) }
+    if b.menu.is_some() {
+        pen.fill(paint.Rect { x: 0.0, y: 0.0, w: b.screen.width, h: b.screen.height }, see_through(theme.background, 0.5), 0.0)
+    } else if flick.is_none() {
+        for i in 0..keys.len() {
+            if b.pressed(i) { b.draw_preview(mut pen, theme, keys[i], keycap(keys[i], cap)) }
+        }
+    }
+    if b.menu is .Some(m) {
+        let ids = CELLS + m.key.to_u32() * PAGE_IDS
+        m.draw(mut pen, theme, -b.screen.above, b.focus.filter({ id => id >= ids }).map({ move id => (id - ids).to_u64() }))
+    } else if flick is .Some(i) {
+        let f = b.fingers[i]
+        // Its own page: a tool can turn to another while the finger is still down.
+        let k = b.key(f)
+        let items: Vec<str> = [k.word.clone()]
+        items.append_cloned(k.menu)
+        Menu { finger: .Some(f.id), key: f.key, items: move items, cells: b.compass(k.at), pick: if f.doing is .Flick(way) { way } else { .None } }.draw(mut pen, theme, -b.screen.above)
+    }
+}
+
+fn Board.pressed(b: Board, key: u64) -> bool {
+    let page = b.shown()
+    if b.menu is .Some(m) && m.key == key { return true }
+    b.fingers.any { f => f.key == key && f.page == page && !(f.doing is .Swipe(_)) }
+}
+
+/// Between keycaps, side by side and from row to row.
+fn Board.gaps(b: Board) -> (f32, f32) {
+    let gap_x = GAP
+    let gap_y = steps(b.setup, b.screen, b.halves).gap
+    for k in b.keys() { gap_x = gap_x.min(k.at.w / 2.0); gap_y = gap_y.min(k.at.h / 2.0) }
+    (gap_x, gap_y)
+}
+
+priv fn keycap(k: Key, gap: (f32, f32)) -> paint.Rect {
+    paint.Rect { x: k.at.x + gap.0 / 2.0, y: k.at.y + gap.1 / 2.0, w: k.at.w - gap.0, h: k.at.h - gap.1 }
+}
+
+fn see_through(argb: u32, by: f32) -> u32 { (argb & 0xFFFFFF) | (((argb >> 24).to_f32() * by + 0.5).to_u32() << 24) }
+
+priv fn Face.letter(f: Face) -> bool { f.tone == .Text && std.text.char_count(f.label) <= 2 }
+
+/// How much smaller than usual this keycap's writing is.
+priv fn scale(at: paint.Rect) -> f32 { (at.w / CAP_W).min(1.0).min(STRETCH * at.h / CAP_H) }
+
+/// How big and wide a key's label may be. `argb` is left to the caller.
+priv fn Board.label_ink(b: Board, f: Face, k: Key, at: paint.Rect, theme: paint.Theme) -> paint.Ink {
+    let s = scale(at)
+    let size = s * theme.size * (if f.letter() { LETTER } else if f.space { SPACE } else { LABEL })
+    let ink = paint.Ink { argb: 0, size, weight: if f.letter() { 400 } else { 500 }, room: at.w - 6.0 * s, least: 1.0, label: true }
+    if k.menu.is_empty() || theme.hints == 0.0 || b.flicks(k) { return ink }
+    let hint = HINT * s * theme.hints
+    let under = (at.h / 2.0 - (HINT_TOP + 1.0) * s - ASCENT * hint) / RISE
+    if size <= under { return ink }
+    let beside = at.w - 2.0 * ((HINT_END + 1.0) * s + paint.width(meaning(k.menu[0]).label) * hint)
+    paint.Ink { room: ink.room.min(beside.max(1.0)), least: under.max(1.0), ..ink }
+}
+
+priv fn Board.draw_key(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, k: Key, at: paint.Rect, down: bool, ms: u64) {
+    let f = b.face(k)
+    let pose = if b.field.tools.any({ t => t.word == k.word }) { faces.pose(k.word, f.state, ms) } else { paint.Pose {} }
+    let pressed = down && f.tone != .Enter || pose.no
+    let (fill, argb) = match f.tone {
+        .Text => (theme.key, if f.space { theme.hint } else { theme.text })
+        .Special => (theme.special, theme.text)
+        .On => (theme.shifted, theme.text)
+        .Locked | .Enter => (theme.accent, theme.on_accent)
+    }
+    // A pressed key loses its accent, and with it the accent's ink.
+    if pressed && f.tone == .Locked { argb = theme.text }
+    if theme.edge == .Shadow && !pressed { pen.fill(paint.Rect { y: at.y + 1.0, ..at }, theme.edge_ink, theme.radius) }
+    if pressed { fill = theme.pressed }
+    pen.fill(at, fill, theme.radius)
+    if theme.edge == .Border { pen.frame(at.inset(0.5), theme.edge_ink, theme.radius, 1.0) }
+    if f.icon != "" {
+        pose.draw(mut pen, theme, f.icon, at.mid_x(), at.mid_y(), (at.h * 0.46).min(if f.tone == .Enter { 21.0 } else { 24.0 }), argb, fill)
+    } else {
+        pen.words(paint.Ink { argb: pose.ink(theme, argb, fill), ..b.label_ink(f, k, at, theme) }, at.mid_x() + pose.aside, at.mid_y(), f.label)
+    }
+    if k.menu.is_empty() || theme.hints == 0.0 || b.flicks(k) { return }
+    let s = scale(at)
+    let size = HINT * s * theme.hints
+    let ink = paint.Ink { argb: theme.hint, size, weight: 500, align: .Right }
+    pen.words(ink, at.right() - HINT_END * s, at.y + HINT_TOP * s + HALF_LINE * size, meaning(k.menu[0]).label)
+}
+
+/// A letter under a finger, larger, over the finger but never over the strip above the keys.
+priv fn Board.draw_preview(b: Board, mut pen: paint.Pen, theme: paint.Theme, k: Key, at: paint.Rect) {
+    let f = b.face(k)
+    if !f.letter() || f.space { return }
+    let w = at.w + 12.0
+    let h = at.h * 1.15
+    let box = paint.Rect { x: (at.mid_x() - w / 2.0).min(b.screen.width - w).max(0.0), y: (at.y - 6.0 - h).max(0.0), w, h }
+    bubble(mut pen, theme, box, theme.key, 10.0)
+    let ink = b.label_ink(f, k, at, theme)
+    pen.words(paint.Ink { argb: theme.text, size: ink.size * 1.45, room: w, ..ink }, box.mid_x(), box.mid_y(), f.label)
+}
+
+priv fn bubble(mut pen: paint.Pen, theme: paint.Theme, at: paint.Rect, fill: u32, radius: f32) {
+    pen.fill(paint.Rect { x: at.x, y: at.y + 2.0, w: at.w, h: at.h + 1.0 }, 0x33000000, radius)
+    pen.fill(at, fill, radius)
+    pen.frame(at, theme.rim, radius, 1.0)
+}
+
+priv fn ring(mut pen: paint.Pen, theme: paint.Theme, at: paint.Rect, radius: f32) { pen.frame(at, theme.focus, radius, 3.0) }
+
+/// A tall menu may touch the `top` of the keyboard, and nothing can be drawn past that. `size` is a letter's, of its cell.
+pub fn Menu.draw(m: Menu, mut pen: paint.Pen, theme: paint.Theme, top: f32, focus: Option<u64> = .None, size: f32 = 0.55) {
+    let all = around(m.cells).inset(-3.0)
+    let y = all.y.max(top)
+    bubble(mut pen, theme, paint.Rect { y, h: all.bottom() - y, ..all }, theme.popup, 12.0)
+    for i in 0..m.cells.len() {
+        let at = m.cells[i].inset(1.0)
+        let w = meaning(m.items[i])
+        if m.pick == .Some(i) { pen.fill(at, theme.accent, 9.0) }
+        if focus == .Some(i) { ring(mut pen, theme, at, 8.0) }
+        let argb = if m.pick == .Some(i) { theme.on_accent } else { theme.text }
+        if w.icon != "" { pen.icon(w.icon, at.mid_x(), at.mid_y(), (at.h * 0.55).min(24.0), argb); continue }
+        let short = std.text.grapheme_count(w.label) <= 2
+        let ink = paint.Ink { argb, size: if short { at.h * size } else { (at.h * 0.55).min(15.0) }, weight: if short { 400 } else { 500 }, room: at.w * 0.9, least: 1.0, label: true }
+        pen.words(ink, at.mid_x(), at.mid_y(), w.label)
+    }
+}
+
+/// A kana key's five, laid out as they are flicked, above the finger with the next keys left in view.
+priv fn Board.compass(b: Board, key: paint.Rect) -> Vec<paint.Rect> {
+    let top = 5.0 - b.screen.above
+    let size = ((b.screen.width - 10.0) / 3.0).min((b.screen.height - 5.0 - top) / 3.0).min(39.0).max(0.0)
+    let x = (key.mid_x() - size * 1.5).min(b.screen.width - 5.0 - size * 3.0).max(5.0)
+    let y = (key.y - 5.0 - size * 3.0).max(top)
+    let at: [(f32, f32); 5] = [(1.0, 1.0), (0.0, 1.0), (1.0, 0.0), (2.0, 1.0), (1.0, 2.0)]
+    [paint.Rect { x: x + p.0 * size, y: y + p.1 * size, w: size, h: size } for p in at]
+}
+
+/// Thick and bright at the finger, thinning to nothing behind it. Points age against the newest, so the trail stays
+/// whole while the finger rests. It bends from the middle of one step to the middle of the next, with no corners.
+priv fn Board.draw_trail(b: Board, mut pen: paint.Pen, theme: paint.Theme, ms: u64) {
+    pen.layer(.None, paint.Shift {}, paint.FAST)
+    if b.path.len() < 2 { return }
+    let bright = if b.swiping() { 0.9 } else { 0.9 * (1.0 - past(b.swiped, ms).to_f32() / FADE.to_f32()) }
+    if bright <= 0.0 { return }
+    let ribbon = paint.Ribbon {}
+    let from = b.tip
+    ribbon.add(b.knot(from.x, from.y, from.at.to_f64(), bright))
+    // From the finger back, so that what doesn't fit is what is gone soonest.
+    for back in 0..b.path.len() {
+        let bend = b.path[b.path.len() - 1 - back]
+        if past(bend.at, b.tip.at) > TRAIL { break }
+        let next = if back + 1 < b.path.len() { b.path[b.path.len() - 2 - back] } else { bend }
+        let to = Spot { x: (bend.x + next.x) / 2.0, y: (bend.y + next.y) / 2.0, at: (bend.at + next.at) / 2 }
+        let steps = std.num.clamp(((to.x - from.x).hypot(to.y - from.y) / 3.0).to_u64(), 1, 8)
+        for i in 1..=steps {
+            let t = i.to_f32() / steps.to_f32()
+            let (a, m, z) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t)
+            let at = from.at.to_f64() + (to.at.to_f64() - from.at.to_f64()) * t.to_f64()
+            ribbon.add(b.knot(a * from.x + m * bend.x + z * to.x, a * from.y + m * bend.y + z * to.y, at, bright))
+        }
+        from = to
+    }
+    pen.ribbon(ribbon, theme.accent)
+}
+
+priv fn Board.knot(b: Board, x: f32, y: f32, at: f64, bright: f32) -> paint.Knot {
+    let young = (1.0 - (b.tip.at.to_f64() - at) / TRAIL.to_f64()).max(0.0).min(1.0).to_f32()
+    paint.Knot { x, y, half: 0.75 + 2.0 * young, strength: young * bright }
+}
+
+/// The word so far, in a layer that follows the finger and is only drawn again for another word.
+priv fn Board.draw_guess(b: Board, mut pen: paint.Pen, theme: paint.Theme) {
+    if !b.swiping() || b.guess == "" { return pen.layer() }
+    let at = paint.Rect { x: 0.0, y: 0.0, w: paint.width(b.guess) * 16.0 + 20.0, h: 30.0 }
+    let top = pen.top
+    pen.top = 0.0
+    pen.layer(.None, paint.Shift { x: (b.tip.x - at.w / 2.0).min(b.screen.width - at.w - 4.0).max(4.0), y: top + (b.tip.y - 79.0).max(4.0) }, paint.FAST)
+    bubble(mut pen, theme, at, theme.popup, 15.0)
+    pen.words(paint.Ink { argb: theme.text, size: 16.0, weight: 500 }, at.mid_x(), at.mid_y(), b.guess)
+    pen.top = top
+}

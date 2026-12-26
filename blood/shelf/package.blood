@@ -1,0 +1,7 @@
+/// Everything above and instead of the keys: toolbar, suggestions, and the clipboard, emoji and GIF panels.
+Package {
+    name: "shelf"
+    caps: []
+    test_caps: [.Fs, .Stdio]
+    deps: [Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "typing", caps: [] }]
+}

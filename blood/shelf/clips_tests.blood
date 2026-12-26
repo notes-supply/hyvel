@@ -1,0 +1,430 @@
+/// The rules of `crates/core/src/tests/clipboard.rs`, then the same rules under random events.
+namespace shelf
+
+const WALL: u64 = 1_800_000_000_000
+const POST: str = "https://x.com/demo/status/42"
+const SHORT: str = "https://sharing.sh/x/demo/42"
+
+priv fn keeping(keep: Keep) -> Clips { started(Policy { history: true, keep }) }
+
+/// A keyboard in an ordinary field that has read its empty storage.
+priv fn started(policy: Policy) -> Clips {
+    let c = Clips { policy, field: true }
+    c.look(Clock { ms: 0, wall: WALL, boot: 1 }, false)
+    c.opened(.Some("[]"), "[]")
+    c
+}
+
+priv fn texts(list: Vec<Clip>) -> Vec<str> { [clip.text.clone() for clip in list] }
+priv fn typed(text: str) -> Pasted { .Type { text: text.clone(), secret: false } }
+priv fn chip(c: Clips) -> u64 { if c.offer is .Some(o) { o.clip.id } else { 0 } }
+/// What a slot was last told to hold.
+priv fn stored(c: Clips, slot: Slot) -> str {
+    let last = "[]"
+    for o in c.orders { if o is .Seal(s, text) { if s == slot { last = text.clone() } } else if o == .Wipe(slot) { last = "[]" } }
+    last
+}
+
+test "history keeps only what it may, and at most twenty" {
+    let off = started(Policy {})
+    off.copied("one", .App, 0)
+    assert off.recent.len() == 0 && chip(off) == 1 && off.orders.len() == 0
+
+    let c = keeping(.Hour)
+    c.copied("password", .Secret, 0)
+    c.copied("a dictation Hyvel copied", .Own, 0)
+    c.copied("x".repeat(10_001), .App, 0)
+    c.copied(" \n ", .App, 0)
+    c.enter(.Some(Place { password: true }))
+    c.copied("copied in a password field", .App, 0)
+    c.enter(.Some(Place { private: true }))
+    c.copied("copied in private mode", .App, 0)
+    c.enter(.Some(Place {}))
+    assert c.recent.len() == 0
+    for i in 0u64..25 { c.copied("clip $i", .App, i) }
+    c.copied("clip 20", .App, 30)
+    assert c.recent.len() == 20 && c.recent[0].text == "clip 20" && c.recent[1].text == "clip 24"
+    let id = c.recent[1].id
+    assert c.paste(.List, id, .Text, 40) == typed("clip 24")
+    assert c.paste(.List, id, .Text, HOUR + 30) == .Nothing && c.recent.len() == 0
+}
+
+test "pins outlive clearing, expiry and a restart, and go when history does" {
+    let c = keeping(.Hour)
+    c.copied("scratch", .App, 0)
+    c.copied(POST, .App, 0)
+    let id = c.recent[0].id
+    assert c.pin(id, 1) && stored(c, .Pins) == "[\"$POST\"]" && texts(c.recent) == ["scratch"]
+    c.clear(2)
+    c.copied("later", .App, 3)
+    c.tidy(2 * HOUR)
+    assert texts(c.pinned) == [POST] && c.recent.len() == 0
+    c.enter(.Some(Place { password: true }))
+    assert c.barred() == .Some(.Password) && c.paste(.List, id, .Text, 2 * HOUR) == .Nothing
+
+    let again = Clips { policy: c.policy, field: true }
+    again.look(Clock { ms: 5, wall: WALL + HOUR, boot: 2 }, false)
+    again.opened(.Some(stored(c, .Pins)), "[]")
+    let pin = again.pinned[0].id
+    assert again.paste(.List, pin, .Shortcut, 6) == typed(SHORT) && again.paste(.List, pin, .Text, 7) == typed(POST)
+    assert again.pin(pin, 8) && stored(again, .Pins) == "[]" && texts(again.recent) == [POST]
+    again.pin(pin, 9)
+    again.choose(Policy {})
+    assert stored(again, .Pins) == "[]" && again.pinned.len() == 0 && again.paste(.List, pin, .Text, 10) == .Nothing
+}
+
+test "a plain paste or two minutes ends the chip, and typing leaves only a link's shortcut" {
+    let c = started(Policy {})
+    c.copied("hello", .App, 0)
+    let id = chip(c)
+    c.enter(.Some(Place { password: true }))
+    assert c.paste(.Chip, id, .Text, 1) == .Nothing
+    c.enter(.Some(Place {}))
+    assert c.paste(.Chip, id, .Text, 2) == typed("hello") && c.offer.is_none()
+    c.copied("second", .App, 3)
+    c.typed(4)
+    assert c.offer.is_none()
+    for (url, name, paste) in [(POST, "sharing.sh", SHORT), (SHORT, "sharing.sh", SHORT), ("https://example.org/a?utm_source=x", "Clean link", "https://example.org/a")] {
+        c.copied(url, .App, 20)
+        c.typed(30)
+        let .Some(o) = c.offer.clone() else { assert false; return }
+        assert o.brief && o.clip.shortcut.map({ move s => s.name() }) == .Some(name.clone())
+        let link = chip(c)
+        if name == "sharing.sh" { assert c.paste(.Chip, link, .Preview, 40) == .Preview(url.clone()) }
+        assert c.wake() == .Some(CHIP + 20) && c.paste(.Chip, link, .Shortcut, CHIP + 19) == typed(paste)
+        assert c.paste(.Chip, link, .Shortcut, CHIP + 20) == .Nothing && c.offer.is_none()
+    }
+}
+
+test "a link shortcut that ended doesn't find its copy in the history" {
+    let c = keeping(.Hour)
+    c.copied(POST, .App, 0)
+    let id = chip(c)
+    c.copied("next", .App, 1)
+    assert c.paste(.Chip, id, .Shortcut, 2) == .Nothing && c.paste(.Chip, id, .Preview, 2) == .Nothing
+    assert c.paste(.List, id, .Shortcut, 3) == typed(SHORT) && c.paste(.List, id, .Preview, 3) == .Preview(POST)
+    c.enter(.Some(Place { private: true }))
+    c.choose(Policy { private: true, ..c.policy })
+    assert c.paste(.List, id, .Shortcut, 4) == .Nothing && c.share(POST, false) is .No(_)
+    assert c.paste(.List, id, .Text, 5) == .Type { text: POST, secret: true }
+    c.enter(.Some(Place {}))
+    assert c.share(POST, false) == typed(SHORT) && c.share(POST, true) == .Preview(POST) && c.share("words", false) is .No(_)
+}
+
+test "a copy is news until it is pasted, seen in the panel or two minutes old, and only where the panel would show it" {
+    for how in ["paste", "app", "see", "wait", "lock", "secret", "off"] {
+        let c = keeping(.Hour)
+        if how == "off" { c.choose(Policy {}) }
+        c.copied("first", if how == "secret" { .Secret } else { .App }, 0)
+        assert (how.clone(), c.news()) == (how.clone(), how != "secret" && how != "off")
+        c.typed(1)
+        assert c.news() == (how != "secret" && how != "off") && c.wake() != .None || how == "secret" || how == "off"
+        match how {
+            "paste" => { let _ = c.paste(.List, c.recent[0].id, .Text, 2); }
+            "app" => c.passed()
+            "see" => c.seen()
+            "wait" => { assert c.wake() == .Some(CHIP); c.tidy(CHIP) }
+            "lock" => c.look(Clock { ms: 3, wall: WALL, boot: 1 }, true)
+            _ => {}
+        }
+        assert (how.clone(), c.news()) == (how.clone(), false)
+    }
+}
+
+test "each choice of time ends on its minute, and only the long ones reach storage" {
+    for keep in [Keep.TenMinutes, .Hour, .Day, .Week, .Forever] {
+        let c = keeping(keep)
+        c.copied("sample", .App, 0)
+        let long = keep.lasts() > HOUR
+        assert (stored(c, .Recents) != "[]") == long
+        let end = if keep == .Forever { 365 * 24 * HOUR } else { keep.lasts() }
+        c.tidy(end - 1)
+        assert c.recent.len() == 1
+        c.tidy(end)
+        assert c.recent.len() == if keep == .Forever { 1u64 } else { 0 }
+        assert (stored(c, .Recents) != "[]") == (keep == .Forever)
+    }
+}
+
+test "a restart counts the time the phone was off, and a clock set back never gives time" {
+    let c = keeping(.Day)
+    c.copied("earlier", .App, 0)
+    c.copied("later", .App, HOUR)
+    let list = stored(c, .Recents)
+    let after = Clips { policy: c.policy, field: true }
+    after.look(Clock { ms: 5, wall: WALL + 24 * HOUR, boot: 2 }, false)
+    after.opened(.Some("[]"), list)
+    assert texts(after.recent) == ["later"] && after.recent[0].age(5) == 23 * HOUR && !stored(after, .Recents).contains("earlier")
+    after.tidy(HOUR + 5)
+    assert after.recent.len() == 0 && stored(after, .Recents) == "[]"
+    for (ms, wall, boot) in [(0u64, WALL - 1, 2i64), (25 * HOUR, WALL + HOUR, 1)] {
+        let back = Clips { policy: c.policy, field: true }
+        back.look(Clock { ms, wall, boot }, false)
+        back.opened(.Some("[]"), list)
+        assert back.recent.len() == 0 && back.orders == [Store.Wipe(.Recents)]
+    }
+}
+
+test "a copy grows older while the phone sleeps, and one from the app before Blood keeps its age" {
+    let c = keeping(.Day)
+    c.copied("copy", .App, HOUR)
+    assert c.offer.is_some()
+    // The keyboard was used for two hours since the phone started, and lay in a pocket for twenty-three.
+    c.look(Clock { ms: 2 * HOUR, slept: 22 * HOUR, wall: WALL + 24 * HOUR, boot: 1 }, false)
+    assert texts(c.recent) == ["copy"] && c.recent[0].age(2 * HOUR) == 23 * HOUR && c.offer.is_none()
+    let list = stored(c, .Recents)
+    assert list.contains("\"time\":$HOUR,") && c.wake() == .Some(3 * HOUR)
+    // The same start, and more sleep than waking: what counts sleep must not be taken for a time still to come.
+    for (slept, left) in [(22 * HOUR + 30 * 60_000, 1u64), (23 * HOUR, 0)] {
+        let again = Clips { policy: c.policy, field: true }
+        again.look(Clock { ms: 2 * HOUR, slept, wall: WALL + 2 * HOUR + slept, boot: 1 }, false)
+        again.opened(.Some("[]"), "[{\"text\":\"copy\",\"source\":{\"locked\":false,\"password\":false,\"private\":false},\"at\":{\"wall\":${WALL + HOUR},\"time\":$HOUR,\"boot\":1}}]")
+        assert again.recent.len() == left
+    }
+    let late = Clips { policy: c.policy, field: true }
+    late.look(Clock { ms: 2 * HOUR, slept: 40 * HOUR, wall: WALL + 42 * HOUR, boot: 1 }, false)
+    late.opened(.Some("[]"), "[{\"text\":\"old app\",\"source\":{\"locked\":false,\"password\":false,\"private\":false},\"at\":{\"wall\":${WALL + 41 * HOUR},\"time\":${41 * HOUR},\"boot\":1}}]")
+    assert texts(late.recent) == ["old app"] && late.recent[0].age(2 * HOUR) == HOUR
+    c.look(Clock { ms: 2 * HOUR + 1, slept: 23 * HOUR, wall: WALL + 25 * HOUR + 1, boot: 1 }, false)
+    assert c.recent.is_empty() && stored(c, .Recents) == "[]"
+}
+
+test "looking at the clocks again stores nothing, unless the wall's was set" {
+    let c = keeping(.Day)
+    c.copied("copy", .App, 0)
+    c.orders.clear()
+    // The clocks are read one after the other, and the phone's network sets the one on the wall right a little at a time.
+    for (ms, wall, writes) in [(1000u64, WALL + 1001, 0u64), (2000, WALL + 1998, 0), (HOUR, WALL + HOUR + 3, 0), (HOUR + 5, WALL + 2 * HOUR, 1)] {
+        c.look(Clock { ms, wall, boot: 1 }, false)
+        assert c.orders.len() == writes
+    }
+}
+
+test "a lock closes everything, and clearing on lock beats a read still on its way" {
+    let c = keeping(.Week)
+    c.copied("pin", .App, 0)
+    let pin = chip(c)
+    c.pin(pin, 0)
+    c.copied(POST, .App, 1)
+    let id = chip(c)
+    let list = stored(c, .Recents)
+    c.look(Clock { ms: 2, wall: WALL + 2, boot: 1 }, true)
+    assert c.barred() == .Some(.Locked) && !c.may_read(.App) && c.share(POST, true) is .No(_)
+    assert c.paste(.List, id, .Text, 3) == .Nothing && c.paste(.List, pin, .Text, 3) == .Nothing
+    c.pin(id, 3)
+    c.delete(pin, 3)
+    assert texts(c.pinned) == ["pin"]
+    c.choose(Policy { lock_screen: true, ..c.policy })
+    assert c.paste(.List, id, .Text, 4) == typed(POST)
+
+    let slow = Clips { policy: Policy { clear_on_lock: true, ..c.policy }, field: true }
+    slow.look(Clock { ms: 5, wall: WALL + 5, boot: 1 }, false)
+    slow.copied("short", .App, 6)
+    assert slow.orders.len() == 0
+    slow.look(Clock { ms: 7, wall: WALL + 7, boot: 1 }, true)
+    assert slow.orders == [Store.Wipe(.Recents)] && slow.offer.is_none()
+    slow.opened(.Some("[\"pin\"]"), list)
+    assert slow.recent.len() == 0 && texts(slow.pinned) == ["pin"] && slow.orders.len() == 1
+}
+
+test "a copy needs the permission it was made under for as long as it is kept" {
+    let c = started(Policy { history: true, keep: .Day, private: true, passwords: true })
+    c.copied("normal", .App, 0)
+    c.enter(.Some(Place { private: true }))
+    c.copied("in private", .App, 1)
+    c.pin(chip(c), 2)
+    c.enter(.Some(Place { password: true }))
+    c.copied("in a password", .App, 3)
+    let pins = stored(c, .Pins)
+    let recents = stored(c, .Recents)
+    c.enter(.Some(Place {}))
+    c.choose(Policy { private: false, passwords: false, ..c.policy })
+    assert stored(c, .Pins) == "[]" && !stored(c, .Recents).contains("password\",\"source") && texts(c.recent) == ["normal"]
+    let again = Clips { policy: c.policy, field: true }
+    again.look(Clock { ms: 7, wall: WALL + 7, boot: 1 }, false)
+    again.opened(.Some(pins), recents)
+    assert again.pinned.len() == 0 && texts(again.recent) == ["normal"] && stored(again, .Pins) == "[]"
+    // A private field needs its own permission, also with password fields allowed.
+    again.choose(Policy { passwords: true, ..again.policy })
+    again.enter(.Some(Place { password: true, private: true }))
+    assert again.barred() == .Some(.Private) && !again.may_read(.App)
+}
+
+test "a secret is never pinned, stored or shortened, lasts an hour at most, and takes an older pin with it" {
+    for keep in [Keep.Forever, .TenMinutes] {
+        let c = keeping(keep)
+        assert !c.may_read(.Secret)
+        c.choose(Policy { secrets: true, ..c.policy })
+        c.copied(POST, .App, 0)
+        c.pin(chip(c), 0)
+        c.copied(POST, .Secret, 0)
+        let id = chip(c)
+        assert c.pinned.len() == 0 && stored(c, .Pins) == "[]" && stored(c, .Recents) == "[]"
+        c.pin(id, 1)
+        assert c.pinned.len() == 0 && c.paste(.List, id, .Shortcut, 2) == .Nothing
+        let end = std.num.min<u64>(keep.lasts(), HOUR)
+        assert c.paste(.List, id, .Text, end - 1) == .Type { text: POST, secret: true } && c.paste(.List, id, .Text, end) == .Nothing
+    }
+}
+
+test "pins that can't be opened now are left as they are" {
+    let c = Clips { policy: Policy { history: true, keep: .Week }, field: true }
+    c.look(Clock { ms: 0, wall: WALL, boot: 1 }, false)
+    c.opened(.None, "not a list")
+    c.copied("new", .App, 1)
+    c.pin(chip(c), 2)
+    for o in c.orders { assert !(o is .Seal(.Pins, _)) && o != .Wipe(.Pins) }
+    c.choose(Policy {})
+    assert c.orders.contains(.Wipe(.Pins))
+}
+
+/// What the test itself knows about a copy, by its text.
+priv struct Truth { text: str, made: u64, from: Place, secret: bool }
+
+/// Hours, written out again here so that a slip in the rules can't hide in the test.
+priv fn hours(k: Keep) -> u64 { match k { .TenMinutes => 0, .Hour => 1, .Day => 24, .Week => 7 * 24, .Forever => 1_000_000_000 } }
+priv fn lifetime(k: Keep, secret: bool) -> u64 { if k == .TenMinutes { 600_000 } else if secret { 3_600_000 } else { hours(k) * 3_600_000 } }
+priv fn barred_from(p: Policy, at: Place) -> bool { at.locked && !(p.history && p.lock_screen) || at.password && !(p.history && p.passwords) || at.private && !(p.history && p.private) }
+/// After a clear only pins may ever be seen again.
+priv fn lose_all_but(mut truths: Vec<Truth>, pins: Vec<str>) { truths.retain { t => pins.contains(t.text) } }
+
+@derive(Copy)
+priv struct Dice { state: u64 }
+@overflow(wrap)
+priv fn Dice.roll(mut d: Dice, sides: u64) -> u64 {
+    d.state = d.state * 6364136223846793005 + 1442695040888963407
+    (d.state >> 33) % sides
+}
+
+/// True time never stops; `ms` starts again with the phone. Every copy has its own text, so any trace of it is found.
+test "whatever happens, nothing expired or barred is shown or kept, and pins stay" (seed: u64) {
+    let d = Dice { state: seed + 77 }
+    let c = started(Policy { history: true, keep: .Day })
+    let truths: Vec<Truth> = []
+    let pins: Vec<str> = []
+    let disk_pins = "[]"
+    let disk_recents = "[]"
+    let real: u64 = 0
+    let ms: u64 = 0
+    let slept: u64 = 0
+    let boot: i64 = 1
+    let pasted: u64 = 0
+    // The chip is always the latest copy, also of a text whose older pin was deleted since.
+    let latest = ""
+    for turn in 0u64..3000 {
+        let step = [1u64, 1000, 119_000, HOUR / 7, HOUR, 9 * HOUR, 30 * HOUR][d.roll(7)]
+        if d.roll(3) == 0 { real += step; ms += step }
+        // Whoever wakes it lights the screen, and then the clocks are read.
+        if d.roll(9) == 0 { real += step; slept += step; c.look(Clock { ms, slept, wall: WALL + real, boot }, c.here.locked) }
+        match d.roll(16) {
+            0 | 1 | 2 | 3 => {
+                let old = truths.len() > 0 && d.roll(6) == 0
+                let secret = d.roll(5) == 0
+                let own = !secret && d.roll(12) == 0
+                let source = if secret { Source.Secret } else if own { Source.Own } else { Source.App }
+                let text = if old { truths[truths.len() - 1 - d.roll(std.num.min<u64>(truths.len(), 9))].text.clone() } else if d.roll(4) == 0 { "https://x.com/u$turn/status/$turn?s=1" } else { "copy $turn." }
+                let reads = !own && (!secret || c.policy.history && c.policy.secrets) && !barred_from(c.policy, c.here)
+                assert c.may_read(source) == reads
+                c.copied(text, source, ms)
+                latest = if reads { text.clone() } else { "" }
+                if reads {
+                    if secret { pins.retain { p => p != text } }
+                    let kept_pin = pins.contains(text)
+                    if !kept_pin { truths.retain { t => t.text != text }; truths.push(Truth { text, made: real, from: c.here, secret }) }
+                }
+            }
+            4 => {
+                if !c.here.locked && c.policy.history && c.policy.clear_on_lock { lose_all_but(mut truths, pins) }
+                c.look(Clock { ms, slept, wall: WALL + real, boot }, !c.here.locked)
+            }
+            5 => c.enter(if d.roll(9) == 0 { .None } else { .Some(Place { password: d.roll(4) == 0, private: d.roll(4) == 0 }) })
+            6 => {
+                let p = Policy {
+                    history: d.roll(12) != 0, keep: [Keep.TenMinutes, .Hour, .Day, .Week, .Forever][d.roll(5)], clear_on_lock: d.roll(4) == 0
+                    lock_screen: d.roll(2) == 0, passwords: d.roll(2) == 0, private: d.roll(2) == 0, secrets: d.roll(2) == 0
+                }
+                let clears = !p.history || c.here.locked && p.clear_on_lock && !(c.policy.history && c.policy.clear_on_lock)
+                c.choose(p)
+                pins.retain { text => p.history && truths.any({ t => t.text == text && !barred_from(p, t.from) }) }
+                if clears { lose_all_but(mut truths, pins) }
+            }
+            7 | 8 => if c.recent.len() > 0 {
+                let r = c.recent[d.roll(c.recent.len())].clone()
+                let may = c.barred().is_none() && !r.secret && r.ends(c.policy.keep) > ms && pins.len() < MOST
+                c.pin(r.id, ms)
+                if may { put_first<str>(mut pins, r.text, MOST) }
+            }
+            9 => if c.pinned.len() > 0 {
+                let p = c.pinned[d.roll(c.pinned.len())].clone()
+                let may = c.barred().is_none()
+                if d.roll(2) == 0 { c.pin(p.id, ms); if may { assert c.recent.len() > 0 && c.recent[0].text == p.text; for t in mut truths { if t.text == p.text { t.made = real } } } } else { c.delete(p.id, ms); if may { truths.retain { t => t.text != p.text } } }
+                if may { pins.retain { text => text != p.text } }
+            }
+            10 => if d.roll(4) == 0 { c.clear(ms); lose_all_but(mut truths, pins) }
+            11 => c.typed(ms)
+            12 | 13 => {
+                let from = if d.roll(2) == 0 { From.Chip } else { From.List }
+                let id = if c.recent.len() > 0 && d.roll(3) > 0 { c.recent[d.roll(c.recent.len())].id } else { d.roll(c.ids + 1) }
+                let what = [What.Text, .Shortcut, .Preview][d.roll(3)]
+                let closed = barred_from(c.policy, c.here) || !c.field
+                let got = c.paste(from, id, what, ms)
+                assert !closed || got == .Nothing
+                if got is .Type { text, .. } { pasted += 1; assert what != .Text || truths.any({ t => t.text == text }) || from == .Chip && text == latest }
+            }
+            14 => {
+                // The phone restarts, or only the keyboard does. Sometimes the clock comes back wrong.
+                real += [0u64, 5000, 3 * HOUR, 40 * HOUR][d.roll(4)]
+                let restarts = d.roll(2) == 0
+                if restarts { boot += 1; ms = d.roll(100_000); slept = 0 } else { ms = ms + (real - (c.clock.wall - WALL)) }
+                let wrong = restarts && d.roll(6) == 0
+                let next = Clips { policy: c.policy, here: Place { locked: false, ..c.here }, field: true, ids: c.ids }
+                next.look(Clock { ms, slept, wall: if wrong { 1000 } else { WALL + real }, boot }, false)
+                if d.roll(3) == 0 { latest = ""; next.copied("early $turn.", .App, ms); if next.recent.len() > 0 || next.offer.is_some() { truths.push(Truth { text: "early $turn.", made: real, from: next.here, secret: false }) } }
+                // Someone may clear, or lock, while the read is still on its way.
+                if d.roll(4) == 0 { next.clear(ms); lose_all_but(mut truths, pins) }
+                next.opened(.Some(disk_pins.clone()), disk_recents)
+                next.look(Clock { ms, slept, wall: WALL + real, boot }, false)
+                c = next
+            }
+            _ => c.tidy(ms)
+        }
+        c.tidy(ms)
+        for o in c.orders {
+            match o {
+                .Seal(slot, text) => if slot == .Pins { disk_pins = text.clone() } else { disk_recents = text.clone() }
+                .Wipe(slot) => if slot == .Pins { disk_pins = "[]" } else { disk_recents = "[]" }
+            }
+        }
+        c.orders.clear()
+
+        assert texts(c.pinned) == pins
+        assert c.recent.len() <= MOST && c.pinned.len() <= MOST
+        for r in c.recent {
+            let .Some(i) = truths.find_index({ t => t.text == r.text }) else { assert false; return }
+            let age = real - truths[i].made
+            assert age < lifetime(c.policy.keep, truths[i].secret) && r.secret == truths[i].secret
+            assert c.policy.history && !barred_from(c.policy, truths[i].from) && (!r.secret || c.policy.secrets)
+        }
+        if c.offer is .Some(o) { assert ms.to_i64() - o.clip.at < 120_000 }
+        let saved = kept(disk_recents)?
+        assert saved.len() == 0 || c.policy.history && hours(c.policy.keep) > 1 && !c.policy.clear_on_lock
+        for k in saved {
+            let .Some(i) = truths.find_index({ t => t.text == k.text }) else { assert false; return }
+            assert !truths[i].secret && real - truths[i].made < lifetime(c.policy.keep, false) && !barred_from(c.policy, truths[i].from)
+        }
+        assert [k.text.clone() for k in kept(disk_pins)?] == pins
+    }
+    assert pasted > 0
+}
+
+@tag("edge")
+test "a stored list with any number in it opens" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let odd = ["0", "5", "-1", "9223372036854775807", "-9223372036854775808", "1800000000000"]
+    let list = "[{\"text\":\"a\",\"source\":{\"locked\":false,\"password\":false,\"private\":false},\"at\":{\"wall\":${odd[rng.below(6)]},\"time\":${odd[rng.below(6)]},\"boot\":${odd[rng.below(6)]}}}]"
+    let c = started(Policy { history: true, keep: .Week })
+    c.recents_stored = .None
+    c.clock = Clock { ms: 5, wall: 1_800_000_000_000, boot: 5 }
+    c.opened(.None, list)
+    assert c.recent.len() < 2 && c.recent.is_empty() == c.wake().is_none()
+}

@@ -1,0 +1,360 @@
+/// Dictation. There is one choice, what hears a person, and choosing is the whole setup: what is still missing follows by
+/// itself. Where only the person can go on, one button says how.
+namespace settings
+
+const DISCLOSURE: str = "Each recording is sent to the provider you choose once you finish speaking. The text around it never is. The provider may charge you; a ChatGPT subscription doesn’t cover it. Clean up also sends the words and the kind of field they are for. An unfinished recording is deleted now, so that it isn’t sent."
+/// Stands for a model's id while a file a person picked is being copied.
+const IMPORT: str = "import"
+/// Room that stays free for everything else, in bytes.
+const SPARE: u64 = 200_000_000
+
+/// What a person chose and can't use yet.
+pub struct Hearing {
+    /// A model's id, or `cloud` while its key is missing.
+    wanted: str = ""
+    /// Its bytes so far, while it is on its way.
+    coming: Option<u64> = .None
+    /// Why it stopped.
+    stuck: str = ""
+    /// The microphone key is waiting for this.
+    waits: bool = false
+    /// Android was asked for the microphone when this began, and isn't asked again when it ends.
+    asked: bool = false
+}
+
+/// How getting a model ended, in the order `Errands.java` counts.
+@derive(Copy, Eq, Show)
+pub enum Got { Works, Lost, Full, Unfit, Broken }
+
+fn App.has(a: App, m: config.Model) -> bool { m.is_in(a.phone.files) }
+
+/// How much of this one file an earlier try left here.
+fn App.part(a: App, m: config.Model) -> u64 { a.phone.part(m.file(), m.size) }
+
+/// Its own file is here in part, or whole without the one that comes with it.
+priv fn App.half(a: App, m: config.Model) -> bool { a.part(m) > 0 || a.phone.files.contains("${m.file()}=${m.size}") && !a.has(m) }
+
+/// How much of a model, with the one that comes with it, isn't here yet.
+fn App.left(a: App, m: config.Model) -> u64 {
+    let n: u64 = 0
+    for o in m.all() { if !a.phone.files.contains("${o.file()}=${o.size}") { n += o.size - a.part(o) } }
+    n
+}
+
+/// How many bytes have to go before there is room for it.
+fn App.lacks(a: App, m: config.Model) -> u64 { (a.left(m) + SPARE).saturating_sub(a.phone.room) }
+
+/// The models for this person on this phone, best first. One that didn't run is left out, unless there is no other.
+fn App.offers(a: App) -> Vec<config.Model> {
+    let all = a.config.offers(config.Strength { memory: a.phone.memory, fast: a.phone.fast, room: a.phone.room.saturating_sub(SPARE) })
+    if all.any({ m => !a.unfit.contains(m.id) }) { all.retain { m => !a.unfit.contains(m.id) } }
+    all
+}
+
+/// Every model on this phone: those still offered, best first, then the others.
+fn App.here(a: App) -> Vec<config.Model> {
+    let out = [m.clone() for m in a.offers() if a.has(m)]
+    for m in config.MODELS { if a.has(m) && !out.any({ o => o.id == m.id }) { out.push(m.clone()) } }
+    let own: Vec<config.Model> = []
+    for f in a.phone.files { if config.imported(f.split("=")[0]) is .Some(m) && a.has(m) { own.push(m.clone()) } }
+    own.sort_by { x, y => x.name.cmp(y.name) }
+    out.append_cloned(own)
+    out
+}
+
+/// Whether it could hear a person now, but for the microphone.
+fn App.usable(a: App, engine: str) -> bool {
+    if engine == "cloud" {
+        a.kept(VOICE_KEY) == .Secret || a.chose_cloud() && !a.keys.contains(VOICE_KEY)
+    } else {
+        config.model(engine) is .Some(m) && a.has(m)
+    }
+}
+
+priv fn App.chose_cloud(a: App) -> bool { a.config.on(.Voice) && a.config.word(.VoiceEngine) == "cloud" }
+
+/// They agreed to a provider that has no key, or not for this address.
+priv fn App.keyless(a: App) -> bool { a.hearing.wanted == "cloud" || a.hearing.wanted == "" && a.chose_cloud() && !a.usable("cloud") }
+
+/// What hears a person, or would if dictation were on: what they chose, or the best that is here. Empty if nothing can.
+fn App.mine(a: App) -> str {
+    let chosen = a.config.word(.VoiceEngine)
+    if a.usable(chosen) { return chosen }
+    let here = a.here()
+    if here.is_empty() { "" } else { here[0].id.clone() }
+}
+
+fn App.hears(a: App) -> bool { a.config.on(.Voice) && a.usable(a.config.word(.VoiceEngine)) }
+
+/// The model to get: the one they want, the one that is half here, the one whose file has gone, or else the best for them.
+fn App.next(a: App) -> Option<config.Model> {
+    if a.hearing.wanted != "" { return config.model(a.hearing.wanted) }
+    for m in config.MODELS { if a.half(m) { return .Some(m.clone()) } }
+    if a.mine() != "" { return .None }
+    if a.config.on(.Voice) && config.model(a.config.word(.VoiceEngine)) is .Some(m) && m.path != "" { return .Some(m.clone()) }
+    a.offers().get_cloned(0)
+}
+
+/// A person's choice, whatever else was on its way.
+fn App.choose(mut a: App, engine: str) {
+    if engine == "cloud" { return a.ask("Send recordings to a provider?", DISCLOSURE, "I understand", .Agree) }
+    if a.usable(engine) {
+        a.quit()
+        return a.begin(engine)
+    }
+    let .Some(m) = config.model(engine) else { return }
+    a.hearing = Hearing { wanted: engine.clone(), waits: a.hearing.waits, asked: a.hearing.asked }
+    // The button says how much has to go.
+    if a.lacks(m) > 0 { return }
+    a.drop_halves(engine)
+    a.fetch(m)
+    // Now, while they are here: they may do something else until it has arrived.
+    a.ask_microphone()
+}
+
+priv fn App.ask_microphone(mut a: App) {
+    if a.phone.microphone || a.hearing.asked { return }
+    a.hearing.asked = true
+    a.orders.push(.Allow { right: MICROPHONE, pressed: false })
+}
+
+/// Gets the next file of it that isn't here.
+priv fn App.fetch(mut a: App, m: config.Model) {
+    a.hearing.coming = .Some(m.bytes() - a.left(m))
+    for o in m.all() {
+        if a.phone.files.contains("${o.file()}=${o.size}") { continue }
+        a.orders.push(.Get {
+            url: "https://huggingface.co/${o.path}"
+            name: o.file()
+            size: o.size
+            digest: o.digest.clone()
+            runs: o.runs.clone()
+        })
+        return
+    }
+}
+
+/// They know what a provider gets. It still takes a key.
+fn App.agree(mut a: App) {
+    if a.kept(VOICE_KEY) == .Secret { a.begin("cloud") } else { a.hearing = Hearing { wanted: "cloud", waits: a.hearing.waits } }
+}
+
+/// Dictation goes on with this. The one before it was in use until now.
+fn App.begin(mut a: App, engine: str) {
+    a.config.use_voice(engine, true) catch { config.Refused { why } => return a.say("Not saved: $why") }
+    a.ask_microphone()
+    a.hearing = Hearing { waits: a.hearing.waits }
+    a.save()
+    a.go_on()
+}
+
+/// Back to where the microphone key was pressed, once dictation can start there.
+fn App.go_on(mut a: App) {
+    if !a.hearing.waits || !a.hears() || !a.phone.microphone { return }
+    a.hearing.waits = false
+    a.orders.push(.Speak)
+}
+
+/// The microphone key was pressed, and dictation can't start yet.
+fn App.called(mut a: App) {
+    a.go(.Voice)
+    a.hearing.waits = true
+    let mine = a.mine()
+    if a.hears() {
+        if !a.phone.microphone { a.orders.push(.Allow { right: MICROPHONE, pressed: false }) }
+        a.go_on()
+    }
+    // Its model has gone, but there is another.
+    else if a.config.on(.Voice) && mine != "" && mine != "cloud" { a.begin(mine) }
+}
+
+fn App.turn(mut a: App, on: bool) {
+    if on { return a.choose(a.mine()) }
+    a.ask("Turn off dictation?", "This deletes your unfinished and recent dictations. ${if a.mine() == "cloud" { "Your key stays" } else { "The model stays" }} on this phone.", "Turn off", .Silence)
+}
+
+fn App.silence(mut a: App) {
+    a.config.use_voice(a.config.word(.VoiceEngine), false) catch { config.Refused { why } => return a.say("Not saved: $why") }
+    a.save()
+}
+
+/// Gives up what was on its way, and what is here of it.
+fn App.quit(mut a: App) {
+    let any = a.hearing.coming.is_some() || a.phone.files.any { f => f.contains(".part=") }
+    a.hearing = Hearing { waits: a.hearing.waits }
+    if any { a.orders.push(.Quit) }
+    a.drop_halves("")
+}
+
+/// Models that are half here go, but for this one. `Get` and `Quit` throw away the parts themselves.
+priv fn App.drop_halves(mut a: App, but: str) {
+    for m in config.MODELS {
+        if m.id == but || !a.half(m) { continue }
+        if a.part(m) == 0 { a.orders.push(.Remove(m.file())) }
+        a.phone.files.retain { f => !f.starts_with(m.file()) }
+    }
+}
+
+fn App.getting(mut a: App, name: str, bytes: u64) {
+    if a.awaits(name) is .Some((m, file)) { a.hearing.coming = .Some(m.bytes() - a.left(m) - a.part(file) + bytes) }
+}
+
+/// The model on its way and which of its files this is. News of one that was given up comes late.
+priv fn App.awaits(a: App, name: str) -> Option<(config.Model, config.Model)> {
+    if a.hearing.coming.is_none() { return .None }
+    let .Some(m) = config.model(a.hearing.wanted) else { return .None }
+    for o in m.all() { if o.file() == name { return .Some((m, o.clone())) } }
+    .None
+}
+
+fn App.got(mut a: App, name: str, how: Got) {
+    let .Some((m, file)) = a.awaits(name) else { return }
+    a.hearing.coming = .None
+    match how {
+        .Works => {
+            a.keep(file)
+            if a.has(m) { a.begin(m.id) } else { a.fetch(m) }
+        }
+        .Unfit => {
+            a.unfit.push(m.id.clone())
+            a.hearing = Hearing { stuck: "${m.name} doesn’t run on this phone", waits: a.hearing.waits }
+        }
+        .Lost => a.hearing.stuck = "The connection was lost"
+        .Full => a.hearing.stuck = "The phone is full"
+        .Broken => a.hearing.stuck = "What arrived wasn’t ${m.name}"
+    }
+}
+
+/// It is whole and has its name. Android's list may still be from before.
+priv fn App.keep(mut a: App, file: config.Model) {
+    a.phone.files.retain { f => !f.starts_with("${file.file()}.part=") }
+    if !a.has(file) { a.phone.files.push("${file.file()}=${file.size}") }
+}
+
+/// So much of a file a person picked is here. It begins with nothing; more of one they gave up comes late.
+fn App.importing(mut a: App, bytes: u64) {
+    if bytes == 0 { a.hearing = Hearing { wanted: IMPORT, waits: a.hearing.waits } } else if a.hearing.wanted != IMPORT { return }
+    a.hearing.coming = .Some(bytes)
+}
+
+/// All of it is, under a name for now. `name` is the one it can have, or empty if it is no model.
+fn App.copied(mut a: App, name: str) {
+    if a.hearing.wanted != IMPORT { return }
+    a.hearing = Hearing { waits: a.hearing.waits }
+    a.orders.push(.Keep(name.clone()))
+    let found = config.MODELS.find_index({ m => m.file() == name })
+    let m = if found is .Some(i) {
+        config.MODELS[i].clone()
+    } else {
+        config.model(name) ?? return a.say("Not added: choose a complete Whisper Tiny, Base or Small file")
+    }
+    a.keep(m)
+    a.begin(m.id)
+}
+
+// ---- the page ----
+
+fn App.voice(a: App, mut out: Vec<Row>) {
+    let (mine, on) = (a.mine(), a.hears())
+    card(mut out)
+    if mine != "" { out.push(switch("voice.enabled", "Dictation", "", on, .Voice(!on))) }
+    if on && !a.phone.microphone {
+        out.push(button("microphone", "Allow the microphone", true, .Send(.Allow { right: MICROPHONE, pressed: true })))
+    }
+    a.on_its_way(mut out)
+    out.push(link("voice.engine", if mine == "" { "Other choices" } else { "What hears you" }, a.called_it(mine), .Ask(.Hears)))
+}
+
+fn App.set_aside(a: App, mut out: Vec<Row>) {
+    if !a.phone.aside { return }
+    card(mut out, "Recent dictations")
+    out.push(Row {
+        ink: a.theme.danger
+        ..note("aside", "Some earlier dictations couldn’t be read, so they were set aside. New ones are kept as usual.")
+    })
+}
+
+fn App.called_it(a: App, engine: str) -> str {
+    if engine == "cloud" { "Online provider" } else if config.model(engine) is .Some(m) { m.name.clone() } else { "" }
+}
+
+/// The one place that shows what is still to come, and the one button that goes on with it.
+priv fn App.on_its_way(a: App, mut out: Vec<Row>) {
+    let h = a.hearing
+    // One thing at a time: the microphone comes first.
+    let main = !a.hears() || a.phone.microphone
+    if h.stuck != "" { out.push(Row { news: true, ink: a.theme.danger, ..note("stuck", h.stuck) }) }
+    if a.keyless() {
+        a.table_row(mut out, config.ROWS[config.row(.Endpoint)], "voice.endpoint")
+        a.key_field(mut out, VOICE_KEY)
+        return
+    }
+    if h.coming is .Some(bytes) {
+        let m = config.model(h.wanted)
+        let size = if m is .Some(m) { m.bytes() } else { 0 }
+        let about = if size == 0 {
+            whole(bytes)
+        } else if bytes >= size {
+            "Trying it out"
+        } else {
+            "${bytes / 1_000_000} of ${whole(size)}"
+        }
+        out.push(Row { id: "coming", kind: .Words, title: if m is .Some(m) { m.name.clone() } else { "Your file" }, about })
+        out.push(Row { beside: true, wide: false, ..action("quit", "", "Cancel", .Quit) })
+        out.push(Row { id: "progress", kind: .Progress, under: true, now: if bytes >= size { -1 } else { (bytes * 100 / size).to_i64() } })
+        return
+    }
+    let .Some(m) = a.next() else { return }
+    let (left, lacks) = (a.left(m), a.lacks(m))
+    out.push(Row { id: "next", kind: .Words, title: m.name.clone(), about: a.like(m) })
+    if a.mine() != "" { out.push(Row { beside: true, wide: false, ..action("quit", "", "Cancel", .Quit) }) }
+    let words = "${if a.half(m) { "Continue ·" } else { "Download" }} ${whole(left)}${if a.phone.metered { " of mobile data" } else { "" }}${if a.hears() { "" } else { " and turn on" }}"
+    out.push(if lacks > 0 { button("room", "Free up ${whole(lacks)} first", main, .Send(settings_page("android.os.storage.action.MANAGE_STORAGE"))) } else { button("get", words, main, .Hear(m.id.clone())) })
+}
+
+/// What sets it apart: "English, Swedish and 23 more · Most accurate".
+priv fn App.like(a: App, m: config.Model) -> str { "${m.languages(a.config.spoken())}${if m.about == "" { "" } else { " · ${m.about}" }}" }
+
+priv fn whole(bytes: u64) -> str { "${(bytes + 999_999) / 1_000_000} MB" }
+
+/// Everything that can hear a person: the models, best first, and a provider.
+fn App.choices(a: App, mut f: Front) {
+    f.title = "What hears you"
+    let (mine, on, here) = (a.mine(), a.hears(), a.here())
+    let all = a.offers()
+    for m in here { if !all.any({ o => o.id == m.id }) { all.push(m.clone()) } }
+    for m in all {
+        let twin = all.any { x => x.id != m.id && x.name == m.name && x.path == "" && m.path == "" }
+        f.rows.push(Row {
+            id: "= ${m.id}"
+            kind: .Radio
+            title: if twin { "${m.name} · ${m.digest[..8]}" } else { m.name.clone() }
+            about: if a.has(m) { a.like(m) } else { "${a.like(m)} · ${whole(a.left(m))}" }
+            on: m.id == mine
+            does: .Then([.Hear(m.id.clone())])
+        })
+        let needed = on && m.id == mine || here.any { o => o.other == m.id }
+        if a.has(m) && !needed {
+            f.rows.push(Row {
+                beside: true
+                wide: false
+                say: "Remove ${m.name}"
+                ..action("remove ${m.id}", "trash", "", .Send(.Remove(m.file())))
+            })
+        }
+    }
+    f.rows.push(Row {
+        id: "= cloud"
+        kind: .Radio
+        title: "Online provider"
+        about: "With your own key. Your recordings are sent to it."
+        on: mine == "cloud"
+        does: .Then([.Hear("cloud")])
+    })
+    f.rows.push(action("import", "plus", "Use a Whisper file", .Then([.Send(.PickModel)])))
+}
+
+/// What the two message switches do to a sentence.
+pub fn example(c: config.Config) -> str {
+    "${if c.on(.SentenceCapitals) { "See" } else { "see" }} you in five${if c.on(.FinalPeriod) { "." } else { "" }}"
+}

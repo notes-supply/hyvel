@@ -1,0 +1,96 @@
+/// Release notes as GitHub has them, reduced to what the app shows: headings, text, bold and code. Links and HTML stay
+/// the characters they are, because nobody signed them.
+namespace settings
+
+/// Without comments and without the section on installing.
+pub fn clean(body: str) -> str {
+    let text = ""
+    let rest = body.replace("\r\n", "\n").replace("\r", "\n")
+    while rest != "" {
+        let open = rest.find("<!--") ?? rest.len()
+        text.push(rest[..open])
+        let shut = if open < rest.len() { rest.find_from("-->", open + 4) ?? rest.len() } else { rest.len() }
+        rest = rest[std.num.min(shut + 3, rest.len())..].clone()
+    }
+    let kept: Vec<str> = []
+    let install = false
+    for line in text.lines() {
+        if line.starts_with("## ") { install = std.text.lower(line[3..]).trim() == "install" }
+        if !install { kept.push(line.clone()) }
+    }
+    std.text.join(kept, "\n").trim()
+}
+
+@derive(Eq, Show)
+pub struct Block { level: u8, text: str }
+
+/// Level 1 names a version, 2 a section of its notes, 0 is text.
+pub fn blocks(notes: str) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let body: Vec<str> = []
+    for line in notes.lines() {
+        let level: u8 = if line.starts_with("# ") { 1 } else if line.starts_with("## ") { 2 } else { 0 }
+        if level == 0 {
+            body.push(if line.starts_with("- ") { "• ${line[2..]}" } else { line.clone() })
+            continue
+        }
+        flush(mut out, mut body)
+        out.push(Block { level, text: line[level.to_u64() + 1..].clone() })
+    }
+    flush(mut out, mut body)
+    out
+}
+
+priv fn flush(mut out: Vec<Block>, mut body: Vec<str>) {
+    let text = std.text.join(body, "\n").trim()
+    if text != "" { out.push(Block { level: 0, text }) }
+    body.clear()
+}
+
+/// `**bold**` and `code`, each on one line, as Android's own `<b>` and `<tt>`. Everything else stays what it is.
+pub fn styled(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let (mark, tag) = if text.byte(i) == '`' {
+            ("`", "tt")
+        } else if text[i..].starts_with("**") {
+            ("**", "b")
+        } else {
+            i += std.text.decode_char(text, i).len
+            continue
+        }
+        let start = i + mark.len()
+        let end = text.find_from(mark, start) ?? text.len()
+        let inside = text[start..end].clone()
+        if end == text.len() || inside == "" || inside.contains("\n") || (tag == "b" && inside.contains("*")) {
+            i = start
+            continue
+        }
+        let before = plain(text[from..i].clone())
+        out.push("$before<$tag>${plain(inside)}</$tag>")
+        i = end + mark.len()
+        from = i
+    }
+    out.push(plain(text[from..].clone()))
+    out
+}
+
+priv fn plain(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>") }
+
+fn App.release_notes(a: App, mut out: Vec<Row>) {
+    let mine = a.page == .Installed
+    let version = if mine { a.phone.version.clone() } else if a.updates.offer is .Some(o) { o.version.clone() } else { "" }
+    let all = blocks(if !mine { a.updates.notes.clone() } else if a.notes == "" { "Couldn’t read the installed release notes." } else { "# Hyvel $version\n\n${clean(a.notes)}" })
+    card(mut out)
+    for i in 0..all.len() {
+        let row = if all[i].level > 0 {
+            heading("$i", all[i].text, if all[i].level == 1 { 20 } else { 16 })
+        } else {
+            Row { rich: true, ..note("$i", styled(all[i].text)) }
+        }
+        out.push(Row { under: i > 0, ..row })
+    }
+    out.push(link("github", "Open release on GitHub", version, browse(release_page(version))))
+}

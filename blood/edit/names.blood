@@ -1,0 +1,61 @@
+/// What the typing log calls things here.
+namespace edit
+
+fn Key.name(k: Key) -> str {
+    match k {
+        .Backspace => "del"
+        .Delete => "forward_del"
+        .Enter => "enter"
+        .Tab => "tab"
+        .Escape => "escape"
+        .Left => "left"
+        .Right => "right"
+        .Up => "up"
+        .Down => "down"
+        .Home => "home"
+        .End => "end"
+        .PageUp => "page_up"
+        .PageDown => "page_down"
+        .Letter(c) => "char:${std.text.from_scalar(c.to_u32())}"
+    }
+}
+
+fn Why.name(w: Why) -> str {
+    match w { .Typed => "typing", .Picked => "candidate", .Fixed => "correction", .Phrase => "shortcut", .Deleted => "delete" }
+}
+
+/// What something in the strip is.
+pub fn Field.name(f: Field, c: typing.Choice) -> str {
+    match c.kind {
+        .Typed => "typed"
+        .Fix => "correction"
+        .Next => "prediction"
+        .Phrase => "shortcut"
+        .Reading(0) => "conversion"
+        .Reading(_) => "segment"
+        .Word => if f.draft.swiped != .No {
+            "swipe"
+        } else if std.text.lower(c.text).starts_with(std.text.lower(f.word)) {
+            "completion"
+        } else {
+            "correction"
+        }
+    }
+}
+
+/// The four likeliest.
+priv fn scored(all: [typing.Reading]) -> Vec<dataset.Scored> {
+    [dataset.Scored { text: r.text.clone(), cost: r.cost.to_f32() } for r in all[..std.num.min<u64>(4, all.len())]]
+}
+
+priv fn read_as(read: Option<typing.Read>) -> Option<dataset.Decoded> {
+    let .Some(r) = read else { return .None }
+    let cost: Option<f32> = if r.typed < std.f64.INFINITY { .Some(r.typed.to_f32()) } else { .None }
+    .Some(dataset.Decoded {
+        readings: scored(r.readings)
+        typed_cost: cost
+        typed_known: .Some(r.known)
+        known_in: r.known_in.clone()
+        decode_us: .None
+    })
+}

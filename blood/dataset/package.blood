@@ -1,0 +1,3 @@
+/// The typing log a person can turn on: what may be kept of their typing, where it is kept, and the two files made of it.
+/// It knows nothing of the keyboard, which tells it what fingers and text do.
+Package { name: "dataset", caps: [], test_caps: [.Env, .Fs, .Stdio], deps: [Dep { name: "zip", source: .Blood }] }

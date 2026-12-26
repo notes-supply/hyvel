@@ -1,0 +1,142 @@
+namespace edit
+
+/// Whether the typing engine is told to take a word as it is.
+priv fn knows(w: Words, word: str) -> bool {
+    let plain = typing.plain(word)
+    w.spellings().any({ s => typing.plain(s) == plain }) || w.barred().1.contains(plain)
+}
+
+test "the old keyboard's file is read, and nothing is lost by writing it again" {
+    let old = """
+        {"version": 1, "accepted": {"github": {"display": "GitHub", "count": 3}, "hyvel": {"display": "hyvel", "count": 2, "origin": "learned"}},
+         "preferred": {"don’t": "Don’t"}, "never_correct": ["its"], "suppressed": ["foo"], "pending": {"quxz": 1}}
+        """
+    let w = Words.from_json(old)?
+    assert knows(w, "GITHUB") && knows(w, "its") && knows(w, "don't") && !knows(w, "hyvel") && w.hides("a Foo")
+    let spelled = w.spellings()
+    spelled.sort()
+    assert spelled == ["Don’t", "GitHub"]
+    let again = Words.from_json(w.to_json())?
+    assert again.entries.len() == 6 && again.to_json() == w.to_json()
+}
+
+test "a file with a wrong entry is not taken in part" {
+    for bad in ["", "{\"version\": 3}", "{\"version\": 2, \"suppressed\": [\"two words\"]}", "{\"version\": 2, \"accepted\": {\"a\": {\"display\": \"b\", \"count\": 1}}}", "{\"version\": 2, \"pending\": {\"a\": 4294967296}}"] {
+        assert (try Words.from_json(bad)).is_err()
+    }
+}
+
+test "what the person says about a word outlives what typing taught" {
+    let w = Words {}
+    for _ in 0..3 { w.learn(.Seen("Shorline")) }
+    let _ = w.leave("shorline", true)
+    w.learn(.Wrong("shorline"))
+    assert w.entries.get("shorline")?.count == 0 && knows(w, "shorline")
+    let _ = w.save("ShorLine")
+    w.learn(.Wrong("shorline"))
+    assert w.entries.get("shorline")?.form == "ShorLine" && w.entries.get("shorline")?.familiar == .Saved
+    let _ = w.leave("shorline", false)
+    let _ = w.forget("shorline")
+    assert w.entries.len() == 0
+    let _ = w.hide("foo", true)
+    w.learn(.Seen("foo"))
+    assert w.entries.get("foo")?.familiar == .No && !w.prefer("foo", "bar") && !w.save("two words")
+}
+
+test "a correction taken back twice is refused everywhere, once only here" {
+    let f = Field.open(.Text, "")
+    let refused: Vec<bool> = []
+    for _ in 0u64..3 {
+        f.letter("t")
+        refused.push((f.question(false) ?? typing.Moment {}).refused.contains("tge"))
+        f.backspace()
+        f.words.learn(.Undone { from: "Tge", to: "The ", taps: [] })
+    }
+    assert refused == [false, false, true]
+}
+
+test "a phrase needs its abbreviation and all of its words" {
+    let f = Field.open(.Text, "")
+    f.phrases = Phrases.from_rows([("on my way", "omw", "")])
+    for (act, word, expands) in [("", "", true), ("never_correct", "omw", false), ("allow_correction", "omw", true), ("suppress", "way", false)] {
+        let _ = f.words.act(act, word)
+        for c in ["o", "m", "w"] { f.letter(c) }
+        assert f.offers().any({ c => c.kind == .Phrase }) == expands
+        f.settle()
+        f.insert(" ")
+    }
+}
+
+test "Android's words and abbreviations are there for every English, whichever of them it calls them" {
+    for (locale, language, there) in [("en_GB", "en-GB", true), ("en_US", "en-GB", true), ("en_GB", "en", true), ("en", "en-GB", true), ("fr_FR", "fr-CA", true), ("no", "nb", true), ("sv", "en-GB", false)] {
+        let f = Field.open(.Text, "")
+        let typed: Vec<str> = [language.clone()]
+        f.rules.languages = typed.clone()
+        f.phrases = Phrases.from_rows([("on my way", "omw", locale.clone()), ("Quillfeather", "", locale.clone())])
+        for c in ["o", "m", "w"] { f.letter(c) }
+        assert f.offers().any({ c => c.kind == .Phrase }) == there
+        assert f.phrases.has("quillfeather", typed) == there && (f.phrases.spellings(typed) == ["Quillfeather"]) == there
+    }
+}
+
+test "the last words tell the language, without what isn't prose" {
+    let f = Field { before: "cut jag bor i https://x.se en \"stad\", GITHUB don't ", at: 900 }
+    assert f.evidence() == ["jag", "bor", "i", "en", "stad", "don't"]
+}
+
+/// The example in `vocabulary-format.txt`, as an old export has it.
+const EXPORTED: str = """
+    {
+      "version": 2,
+      "accepted": {
+        "github": {"display": "GitHub", "count": 1, "origin": "saved"},
+        "räksmörgås": {"display": "räksmörgås", "count": 3, "origin": "learned"},
+        "o’neill": {"display": "O’Neill", "count": 1}
+      },
+      "preferred": {"github": "GitHub"},
+      "never_correct": ["kubectl"],
+      "suppressed": ["exampletypo"],
+      "pending": {"newslang": 1}
+    }
+    """
+
+test "an export is spread over lines, and nothing of it is lost on the way back" {
+    let w = Words.from_json(EXPORTED)?
+    let text = w.written()
+    assert text.contains("\n") && w.loses(EXPORTED).is_none() && w.loses(text).is_none()
+    assert Words.from_json(text)?.all() == w.all() && w.all().len() == 6
+}
+
+test "what a file would lose without a word is named" {
+    for (from, to, why) in [
+        ("suppressed", "supressed", "“supressed”"), ("\"origin\": \"saved\"", "\"orign\": \"saved\"", "“orign”, in “github”"), ("\"learned\"", "\"lerned\"", "räksmörgås")
+        ("\"newslang\": 1", "\"newslang\": 2", "“pending”"), ("\"newslang\": 1", "\"github\": 1", "“pending”")
+    ] {
+        let text = EXPORTED.replace(from, to)
+        assert text != EXPORTED && (Words.from_json(text)?.loses(text) ?? "").contains(why)
+    }
+}
+
+test "words changed here outlive a file someone else wrote, until they are in it" {
+    let w = Words {}
+    w.learn(.Seen("early"))
+    let file = w.send()
+    w.learn(.Seen("late"))
+    // Settings read the file before `late`, and ruled `early`.
+    let theirs = Words.from_json(file)?
+    let _ = theirs.act("suppress", "early")
+    let _ = theirs.act("accept", "other")
+    w.kept()
+    w.follow(theirs.clone())
+    assert w.hides("early") && knows(w, "other") && w.entries.get("late")?.familiar == .Seen && w.fresh.items() == ["late"]
+    // Once kept, the file has the last word.
+    let _ = w.send()
+    w.kept()
+    w.follow(move theirs)
+    assert w.entries.get_view("late").is_none() && w.fresh.is_empty()
+    // A file that was never written counts as changed.
+    let _ = w.forget("other")
+    let _ = w.send()
+    w.follow(Words.from_json(file)?)
+    assert !knows(w, "other") && w.fresh.items() == ["other"] && w.sent.is_empty()
+}

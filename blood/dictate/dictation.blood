@@ -1,0 +1,563 @@
+/// One dictation at a time, from the first tap to text in the field, and the recent ones.
+///
+/// Android records, keeps sealed files, sends requests and runs models; it is told what to do by `orders` and says what
+/// came of it by `answer`. A finished dictation is kept before anything may use it, stays among the recent ones
+/// whatever the app did with it, and goes by itself only into the field it was last asked for in.
+namespace dictate
+
+const LONGEST_MS: u64 = 120_000
+const REQUEST_MS: u64 = 60_000
+const CLEANUP_MS: u64 = 8_000
+const RECENT: u64 = 20
+
+/// What the keyboard knows at this moment. `Missing`: dictation is on, but its model or the right to use the microphone isn't here.
+@derive(Copy, Eq, Show)
+pub struct Here { ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready }
+
+@derive(Copy, Eq, Show)
+pub enum Voice { Ready, Off, Missing }
+
+/// What a control does.
+@derive(Copy, Eq, Show)
+pub enum Act { Nothing, Transcribe, Retry, Skip, Insert, Pause, Resume, Recent, Discard, Stop, Dismiss }
+
+@derive(Eq, Show)
+pub enum Order {
+    /// Open the microphone for this job, adding to the sound already kept if `more`.
+    Record { job: u64, engine: str, more: bool }
+    /// Close the microphone and keep what it heard.
+    Stop(u64)
+    /// Give up this job; its answer isn't wanted.
+    Cancel(u64)
+    /// Turn the kept sound between two moments (ms) into words with a model on the phone.
+    Decode { job: u64, engine: str, languages: str, hints: str, from: u64, until: u64 }
+    Send { job: u64, post: Post }
+    /// Replace the kept draft, whose sound stays with it.
+    Keep(str)
+    /// Delete the draft and its sound.
+    Drop
+    /// Replace the kept list of recent dictations.
+    Save { job: u64, list: str }
+    /// Put this at the cursor, spaced by `spaced`.
+    Insert { job: u64, text: str }
+    /// To the clipboard, marked as Hyvel's own.
+    Copy(str)
+    /// The dictation on the bar comes first.
+    Busy
+    /// Something went wrong that no button can show.
+    Warn(str)
+    /// Open the settings where dictation is set up.
+    Settings
+    /// Open the recent dictations.
+    Recent
+}
+
+@derive(Eq, Show)
+pub enum Answer {
+    /// The microphone is open and this much is already kept.
+    Open(u64)
+    /// Another app has the microphone.
+    Silenced
+    /// Why the job failed, as part of a sentence.
+    Failed(str)
+    /// There was no sound to use.
+    Empty
+    Progress(u8)
+    Words(str)
+    Reply { status: u32, body: Vec<u8> }
+    Saved
+    Inserted
+    /// The app didn't take the text.
+    Refused
+    /// There was no field to put it in.
+    Nowhere
+}
+
+@derive(Copy, Eq, Show)
+priv enum Then { Clean, Insert, Close }
+
+@derive(Eq, Show)
+pub enum State {
+    /// Android hasn't read the kept files yet. `asked`: someone is waiting to dictate.
+    Loading { asked: bool }
+    Idle
+    /// A kept draft waits for a field that isn't private.
+    Found(str)
+    /// A kept draft can't be read. Until this time, another tap discards it.
+    Unreadable(u64)
+    /// `from`: how much was kept when the microphone opened; none until it has. `db`: how loud the quarters of the last piece
+    /// of sound were, which came at `heard`.
+    Recording { from: Option<u64>, db: [f32; 4], heard: u64 }
+    Paused
+    /// The recording has no words in it.
+    Unheard
+    /// The sound is kept. `asked`: the request failed, not the microphone.
+    Failed { why: str, asked: bool }
+    /// Due at `due`, and later while it advances, up to `last`.
+    Transcribing { percent: u8, seen: u8, due: u64, last: u64 }
+    Saving(u64, Then)
+    Cleaning { id: u64, due: u64 }
+    /// Waits to be inserted; the second is what went wrong, if anything did.
+    Ready(u64, str)
+    /// `alone`: nobody had to tap.
+    Inserting { id: u64, alone: bool }
+}
+
+/// A stretch of a long dictation that is decoded while the rest is spoken.
+@derive(Eq, Show)
+priv struct Part { job: u64, until: u64, words: Option<str> = .None }
+
+pub struct Dictation {
+    state: State = .Loading { asked: false }
+    options: Options = Options {}
+    /// The engine chosen now, for a draft that comes back.
+    engine: str = ""
+    place: Place = Place {}
+    /// The field the words go into by themselves; none once something came between.
+    aim: Option<u64> = .None
+    /// How much is recorded; unknown for one from before a restart until its microphone opens.
+    spoken: Option<u64> = .None
+    /// The loudest of it: silence is never sent.
+    loudest: f32 = 0.0
+    /// The last steps' levels, to find a pause, and the parts that end in one.
+    levels: Vec<f32> = []
+    parts: Vec<Part> = []
+    /// What came after the last of them, and the jobs that another model does because the first one heard English.
+    rest: Option<str> = .None
+    again: Vec<u64> = []
+    /// Newest first.
+    recent: Vec<Transcript> = []
+    orders: Vec<Order> = []
+    /// The current job. Any older one's answer is late and changes nothing.
+    job: u64 = 0
+    /// The newest list sent to be saved.
+    saving: u64 = 0
+    /// Tells one dictation from the next.
+    began: u64 = 0
+    /// The last number given to a job, a dictation or a transcript.
+    last: u64 = 0
+}
+
+pub fn Dictation.fresh(mut d: Dictation) -> u64 { d.last += 1; d.last }
+pub fn Dictation.find(d: Dictation, id: u64) -> Option<u64> { d.recent.find_index { t => t.id == id } }
+
+/// The recent dictation this one became.
+pub fn Dictation.spoken_as(d: Dictation) -> Option<u64> {
+    match d.state {
+        .Saving(id, _) | .Cleaning { id, .. } | .Ready(id, _) | .Inserting { id, .. } => .Some(id)
+        _ => .None
+    }
+}
+
+priv fn Dictation.unsaved(d: Dictation) -> bool { d.spoken_as() is .Some(id) && d.find(id) is .Some(i) && !d.recent[i].saved }
+
+@derive(Eq, Show)
+pub enum Shows { Nothing, Listening { open: bool, db: f32 }, Working, Paused, Unheard, Words(str) }
+
+/// What the bar shows, what its button, its middle and its left end do, and how full the button's ring is (below 0: no
+/// ring).
+@derive(Eq, Show)
+pub struct Look { shows: Shows = .Nothing, button: Act = .Nothing, tap: Act = .Nothing, back: Act = .Nothing, ring: f32 = -1.0 }
+
+pub fn Dictation.look(d: Dictation, here: Here) -> Look {
+    if here.private { return Look {} }
+    // Whoever holds a locked phone gets only what was dictated there.
+    let locked = here.locked && d.aim.is_none()
+    let unlock: Shows = .Words("Unlock to use your dictation.")
+    let ring = if d.spoken is .Some(ms) { ms.to_f32() / LONGEST_MS.to_f32() } else { -1.0 }
+    match d.state {
+        .Loading { asked: true } => Look { shows: .Working, ring: 0.0 }
+        .Loading { .. } | .Idle | .Found(_) | .Unreadable(_) => Look {}
+        .Paused | .Unheard | .Failed { .. } if locked => Look { shows: unlock }
+        .Ready(_, _) | .Inserting { .. } if locked => Look { shows: unlock, back: .Dismiss }
+        .Recording { from, db, heard } => {
+            // It is shown as it was spoken, a quarter after the other, until the next piece comes.
+            let since = here.ms.saturating_sub(heard)
+            let level = if since < 300 { db[std.num.min<u64>(since / 10, 3)] } else { -120.0 }
+            Look { shows: .Listening { open: from.is_some(), db: level }, button: .Transcribe, tap: .Pause, back: .Discard, ring }
+        }
+        .Paused => Look { shows: .Paused, button: .Transcribe, tap: .Resume, back: .Discard, ring }
+        .Unheard => Look { shows: .Unheard, button: .Resume, tap: .Resume, back: .Discard, ring }
+        .Failed { why, asked: false } => Look { shows: .Words(why.clone()), button: .Transcribe, tap: .Resume, back: .Discard }
+        .Failed { why, .. } => Look { shows: .Words(why.clone()), button: .Retry, back: .Discard }
+        .Transcribing { percent, .. } => Look { shows: .Working, back: .Stop, ring: percent.to_f32() / 100.0 }
+        .Cleaning { .. } => Look { shows: .Working, button: .Skip, ring: 0.0 }
+        .Saving(_, _) | .Inserting { alone: true, .. } => Look { shows: .Working, ring: 0.0 }
+        .Ready(id, why) => d.offer(id, why)
+        .Inserting { id, .. } => d.offer(id, "")
+    }
+}
+
+priv fn Dictation.offer(d: Dictation, id: u64, why: str) -> Look {
+    let text = if why != "" { why.clone() } else if d.find(id) is .Some(i) { d.recent[i].text() } else { "" }
+    Look { shows: .Words(text), button: .Insert, tap: .Recent, back: .Dismiss }
+}
+
+/// A tap on a control. One that isn't offered any more came too late and does nothing.
+pub fn Dictation.act(mut d: Dictation, act: Act, here: Here) {
+    let look = d.look(here)
+    if act == .Nothing || look.button != act && look.tap != act && look.back != act { return }
+    match act {
+        .Pause => { d.orders.push(.Stop(d.job)); d.state = .Paused }
+        .Stop => { d.orders.push(.Cancel(d.job)); d.state = .Paused }
+        .Resume | .Transcribe | .Retry => {
+            if !d.may(here) { return }
+            d.aim = here.field
+            if act == .Resume { d.record(true) } else { d.transcribe(here) }
+        }
+        .Skip => if d.spoken_as() is .Some(id) { d.orders.push(.Cancel(d.job)); d.ready(id, "", here) }
+        .Insert => d.insert(false, here)
+        .Recent => d.orders.push(.Recent)
+        .Discard => d.end()
+        .Dismiss => d.leave_kept()
+        .Nothing => {}
+    }
+}
+
+/// Whether it can start. Where it never can, the microphone is dim and does nothing; where it isn't set up yet, it leads there.
+priv fn Dictation.may(mut d: Dictation, here: Here) -> bool {
+    if here.private { return false }
+    if here.voice != .Ready { d.orders.push(.Settings) }
+    here.voice == .Ready
+}
+
+/// The microphone key.
+pub fn Dictation.start(mut d: Dictation, options: Options, place: Place, here: Here) {
+    if !d.may(here) || here.field.is_none() { return }
+    match d.state {
+        .Idle => {}
+        // It starts once they are read, unless they have a draft to go on with.
+        .Loading { .. } => { d.state = .Loading { asked: true }; d.options = options.clone(); d.place = place.clone(); return }
+        .Unreadable(until) if here.ms > until => {
+            d.state = .Unreadable(here.ms + 15_000)
+            d.orders.push(.Warn("Your unfinished dictation couldn’t be read. Tap the microphone again to discard it."))
+            return
+        }
+        .Unreadable(_) => d.orders.push(.Drop)
+        _ => return
+    }
+    d.options = options.clone()
+    d.place = place.clone()
+    d.aim = here.field
+    d.spoken = .Some(0)
+    d.loudest = -120.0
+    d.parts.clear()
+    d.again.clear()
+    d.began = d.fresh()
+    d.orders.push(.Keep(d.draft()))
+    d.record(false)
+}
+
+priv fn Dictation.record(mut d: Dictation, more: bool) {
+    d.state = .Recording { from: .None, db: [-120.0; 4], heard: 0 }
+    d.levels.clear()
+    d.job = d.fresh()
+    d.orders.push(.Record { job: d.job, engine: d.options.engine.clone(), more })
+}
+
+/// The next piece of sound: 16 kHz, 16 bits, one channel. The recording ends itself at its longest.
+pub fn Dictation.hear(mut d: Dictation, job: u64, sound: [u8], here: Here) {
+    let .Recording { from, .. } = d.state else { return }
+    if job != d.job { return }
+    let opened = from ?? d.spoken ?? 0
+    d.state = .Recording { from: .Some(opened), db: quarters(sound), heard: here.ms }
+    d.loudest = std.f32.max(d.loudest, loudness(sound))
+    let ms = (d.spoken ?? 0) + sound.len() / 32
+    d.spoken = .Some(ms)
+    if ms >= LONGEST_MS { d.transcribe(here); return }
+    if config.runs(d.options.engine) != "parakeet" { return }
+    d.levels.push(swing(sound))
+    // Android keeps whole seconds, so a part may only be asked for at the end of one.
+    if (ms - opened) % 1000 == 0 && pause(d.levels) is .Some(ago) {
+        d.levels = d.levels[d.levels.len() - ago..].to_vec()
+        let part = Part { job: d.fresh(), until: ms.saturating_sub(40 * ago) }
+        d.decode(part.job, d.options.engine.clone(), d.parts.len(), part.until)
+        d.parts.push(move part)
+    }
+}
+
+/// Orders the words from the end of the first `n` parts to `until`.
+priv fn Dictation.decode(mut d: Dictation, job: u64, engine: str, n: u64, until: u64) {
+    let from = if n == 0 { 0 } else { d.parts[n - 1].until }
+    d.orders.push(.Decode { job, engine: engine.clone(), languages: d.options.languages.clone(), hints: d.options.hints.clone(), from, until })
+}
+
+/// Lets the model for English listen as well, if `job` wrote English and there is one. The new job, or none.
+priv fn Dictation.ask_again(mut d: Dictation, job: u64, text: str, n: u64, until: u64) -> Option<u64> {
+    let other = config.other(d.options.engine)
+    if other == "" || d.again.contains(job) || !english(text) { return .None }
+    let next = d.fresh()
+    d.again.push(next)
+    d.decode(next, other, n, until)
+    .Some(next)
+}
+
+/// Puts the words together once all are here. A part without any means it went wrong somewhere, so all is decoded again.
+priv fn Dictation.join(mut d: Dictation, here: Here) {
+    let .Some(last) = d.rest.clone() else { return }
+    if !(d.state is .Transcribing { .. }) { return }
+    let whole = ""
+    let missing = last.trim_view().is_empty()
+    for p in d.parts { let words = p.words.clone() ?? return; whole.push("$words "); if words == "" { missing = true } }
+    d.rest = .None
+    if d.parts.is_empty() || !missing { d.heard("$whole$last", here); return }
+    d.parts.clear()
+    d.job = d.fresh()
+    d.decode(d.job, d.options.engine.clone(), 0, std.u64.MAX)
+}
+
+priv fn Dictation.transcribe(mut d: Dictation, here: Here) {
+    if here.private { d.end(); return }
+    if d.state is .Recording { .. } { d.orders.push(.Stop(d.job)) }
+    d.job = d.fresh()
+    // Some models write plausible words over silence.
+    if d.spoken == .Some(0) { d.nothing(); return }
+    if d.loudest < SILENCE { d.state = .Unheard; return }
+    let cloud = d.options.cloud()
+    let due = here.ms + (if cloud { REQUEST_MS } else { REQUEST_MS + LONGEST_MS })
+    d.state = .Transcribing { percent: 0, seen: 0, due, last: if cloud { due } else { due + LONGEST_MS } }
+    if cloud { d.orders.push(.Send { job: d.job, post: listen(d.options) }); return }
+    d.rest = .None
+    // Less than a second left over is too little to decode alone.
+    while !d.parts.is_empty() && (d.spoken ?? 0) < d.parts[d.parts.len() - 1].until + 1000 { d.parts.truncate(d.parts.len() - 1) }
+    d.decode(d.job, d.options.engine.clone(), d.parts.len(), std.u64.MAX)
+}
+
+/// What came of a job.
+pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) {
+    // Every list is whole, so the newest one speaks for all.
+    if job == d.saving && answer == .Saved { for t in mut d.recent { t.saved = true } }
+    if d.parts.find_index({ p => p.job == job }) is .Some(i) {
+        let text = if answer is .Words(t) { t.trim() } else { "" }
+        let next: Option<u64> = if answer is .Words(_) { d.ask_again(job, text, i, d.parts[i].until) } else { .None }
+        if next is .Some(n) { d.parts[i].job = n; return }
+        d.parts[i].words = .Some(text)
+        d.join(here)
+        return
+    }
+    if job != d.job { return }
+    match d.state {
+        .Recording { db, heard, .. } => match answer {
+            .Open(ms) => {
+                d.spoken = .Some(ms)
+                d.state = .Recording { from: .Some(ms), db, heard }
+                if ms >= LONGEST_MS { d.transcribe(here) }
+            }
+            .Silenced => d.state = .Failed { why: "Another app took the microphone. Tap to continue.", asked: false }
+            .Failed(why) => d.state = .Failed { why: "${clause(why)}. Tap to continue.", asked: false }
+            _ => {}
+        }
+        .Transcribing { percent, seen, due, last } => match answer {
+            .Progress(now) => if now > percent && now < 100 { d.state = .Transcribing { percent: now, seen, due, last } }
+            .Empty => d.nothing()
+            .Failed(why) => d.state = .Failed { why: "Couldn't transcribe: ${clause(why)}.", asked: true }
+            .Words(text) => if d.ask_again(job, text, d.parts.len(), std.u64.MAX) is .Some(next) { d.job = next } else { d.rest = .Some(text.clone()); d.join(here) }
+            .Reply { status, body } => match try heard_by(status, body) {
+                .Ok(text) => d.heard(text, here)
+                .Err(e) => d.state = .Failed { why: "Couldn't transcribe: ${e.why}.", asked: true }
+            }
+            _ => {}
+        }
+        .Saving(id, then) => {
+            if answer != .Saved { d.ready(id, "Couldn't save this dictation. Insert it now, or tap here to copy it.", here); return }
+            match then {
+                .Close => d.finish()
+                .Insert => d.ready(id, "", here)
+                .Clean => if d.find(id) is .Some(i) {
+                    d.job = d.fresh()
+                    d.state = .Cleaning { id, due: here.ms + CLEANUP_MS }
+                    d.orders.push(.Send { job: d.job, post: tidy(d.options, d.place, d.recent[i].original) })
+                }
+            }
+        }
+        .Cleaning { id, .. } => {
+            let .Some(i) = d.find(id) else { return }
+            let words: Option<str> = match answer {
+                .Reply { status, body } => tidied_by(status, body, d.recent[i].original, d.place)
+                _ => .None
+            }
+            let .Some(text) = words else { d.uncleaned(id, "Cleanup didn't work, so this is the original", here); return }
+            d.recent[i].cleaned = .Some(shaped(text, d.options))
+            d.recent[i].tidy = true
+            d.recent[i].saved = false
+            d.keep(id, .Insert)
+        }
+        .Inserting { id, .. } => match answer {
+            // The field has the text now, so it need not wait for a save.
+            .Inserted => { if d.unsaved() { d.save() }; d.finish() }
+            .Refused => d.state = .Ready(id, "The app didn't take the text. Insert again, or tap here to copy it.")
+            .Nowhere => d.state = .Ready(id, NO_FIELD)
+            _ => {}
+        }
+        _ => {}
+    }
+}
+
+/// Stopped before the microphone heard anything.
+priv fn Dictation.nothing(mut d: Dictation) { d.spoken = .Some(0); d.state = .Unheard }
+
+const NO_FIELD: str = "No text field is ready. Tap the field, then insert."
+
+/// A reason as part of a sentence.
+priv fn clause(why: str) -> str { (try why.trim().strip_suffix(".")).ok() ?? why.trim() }
+
+priv fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
+    if text.trim_view().is_empty() { d.state = .Unheard; return }
+    let id = d.fresh()
+    d.add(Transcript { id, at: .Some(here.ms), original: shaped(text, d.options) })
+    d.keep(id, if d.options.cloud() && d.options.clean { .Clean } else { .Insert })
+}
+
+pub fn Dictation.add(mut d: Dictation, move t: Transcript) {
+    d.recent.insert(0, move t) ?? ()
+    d.recent.truncate(RECENT)
+}
+
+/// Both the draft and the list have it before anything else happens to it.
+priv fn Dictation.keep(mut d: Dictation, id: u64, then: Then) {
+    d.state = .Saving(id, then)
+    d.orders.push(.Keep(d.draft()))
+    d.save()
+    d.job = d.saving
+}
+
+pub fn Dictation.save(mut d: Dictation) {
+    d.saving = d.fresh()
+    d.orders.push(.Save { job: d.saving, list: d.list() })
+}
+
+/// The original instead; waiting on the bar it speaks for itself.
+priv fn Dictation.uncleaned(mut d: Dictation, id: u64, why: str, here: Here) {
+    d.ready(id, "", here)
+    if d.state is .Inserting { .. } { d.orders.push(.Warn(why.clone())) }
+}
+
+/// Goes into its field by itself, or waits on the bar if something came between or went wrong.
+priv fn Dictation.ready(mut d: Dictation, id: u64, why: str, here: Here) {
+    d.state = .Ready(id, why.clone())
+    if why == "" && d.aim.is_some() && d.aim == here.field && !here.private { d.insert(true, here) }
+}
+
+priv fn Dictation.insert(mut d: Dictation, alone: bool, here: Here) {
+    // A second tap joins the first.
+    let .Ready(id, _) = d.state else { return }
+    if here.field.is_none() || here.private { d.state = .Ready(id, NO_FIELD); return }
+    let .Some(i) = d.find(id) else { return }
+    d.state = .Inserting { id, alone }
+    d.job = d.fresh()
+    d.orders.push(.Insert { job: d.job, text: d.recent[i].text() })
+}
+
+/// Ends without inserting. The transcript stays among the recent ones.
+priv fn Dictation.end(mut d: Dictation) {
+    match d.state {
+        .Loading { .. } | .Idle | .Found(_) | .Unreadable(_) => return
+        .Recording { .. } | .Transcribing { .. } | .Cleaning { .. } => d.orders.push(.Cancel(d.job))
+        _ => {}
+    }
+    for p in d.parts { if p.words is .None { d.orders.push(.Cancel(p.job)) } }
+    d.leave_kept()
+}
+
+/// The draft goes only once its transcript is in the list.
+priv fn Dictation.leave_kept(mut d: Dictation) {
+    d.aim = .None
+    if d.unsaved() && d.spoken_as() is .Some(id) { d.keep(id, .Close) } else { d.finish() }
+}
+
+priv fn Dictation.finish(mut d: Dictation) { d.state = .Idle; d.orders.push(.Drop) }
+
+/// The field or its privacy changed.
+pub fn Dictation.moved(mut d: Dictation, here: Here) {
+    if here.private { d.end(); return }
+    if here.field.is_none() || here.field != d.aim { d.left() }
+    if d.state is .Found(draft) && here.field.is_some() { d.reopen(draft.clone()) }
+}
+
+/// The keyboard went away. Its microphone closes, and what was dictated now waits to be asked for.
+pub fn Dictation.left(mut d: Dictation) {
+    d.aim = .None
+    match d.state {
+        .Recording { .. } => { d.orders.push(.Stop(d.job)); d.state = .Paused }
+        .Inserting { id, .. } => d.state = .Ready(id, "")
+        .Loading { .. } => d.state = .Loading { asked: false }
+        // There is no sound to come back to.
+        .Unheard if d.spoken == .Some(0) => d.end()
+        _ => {}
+    }
+}
+
+/// The settings changed. Another model on the phone goes on with an unfinished dictation; a provider never gets it.
+pub fn Dictation.changed(mut d: Dictation, engine: str, here: Here) {
+    d.engine = engine.clone()
+    if here.voice == .Off { d.forget() } else if engine != d.options.engine { if engine == "cloud" { d.end() } else { d.options.engine = engine.clone() } }
+}
+
+/// The person was told that a change discards the unfinished dictation, or `all` of them.
+pub fn Dictation.discard(mut d: Dictation, all: bool) {
+    if all { d.forget(); return }
+    d.end()
+    if d.state is .Found(_) | .Unreadable(_) { d.finish() }
+}
+
+/// Dictation was turned off, so nothing of it stays.
+pub fn Dictation.forget(mut d: Dictation) {
+    let kept = d.recent.len() > 0 || d.state is .Loading { .. }
+    d.recent.clear()
+    d.end()
+    if d.state != .Idle { d.finish() }
+    if kept { d.save() }
+}
+
+/// When `tick` is wanted next.
+pub fn Dictation.due(d: Dictation) -> Option<u64> {
+    match d.state { .Transcribing { due, .. } | .Cleaning { due, .. } => .Some(due), _ => .None }
+}
+
+pub fn Dictation.tick(mut d: Dictation, here: Here) {
+    match d.state {
+        .Transcribing { percent, seen, due, last } if here.ms >= due => {
+            if percent > seen && due < last {
+                d.state = .Transcribing { percent, seen: percent, due: std.num.min<u64>(due + REQUEST_MS, last), last }
+                return
+            }
+            d.orders.push(.Cancel(d.job))
+            d.job = d.fresh()
+            let why = if d.options.cloud() { "Couldn't transcribe: the provider did not answer in time." } else { "Transcription took too long. Your recording is saved." }
+            d.state = .Failed { why, asked: true }
+        }
+        .Cleaning { id, due } if here.ms >= due => {
+            d.orders.push(.Cancel(d.job))
+            d.job = d.fresh()
+            d.uncleaned(id, "Cleanup took too long, so this is the original", here)
+        }
+        _ => {}
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pick { Insert, Copy, Version, Dismiss }
+
+/// A recent dictation was used from the clipboard panel. It is inserted from the bar, so a failure shows there.
+pub fn Dictation.pick(mut d: Dictation, id: u64, how: Pick, here: Here) {
+    let .Some(i) = d.find(id) else { return }
+    if here.private || here.locked { return }
+    let own = d.spoken_as() == .Some(id)
+    let waits = d.state is .Ready(_, _) | .Inserting { .. }
+    match how {
+        .Insert if d.state != .Idle && (!waits || d.unsaved() && !own) => d.orders.push(.Busy)
+        .Insert => {
+            d.aim = .None
+            d.state = .Ready(id, "")
+            d.orders.push(.Keep(d.draft()))
+            d.insert(false, here)
+        }
+        .Copy => { d.orders.push(.Copy(d.recent[i].text())); if own && waits { d.leave_kept() } }
+        .Version => if d.recent[i].cleaned.is_some() {
+            d.recent[i].tidy = !d.recent[i].tidy
+            if own { d.orders.push(.Keep(d.draft())) }
+            d.save()
+        }
+        .Dismiss => { let _ = d.recent.try_remove(i); if own { d.end() }; d.save() }
+    }
+}

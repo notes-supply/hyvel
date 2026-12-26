@@ -1,0 +1,90 @@
+namespace paint
+
+const DARK: u32 = 0xFF101010
+
+priv fn drawn(mut f: Faces, state: State, ms: u64) -> Vec<Mark> {
+    let p = Pen.new()
+    f.pose("shield", state, ms).draw(mut p, Theme.of(Look {}, true), "shield", 50.0, 50.0, 22.0, 0xFFFFFFFF, DARK)
+    p.marks()
+}
+
+test "a face changes over a few frames, then stays, and with animations off it is there at once" {
+    for still in [false, true] {
+        for (from, to) in [(State.Rest, State.On), (.On, .Rest), (.Rest, .Cant), (.Cant, .Locked), (.On, .Fixed), (.News, .Rest), (.Rest, .Guarded), (.Rest, .Paused(0.5))] {
+            let f = Faces { still }
+            let (before, after) = (drawn(mut f, from, 1000), drawn(mut Faces.new(), to, 1000))
+            assert f.wake(1000) == .None && before != after
+            let first = drawn(mut f, to, 2000)
+            assert (first == after) == still && (f.wake(2000) == .None) == still
+            let half = drawn(mut f, to, 2000 + FADE / 2)
+            assert still || half != before && half != after && f.wake(2000 + FADE / 2) == .Some(2000 + FADE / 2)
+            assert drawn(mut f, to, 2000 + FADE) == after && f.wake(2000 + FADE) == .None
+        }
+    }
+}
+
+test "an answer is over in its time and leaves the face as it was" {
+    for still in [false, true] {
+        for (answer, lasts) in [(Answer.Done, CHECK), (.No, SHAKE)] {
+            let f = Faces { still }
+            let rest = drawn(mut f, .Cant, 0)
+            f.answer("shield", answer, 5000)
+            let ms: u64 = 5000
+            let frames: u64 = 0
+            while f.wake(ms) is .Some(at) {
+                assert at >= ms && at <= 5000 + lasts
+                frames += 1
+                ms = std.num.max<u64>(at, ms + 8)
+                if ms < 5000 + lasts - 40 && ms > 5040 { let pose = f.pose("shield", .Cant, ms); assert pose.no == (answer == .No) && (answer == .No || pose.check > 0.0) && pose.aside.abs() <= 4.0 && (!still || pose.aside == 0.0) }
+            }
+            assert ms <= 5008 + lasts && drawn(mut f, .Cant, ms) == rest
+            // A check rests in the middle, and stillness costs one frame.
+            assert if still { frames == 1 } else { frames <= if answer == .No { SHAKE / 8 + 1 } else { 2 * FADE / 8 + 4 } }
+        }
+    }
+}
+
+test "a tap and new letters move for a moment, end where they began, and stay still for whoever wants that" {
+    for still in [false, true] {
+        for name in ["undo", "paste", "shield"] {
+            let f = Faces { still }
+            let rest = f.pose(name, .Rest, 0)
+            f.tap(name, 1000)
+            let least: f32 = 1.0
+            let ms: u64 = 1000
+            while f.wake(ms) is .Some(at) {
+                assert at == ms && ms < 1000 + SPRING
+                let k = f.pose(name, .Rest, ms)
+                least = least.min(k.size)
+                assert k.size > 0.8 && k.size < 1.15 && k.turn.abs() < 1.0 && k.by.x.abs() < 4.0 && k.by.y.abs() < 4.0
+                ms += 8
+            }
+            let k = f.pose(name, .Rest, ms)
+            assert (ms == 1000) == still && (least < 0.95) != still && k.size == rest.size && k.turn == 0.0 && k.by == Shift {}
+        }
+        let f = Faces { still }
+        assert f.roll("globe", "SV", 1000) == 1.0 && f.wake(1000) == .None
+        let first = f.roll("globe", "EN", 2000)
+        assert (first == 1.0) == still && (still || f.letters("globe") == "SV") && f.roll("globe", "EN", 2000 + ROLL) == 1.0 && f.wake(2000 + ROLL) == .None
+        assert f.roll("globe", "", 3000) == 1.0 && f.wake(3000) == .None
+    }
+}
+
+test "every state looks like no other without its colour" {
+    let shapes: Vec<Vec<Mark>> = []
+    for state in [State.Rest, .News, .On, .Fixed, .Cant, .Locked, .Guarded, .Paused(0.5)] {
+        // Everything opaque in one colour, so only the shape is left. A dim one differs by how strong it is.
+        let all: Vec<Mark> = []
+        for m in drawn(mut Faces.new(), state, 0) {
+            all.push(match m {
+                .Box { argb, at, radius } => .Box { argb: tone(argb), at, radius }, .Frame { argb, at, radius, width } => .Frame { argb: tone(argb), at, radius, width }
+                .Line { argb, width, at } => .Line { argb: tone(argb), width, at: at.clone() }, .Shape { argb, at } => .Shape { argb: tone(argb), at: at.clone() }, _ => m.clone()
+            })
+        }
+        assert !shapes.contains(all)
+        shapes.push(all)
+    }
+}
+
+/// Behind, dim or full.
+priv fn tone(argb: u32) -> u32 { let c = contrast(argb, DARK); if c < 1.5 { 0 } else if c < 5.0 { 1 } else { 2 } }

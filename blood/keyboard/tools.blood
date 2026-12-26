@@ -1,0 +1,225 @@
+/// What the shelf asks for, and what it must hear: tools, menus, words and the clipboard.
+namespace keyboard
+
+pub fn Keyboard.show(mut k: Keyboard, open: shelf.Open) {
+    if open == .Emoji && k.shelf.catalogue.all.is_empty() { k.order(.Emoji) }
+    k.shelf.show(open)
+    if k.shelf.covers_keys() { k.board.drop() }
+}
+
+/// The phone's own way back, or a screen reader's out of a menu.
+pub fn Keyboard.back(mut k: Keyboard, ms: u64) { if !k.board.close() { k.shelf.close(ms) }; k.stale = true; k.finish(ms) }
+
+/// Someone used the shelf.
+fn Keyboard.did(mut k: Keyboard, did: shelf.Did, ms: u64) {
+    match did {
+        .Tool(tool) => k.tool(tool, ms)
+        .Hold(.Paste) => if !k.shelf.refuses(.Paste, ms) { k.order(.Clipboard(.Share { choices: false })) }
+        .Hold(_) => k.menu(shelf.Did.Tool(.Language), "", k.languages())
+        .Pick(i) => { k.field.pick(i); k.shelf.typed(ms) }
+        .WordMenu(i) if !k.field.is_private() => if k.shelf.strip.words.get_cloned(i) is .Some(w) {
+            k.menu(shelf.Did.Pick(i), "“${w.text}”", [Item { id: "${c.0}$BY${w.text}", label: c.1.clone() } for c in k.field.words.choices(w.text)])
+        }
+        // Like every button that can't, it shakes its head. Where dictation only isn't set up yet, it leads there.
+        .Voice => if k.field.is_private() { k.shelf.answer("mic", .No, "Dictate, not in private fields", ms) } else { k.speak(ms) }
+        .Manager => k.order(.Manager)
+        .Type { text, secret } => k.field.insert(text, .Clipboard, secret)
+        .Emoji(text) => k.field.insert(text, .Emoji)
+        .Erase => k.field.backspace()
+        .Felt(feel) => k.feel(feel)
+        .Preview(url) => k.order(.Preview(url.clone()))
+        .Share(choices) => k.order(.Clipboard(.Share { choices }))
+        .Spoken { id, what } => { if what == .Copy { k.asks(.Copy, ms) }; k.dictation.pick(id, match what { .Insert => .Insert, .Copy => .Copy, .Dismiss => .Dismiss, .Switch => .Version }, k.around(ms)) }
+        .Gif { source, share } => { k.field.settle(); k.order(.Gif { source: source.clone(), share }) }
+        .Settings(page) => k.order(.Settings(page.clone()))
+        .Log | .PauseLog => k.pause_log(did == .PauseLog, ms)
+        // These never leave the shelf.
+        .Nothing | .Paste { .. } | .Here(_) | .WordMenu(_) => {}
+    }
+    if k.shelf.covers_keys() { k.board.drop() }
+}
+
+priv fn Keyboard.tool(mut k: Keyboard, tool: shelf.Tool, ms: u64) {
+    k.log_tool(tool)
+    match tool {
+        .Paste | .Copy | .Cut | .Undo | .Redo | .SelectWord => k.run(tool, ms)
+        .Language => {
+            let all = k.config.choices(.Language)
+            if all.len() < 2 { return k.order(.Settings("languages")) }
+            let now = all.find_index({ c => c.0 == k.config.word(.Language) }) ?? 0
+            k.switch(all[(now + 1) % all.len()].0)
+        }
+        .Edit => k.board.turn(.Editing)
+        .Private => {
+            if k.shelf.refuses(.Private, ms) { return }
+            k.field.hide(!k.field.hidden)
+            k.moved(ms)
+            k.shelf.now = k.now()
+            k.tell(k.shelf.name(.Private))
+        }
+        .Settings => k.order(.Settings(""))
+        // The shelf opens these itself.
+        .Clipboard | .Gif => {}
+    }
+}
+
+/// What works on the text: from the toolbar, the page of editing keys or a key's menu.
+fn Keyboard.run(mut k: Keyboard, tool: shelf.Tool, ms: u64) {
+    k.last = .Some(tool)
+    if !(tool is .Undo | .Redo) && k.shelf.refuses(tool, ms) { return }
+    match tool {
+        // Where nothing is known of the app's own steps it is asked, though the button promises nothing.
+        .Undo => if k.field.undo() { k.asks(tool, ms) }
+        .Redo => if k.field.redo() { k.asks(tool, ms) }
+        // Never with nothing selected: Android's own text field would then empty the clipboard.
+        .Copy => { k.field.menu(.Copy); k.asks(tool, ms) }
+        .Cut => k.field.menu(.Cut)
+        .SelectWord => k.field.select_word()
+        .Paste => {
+            k.shelf.clips.passed()
+            // The app pastes by itself, but a terminal can't.
+            if k.field.place.kind == .Terminal { k.order(.Clipboard(.Paste)) } else { k.field.menu(.Paste) }
+        }
+        _ => {}
+    }
+}
+
+/// The field or the app couldn't do what was asked last. If a button asked, it shakes its head.
+fn Keyboard.refuse(mut k: Keyboard, why: str, ms: u64) { if k.last is .Some(tool) { k.shelf.answer(tool.face(), .No, why, ms) } else { k.tell(why) } }
+
+/// Waits for it to show, where it would.
+priv fn Keyboard.asks(mut k: Keyboard, tool: shelf.Tool, ms: u64) {
+    if if tool == .Copy { k.field.place.kind != .Terminal } else { k.field.known } { k.asked_app = .Some(Asked { tool, until: ms + PATIENCE }) }
+}
+
+/// The app had its time.
+fn Keyboard.unanswered(mut k: Keyboard, tool: shelf.Tool, ms: u64) {
+    k.asked_app = .None
+    if tool is .Undo | .Redo { k.field.had_nothing(tool == .Redo) }
+    k.shelf.answer(tool.face(), .No, match tool { .Undo => "Nothing to undo", .Redo => "Nothing to redo", _ => "The app copied nothing" }, ms)
+}
+
+// Menus. The id of an item says all there is to do.
+
+const BY: str = "\u{1}"
+
+/// Over the button that does this.
+priv fn Keyboard.menu(mut k: Keyboard, over: shelf.Did, title: str, items: Vec<Item>) {
+    let at = k.shelf.place_of(over)
+    k.order(.Menu { x: at.mid_x(), y: at.y, title: title.clone(), items: items.clone() })
+}
+
+priv fn Keyboard.languages(k: Keyboard) -> Vec<Item> {
+    let out = [Item { id: "language$BY${c.0}", label: c.1.clone(), on: c.0 == k.config.word(.Language) } for c in k.config.choices(.Language)]
+    out.push(Item { id: "languages", label: "Manage languages" })
+    out
+}
+
+/// An item of the last `Menu`.
+pub fn Keyboard.chosen(mut k: Keyboard, id: str, ms: u64) {
+    if id == "languages" {
+        k.order(.Settings("languages"))
+    } else if (try id.split_once(BY)) is .Ok(item) {
+        if item.before == "language" {
+            k.switch(item.after)
+        } else if k.field.words.act(item.before, item.after) {
+            k.tell_words()
+            k.keep_at = .Some(ms)
+        }
+    }
+    k.finish(ms)
+}
+
+/// Another language, until the settings name one.
+priv fn Keyboard.switch(mut k: Keyboard, language: str) {
+    k.config.set(.Language, .Word(language.clone())) catch { config.Refused { why } => k.tell(why) }
+    k.dress()
+}
+
+// The clipboard. Android reads it only when it is asked to.
+
+/// The clocks, the lock and whether anything is on the clipboard, whenever the keyboard appears, something is copied or the
+/// screen goes off or on.
+pub fn Keyboard.look(mut k: Keyboard, clock: shelf.Clock, locked: bool, clipboard: shelf.Clipboard = .Full) {
+    k.shelf.clips.look(clock, locked)
+    k.shelf.clips.clipboard = clipboard
+    k.shelf.stale = true
+    k.stale = true
+    k.finish(clock.ms)
+}
+
+/// Something was copied. Where its text may not be read, that is the end of the last offer all the same.
+pub fn Keyboard.copying(mut k: Keyboard, source: shelf.Source, ms: u64) {
+    if k.asked_app is .Some(a) && a.tool == .Copy { k.asked_app = .None; k.shelf.answer("copy", .Done, "Copied", ms) }
+    if k.shelf.clips.may_read(source) { k.order(.Clipboard(.Copied(source))) } else { k.shelf.copied("", source, ms); k.stale = true }
+    k.finish(ms)
+}
+
+/// What the clipboard has, for whoever wanted it.
+pub fn Keyboard.clipboard(mut k: Keyboard, want: Want, text: str, ms: u64) {
+    match want {
+        .Copied(source) => k.shelf.copied(text, source, ms)
+        .Paste => if text == "" { k.shelf.answer("paste", .No, "There is no text on the clipboard", ms) } else if k.field.place.kind == .Terminal { k.field.insert(text) }
+        .Share { choices } => { let did = k.shelf.share(text, choices, ms); k.did(did, ms) }
+    }
+    k.stale = true
+    k.finish(ms)
+}
+
+// The person's words.
+
+/// Their words as `Order.Words` or the settings app kept them; "" when there are none yet. Words that can't be read are
+/// never written over.
+pub fn Keyboard.know(mut k: Keyboard, text: str, ms: u64) {
+    let warned = k.kept == .Broken
+    k.kept = .Read
+    let file = if text == "" { edit.Words {} } else {
+        edit.Words.from_json(text) catch { edit.NotWords {} => { k.kept = .Broken; edit.Words {} } }
+    }
+    if k.kept == .Broken && !warned { k.warnings.push("Your saved words couldn’t be read. They were left as they are.") }
+    // An empty list was cleared, and what was typed just before goes with it.
+    if text != "" && file.entries.is_empty() { k.field.words = move file } else { k.field.words.follow(move file) }
+    k.keep_at = if k.kept == .Read && !k.field.words.fresh.is_empty() { .Some(ms + 3000) } else { .None }
+    k.tell_words()
+    k.finish(ms)
+}
+
+/// Where the person lands on the keys, as `Order.Touch` kept it. Nothing when there is none yet, or the settings app threw it
+/// away, and then what was typed just before goes with it.
+pub fn Keyboard.remember(mut k: Keyboard, stored: [u8], ms: u64) {
+    k.touch = typing.Touch.read(stored)
+    k.touch.meet(k.keys, k.phone.density)
+    k.finish(ms)
+}
+
+fn Keyboard.store_touch(mut k: Keyboard, leaving: bool) { if k.touch.store(leaving) is .Some(bytes) { k.order(.Touch(bytes)) } }
+
+/// Android's own dictionary: words, abbreviations and locales.
+pub fn Keyboard.lookup(mut k: Keyboard, rows: Vec<(str, str, str)>, ms: u64) {
+    k.field.phrases = if k.config.on(.AndroidDictionary) { edit.Phrases.from_rows(rows) } else { edit.Phrases {} }
+    k.tell_words()
+    k.finish(ms)
+}
+
+/// Passes on what typing taught, and keeps it a little later, so that a word a second is one file every few.
+fn Keyboard.learn(mut k: Keyboard, ms: u64) {
+    for lesson in std.mem.take(mut k.field.lessons) {
+        if lesson is .Chosen(word) | .Kept(word) && k.config.on(.ShareDictionary) { k.order(.Share { word: word.replace("’", "'"), language: k.config.typing()[0].clone() }) }
+        if lesson is .Kept(word) { k.tell_word(word) }
+        match lesson {
+            .Word { typed, before, taps, end } => k.aimed(.Word { typed: typed.clone(), before: before.clone(), taps: taps.clone(), end: end.clone() })
+            .Undone { from, to, taps } => k.aimed(.Undone { from: from.clone(), to: to.clone(), taps: taps.clone() })
+            .Erased { at, tap } => k.aimed(.Erased { at, tap })
+            _ => {}
+        }
+        if !(lesson is .Word { .. } | .Erased { .. }) && k.kept == .Read && k.keep_at.is_none() { k.keep_at = .Some(ms + 3000) }
+    }
+    k.store_touch(false)
+}
+
+/// The emoji there are, which take too long to read for this thread, and the ones used last.
+pub fn Keyboard.stock(mut k: Keyboard, move all: shelf.Catalogue, recents: str, ms: u64) {
+    k.shelf.stock(all, shelf.Recents.read(recents))
+    k.stale = true
+    k.finish(ms)
+}

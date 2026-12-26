@@ -1,0 +1,53 @@
+/// Symbols a person puts on the keys: what holding a letter gives, and both symbol pages.
+namespace settings
+
+const LAYERS: [(board.Page, str); 3] = [(.Letters, "Letter holds"), (.Symbols, "Symbols"), (.More, "More symbols")]
+
+fn App.shortcuts(a: App, mut out: Vec<Row>) {
+    let t = a.theme
+    let holds = a.layer == .Letters
+    let own = a.config.map(.Shortcuts)
+    let layer = LAYERS.find_index({ l => l.0 == a.layer }) ?? 0
+    card(mut out)
+    out.push(link("layer", "Edit layer", LAYERS[layer].1, .Ask(.List {
+        title: "Edit layer"
+        choices: [(l.1.clone(), .Layer(l.0)) for l in LAYERS]
+        now: layer
+    })))
+    aside(mut out, "how", if holds { "Tap a letter to change its first hold. Its other options stay in the menu." } else { "Tap a symbol to replace it. Hold the new key to type the original." })
+    out.push(Row { id: "card keys", kind: .Card, fill: t.background })
+    for row in board.editable(a.config.setup(), a.layer) {
+        for i in 0..row.len() {
+            let (id, original) = (row[i].0.clone(), row[i].1.clone())
+            let key: view str = id[(id.find(":") ?? 0) + 1..]
+            let mine = config.find(own, id)
+            let (fill, ink) = if mine.is_some() { (t.accent, t.on_accent) } else { (t.key, t.text) }
+            let now = mine ?? original.clone()
+            out.push(Row {
+                id
+                kind: .Cap
+                title: if holds { "$key\n$now" } else { now.clone() }
+                say: "${if holds { "Hold" } else { "Replace" }} $key, now $now"
+                beside: i > 0
+                under: true
+                fill
+                ink
+                does: .Ask(.Shortcut { id: id.clone(), original })
+            })
+        }
+    }
+    if own.is_empty() { return }
+    out.push(Row { id: "end", kind: .Open })
+    out.push(action("reset", "undo", "Reset all shortcuts", .Ask(asks("Reset all three layers?", "Your letter layout stays the same.", "Reset", .Set(.Shortcuts, .Map([]))))))
+}
+
+fn App.shortcut(mut a: App, id: str, original: str, save: bool) {
+    let text = a.draft("sheet")
+    let all = [s.clone() for s in a.config.map(.Shortcuts) if s.0 != id]
+    if save && text != original {
+        if !board.may_bind(text) { return a.say("Not saved: use 1 to 3 ASCII punctuation marks, like ->") }
+        all.push((id.clone(), text))
+    }
+    a.shut()
+    let _ = a.change(.Shortcuts, .Map(move all))
+}

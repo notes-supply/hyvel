@@ -7,80 +7,94 @@ lockfile_platforms = ["linux-x64"]
 [tool_config]
 locked = true
 
+# blood/workspace.blood names the same Blood. mise.lock has its SHA-256.
 [tools]
 python = "3.14.7"
+java = "temurin-21.0.12+8.0.LTS"
+"github:anomalyco/blood" = "0.0.23"
 
 # Linux/x64 is the supported build host; system prerequisites are explicit.
 [bootstrap.packages]
 "apt:build-essential" = "latest"
+"apt:clang" = "latest"
+"apt:curl" = "latest"
+"apt:unzip" = "latest"
 "apt:valgrind" = "latest"
+"apt:zip" = "latest"
 "pacman:base-devel" = "latest"
+"pacman:clang" = "latest"
+"pacman:curl" = "latest"
+"pacman:unzip" = "latest"
 "pacman:valgrind" = "latest"
+"pacman:zip" = "latest"
 
 [env]
 ANDROID_HOME = "{{ env.ANDROID_HOME | default(value=env.HOME ~ '/Android/Sdk') }}"
+
+# The app, in blood/.
 
 [tasks.default]
 depends = ["check"]
 
 [tasks.setup]
-description = "Install locked tools, native prerequisites and Cargo dependencies"
-run = ["mise install --locked python rust", "mise bootstrap packages apply", "mise run fetch"]
-
-[tasks.fetch]
-description = "Fetch locked Cargo dependencies once; checks then run offline"
-run = [
-  "cargo fetch --locked",
-  "cargo fetch --locked --manifest-path tools/dictgen/Cargo.toml",
-]
-
-[tasks.check]
-description = "All portable checks: host, JVM and repo/docs policy (no device)"
-depends = ["host", "jvm", "repo:check"]
-
-[tasks.host]
-description = "Rust tests/lints and notices"
-run = [
-  "env -u UPDATE_PROTOCOL cargo test --workspace --locked --offline",
-  "scripts/lint-rust.sh",
-  "python tools/licenses/gen.py --check",
-]
-
-[tasks."typing:gate"]
-description = "Typing quality gate: held-out English and Swedish sentences through the real session (release); diff against the baseline"
-run = """
-status=0
-cargo test -p hyvel-core --release --locked --offline typing_gate::full_gate -- --ignored --nocapture || status=$?
-diff -u crates/core/src/tests/data/typing_gate_baseline.tsv target/typing-gate/summary.tsv || true
-exit $status
-"""
+description = "Install the locked tools, the system packages they need, and Blood's packages"
+run = ["mise install --locked", "mise bootstrap packages apply", "cd blood && blood pkg fetch"]
 
 [tasks."setup:android"]
 description = "Install pinned Android SDK packages; accept Google's SDK licences"
-tools.java = "temurin-21.0.12+8.0.LTS"
 tools."http:android-cli" = { version = "15859902", url = "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip", bin_path = "cmdline-tools/bin", checksum = "sha256:4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583" }
 run = "python tools/ci/android_sdk.py"
 
-[tasks.jvm]
-description = "JVM owner-boundary tests; no native compilation"
-tools.java = "temurin-21.0.12+8.0.LTS"
-run = "cd android && ./gradlew --console=plain :app:testReleaseUnitTest"
+[tasks.check]
+description = "Everything that needs no phone: lint, tests and repository policy"
+depends = ["lint", "test", "repo:check"]
+
+[tasks.lint]
+description = "Types, ownership, lints and the numbers that Blood and Java share"
+run = "blood/tools/check.sh"
+
+[tasks.test]
+description = "Every package's tests, then the real Java and library in Robolectric"
+# Two of Blood's commands can't have one checkout at a time.
+wait_for = ["lint"]
+run = ["cd blood && blood test", "blood/android/test.sh"]
+
+[tasks.beside]
+description = "Build an app of its own beside an installed Hyvel, to try things in: blood/android/out/hyvel.apk"
+run = "blood/android/build.sh"
 
 [tasks.android]
-description = "Build the release APK and Android lint; stage native once"
-tools.java = "temurin-21.0.12+8.0.LTS"
-run = "cd android && ./gradlew --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease"
+description = "Build the unsigned release APK, as CI does: blood/android/out/app-release-unsigned.apk"
+run = "blood/android/build.sh public"
+
+[tasks.release]
+description = "Build the development APK, signed with your key: blood/android/out/hyvel-VERSION-BUILD.apk"
+run = "blood/android/build.sh private"
+
+[tasks.apk]
+depends = ["release"]
+
+[tasks."signing:check"]
+description = "Confirm the built development APK carries the upgrade signing identity"
+shell = "bash -c"
+run = '. blood/android/env.sh && scripts/check-signer.sh "blood/android/out/hyvel-$version-$build.apk"'
+
+[tasks.keystore]
+description = "Create a new independent development identity (not an upgrade key)"
+run = "scripts/make-dev-keystore.sh"
+
+[tasks.loc]
+description = "Count the lines of each package"
+run = "blood/tools/loc.sh"
 
 [tasks."repo:check"]
 description = "Workflow lint/security, documentation links and publication hygiene"
-tools.cargo-deny = "0.20.2"
 tools.actionlint = "1.7.12"
 tools.shellcheck = "0.11.0"
 tools.zizmor = "1.30.1"
 tools.lychee = "0.24.2"
 tools.gitleaks = "8.30.1"
 run = [
-  "cargo deny --locked --offline check licenses",
   "actionlint",
   "zizmor --offline --min-severity medium .github/workflows",
   "git ls-files -z '*.md' | xargs -0 lychee --offline",
@@ -91,80 +105,6 @@ run = [
   "python -m unittest discover -s tests/ci",
 ]
 
-[tasks."dataset:demo"]
-description = "Export the synthetic agent-log demonstration session the way the phone does (host native library, real store and reading view)"
-tools.java = "temurin-21.0.12+8.0.LTS"
-usage = 'arg "<out>" help="Where to write the export (.jsonl)"'
-run = [
-  "cargo build --locked --offline -p hyvel-android",
-  'out="$(cd "$MISE_ORIGINAL_CWD" && realpath -m -- "${usage_out?}")"; lib="$(cargo metadata --format-version 1 --no-deps --offline | python -c "import json,sys; print(json.load(sys.stdin)[\"target_directory\"])")/debug"; cd android && HYVEL_HOST_NATIVE="$lib" HYVEL_DEMO_EXPORT="$out" ./gradlew --console=plain :app:testReleaseUnitTest --tests supply.notes.devkeyboard.DatasetDemoExportTest',
-]
-
-[tasks."docs:api"]
-description = "Build Rust API reference; reject broken rustdoc links"
-env.RUSTDOCFLAGS = "-D rustdoc::broken_intra_doc_links"
-run = "cargo doc --workspace --no-deps --locked --offline"
-
-[tasks."perf:build"]
-description = "Compile the isolated release benchmark harness"
-run = "cargo bench --manifest-path tools/perf/Cargo.toml --locked --offline --bench core --no-run"
-
-[tasks.perf]
-description = "Core CPU instruction-count profile (requires Valgrind)"
-tools."github:gungraun/gungraun" = { version = "0.20.0", asset_pattern = "gungraun-runner-v0.20.0-x86_64-unknown-linux-gnu.tar.gz" }
-run = "cargo bench --manifest-path tools/perf/Cargo.toml --locked --offline --bench core --"
-
-[tasks."perf:compare"]
-description = "Compare a Git base and this checkout using the identical harness"
-tools."github:gungraun/gungraun" = { version = "0.20.0", asset_pattern = "gungraun-runner-v0.20.0-x86_64-unknown-linux-gnu.tar.gz" }
-usage = 'arg "<base>" help="Full Git commit to compare"'
-run = 'python tools/ci/perf_compare.py "${usage_base?}"'
-
-[tasks.release]
-description = "Build the development APK; existing local signing identity only"
-tools.java = "temurin-21.0.12+8.0.LTS"
-run = "cd android && ./gradlew --console=plain :app:assembleRelease"
-
-[tasks.speech]
-description = "Prepare the offline dictation libraries without downloading any models"
-tools.java = "temurin-21.0.12+8.0.LTS"
-run = "cd android && ./gradlew --console=plain :app:speechBuild :app:whistleBuild"
-
-[tasks.native]
-description = "Gradle-controlled native staging"
-tools.java = "temurin-21.0.12+8.0.LTS"
-run = "cd android && ./gradlew --console=plain :app:cargoBuild"
-
-[tasks."signing:check"]
-description = "Confirm the built release APK carries the upgrade signing identity"
-run = "scripts/check-signer.sh android/app/build/outputs/apk/release/app-release.apk"
-
-[tasks.loc]
-description = "Count lines of code and use --check to enforce the size target"
-run = "scripts/loc.sh"
-
-[tasks."protocol:update"]
-description = "Regenerate the Rust→Java protocol and dataset fixtures (Rust first, then the JVM tests that read them)"
-tools.java = "temurin-21.0.12+8.0.LTS"
-run = [
-  "UPDATE_PROTOCOL=1 cargo test --workspace --locked --offline",
-  "cd android && UPDATE_PROTOCOL=1 ./gradlew --console=plain :app:testReleaseUnitTest",
-]
-
-[tasks.keystore]
-description = "Create a new independent development identity (not an upgrade key)"
-tools.java = "temurin-21.0.12+8.0.LTS"
-run = "scripts/make-dev-keystore.sh"
-
-[tasks.test]
-run = "cargo test --workspace --locked --offline"
-
-[tasks.lint]
-run = ["scripts/lint-rust.sh", "python tools/licenses/gen.py --check"]
-
-[tasks.apk]
-depends = ["release"]
-
 [tasks."sharing:check"]
 description = "Check upstream sharing.sh changes without updating the pinned parser"
 tools.gh = "2.102.0"
@@ -172,13 +112,11 @@ run = "python tools/ci/sharing_check.py"
 
 [tasks."release:public"]
 description = "Verify the signed public APK and write manifest.json and SHA256SUMS beside it"
-tools.java = "temurin-21.0.12+8.0.LTS"
 usage = 'arg "<apk>" help="Signed APK in a clean release directory"'
 run = 'python -m tools.ci.public_release "${usage_apk?}"'
 
 [tasks."release:notice"]
 description = "Sign the About update notice for an already signed release APK offline"
-tools.java = "temurin-21.0.12+8.0.LTS"
 run = "java tools/ci/SignUpdate.java"
 
 [tasks."release:verify"]
@@ -189,17 +127,89 @@ run = "python tools/ci/release_verify.py"
 [tasks."release:manifest"]
 run = "python tools/ci/release_manifest.py"
 
-[tasks."apk:collect"]
-run = "python tools/ci/collect_apks.py"
+# The app before 0.8, in crates/ and android/. It is no longer shipped, and goes soon with all of these.
 
-[tasks."apk:check"]
-description = "Verify 16 KB ZIP and ELF alignment in a built APK"
-run = "python tools/ci/check_apk.py"
+[tasks.fetch]
+description = "The old app: fetch locked Cargo dependencies once; checks then run offline"
+run = [
+  "cargo fetch --locked",
+  "cargo fetch --locked --manifest-path tools/dictgen/Cargo.toml",
+]
+
+[tasks.host]
+description = "The old app: Rust tests/lints, licences and notices"
+tools.cargo-deny = "0.20.2"
+run = [
+  "env -u UPDATE_PROTOCOL cargo test --workspace --locked --offline",
+  "scripts/lint-rust.sh",
+  "cargo deny --locked --offline check licenses",
+  "python tools/licenses/gen.py --check",
+]
+
+[tasks."typing:gate"]
+description = "The old app: typing quality gate, held-out English and Swedish sentences through the real session (release); diff against the baseline"
+run = """
+status=0
+cargo test -p hyvel-core --release --locked --offline typing_gate::full_gate -- --ignored --nocapture || status=$?
+diff -u crates/core/src/tests/data/typing_gate_baseline.tsv target/typing-gate/summary.tsv || true
+exit $status
+"""
+
+[tasks.jvm]
+description = "The old app: JVM owner-boundary tests; no native compilation"
+run = "cd android && ./gradlew --console=plain :app:testReleaseUnitTest"
+
+[tasks."old:android"]
+description = "The old app: build its release APK and Android lint; stage native once"
+run = "cd android && ./gradlew --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease"
+
+[tasks."dataset:demo"]
+description = "The old app: export the synthetic agent-log demonstration session the way the phone does (host native library, real store and reading view)"
+usage = 'arg "<out>" help="Where to write the export (.jsonl)"'
+run = [
+  "cargo build --locked --offline -p hyvel-android",
+  'out="$(cd "$MISE_ORIGINAL_CWD" && realpath -m -- "${usage_out?}")"; lib="$(cargo metadata --format-version 1 --no-deps --offline | python -c "import json,sys; print(json.load(sys.stdin)[\"target_directory\"])")/debug"; cd android && HYVEL_HOST_NATIVE="$lib" HYVEL_DEMO_EXPORT="$out" ./gradlew --console=plain :app:testReleaseUnitTest --tests supply.notes.devkeyboard.DatasetDemoExportTest',
+]
+
+[tasks."docs:api"]
+description = "The old app: build Rust API reference; reject broken rustdoc links"
+env.RUSTDOCFLAGS = "-D rustdoc::broken_intra_doc_links"
+run = "cargo doc --workspace --no-deps --locked --offline"
+
+[tasks."perf:build"]
+description = "The old app: compile the isolated release benchmark harness"
+run = "cargo bench --manifest-path tools/perf/Cargo.toml --locked --offline --bench core --no-run"
 
 [tasks."perf:fetch"]
-description = "Fetch locked benchmark dependencies for this checkout and an optional base"
+description = "The old app: fetch locked benchmark dependencies for this checkout and an optional base"
 usage = 'arg "[base]" help="Full Git commit to compare"'
 run = [
   "cargo fetch --manifest-path tools/perf/Cargo.toml --locked",
   'if [ -n "${usage_base:-}" ]; then python tools/ci/perf_compare.py "$usage_base" --fetch-base; fi',
+]
+
+[tasks.perf]
+description = "The old app: core CPU instruction-count profile (requires Valgrind)"
+tools."github:gungraun/gungraun" = { version = "0.20.0", asset_pattern = "gungraun-runner-v0.20.0-x86_64-unknown-linux-gnu.tar.gz" }
+run = "cargo bench --manifest-path tools/perf/Cargo.toml --locked --offline --bench core --"
+
+[tasks."perf:compare"]
+description = "The old app: compare a Git base and this checkout using the identical harness"
+tools."github:gungraun/gungraun" = { version = "0.20.0", asset_pattern = "gungraun-runner-v0.20.0-x86_64-unknown-linux-gnu.tar.gz" }
+usage = 'arg "<base>" help="Full Git commit to compare"'
+run = 'python tools/ci/perf_compare.py "${usage_base?}"'
+
+[tasks.speech]
+description = "The old app: prepare the offline dictation libraries without downloading any models"
+run = "cd android && ./gradlew --console=plain :app:speechBuild :app:whistleBuild"
+
+[tasks.native]
+description = "The old app: Gradle-controlled native staging"
+run = "cd android && ./gradlew --console=plain :app:cargoBuild"
+
+[tasks."protocol:update"]
+description = "The old app: regenerate the Rust→Java protocol and dataset fixtures (Rust first, then the JVM tests that read them)"
+run = [
+  "UPDATE_PROTOCOL=1 cargo test --workspace --locked --offline",
+  "cd android && UPDATE_PROTOCOL=1 ./gradlew --console=plain :app:testReleaseUnitTest",
 ]

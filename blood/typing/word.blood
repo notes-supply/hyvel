@@ -1,0 +1,239 @@
+/// The word being typed: what a space puts in, what it changes about the word before, and what the strip shows.
+/// Rules from hex (`TypingWord.kt` at b174c41f), MIT, (c) 2026 Christopher Langton and the hex authors:
+/// licenses/hex-MIT.txt; read over every language in use at once. English's own rules apply to a word English claims.
+namespace typing
+
+struct Word {
+    typed: str
+    plain: str
+    before: str
+    /// The word before, plain.
+    previous: str
+    /// The languages in use, likeliest first.
+    readers: Vec<Reader>
+    words: view Words
+    named: Named
+    /// Every letter was tapped, or picked from the hold menu of one that was. Anything else stays as typed.
+    tapped: bool
+    decision: Decision
+}
+
+/// The language that reads `word` cheapest between its neighbours ("and i" is English, "bor i" Swedish); else the
+/// likeliest one whose lists know it.
+fn Word.claimed(w: Word, word: str, before: str, next: str) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least = std.f64.INFINITY
+    for i in 0..w.readers.len() {
+        let m = w.readers[i].model
+        let .Some(id) = m.word(word) else { continue }
+        let cost: f64 = 0.0
+        let count: f64 = 1.0
+        if before != "" {
+            cost = m.outright(before)
+            count += 1.0
+        }
+        cost += m.cost(m.before(before), id)
+        if next != "" {
+            cost += if m.word(next) is .Some(n) { m.cost(id, n) } else { m.outright(next) }
+            count += 1.0
+        }
+        let all = w.readers[i].weigh(cost, count)
+        if all < least {
+            least = all
+            best = .Some(i)
+        }
+    }
+    if best.is_some() { best } else { w.readers.find_index { r => r.model.listed(word) } }
+}
+
+/// What a word costs with nothing said about the one before it.
+fn Model.outright(m: Model, word: str) -> f64 {
+    if m.word(word) is .Some(id) { m.cost(NONE, id) } else if m.listed(word) { LISTED } else { UNKNOWN }
+}
+
+/// English, when it is in use and `word` is its own or nobody's.
+fn Word.english(w: Word, word: str, before: str, next: str) -> Option<u64> {
+    let en = w.readers.find_index { r => r.model.tongue.code == "en" }
+    if en.is_some() && w.claimed(word, before, next) is .Some(i) && en != .Some(i) { .None } else { en }
+}
+
+fn Word.is_barred(w: Word, text: str) -> bool {
+    let word = plain(text)
+    w.readers.any({ r => r.model.bars_text(r.before, word) }) && !w.words.has(text)
+}
+
+/// Whether a dictionary has this spelling.
+fn Word.knows(w: Word, word: str) -> bool {
+    w.readers.any({ r => r.model.word(word).is_some() || r.model.listed(word) }) || w.is_shorthand(word) || w.words.has(word)
+}
+
+/// The languages in use that have it.
+fn Word.known_in(w: Word) -> Vec<str> {
+    [r.model.tongue.code.clone() for r in w.readers if r.model.word(w.plain).is_some() || r.model.listed(w.plain)]
+}
+
+fn Word.is_shorthand(w: Word, word: str) -> bool {
+    listed(SHORTHAND, word) && w.readers.any({ r => r.model.tongue.code == "en" })
+}
+
+/// `word` as it is written, when that isn't in small letters: a name, or "ChatGPT".
+fn Word.written(w: Word, word: str) -> Option<str> {
+    if std.text.char_count(word) < 2 || word != std.text.lower(word) { return .None }
+    // The language that claims the word decides. Its list has every word that takes a capital half the time.
+    if w.claimed(word, w.previous, "") is .Some(i) {
+        let m = w.readers[i].model
+        if m.spelling(word) is .Some(s) { return .Some(s) }
+        if m.capitals.len() > 0 { return if m.is_name(word) ?? false { .Some(capital(word)) } else { .None } }
+    }
+    for r in w.readers {
+        if r.model.spelling(word) is .Some(s) { return .Some(s) }
+        if r.model.is_name(word) is .Some(name) { return if name { .Some(capital(word)) } else { .None } }
+    }
+    .None
+}
+
+fn Word.displayed(w: Word, word: str) -> str {
+    if (word == "i" || word.starts_with("i'")) && w.english(word, w.previous, "").is_some() { return capital(word) }
+    w.written(word) ?? word.clone()
+}
+
+/// A word of the model with the capitals of the word as typed, or its own.
+fn Word.dressed(w: Word, word: str) -> str {
+    if starts_upper(w.typed) { cased_as(w.typed, word) } else { w.displayed(word) }
+}
+
+/// "Will" is your word, but "will" is one too.
+fn Word.yours(w: Word, word: str) -> str {
+    let lower = std.text.lower(word)
+    if starts_upper(w.typed) || inner_capital(word) { return cased_as(w.typed, word) }
+    let ordinary = w.readers.any { r => r.model.word(lower).is_some() && !(r.model.is_name(lower) ?? false) }
+    if ordinary { lower } else { word.clone() }
+}
+
+/// What a space puts in for this word alone.
+fn Word.replacement(w: Word) -> Option<str> { if w.meant() is .Some(s) && s != w.typed { .Some(s) } else { .None } }
+
+fn Word.meant(w: Word) -> Option<str> {
+    if w.words.find(w.typed) is .Some(i) { return .Some(w.yours(w.words.texts[i])) }
+    if w.named == .Yes { return .None }
+    let straight = w.typed.replace("’", "'")
+    if listed(" i'm i've i'll i'd i'd've i'll've ", straight) && w.english(straight, w.previous, "").is_some() {
+        if !w.is_barred(w.typed) { return .Some(capital(w.typed)) }
+    }
+    let shouted = is_shouted(w.typed)
+    if !w.tapped || w.is_barred(w.typed) || (inner_capital(w.typed) && !shouted) { return .None }
+    if w.english(w.plain, w.previous, "") is .Some(en) {
+        if listed(SHORTHAND, w.plain) { return .None }
+        if !shouted && !w.plain.contains("'") {
+            let choice = choose(w.readers[en].model, w.typed, w.previous, "", starts_sentence(w.before))
+            if choice is .Some(s) && !w.is_barred(s) { return .Some(s) }
+        }
+        if beside(SLIPS, w.plain) is .Some(s) && !w.is_barred(s) {
+            if shouted { return if std.text.char_count(w.typed) >= 3 { .Some(upper(s)) } else { .None } }
+            return .Some(cased_as(w.typed, s))
+        }
+    }
+    if shouted { return .None }
+    let .Some(meant) = w.decision.replace.clone() else { return if w.named == .No { w.written(w.typed) } else { .None } }
+    let fix = if w.words.has(meant) { w.yours(meant) } else { cased_as(w.typed, meant) }
+    if !fix.contains(" ") { return .Some(w.written(fix) ?? fix) }
+    let parts = fix.split(" ")
+    for p in mut parts { if p == "i" && w.english("i", w.previous, "").is_some() { p = "I" } }
+    .Some(std.text.join(parts, " "))
+}
+
+/// The word a space ended, as it stands before the one being typed.
+struct Previous { text: str, typed: str, before: str, taps: Vec<Option<Tap>>, space: Option<Tap> }
+
+/// What a space or a closing mark does to the text: `fix`, this word's own, the word before revised now that this one follows
+/// ("its fine"), or both joined where the space between them was meant for a letter ("deli ate").
+fn Word.fix(w: Word, fix: Option<str>, keys: Keys, last: Option<Previous>) -> Option<Fix> {
+    if last is .Some(p) {
+        if w.joined(keys, p) is .Some(word) { return .Some(Fix { gone: "${p.text} ${w.typed}", put: cased_as(p.typed, word) }) }
+        let now = fix.clone() ?? w.typed.clone()
+        // A word with an apostrophe of its own is left as it is.
+        if !plain(p.typed).contains("'") && w.revised(p, now) is .Some(r) {
+            return .Some(Fix { gone: "${p.text} ${w.typed}", put: "$r $now" })
+        }
+    }
+    if fix is .Some(put) { .Some(Fix { gone: w.typed.clone(), put: put.clone() }) } else { .None }
+}
+
+/// The word before, with `now` after it.
+fn Word.revised(w: Word, p: Previous, now: str) -> Option<str> {
+    let before = word_before(p.before)
+    let next = std.text.lower(now.split(" ")[0])
+    if p.text == "i" { return if w.english_only("i", before, plain(next)) { .Some("I") } else { .None } }
+    if std.text.char_count(p.text) < 2 || w.words.has(p.text) { return .None }
+    let word = p.text.replace("’", "'")
+    if word == upper(word) && word != std.text.lower(word) && !word.starts_with("I'") { return .None }
+    let .Some(en) = w.english(std.text.lower(word), before, "") else { return .None }
+    let m = w.readers[en].model
+    let .Some(choice) = choose(m, word, before, next, starts_sentence(p.before)) else { return .None }
+    if m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
+}
+
+fn Word.english_only(w: Word, word: str, before: str, next: str) -> bool {
+    if w.claimed(word, before, next) is .Some(i) { w.readers[i].model.tongue.code == "en" } else { false }
+}
+
+/// Both words read as one, with the space as a letter, where it was tapped near enough the row above.
+fn Word.joined(w: Word, keys: Keys, p: Previous) -> Option<str> {
+    let .Some(space) = p.space else { return .None }
+    let reach = keys.off_bar(space)
+    if reach > 3.0 || !w.tapped || w.named != .No || !is_tapped(keys, p.typed, p.taps) { return .None }
+    let first = plain(p.typed)
+    if listed(SHORTHAND, first) || w.words.has(first) || listed(SHORTHAND, w.plain) || w.words.has(w.plain) { return .None }
+    let known = (w.knows(first), w.knows(w.plain))
+    let before = word_before(p.before)
+    let best: Option<str> = .None
+    let least = std.f64.INFINITY
+    for r in w.readers {
+        let m = r.model
+        let typed = m.encode(first)
+        let n = typed.len()
+        let aims = keys.aims(m, first, p.taps, false)
+        if aims.len() != n || !spells(m, typed) || !r.reads() || n + 1 + r.typed.len() > LONGEST { continue }
+        aims.push(keys.aim(m, space, false))
+        for a in r.aims { aims.push(a.clone()) }
+        typed.push(0)
+        typed.push_bytes(r.typed)
+        let both = Reader { model: r.model, penalty: r.penalty, typed: move typed, aims: move aims, before: m.before(before) }
+        if both.join(n, reach, known) is .Some(f) && f.cost < least {
+            least = f.cost
+            best = .Some(m.text(f.word))
+        }
+    }
+    best
+}
+
+/// The likeliest word all the taps read as, when it beats the two on either side of tap `gap` as a space would leave them.
+fn Reader.join(r: Reader, gap: u64, reach: f64, known: (bool, bool)) -> Option<Found> {
+    let m = r.model
+    let n = r.typed.len()
+    let beam = Beam.new(n)
+    let first = r.left_as(mut beam, 0, gap, r.before, known.0)
+    let apart = first.cost + r.left_as(mut beam, gap + 1, n, first.word, known.1).cost
+    if apart == std.f64.INFINITY { return .None }
+    let one = Found { word: NONE, cost: std.f64.INFINITY }
+    for f in r.search(mut beam, Stretch { from: 0, end: n, before: r.before }) {
+        if m.list.len(f.word) <= std.num.max(gap, n - gap - 1) || m.bars_after(r.before, f.word) { continue }
+        let cost = f.cost + r.word_cost(r.before, f.word) + reach
+        if cost < one.cost { one = Found { word: f.word, cost } }
+    }
+    if one.word != NONE && apart - one.cost >= (if known.0 && known.1 { 7.0 } else { 2.0 }) { .Some(one) } else { .None }
+}
+
+/// A word as a space would leave it: as typed, or its likeliest reading.
+fn Reader.left_as(r: Reader, mut beam: Beam, from: u64, end: u64, before: u64, known: bool) -> Found {
+    let m = r.model
+    let letters = r.typed.view_range(from, end)
+    let word = m.list.find(letters) ?? NONE
+    let cost = if word != NONE { m.cost(before, word) } else if known { LISTED } else { UNKNOWN }
+    let best = Found { word, cost: r.exact(from, letters) + r.weigh(cost, 1.0) }
+    for f in r.search(mut beam, Stretch { from, end, before }) {
+        let cost = f.cost + r.word_cost(before, f.word)
+        if cost < best.cost { best = Found { word: f.word, cost } }
+    }
+    best
+}

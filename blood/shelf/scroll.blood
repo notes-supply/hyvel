@@ -1,0 +1,121 @@
+/// A finger on something that scrolls one way: taps, holds, drags, sideways slides and the coasting after a fling.
+namespace shelf
+
+/// What a finger came to.
+@derive(Copy, Eq, Show)
+pub enum Felt {
+    Nothing
+    Tap
+    Hold
+    /// Let go after sliding this far across.
+    Slid(f32)
+}
+
+@derive(Copy, Eq, Show)
+priv enum Motion {
+    Rest
+    /// Down, and still able to become anything. `caught` stopped a fling, so it can't tap.
+    Undecided { finger: u32, along: f32, across: f32, ms: u64, caught: bool }
+    Drag { finger: u32, along: f32, ms: u64, speed: f32 }
+    Slide { finger: u32, from: f32, by: f32 }
+    /// `speed` in dp/ms when the finger left at `from`.
+    Coast { from: f32, speed: f32, ms: u64 }
+}
+
+@derive(Copy)
+pub struct Scroll {
+    /// How far the content has moved, 0 to `reach`.
+    at: f32 = 0.0
+    reach: f32 = 0.0
+    /// Whether sliding across, and resting, mean something here. Otherwise a slow tap is still a tap.
+    slides: bool = false
+    holds: bool = true
+    motion: Motion = .Rest
+}
+
+const SLOP: f32 = 8.0
+const HOLD: u64 = 320
+/// How long a fling takes to lose most of its speed.
+const GLIDE: f32 = 325.0
+const FASTEST: f32 = 8.0
+/// A finger that rested this long before lifting didn't fling.
+const RESTED: u64 = 60
+
+/// `along` runs the way the content moves, `across` the other way. A finger can lift before its last move: Android says where
+/// a moving finger will be a little later.
+pub fn Scroll.touch(mut s: Scroll, finger: u32, phase: board.Phase, along: f32, across: f32, ms: u64) -> Felt {
+    if phase == .Down {
+        s.step(ms)
+        s.motion = .Undecided { finger, along, across, ms, caught: s.motion is .Coast { .. } }
+        return .Nothing
+    }
+    match s.motion {
+        .Undecided { finger: mine, along: x, across: y, ms: since, caught } => if mine == finger {
+            match phase {
+                .Move => {
+                    if s.slides && std.f32.abs(across - y) > SLOP && std.f32.abs(across - y) > std.f32.abs(along - x) {
+                        s.motion = .Slide { finger, from: y, by: across - y }
+                    } else if std.f32.abs(along - x) > SLOP { s.motion = .Drag { finger, along, ms, speed: 0.0 } }
+                }
+                .Up => { s.motion = .Rest; if !caught && (!s.holds || ms.saturating_sub(since) < HOLD) { return .Tap } }
+                _ => s.motion = .Rest
+            }
+        }
+        .Drag { finger: mine, along: x, ms: since, speed } => if mine == finger {
+            match phase {
+                .Move => {
+                    let now = if ms > since { (x - along) / (ms - since).to_f32() } else { speed }
+                    s.motion = .Drag { finger, along, ms, speed: std.f32.lerp(speed, now, 0.6) }
+                    s.move_to(s.at + x - along)
+                }
+                .Up => {
+                    let left = if ms.saturating_sub(since) > RESTED { 0.0 } else { std.f32.clamp(speed, -FASTEST, FASTEST) }
+                    s.motion = .Coast { from: s.at, speed: left, ms }
+                    s.step(ms)
+                }
+                _ => s.motion = .Rest
+            }
+        }
+        .Slide { finger: mine, from, by } => if mine == finger {
+            match phase {
+                .Move => s.motion = .Slide { finger, from, by: across - from }
+                .Up => { s.motion = .Rest; return .Slid(by) }
+                _ => s.motion = .Rest
+            }
+        }
+        _ => {}
+    }
+    .Nothing
+}
+
+/// Moves on to `ms`. A finger that has rested long enough is felt here, once.
+pub fn Scroll.step(mut s: Scroll, ms: u64) -> Felt {
+    match s.motion {
+        .Undecided { ms: since, caught, .. } => if !caught && s.holds && ms >= since + HOLD { s.motion = .Rest; return .Hold }
+        .Coast { from, speed, ms: since } => {
+            let left = speed * std.f32.exp(-ms.saturating_sub(since).to_f32() / GLIDE)
+            s.move_to(from + (speed - left) * GLIDE)
+            if std.f32.abs(left) < 0.02 || s.at == 0.0 && speed < 0.0 || s.at == s.reach && speed > 0.0 { s.motion = .Rest }
+        }
+        _ => {}
+    }
+    .Nothing
+}
+
+/// When to look again, if nothing else happens: at once while coasting, when a rested finger becomes a hold.
+pub fn Scroll.wake(s: Scroll, ms: u64) -> Option<u64> {
+    match s.motion {
+        .Coast { .. } => .Some(ms)
+        .Undecided { ms: since, caught, .. } => if caught || !s.holds { .None } else { .Some(since + HOLD) }
+        _ => .None
+    }
+}
+
+pub fn Scroll.moves(s: Scroll) -> bool { s.motion is .Drag { .. } | .Slide { .. } | .Coast { .. } }
+
+/// How far the finger has slid the content across.
+pub fn Scroll.slide(s: Scroll) -> f32 { if s.motion is .Slide { by, .. } { by } else { 0.0 } }
+
+pub fn Scroll.pressed(s: Scroll) -> bool { if s.motion is .Undecided { caught, .. } { !caught } else { s.motion is .Slide { .. } } }
+
+pub fn Scroll.move_to(mut s: Scroll, at: f32) { s.at = std.f32.clamp(at, 0.0, s.reach) }

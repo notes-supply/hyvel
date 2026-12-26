@@ -1,0 +1,4 @@
+Workspace {
+    members: ["paint", "board", "config", "settings", "press", "typing", "edit", "convert", "shelf", "dictate", "dataset", "keyboard", "android", "shot", "rig", "replay", "trial", "tools/compare", "tools/logs", "tools/pack", "tools/speed"]
+    toolchain: "0.0.23"
+}

@@ -1,0 +1,177 @@
+/// Finding things, and finding the way back.
+namespace settings
+
+/// Types this into the search.
+priv fn App.looks_for(mut a: App, words: str) {
+    if a.page != .Search { a.go(.Search) }
+    a.enter("Search settings", words)
+}
+
+/// Everything found, by name, without the names of the pages.
+priv fn App.results(a: App) -> Vec<str> { [r.title.clone() for r in a.show().rows if !(r.does is .Nothing) && !r.id.starts_with("on ")] }
+
+/// This row is there, or what leads to it: the name of its page over others like it, or the switch that brings it.
+priv fn App.leads_to(a: App, i: u64) -> bool {
+    let r: view config.Row = config.ROWS[i]
+    let id = id_of(i)
+    let gate = if a.needs(i) is .Some((key, _)) { config.ROWS[config.row(key)].path.clone() } else { "?" }
+    for x in a.show().rows {
+        if x.id == id || x.id == "to $id" || x.id == gate { return true }
+        if x.id == (if r.kind is .Go { to, .. } { "on $to" } else { "on ${r.page}" }) && r.title == "" { return true }
+    }
+    false
+}
+
+const FULL: str = r#"{"languages": ["en", "sv", "ja"], "gif_search": true, "clipboard_history": true, "voice": {"enabled": true, "consent_version": 1, "mode": "clean"}}"#
+
+test "every setting, page and deed is found by its title, and by every word people have for it" {
+    let missed: Vec<str> = []
+    for json in ["{}", FULL] {
+        let a = phone(json)
+        for i in 0..config.ROWS.len() {
+            let r: view config.Row = config.ROWS[i]
+            if r.page == .None || r.kind is .Card | .Note | .Aside { continue }
+            let title = if r.kind is .Go { to, .. } { to.title() } else { r.title.clone() }
+            let words = std.text.split_whitespace(r.words)
+            if title != "" { words.push(title.clone()) }
+            for w in words {
+                a.looks_for(w)
+                if !a.leads_to(i) { missed.push("${id_of(i)} by $w") }
+            }
+            // Whoever reads this table can be sure that a setting is somewhere.
+            if r.key != .None && r.title != "" && !a.results().contains(r.title) && a.needs(i).is_none() { missed.push("$title isn't there itself") }
+        }
+        // A setting without a title is among the rows of its page's own.
+        for (words, id) in [("language", "languages"), ("nord", "nord"), ("writing style", "style casual"), ("giphy", "gif_search"), ("microphone", "to voice.engine"), ("kubernetes", "pack infra"), ("undo", "tool undo")] {
+            a.looks_for(words)
+            if !a.show().rows.any({ x => x.id == id }) { missed.push("$id by $words") }
+        }
+        // Everything that can be used has one id, also with everything there is.
+        for words in ["a", "s", "e", "voice", "theme", "1"] {
+            a.looks_for(words)
+            let ids: Set<str> = Set.new()
+            for r in a.show().all() { if !ids.insert(r.id.clone()) { missed.push("two ${r.id} for $words") } }
+        }
+    }
+    assert std.text.join(missed, ", ") == ""
+}
+
+test "what people type leads to what they mean, whatever its case and accents" {
+    let a = phone("{}")
+    for (words, first) in [("haptic", "Vibration"), ("DARK", "Dark"), ("emoji", "Find a GIF"), ("svenska", "Swedish · Svenska"), ("whisper", "What hears you"), ("spell", "Auto-correct")
+        ("spéll", "Auto-correct"), ("autocorrect", "Auto-correct"), ("tokyo", "Tokyo Night"), ("catppuccin frappe", "Catppuccin Frappé"), ("dvorak", "Letter layout"), ("licenses", "Licences and sources"), ("backspace speed", "Letter speed")
+        ("gboard", "Switch keyboard"), ("omw", "Vocabulary packs"), ("k8s", "Servers and cloud")] {
+        a.looks_for(words)
+        let found = a.results()
+        if found.is_empty() || found[0] != first { assert "$words: ${found}" == first }
+    }
+    // A word for a list isn't one for everything in it.
+    a.looks_for("keyboard")
+    assert !a.results().contains("Greek · Ελληνικά")
+    a.looks_for("rutabaga")
+    assert a.results().is_empty() && a.shows("Nothing here is called “rutabaga”.")
+    a.looks_for("  ")
+    assert a.results().is_empty() && a.show().title == "Search"
+}
+
+test "what is found works where it is" {
+    let a = phone("{}")
+    a.looks_for("num")
+    a.press("Number row")
+    assert !a.saved().on(.NumberRow) && a.page == .Search
+    a.looks_for("deutsch")
+    a.press("German · Deutsch")
+    assert a.saved().list(.Languages) == ["en", "sv", "de"]
+    a.press("German · Deutsch")
+    assert a.saved().list(.Languages) == ["en", "sv"]
+    a.looks_for("nord")
+    a.press("Theme: Nord")
+    assert a.saved().word(.Theme) == "nord"
+    a.looks_for("roundness")
+    a.enter("Corner roundness", "12")
+    // The keyboard and the slider follow the hand here too.
+    assert a.theme.radius == 12.0 && a.find("Corner roundness") is .Some(r) && r.now == 12
+    a.enter("Corner roundness", "12", false)
+    assert a.saved().map(.ThemeCustom) == [("radius", "12")]
+}
+
+test "what isn't there yet says what it needs and leads there, and back to what was found" {
+    let a = phone("{}")
+    a.press("Search")
+    a.enter("Search settings", "lock screen")
+    assert a.find("On the lock screen") is .Some(r) && r.about == "Needs Clipboard history"
+    a.press("On the lock screen")
+    assert a.page == .Clips && a.show().lit == "clipboard_history"
+    a.press("Clipboard history")
+    assert a.show().lit == ""
+    a.press("Back")
+    assert a.page == .Search && a.find == "lock screen"
+    a.press("On the lock screen")
+    assert a.saved().on(.ClipLockScreen)
+    // The page's name over it leads to the row on its page.
+    a.press("Open Clipboard")
+    assert a.page == .Clips && a.show().lit == "clipboard.lock_screen"
+    a.press("Back")
+    a.press("Back")
+    assert a.page == .Home
+    a.press("Search")
+    assert a.find == ""
+    // Deeper and back again, the way back stays.
+    a.enter("Search settings", "accent")
+    a.press("Customize")
+    a.press("Done")
+    assert a.page == .Search
+}
+
+test "the first page says how things stand, and nothing on it looks like another" {
+    let a = phone("{}")
+    a.hear(.Words { copy: false, text: "{\"version\":2,\"accepted\":{\"quivora\":{\"display\":\"Quivora\",\"count\":1,\"origin\":\"saved\"}}}" })
+    for (name, says) in [("Languages", "English (US) and Swedish"), ("Look", "System · number row"), ("Typing", "Auto-correct and swiping on"), ("Words", "1 of your own"), ("Sound and touch", "Hyvel click, 25% · sound on")
+        ("Toolbar", "9 tools"), ("Dictation", "Off"), ("Clipboard", "Off"), ("Privacy", "Typing log off · learns on this phone"), ("About", "0.7.66-alpha")] {
+        let row = a.find(name) ?? Row { id: "", kind: .Open }
+        assert row.about == says
+    }
+    a.hear(.Stored { json: r#"{"theme":"gruvbox-dark","theme_custom":{"radius":"3"},"number_row":false,"autocorrect":false,"writing_style":"casual","word_packs":["dev","db"],"vibration_style":"off","key_sound":false,"clipboard_history":true,"learn_touch":false,"learn_words":false}"#, toml: "", language: "" })
+    for (name, says) in [("Look", "Gruvbox Dark, customized"), ("Typing", "Swiping on, auto-correct off · casual"), ("Words", "1 of your own · 2 packs"), ("Sound and touch", "No vibration · sound off")
+        ("Clipboard", "Keeps copies for 1 hour"), ("Privacy", "Typing log off · learns nothing")] {
+        let row = a.find(name) ?? Row { id: "", kind: .Open }
+        assert row.about == says
+    }
+    let icons: Set<str> = Set.new()
+    for r in config.ROWS { if r.page == .Home && r.kind is .Go { icon, .. } { assert icon != "" && icons.insert(icon.clone()) } }
+}
+
+test "the privacy page says what is true" {
+    let a = phone(r#"{"learn_touch": false, "learn_words": false, "fast_taps": true, "gif_search": true, "voice": {"enabled": true, "consent_version": 1, "endpoint": "https://example.com/v1"}}"#)
+    assert a.find("Privacy") is .Some(r) && r.about == "Typing log off · learns on this phone"
+    a.press("Privacy")
+    let says = [r.about.clone() for r in a.show().rows if r.id.starts_with("my ")]
+    assert says == ["Learning", "Not learning · 0 so far", "Off", "Sent to example.com", "Stay on this phone without a GIPHY key"]
+    a.hear(.Found { name: "gif key", is: .Secret, text: "" })
+    assert a.shows("Sent to GIPHY")
+    // Each leads to the one place where it is set, and back.
+    a.press("Where you hit the keys")
+    assert a.page == .Typing && a.show().lit == "learn_touch"
+    a.press("Auto-correct")
+    assert a.find("Forgive fast taps") is .None
+    a.press("Back")
+    assert a.page == .Privacy && a.shows("Not learning")
+}
+
+test "Hyvel is turned on, then chosen, and then tried on the real keyboard" {
+    let a = phone("{}")
+    a.phone.keyboard = false
+    a.press("Turn on Hyvel")
+    a.phone.keyboard = true
+    a.press("Switch to Hyvel")
+    assert a.orders[a.orders.len() - 1] == Order.Keyboards
+    a.press("Your keyboard")
+    assert a.show().keys == .Here
+    a.phone.chosen = true
+    assert a.find("Switch to Hyvel") is .None && a.show().keys == .Real
+    a.press("Look")
+    assert a.show().keys == .No
+    // A slider in a hand shows only on the one below.
+    a.press("Try keys")
+    assert a.show().keys == .Here
+}

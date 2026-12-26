@@ -1,0 +1,214 @@
+/// Where the log lies: files of whole lines in one folder of the app's own, the oldest first. One thread stores, clears and
+/// lists; whatever isn't stored is counted, and the counts go into every export.
+///
+/// A folder that isn't there has nothing in it. One that can't be read is never taken for empty.
+namespace dataset
+
+/// What only the phone knows when something is stored: how much room it has, one moment on both clocks, and what it is.
+pub struct Moment { free: u64, wall: i64, elapsed: i64, about: str = "{}" }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Losses { batches: u64 = 0, lines: u64 = 0, bytes: u64 = 0, write_errors: u64 = 0 }
+
+const MOST: u64 = 256 << 20
+const SEGMENT: u64 = 4 << 20
+const SPARE: u64 = 1 << 30
+
+pub struct Store {
+    dir: str
+    /// Records of any other epoch are not taken.
+    epoch: u64
+    /// All there may be, the most in one file, and what the phone keeps free.
+    most: u64 = MOST
+    segment: u64 = SEGMENT
+    spare: u64 = SPARE
+    /// The file that is being written, and how long it is.
+    priv open: Option<(str, u64)> = .None
+    /// What all files come to, once that was counted, and what was lost, once that was read.
+    priv used: Option<u64> = .None
+    lost: Option<Losses> = .None
+}
+
+pub fn Store.open(dir: str, epoch: u64) -> Store { Store { dir: dir.clone(), epoch } }
+
+const LOSSES: str = "losses.json"
+/// There while the log is being cleared, so that whoever finds it goes on with that.
+const CLEARING: str = "clearing"
+
+/// The names in the folder.
+priv fn Store.names(s: Store) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = std.sys.Fs.list(s.dir) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
+    [e.name.clone() for e in all]
+}
+
+fn Store.segments(s: Store) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = [n.clone() for n in s.names()? if n.starts_with("seg-") && n.ends_with(".jsonl")]
+    all.sort()
+    all
+}
+
+priv fn Store.path(s: Store, name: str) -> str { "${s.dir}/$name" }
+
+fn Store.losses(mut s: Store) -> Losses needs { std.sys.Fs } {
+    if s.lost is .Some(l) { return l }
+    // Counts that can't be read start again. The log itself is none the worse.
+    let read = std.json.decode<Losses>(std.sys.Fs.read_text(s.path(LOSSES)) ?? "") ?? Losses {}
+    s.lost = .Some(read)
+    read
+}
+
+/// Before anything else: ends a clear that the app didn't live to end, and counts what there is.
+fn Store.begin(mut s: Store) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if s.used is .Some(n) { return n }
+    if s.names()?.contains(CLEARING) { s.clear(s.epoch)? }
+    let n: u64 = 0
+    for name in s.names()? { n += std.sys.Fs.stat(s.path(name))?.len }
+    s.used = .Some(n)
+    n
+}
+
+/// Stores what fits, a file at a time, each write a whole number of lines and on the disk before the next.
+pub fn Store.keep(mut s: Store, batch: Batch, now: Moment) needs { std.sys.Fs } {
+    if batch.epoch != s.epoch || batch.records.is_empty() { return }
+    let text = std.bytes.Bytes.new()
+    let ends: Vec<u64> = [0]
+    for r in batch.records {
+        r.write(mut text)
+        ends.push(text.len())
+    }
+    let lost = s.losses()
+    let before = lost
+    let n = ends.len() - 1
+    let at: u64 = 0
+    try {
+        let _ = s.begin()?
+        let free = now.free
+        while at < n {
+            let line = ends[at + 1] - ends[at]
+            let goes_on = s.open is .Some(o) && o.1 + line <= s.segment
+            let head = if goes_on { "" } else { s.header(now) }
+            let start = if goes_on && s.open is .Some(o) { o.1 } else { head.len() }
+            // Too long for any file.
+            if start + line > s.segment {
+                lost.lines += 1
+                lost.bytes += line
+                at += 1
+                continue
+            }
+            let to = at + 1
+            while to < n && start + ends[to + 1] - ends[at] <= s.segment { to += 1 }
+            let size = head.len() + ends[to] - ends[at]
+            if s.begin()? + size > s.most || free < size + s.spare { break }
+            if !goes_on { s.start()? }
+            s.write(head, text.view_of()[ends[at]..ends[to]])?
+            free -= size
+            at = to
+        }
+    } catch {
+        // Its last line may be cut now, so the next goes into another file.
+        std.sys.IoError { .. } => {
+            lost.write_errors += 1
+            s.open = .None
+            s.used = .None
+        }
+    }
+    lost.lines += n - at
+    lost.bytes += ends[n] - ends[at]
+    if lost == before { return }
+    lost.batches += 1
+    s.lost = .Some(lost)
+    // They are still known here if this fails too.
+    std.sys.Fs.write_atomic(s.path(LOSSES), std.bytes.of_str(std.json.encode(lost))) catch { std.sys.IoError { .. } => s.used = .None }
+}
+
+/// The first line of a file.
+priv fn Store.header(s: Store, now: Moment) -> str {
+    "{\"type\":\"segment\",\"schema\":\"$SCHEMA\",\"schema_version\":$VERSION,\"epoch\":${s.epoch},\"created_wall_ms\":${now.wall},\"created_elapsed_ms\":${now.elapsed}${rest(now.about)}\n"
+}
+
+/// The fields of an object, to go on with after others.
+fn rest(object: str) -> str { if object == "{}" { "}" } else { ",${object[1..]}" } }
+
+/// Another file, after all there are.
+priv fn Store.start(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(s.dir)? {
+        std.sys.Fs.make_dir_all(s.dir)?
+        settle(std.path.parent(s.dir) ?? "/")
+    }
+    let all = s.segments()?
+    let last = if all.is_empty() { 0 } else { std.text.parse_u64(all[all.len() - 1][4..all[all.len() - 1].len() - 6]) ?? all.len() }
+    let number = "${1_000_000_000_000 + last + 1}"
+    s.open = .Some(("seg-${number[1..]}.jsonl", 0))
+}
+
+priv fn Store.write(mut s: Store, head: str, lines: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(o) = s.open else { return }
+    let (name, size) = (o.0.clone(), o.1)
+    let fd = std.sys.Fs.open(s.path(name), .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, head)?
+    std.sys.Fs.write_all(fd, lines)?
+    std.sys.Fs.sync(fd, .Stable)?
+    // Without this a power cut can take the whole file, and not just what wasn't synced.
+    if size == 0 { settle(s.dir) }
+    s.open = .Some((name, size + head.len() + lines.len()))
+    s.used = .Some((s.used ?? 0) + head.len() + lines.len())
+}
+
+/// Everything goes, and nothing recorded before is stored from now on. It fails if anything is left.
+pub fn Store.clear(mut s: Store, epoch: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    s.epoch = epoch
+    s.open = .None
+    s.used = .None
+    let all = s.names()?
+    if !all.is_empty() {
+        // A full phone has no room for the mark, but the log goes all the same.
+        std.sys.Fs.write(s.path(CLEARING), []) ?? ()
+        for name in all { if name != CLEARING { s.remove(name)? } }
+        settle(s.dir)
+        s.remove(CLEARING)?
+        settle(s.dir)
+        if !s.names()?.is_empty() { fail std.sys.IoError { kind: .NotEmpty, path: s.dir.clone() } }
+    }
+    s.lost = .Some(Losses {})
+}
+
+priv fn Store.remove(s: Store, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // One that is gone already is as good as removed.
+    if (try std.sys.Fs.remove(s.path(name))) is .Err(e) && e.kind != .NotFound { fail e }
+}
+
+/// So that a new file is still there after a power cut, and a removed one doesn't come back. Not every disk can promise it.
+priv fn settle(dir: str) needs { std.sys.Fs } { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir)) ?? () }
+
+/// What there is, for the settings app.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Stored {
+    on: bool = false
+    known: bool = false
+    bytes: u64 = 0
+    files: u64 = 0
+    lost_batches: u64 = 0
+    lost_lines: u64 = 0
+    errors: u64 = 0
+    full: bool = false
+    phone_low: bool = false
+}
+
+pub fn Store.look(mut s: Store, on: bool, free: u64) -> Stored needs { std.sys.Fs } {
+    let bytes = s.begin() catch { std.sys.IoError { .. } => return Stored { on } }
+    let files = (s.segments() catch { std.sys.IoError { .. } => return Stored { on } }).len()
+    let l = s.losses()
+    let short = l.batches > 0
+    Stored {
+        on
+        known: true
+        bytes
+        files
+        lost_batches: l.batches
+        lost_lines: l.lines
+        errors: l.write_errors
+        full: short && bytes + 4096 > s.most
+        phone_low: short && free < s.spare + 4096
+    }
+}

@@ -1,0 +1,207 @@
+/// Our own edits: undoing, doing again, and what a correction taken back teaches.
+namespace edit
+
+@derive(Copy, Eq, Show)
+pub enum Why { Typed, Picked, Fixed, Phrase, Deleted }
+
+/// One edit: `put` stands where `gone` was. Undone, the two have changed places.
+@derive(Eq, Show)
+pub struct Step {
+    /// The cursor after it.
+    at: u64
+    put: str
+    gone: str
+    why: Why
+    /// The words as typed, and where. The last tap is the space's.
+    typed: str = ""
+    taps: Vec<Option<typing.Tap>> = []
+    /// The word counted as used.
+    seen: bool = false
+    /// If the correction is taken back and the word stays, it is one of the person's own.
+    teaches: bool = false
+    /// The keys of a reading that ends `gone`, and of the part that is still open in `put`.
+    keys: str = ""
+    rest: str = ""
+}
+
+/// Whether the app can undo here, or do again, where we have no step of our own. Our own edits are steps to the app too, so
+/// once ours are used up its undo would only bring back what was just undone.
+@derive(Copy, Eq, Show)
+pub enum Theirs { No, Maybe, Likely }
+
+priv fn record(mut f: Field, move step: Step) {
+    f.undone.clear()
+    f.theirs = .No
+    f.again = .No
+    f.done.push(step)
+    if f.done.len() > 50 { f.done.drop_front(1) }
+}
+
+/// `edited`: the text is another one now, too. What we know nothing of any more, the app may still take back.
+priv fn forget_steps(mut f: Field, edited: bool = true) {
+    if edited || !f.done.is_empty() || f.word != "" { f.theirs = .Likely }
+    if edited { f.again = .No }
+    f.done.clear()
+    f.undone.clear()
+}
+
+priv fn last_step(f: Field) -> Option<view Step> { f.done.get_view(f.done.len().wrapping_sub(1)) }
+
+/// `step` is what the text before the cursor ends with.
+priv fn stands(f: Field, step: Step) -> bool {
+    f.word == "" && f.selected == 0 && f.at == step.at && (step.put == "" || f.known && f.before.ends_with(step.put))
+}
+
+// Control and Z stop a program in a terminal, so nothing is promised there.
+pub fn Field.can_undo(f: Field) -> bool { !f.done.is_empty() || f.word != "" || f.theirs == .Likely && f.place.kind != .Terminal }
+/// Whoever wrote a word since has nothing to do again.
+pub fn Field.can_redo(f: Field) -> bool { (f.word == "" || untouched(f)) && (!f.undone.is_empty() || f.again == .Likely && f.place.kind != .Terminal) }
+
+/// The app was asked, and did nothing.
+pub fn Field.had_nothing(mut f: Field, again: bool) { if again { f.again = .No } else { f.theirs = .No; f.again = .Maybe } }
+
+/// True if it is up to the app.
+pub fn Field.undo(mut f: Field) -> bool {
+    if f.word != "" && !release(mut f) {
+        // What was typed goes. What the app had there comes back.
+        if f.watched { f.changes.push(.Did(.Dropped(f.word.clone()))) }
+        let was = std.mem.replace(mut f.draft, Draft {}).was ?? ""
+        f.word = ""
+        f.changes.push(.Commit(was.clone()))
+        append(mut f, was)
+        changed(mut f)
+        pick_up(mut f)
+        return false
+    }
+    let .Some(step) = f.done.try_pop() else {
+        if f.theirs == .No { f.changes.push(.No("Nothing to undo")); return false }
+        chord(mut f, CTRL)
+        f.again = .Likely
+        return true
+    }
+    if !stands(f, step) { lost(mut f); return false }
+    take_back(mut f, move step, false)
+    false
+}
+
+/// True if it is up to the app.
+pub fn Field.redo(mut f: Field) -> bool {
+    if f.word != "" && !release(mut f) || f.undone.is_empty() && f.again == .No { f.changes.push(.No("Nothing to redo")); return false }
+    let .Some(step) = f.undone.try_pop() else { chord(mut f, CTRL | SHIFT); f.theirs = .Likely; return true }
+    if !stands(f, step) { lost(mut f); return false }
+    turn(mut f, mut step, false, true)
+    f.done.push(step)
+    pick_up(mut f)
+    false
+}
+
+/// We have nothing, but the app may.
+priv fn chord(mut f: Field, meta: u32) {
+    f.changes.push(.Press { key: .Letter('z'), meta })
+    if f.watched { f.changes.push(.Did(.Pressed { key: Key.Letter('z').name(), meta })) }
+}
+
+pub const SHIFT: u32 = 1
+pub const CTRL: u32 = 2
+pub const ALT: u32 = 4
+
+priv fn lost(mut f: Field) {
+    forget_steps(mut f)
+    f.changes.push(.No("The text has changed since"))
+}
+
+/// The word is still as the app had it. Picking it up was no edit.
+priv fn untouched(f: Field) -> bool { f.draft.was is .Some(was) && was == f.word }
+
+/// Lets go of a word that nobody wrote in.
+priv fn release(mut f: Field) -> bool {
+    if !untouched(f) { return false }
+    f.changes.push(.Settle)
+    if f.watched { f.changes.push(.Did(.Ended { typed: f.word.clone(), put: f.word.clone(), after: "", fix: .None, code: in_code(f) })) }
+    let word = std.mem.take(mut f.word)
+    f.draft = Draft {}
+    append(mut f, word)
+    changed(mut f)
+    true
+}
+
+/// `by_backspace`: right after a correction, rather than as undo.
+priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
+    if step.seen { teach(mut f, .Unseen(step.typed.clone())); step.seen = false }
+    let fixed = step.put.clone()
+    turn(mut f, mut step, by_backspace, false)
+    // After a change of language what was typed means nothing any more.
+    if step.why == .Fixed && step.typed != "" {
+        f.kept.push(typing.plain(step.typed))
+        if is_open(f) { teach(mut f, .Undone { from: step.typed.clone(), to: fixed, taps: step.taps.clone() }) }
+        if step.teaches {
+            let near = f.before.floor_char_boundary(f.before.len() - std.num.min<u64>(f.before.len(), 64))
+            f.back = .Some((as_meant(step.typed, step.put, f.before), f.before[near..].clone()))
+        }
+    }
+    f.undone.push(step)
+    pick_up(mut f)
+}
+
+/// Swaps `put` and `gone`, in the field and in the step.
+priv fn turn(mut f: Field, mut s: Step, back: bool, again: bool) {
+    if f.watched { f.changes.push(.Did(.Turned { gone: s.put.clone(), put: s.gone.clone(), back, again, of: s.why.name() })) }
+    if s.put != "" { f.changes.push(.Replace { gone: s.put.clone(), put: s.gone.clone() }) }
+    else if s.gone != "" { f.changes.push(.Commit(s.gone.clone())) }
+    cut(mut f, s.put.len())
+    append(mut f, s.gone)
+    std.mem.swap(mut s.put, mut s.gone)
+    std.mem.swap(mut s.keys, mut s.rest)
+    s.at = f.at
+    changed(mut f)
+    // In another script the same keys mean something else, and the text stays as it is.
+    let open = f.rules.script.render(s.rest)
+    if s.rest != "" && f.converts() && f.before.ends_with(open) { adopt(mut f, open, s.rest) }
+}
+
+/// Goes on writing a word that is already in the app.
+priv fn adopt(mut f: Field, word: str, keys: str) {
+    let end = f.at
+    cut(mut f, word.len())
+    f.word = word.clone()
+    // Nobody saw where its letters were touched, but the next ones must still come after them.
+    f.draft = Draft { keys: keys.clone(), was: .Some(word.clone()), taps: if keys == "" { [Option<typing.Tap>.None for _ in word.chars()] } else { [] } }
+    let next = if f.after is .Some(a) && first(a) is .Some(c) { std.text.from_scalar(c) } else { "" }
+    f.changes.push(.Adopt { start: f.at, end, text: word.clone(), next })
+    if f.watched { f.changes.push(.Did(.TookUp(word.clone()))) }
+    changed(mut f)
+}
+
+/// Picks up the word that the cursor is at the end of, if it is one we could have written. The app doesn't say when
+/// the text after the cursor changes, so unless we have `just_read` it, what stops us there is read again.
+priv fn pick_up(mut f: Field, just_read: bool = false) {
+    if f.refusals > 2 || !f.rules.reads || !f.place.kind.is_prose() || f.word != "" || f.selected > 0 || !f.known { return }
+    let start = without(f.before, { c => std.text.is_alphabetic(c) || is_quote(c) })
+    let word = f.before[start..].clone()
+    let ends = first(word) is .Some(c) && !is_quote(c) && !ends_in(word, { c => is_quote(c) })
+    if !ends || utf16(word) > 48 || is_code(word, false) || !is_latin(word) { return }
+    if start == 0 && !is_whole(f) { return }
+    if start > 0 && !ends_in(f.before[..start], { c => is_space(c) || is_in(c, OPENERS) }) { return }
+    let goes_on = f.after is .None || f.after is .Some(after) && first(after) is .Some(c) && (in_word(c) || is_quote(c))
+    if goes_on { if !just_read { f.changes.push(.Read) }; return }
+    adopt(mut f, word, "")
+}
+
+priv fn is_latin(word: str) -> bool {
+    for c in word.chars() { if c > 0x24F && !(c >= 0x1E00 && c <= 0x1EFF) && !is_quote(c) { return false } }
+    true
+}
+
+/// A word ended. If one was put back right before it, the person meant that one.
+priv fn keep_word(mut f: Field) {
+    let back = std.mem.replace(mut f.back, .None)
+    if back is .Some(b) && f.learns() && f.before.ends_with(b.1) { teach(mut f, .Kept(b.0.clone())) }
+}
+
+/// The word at the start of `put`, the end of `text`, without the capital that a sentence gave it.
+priv fn as_meant(word: str, put: str, text: str) -> str {
+    let before: view str = text[..text.len() - put.len()]
+    let starts = (before == "" || ends_in(before, { c => is_space(c) })) && typing.ends_sentence(before, false)
+    let rest: view str = word[std.text.decode_char(word, 0).len..]
+    if starts && std.text.lower(rest) == rest { std.text.lower(word) } else { word.clone() }
+}

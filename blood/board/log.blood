@@ -1,0 +1,153 @@
+/// What the typing log must know of the keys and of the fingers on them, in the log's own words. Nobody asks for it
+/// unless there is a log.
+namespace board
+
+const PAGE_NAMES: [(Page, str); 7] = [(.Letters, "base"), (.Symbols, "sym"), (.More, "sym2"), (.Editing, "nav"), (.Numbers, "num"), (.Kana, "kana"), (.Latin, "latin")]
+
+priv fn name_of(page: Page) -> str {
+    for p in PAGE_NAMES { if p.0 == page { return p.1.clone() } }
+    ""
+}
+
+pub fn Does.name(d: Does) -> str {
+    match d {
+        .Type(t) => "text:$t", .Turn(page) => "layer:${name_of(page)}", .Kana => "kana-toggle", .OtherKeyboard => "switch-ime"
+        _ => {
+            for w in WORDS { if w.does == d { return w.word.clone() } }
+            ""
+        }
+    }
+}
+
+/// The number of the keys in view: another one whenever they change.
+pub fn Board.which(b: Board) -> u64 { b.made * 8 + b.layer(b.shown()) }
+
+/// Keys go by their row and their place in it.
+priv fn number(keys: [Key], i: u64) -> (u32, u64) {
+    let col = i
+    while col > 0 && keys[col - 1].row == keys[i].row { col -= 1 }
+    ((keys[i].row * 256 + i - col).to_u32(), i - col)
+}
+
+/// The key under a finger, by that number.
+pub fn Board.number_at(b: Board, x: f32, y: f32) -> Option<u32> { .Some(number(b.keys(), b.key_at(x, y)?).0) }
+
+/// The key a node is, and the item if it is one of that key's menu.
+pub struct Named { key: dataset.Hit, item: str = "" }
+
+pub fn Board.hit(b: Board, id: u32) -> Option<Named> {
+    let keys = b.keys()
+    if id >= CELLS {
+        let .Some(m) = b.menu else { return .None }
+        let word = m.items.get_cloned((id % PAGE_IDS).to_u64())?
+        return .Some(Named { key: named(keys, m.key, b.does(keys[m.key])), item: meaning(word).does.name() })
+    }
+    let i = b.key_of(id)?
+    .Some(Named { key: named(keys, i, b.does(keys[i])) })
+}
+
+priv fn named(keys: [Key], i: u64, does: Does) -> dataset.Hit {
+    let (id, col) = number(keys, i)
+    dataset.Hit { id, row: keys[i].row, col, action: does.name() }
+}
+
+priv fn pixels(r: paint.Rect, density: f32) -> dataset.Rect {
+    dataset.Rect { x: r.x * density, y: r.y * density, w: r.w * density, h: r.h * density }
+}
+
+/// Every finger that is on a key.
+pub fn Board.hands(b: Board, density: f32) -> Vec<dataset.Hand> {
+    let out: Vec<dataset.Hand> = []
+    for f in b.fingers {
+        let doing = match f.doing {
+            .Tap(.Some(_)) => "alt_pending"
+            .Tap(.None) => "pending"
+            .Flick(_) => "flick"
+            .Choose => "alt_open"
+            .Drag(.None) => "cursor_pending"
+            .Drag(_) => "scrubbing"
+            .Erase { words: .None, .. } => "deleting"
+            .Erase { .. } => "delete_slide"
+            .Repeat(_) => "repeating"
+            .Held { .. } => "modifier_held"
+            .Turned { .. } => "layer_held"
+            .Swipe(_) => "swiping", .Done => "done"
+        }
+        let menu: Option<dataset.Menu> = .None
+        if f.doing == .Choose && b.menu is .Some(m) {
+            menu = .Some(dataset.Menu {
+                cells: [pixels(c, density) for c in m.cells]
+                items: [meaning(w).does.name() for w in m.items]
+                pick: m.pick
+            })
+        }
+        out.push(dataset.Hand { finger: f.id, key: named(b.layers[b.layer(f.page)].keys, f.key, b.does(b.key(f))), doing, menu })
+    }
+    out
+}
+
+/// The keys in view, to the pixel.
+pub fn Board.geometry(b: Board, density: f32) -> dataset.Geometry {
+    let page = b.shown()
+    let keys = b.keys()
+    let (gap_x, gap_y) = b.gaps()
+    let all: Vec<dataset.Key> = []
+    for i in 0..keys.len() {
+        let k = keys[i]
+        let (id, col) = number(keys, i)
+        let does = meaning(k.word).does
+        let digit = b.setup.numbers && k.row == 0 && page != .Numbers
+        // Where the layout as it was written has it: the row of digits is put in, or left out of the number pad.
+        let from: Option<u64> = if digit || page == .Symbols && !b.setup.numbers && k.row == 0 { .None }
+            else if page == .Numbers {
+                .Some(if b.setup.numbers { k.row } else { k.row + 1 })
+            } else {
+                .Some(if b.setup.numbers { k.row - 1 } else { k.row })
+            }
+        let alone = does is .Type(_) || meaning(k.word).icon != "" || does == .Space
+        all.push(dataset.Key {
+            id
+            row: k.row
+            col
+            src_row: from
+            src_col: col
+            action: does.name()
+            shifted: if digit && !k.menu.is_empty() { .Some(k.menu[0].clone()) } else { .None }
+            hold: if does == .Space && page != .Editing { .Some("cursor") } else { .None }
+            label: if alone { .None } else { .Some(meaning(k.word).label.clone()) }
+            alts: [meaning(w).does.name() for w in k.menu]
+            width_units: k.units
+            rect: pixels(k.at, density)
+            hit: pixels(b.reach(i), density)
+        })
+    }
+    dataset.Geometry {
+        geometry_id: ""
+        bounds_gen: 0
+        width_px: std.f32.round(b.screen.width * density).to_u32()
+        height_px: std.f32.round(b.screen.height * density).to_u32()
+        density
+        mode: if b.halves { "split" } else { "compact" }
+        layer_index: b.layer(page)
+        layer_id: name_of(page)
+        overlay_above_px: std.f32.round(b.screen.above * density).to_u32()
+        key_gap_x_px: gap_x * density, key_gap_y_px: gap_y * density, hit_y_max_px: b.screen.height * density, config_id: "", keys: all
+    }
+}
+
+/// Where a touch is this key's, as `hit` decides it: its cell, out to the screen's edges, and into the middle of a split
+/// keyboard by half a key.
+priv fn Board.reach(b: Board, i: u64) -> paint.Rect {
+    let keys = b.keys()
+    let k = keys[i]
+    let half = k.at.w / k.units / 2.0
+    let left = if i == 0 || keys[i - 1].row != k.row { 0.0 } else { k.at.x - half.min((k.at.x - keys[i - 1].at.right()) / 2.0) }
+    let right = if i + 1 == keys.len() || keys[i + 1].row != k.row {
+        b.screen.width
+    } else {
+        k.at.right() + half.min((keys[i + 1].at.x - k.at.right()) / 2.0)
+    }
+    let top = if k.row == 0 { 0.0 } else { k.at.y }
+    let bottom = if k.row == keys[keys.len() - 1].row { b.screen.height } else { k.at.bottom() }
+    paint.Rect { x: left, y: top, w: right - left, h: bottom - top }
+}

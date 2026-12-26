@@ -1,0 +1,197 @@
+/// What the strip offers: other readings and completions of the word being typed, or the words that come next.
+/// Rules from hex (`TypingWord.kt` at b174c41f), MIT: licenses/hex-MIT.txt.
+namespace typing
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// The word as it stands.
+    Typed
+    /// What a space puts in instead.
+    Fix
+    /// Another reading, or a completion.
+    Word
+    /// A word to come, with nothing typed yet.
+    Next
+    /// What a person saved for this abbreviation.
+    Phrase
+    /// The word in another script, using up this many bytes of the keys; 0 uses all of them.
+    Reading(u64)
+}
+
+@derive(Eq, Show)
+pub struct Choice {
+    text: str
+    kind: Kind
+    /// Choices of the same rank may trade places, so that a word stays where a finger is going.
+    rank: u64 = 0
+}
+
+/// A word of the model, and what it ranks by, in eighths of a nat.
+@derive(Copy)
+struct Ranked { word: u64, cost: u64 }
+
+/// Keeps the `most` cheapest; of equals the commoner list position first.
+fn rank(mut best: Vec<Ranked>, r: Ranked, most: u64) {
+    best.insert_top_k(r, most) { a, b => a.cost < b.cost || (a.cost == b.cost && a.word < b.word) }
+}
+
+/// What a word must cost less than to be among the `most` best.
+fn bar(best: Vec<Ranked>, most: u64) -> u64 { if best.len() < most { std.u64.MAX } else { best[most - 1].cost } }
+
+/// The three likeliest words after `before`, by their pairs.
+fn Model.next(m: Model, before: u64) -> Vec<Ranked> {
+    let best: Vec<Ranked> = []
+    let s = m.after(before)
+    let at = s.lo
+    loop {
+        at = below(m.list.data, m.pairs + at, m.pairs + s.hi, bar(best, 3)) - m.pairs
+        if at >= s.hi { return best }
+        let word = m.second(at)
+        if !m.bars(before, word) { rank(mut best, Ranked { word, cost: m.pair_cost(at) }, 3) }
+        at += 1
+    }
+}
+
+/// The three commonest words that start like this.
+fn Model.common(m: Model, start: [u8], before: u64) -> Vec<Ranked> {
+    let best: Vec<Ranked> = []
+    let s = m.list.under(start)
+    let word = s.lo
+    loop {
+        word = m.commoner(word, s.hi, bar(best, 3))
+        if word >= s.hi { return best }
+        if !m.bars(before, word) { rank(mut best, Ranked { word, cost: m.rarity(word) }, 3) }
+        word += 1
+    }
+}
+
+/// What a word costs that doesn't follow the one before: its rarity and a little more, and of equals the commoner word.
+@inline
+fn alone(rarity: u64) -> u64 { (rarity + 7) * 256 + rarity }
+
+/// The two likeliest words after `before` that go on from one to three letters, by at most eight.
+fn Model.likely(m: Model, start: [u8], before: u64) -> Vec<Ranked> {
+    let best: Vec<Ranked> = []
+    let s = m.list.under(start)
+    let pairs = m.after(before)
+    for at in m.pair_from(pairs, s.lo)..pairs.hi {
+        let word = m.second(at)
+        if word >= s.hi { break }
+        if m.pair_cost(at) * 256 >= bar(best, 2) { continue }
+        let rare = m.rarity(word)
+        let cost = std.num.min(alone(rare), m.pair_cost(at) * 256 + rare)
+        if cost < bar(best, 2) && m.completes(start.len(), before, word) { rank(mut best, Ranked { word, cost }, 2) }
+    }
+    let word = s.lo
+    loop {
+        // An equal cost still counts here: the pairs came first, but not in the list.
+        word = m.commoner(word, s.hi, (std.num.max(bar(best, 2), alone(0)) - alone(0)) / 257 + 1)
+        if word >= s.hi { break }
+        let cost = alone(m.rarity(word))
+        if !best.any({ r => r.word == word }) && m.completes(start.len(), before, word) { rank(mut best, Ranked { word, cost }, 2) }
+        word += 1
+    }
+    for r in mut best { r.cost /= 256 }
+    best
+}
+
+/// Whether `word` goes on from `typed` letters by one to eight, and may be offered.
+fn Model.completes(m: Model, typed: u64, before: u64, word: u64) -> bool {
+    let n = m.list.len(word)
+    n > typed && n <= typed + 8 && !m.bars(before, word)
+}
+
+/// The languages' words together, each language's dearer by what it pays for being less likely.
+struct Pool { words: Vec<(str, f64)> = [] }
+
+fn Pool.add(mut p: Pool, r: Reader, found: Vec<Ranked>) {
+    for f in found { p.words.push((r.model.text(f.word), f.cost.to_f64() + 8.0 * r.penalty)) }
+}
+
+fn Pool.top(mut p: Pool, most: u64) -> Vec<str> {
+    p.words.sort_by { a, b => match a.1.cmp(b.1) { .Equal => a.0.cmp(b.0), o => o } }
+    let out: Vec<str> = []
+    for (word, _) in p.words { if out.len() < most && !out.contains(word) { out.push(word.clone()) } }
+    out
+}
+
+/// The word as typed, then two words more, or three when no dictionary has it. `meant` is what a space puts in instead, if
+/// it `corrects` here; when it may not, that is offered as a word like the others.
+fn Word.strip(w: Word, meant: Option<str>, corrects: bool) -> Vec<Choice> {
+    let out: Vec<Choice> = [Choice { text: w.typed.clone(), kind: .Typed }]
+    let n = std.text.char_count(w.typed)
+    if n > LONGEST { return out }
+    let most: u64 = if meant.is_some() || w.is_barred(w.typed) || w.knows(w.plain) { 3 } else { 4 }
+    let fixes = corrects && meant.is_some()
+    if meant is .Some(s) { if fixes { out.push(Choice { text: s.clone(), kind: .Fix }) } else { w.offer(mut out, s, most) } }
+    if !fixes && beside(APART, w.plain) is .Some(s) && w.english(w.plain, w.previous, "").is_some() {
+        w.offer(mut out, cased_as(w.typed, s), most)
+    }
+    // Without a model there is nothing beside them, and one letter says too little.
+    let yours = if n < 2 && w.readers.is_empty() { [] } else { w.words.completions(w.plain) }
+    if n >= 2 && yours.len() > 0 { w.offer(mut out, w.yours(yours[0]), most) }
+    let likely: Vec<str> = []
+    if n <= 3 {
+        let pool = Pool {}
+        for r in w.readers { pool.add(r, r.model.likely(r.typed, r.before)) }
+        for word in pool.top(2) { likely.push(w.dressed(word)) }
+    }
+    if !fixes {
+        let new = likely.find_index { s => !out.any({ o => std.text.eq_fold(o.text, s) }) }
+        if new is .Some(i) { w.offer(mut out, likely[i], most) }
+    }
+    let reads = !inner_capital(w.typed) && !w.is_shorthand(w.plain)
+    let readings = if reads {
+        w.decision.readings.map { r => if w.words.has(r.text) { w.yours(r.text) } else { w.dressed(r.text) } }
+    } else {
+        []
+    }
+    if n >= 3 { for s in readings { w.offer(mut out, s, most) } }
+    for s in likely { w.offer(mut out, s, most) }
+    for s in yours { w.offer(mut out, w.yours(s), most) }
+    if out.len() < most {
+        let pool = Pool {}
+        for r in w.readers { pool.add(r, r.model.common(r.typed, r.before)) }
+        for word in pool.top(3) { w.offer(mut out, w.dressed(word), most) }
+    }
+    if n == 2 { for s in readings { w.offer(mut out, s, most) } }
+    out
+}
+
+/// Adds a word, unless there is no room, it is there already or it is never offered.
+fn Word.offer(w: Word, mut out: Vec<Choice>, word: str, most: u64) {
+    if out.len() >= most { return }
+    let text = if w.typed.contains("’") && !w.words.has(word) { word.replace("'", "’") } else { word.clone() }
+    if !out.any({ o => std.text.eq_fold(o.text, text) }) && !w.is_barred(text) { out.push(Choice { text, kind: .Word }) }
+}
+
+/// Up to three words for the strip between words. At a sentence's start its common first words, after a comma a
+/// clause's; after a word the likeliest to follow, and common ones; nothing after a handle, a path or a number.
+fn Word.next(w: Word, capitals: bool) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    if w.readers.is_empty() { return out }
+    let tongue = w.readers[0].model.tongue
+    let text = w.before.clone()
+    if !text.is_empty() && is_word(last_char(text)) { text.push(" ") }
+    let words: Vec<str> = []
+    if starts_sentence(text) { words = tongue.starters.split(" ") }
+    else if !is_blank(last_char(text)) { return out }
+    else if ",;:)\"'”’—".contains(without(text, 1)[last(without(text, 1))..]) { words = tongue.clauses.split(" ") }
+    else {
+        let .Some(done) = word_at(without(text, 1)) else { return out }
+        let previous = plain(done)
+        let pool = Pool {}
+        for r in w.readers { pool.add(r, r.model.next(r.model.before(previous))) }
+        words = pool.top(3)
+        words.append_move(tongue.common.split(" "))
+        words.retain { s =>
+            let word = std.text.lower(s)
+            word != previous && !w.readers.any({ r => r.model.bars_text(r.model.before(previous), word) })
+        }
+    }
+    for s in words {
+        let shown = if capitals { capital(s) } else { w.displayed(s) }
+        if out.len() < 3 && !out.any({ o => std.text.eq_fold(o.text, shown) }) { out.push(Choice { text: shown, kind: .Next }) }
+    }
+    out
+}

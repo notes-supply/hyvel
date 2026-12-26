@@ -1,0 +1,181 @@
+/// One language reading one word's taps: a beam search over its sorted word list, with one slip allowed.
+/// Method and numbers from hex (`SpatialDecoder.kt` at b174c41f and 05f2229f), MIT, (c) 2026 Christopher Langton and the
+/// hex authors: licenses/hex-MIT.txt.
+namespace typing
+
+/// Longest word the taps are read of.
+pub const LONGEST: u64 = 32
+/// A letter too many or too few.
+priv const SLIP: f64 = 7.0
+/// Two letters in the wrong order.
+priv const SWAP: f64 = 5.0
+/// One of your own words is about as common as the 10,000th.
+priv const YOURS: f64 = 11.0
+/// A spelling the model lacks: on a word list, and nowhere.
+priv const LISTED: f64 = 15.0
+priv const UNKNOWN: f64 = 22.0
+/// One on a list without counts: rarer than the 100,000 commonest.
+const UNCOUNTED: f64 = 17.795
+/// A regular ending on a known word.
+priv const ENDING: f64 = 4.0
+/// A shorter stem is likelier a slip.
+priv const STEM: u64 = 4
+
+@derive(Copy)
+struct Found { word: u64, cost: f64 }
+
+struct Reader {
+    model: view Model
+    /// Nats this language pays per word for being less likely than another.
+    penalty: f64
+    /// The word as typed, in this alphabet, and a tap for each letter of it.
+    typed: Vec<u8>
+    aims: Vec<Aim>
+    /// The word before it.
+    before: u64
+}
+
+/// What words costing `cost` nats in all count for beside the taps.
+fn Reader.weigh(r: Reader, cost: f64, words: f64) -> f64 { r.model.tongue.weight * (cost + r.penalty * words) }
+
+fn Reader.word_cost(r: Reader, before: u64, word: u64) -> f64 { r.weigh(r.model.cost(before, word), 1.0) }
+
+/// Whether this language has the word's letters and a tap for each.
+fn Reader.reads(r: Reader) -> bool {
+    r.aims.len() == r.typed.len() && spells(r.model, r.typed)
+}
+
+priv fn spells(m: Model, letters: [u8]) -> bool { letters.all { c => c != 0 && m.letters[c.to_u64()] != '\'' } }
+
+/// What the taps from `from` cost as exactly these letters.
+fn Reader.exact(r: Reader, from: u64, letters: [u8]) -> f64 {
+    let cost = 0.0
+    for i in 0..letters.len() { cost += r.aims[from + i].cost[letters[i].to_u64()] }
+    cost
+}
+
+fn Reader.stands_alone(r: Reader, word: u64) -> bool { r.model.list.len(word) > 1 || r.model.rarity(word) < 56 }
+
+/// What leaving out each tap costs: more for a clearly aimed one than for a repeat or one between two keys.
+fn Reader.extra(r: Reader, from: u64, end: u64) -> [f64; 32] {
+    let out = [SLIP; 32]
+    for t in from..end {
+        let a: view Aim = r.aims[t]
+        if a.count == 0 { continue }
+        let key = r.first_key(t)
+        if (t > from && r.first_key(t - 1) == key) || (t + 1 < end && r.first_key(t + 1) == key) { continue }
+        let gap = REACH
+        for n in a.near[1..a.count] {
+            if r.model.bases[n.code] != key {
+                gap = n.cost
+                break
+            }
+        }
+        out[t - from] = SLIP + (if gap < 4.0 { gap } else { 4.0 })
+    }
+    out
+}
+
+fn Reader.first_key(r: Reader, tap: u64) -> u8 { r.model.bases[r.aims[tap].near[0].code] }
+
+/// Taps to read as one word.
+@derive(Copy)
+struct Stretch {
+    from: u64
+    end: u64
+    before: u64
+    /// Letters that may be missing, extra or swapped.
+    slips: u16 = 1
+    /// How many words are wanted, and of how many letters at least.
+    most: u64 = 3
+    least: u64 = 0
+    /// Among your own words, not the model's.
+    own: bool = false
+}
+
+/// The likeliest words for a stretch of the taps, by the taps alone.
+fn Reader.search(r: Reader, mut beam: Beam, taps: Stretch) -> Vec<Found> {
+    let Stretch { from, end, before, slips, most, least, own } = taps
+    let m = r.model
+    let mark = m.code('\'').to_u64()
+    let list: view Lexicon = if own { m.yours.list } else { m.list }
+    let deepest = end - from + slips.to_u64() + 2
+    let extra = r.extra(from, end)
+    beam.start(deepest, from)
+    let found: Vec<Found> = []
+    for d in 0..=deepest {
+        let i: u64 = 0
+        while i < beam.layers[d].count {
+            let s = beam.layers[d].states[i]
+            i += 1
+            let here = list.here(s.node, d)
+            let tap = s.tap.to_u64()
+            if tap == end && d >= least && here.ends() {
+                let word = here.word.to_u64()
+                if own || !m.bars(before, word) { best(mut found, Found { word, cost: s.cost }, most) }
+            }
+            if d == deepest { continue }
+            let next = d + 1
+            if tap < end { beam.layers[next].tapped(s, here, r.aims[tap]) }
+            if d > 0 && mark != 0 && here.goes_on(mark) && s.cost < beam.layers[next].limit {
+                beam.layers[next].add(State { node: here.child(mark), ..s })
+            }
+            if s.slips >= slips { continue }
+            let slipped = State { slips: s.slips + 1, cost: s.cost + SLIP, ..s }
+            beam.layers[next].missed(slipped, here, mark)
+            if tap < end { beam.layers[d].push(State { tap: s.tap + 1, cost: s.cost + extra[tap - from], ..slipped }) }
+            if tap + 1 < end && d + 2 <= deepest {
+                beam.layers[d + 2].swapped(State {
+                    tap: s.tap + 2
+                    slips: s.slips + 1
+                    ..s
+                }, here, list, next, r.aims[tap + 1], r.aims[tap])
+            }
+        }
+    }
+    found
+}
+
+/// Follows `s` from `here` to every letter `a` may have meant.
+@inline(always)
+fn Layer.tapped(mut l: Layer, s: State, here: Node, a: Aim) {
+    for n in a.near[..a.count] {
+        let cost = s.cost + n.cost
+        // The letters come likeliest first, so no later one has room either.
+        if cost >= l.limit { break }
+        if here.goes_on(n.code) { l.add(State { cost, node: here.child(n.code), tap: s.tap + 1, slips: s.slips }) }
+    }
+}
+
+/// Follows `s` from `here` to every letter but the apostrophe, which is free elsewhere: one nobody tapped.
+@inline(always)
+fn Layer.missed(mut l: Layer, s: State, here: Node, mark: u64) {
+    let skip = if mark != 0 && here.goes_on(mark) { here.child(mark) } else { NOWHERE }
+    for node in here.child..here.child + (here.next >> 1).popcount().to_u32() {
+        if s.cost >= l.limit { break }
+        if node != skip { l.add(State { node, ..s }) }
+    }
+}
+
+/// Follows `s` from `here` through two taps in the wrong order; after one of them it is `depth` letters deep.
+@inline(always)
+fn Layer.swapped(mut l: Layer, s: State, here: Node, list: Lexicon, depth: u64, first: Aim, second: Aim) {
+    for one in first.near[..std.num.min(first.count, 3)] {
+        if s.cost + one.cost + SWAP >= l.limit { break }
+        if !here.goes_on(one.code) { continue }
+        let half = list.here(here.child(one.code), depth)
+        for two in second.near[..std.num.min(second.count, 3)] {
+            let cost = s.cost + one.cost + two.cost + SWAP
+            if two.code != one.code && half.goes_on(two.code) && cost < l.limit { l.add(State { cost, node: half.child(two.code), ..s }) }
+        }
+    }
+}
+
+/// Keeps the `most` cheapest words, each at its cheapest; of equals the commoner list position first.
+fn best(mut found: Vec<Found>, f: Found, most: u64) {
+    if found.find_index({ o => o.word == f.word }) is .Some(i) {
+        if found[i].cost <= f.cost { return }
+        let _ = found.try_remove(i)
+    }
+    found.insert_top_k(f, most) { a, b => a.cost < b.cost || (a.cost == b.cost && a.word < b.word) }
+}

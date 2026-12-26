@@ -1,0 +1,313 @@
+/// What was copied: a chip for two minutes, and for those who want it a history with pins. Copies are private, so
+/// every rule about what may be kept or shown is in this file, and `tidy` applies them after everything that happens.
+namespace shelf
+
+@derive(Copy, Eq, Show)
+pub enum Keep { TenMinutes, Hour, Day, Week, Forever }
+
+/// What the person allows. Everything but the chip needs `history`.
+@derive(Copy, Eq, Show)
+pub struct Policy {
+    history: bool = false
+    keep: Keep = .Hour
+    clear_on_lock: bool = false
+    lock_screen: bool = false
+    passwords: bool = false
+    private: bool = false
+    /// Copies that an app marked as sensitive.
+    secrets: bool = false
+}
+
+pub fn Policy.of(c: config.Config) -> Policy {
+    Policy {
+        history: c.on(.ClipboardHistory), clear_on_lock: c.on(.ClipClearOnLock), lock_screen: c.on(.ClipLockScreen)
+        passwords: c.on(.ClipPasswords), private: c.on(.ClipPrivate), secrets: c.on(.ClipSensitive)
+        keep: match c.word(.ClipRetention) { "ten_minutes" => .TenMinutes, "day" => .Day, "week" => .Week, "forever" => .Forever, _ => .Hour }
+    }
+}
+
+/// Where the keyboard is now, and where a copy was made. A copy keeps needing the permission it was made under.
+@derive(Copy, Eq, Show)
+pub struct Place { locked: bool = false, password: bool = false, private: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum Barred { Locked, Password, Private, NoField }
+
+/// Time since the phone started, which nobody can set, with the clock on the wall for a copy from an earlier start.
+/// Everything here goes by `ms`, as touches do. That one stands still while the phone sleeps: `slept` is for how long it has.
+@derive(Copy, Eq, Show)
+pub struct Clock { ms: u64 = 0, slept: u64 = 0, wall: u64 = 0, boot: i64 = -1 }
+
+pub struct Clip {
+    id: u64
+    text: str
+    /// On this start's clock; below zero for a copy from an earlier one.
+    at: i64
+    from: Place
+    secret: bool
+    shortcut: Option<Shortcut> = .None
+    /// sharing.sh can show a preview of it with choices.
+    editable: bool = false
+}
+
+/// The chip beside the suggestions. `brief` once typing has gone on: then only its link shortcut shows.
+pub struct Offer { clip: Clip, brief: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum Slot { Pins, Recents }
+
+/// For Android: seal these bytes with its Keystore, or destroy what is there. One slot can't stand in for the other.
+@derive(Eq, Show)
+pub enum Store { Seal(Slot, str), Wipe(Slot) }
+
+/// Whether Android has anything to paste. What it is stays unknown until someone asks.
+@derive(Copy, Eq, Show)
+pub enum Clipboard { Empty, Full }
+
+/// Which copy a tap was on. A link shortcut that expired must not find the same copy in the history.
+@derive(Copy, Eq, Show)
+pub enum From { Chip, List }
+@derive(Copy, Eq, Show)
+pub enum What { Text, Shortcut, Preview }
+
+@derive(Eq, Show)
+pub enum Pasted {
+    Nothing
+    /// `secret` must not stay in the keyboard's own copy of the field, or in undo.
+    Type { text: str, secret: bool }
+    /// Open sharing.sh's choices for this address.
+    Preview(str)
+    /// It can't be done, for this reason.
+    No(str)
+}
+
+pub struct Clips {
+    policy: Policy = Policy {}
+    here: Place = Place {}
+    field: bool = false
+    clock: Clock = Clock {}
+    /// Newest first.
+    recent: Vec<Clip> = []
+    pinned: Vec<Clip> = []
+    offer: Option<Offer> = .None
+    /// The last copy, until it is pasted or the panel shows it.
+    unseen: u64 = 0
+    /// Android's clipboard has nothing on it.
+    clipboard: Clipboard = .Full
+    ids: u64 = 0
+    /// What each slot holds, as far as is known. Until it has been read nothing is written over it.
+    pins_stored: Option<str> = .None
+    recents_stored: Option<str> = .None
+    orders: Vec<Store> = []
+}
+
+const HOUR: u64 = 3_600_000
+const CHIP: u64 = 120_000
+const LONGEST: u64 = 10_000
+const MOST: u64 = 20
+
+pub fn Keep.lasts(k: Keep) -> u64 { match k { .TenMinutes => HOUR / 6, .Hour => HOUR, .Day => 24 * HOUR, .Week => 168 * HOUR, .Forever => std.u64.MAX } }
+
+/// A lock clears copies even while no keyboard runs to see it, so then none may wait on disk.
+fn Policy.saves(p: Policy) -> bool { p.history && p.keep.lasts() > HOUR && !p.clear_on_lock }
+
+fn Policy.bars(p: Policy, at: Place) -> Option<Barred> {
+    if at.locked && !p.lock_screen { return .Some(.Locked) }
+    if at.password && !p.passwords { return .Some(.Password) }
+    if at.private && !p.private { .Some(.Private) } else { .None }
+}
+
+priv fn Policy.allows(p: Policy, c: Clip) -> bool { (!c.secret || p.secrets) && p.bars(c.from).is_none() }
+
+fn Clip.age(c: Clip, now: u64) -> u64 { std.num.max<i64>(now.to_i64() - c.at, 0).to_u64() }
+
+/// When it must be gone, on this start's clock.
+fn Clip.ends(c: Clip, keep: Keep) -> u64 {
+    let lasts = if c.secret { std.num.min<u64>(keep.lasts(), HOUR) } else { keep.lasts() }
+    if lasts == std.u64.MAX { lasts } else { std.num.max<i64>(c.at + lasts.to_i64(), 0).to_u64() }
+}
+
+priv fn keepable(text: str) -> bool { text.trim() != "" && std.text.char_count(text) <= LONGEST }
+
+/// With history off no permission counts, however it was set.
+fn Clips.rules(c: Clips) -> Policy { if c.policy.history { c.policy } else { Policy {} } }
+
+/// How a copy came about: `Secret` is an app's own mark on it, `Own` is what Hyvel itself copied.
+@derive(Copy, Eq, Show)
+pub enum Source { App, Secret, Own }
+
+/// Why nothing may be shown or pasted here now.
+pub fn Clips.barred(c: Clips) -> Option<Barred> {
+    let why = c.rules().bars(c.here)
+    if why.is_none() && !c.field { .Some(.NoField) } else { why }
+}
+
+/// Asked before Android reads any text.
+pub fn Clips.may_read(c: Clips, source: Source) -> bool { source != .Own && (source != .Secret || c.rules().secrets) && c.rules().bars(c.here).is_none() }
+
+fn Clips.clip(mut c: Clips, text: str, at: i64, from: Place, secret: bool) -> Clip {
+    c.ids += 1
+    let link: Option<Shortcut> = if secret { .None } else { shortcut(text) }
+    let editable = !secret && (link is .Some(.Sharing(_)) || is_sharing_link(text))
+    Clip { id: c.ids, text: text.clone(), at, from, secret, shortcut: link, editable }
+}
+
+pub fn Clips.copied(mut c: Clips, text: str, source: Source, ms: u64) {
+    c.offer = .None
+    if c.may_read(source) && keepable(text) {
+        let secret = source == .Secret
+        let clip = c.clip(text, ms.to_i64(), c.here, secret)
+        // What an app now calls secret must not stay readable in an older pin.
+        if secret { c.pinned.retain { p => p.text != text } }
+        if !c.pinned.any({ p => p.text == text }) {
+            c.recent.retain { r => r.text != text }
+            put_first<Clip>(mut c.recent, clip.clone(), MOST)
+        }
+        c.unseen = clip.id
+        c.offer = .Some(Offer { clip })
+    }
+    c.tidy(ms)
+}
+
+fn put_first<T>(mut list: Vec<T>, move x: T, most: u64) {
+    list.insert(0, x) ?? ()
+    list.truncate(most)
+}
+
+/// The one place where copies go away by themselves.
+pub fn Clips.tidy(mut c: Clips, ms: u64) {
+    c.clock = Clock { ms, wall: c.clock.wall + ms.saturating_sub(c.clock.ms), ..c.clock }
+    let rules = c.rules()
+    if !rules.history { c.recent.clear(); c.pinned.clear() }
+    c.recent.retain { r => rules.allows(r) && r.ends(rules.keep) > ms }
+    c.pinned.retain { p => rules.allows(p) }
+    if c.offer is .Some(o) { if !rules.allows(o.clip) || o.clip.age(ms) >= CHIP { c.offer = .None } }
+    if !c.recent.any({ r => r.id == c.unseen && r.age(ms) < CHIP }) { c.unseen = 0 }
+    c.save(.Pins)
+    c.save(.Recents)
+}
+
+/// The panel has a copy that is as new as one the strip offers, and that nobody used or saw there.
+pub fn Clips.news(c: Clips) -> bool { c.unseen != 0 && c.barred().is_none() }
+pub fn Clips.seen(mut c: Clips) { c.unseen = 0 }
+
+/// The next time something here ends.
+pub fn Clips.wake(c: Clips) -> Option<u64> {
+    let first = if c.offer is .Some(o) { (o.clip.at + CHIP.to_i64()).to_u64() } else { std.u64.MAX }
+    for r in c.recent { first = std.num.min<u64>(first, if r.id == c.unseen { (r.at + CHIP.to_i64()).to_u64() } else { r.ends(c.policy.keep) }) }
+    if first == std.u64.MAX { .None } else { .Some(first) }
+}
+
+/// Copies grow older in the phone's sleep too.
+priv fn Clips.age(mut c: Clips, ms: i64) {
+    for r in mut c.recent { r.at -= ms }
+    let .Some(o) = c.offer.take() else { return }
+    o.clip.at -= ms
+    c.offer = .Some(move o)
+}
+
+/// The phone's clocks and lock, read whenever Hyvel appears or something is copied.
+pub fn Clips.look(mut c: Clips, clock: Clock, locked: bool) {
+    let locks = locked && !c.here.locked
+    c.here.locked = locked
+    // Two clocks read one after the other may differ by a little, so this never goes back.
+    let slept = clock.slept.saturating_sub(c.clock.slept)
+    c.age(slept.to_i64())
+    // Less than a second between the wall and where it should be by now says nothing, and would store every copy again.
+    let due = c.clock.wall + slept + clock.ms.saturating_sub(c.clock.ms)
+    let off = std.num.max<u64>(due, clock.wall) - std.num.min<u64>(due, clock.wall)
+    c.clock = Clock { slept: c.clock.slept + slept, wall: if off < 1000 { due } else { clock.wall }, ..clock }
+    if locks && c.rules().clear_on_lock { c.clear(clock.ms) } else { c.tidy(clock.ms) }
+}
+
+/// The field changed, or private mode did. Nothing when no field is open.
+pub fn Clips.enter(mut c: Clips, at: Option<Place>) {
+    c.field = at.is_some()
+    c.here = Place { locked: c.here.locked, ..at ?? Place {} }
+}
+
+pub fn Clips.choose(mut c: Clips, policy: Policy) {
+    let clears = c.here.locked && policy.clear_on_lock && !c.rules().clear_on_lock
+    c.policy = policy
+    if !policy.history { c.offer = .None; c.forget(.Pins) }
+    if !policy.history || clears { c.clear(c.clock.ms) } else { c.tidy(c.clock.ms) }
+}
+
+/// Everything but the pins.
+pub fn Clips.clear(mut c: Clips, ms: u64) {
+    c.offer = .None
+    c.forget(.Recents)
+    c.tidy(ms)
+}
+
+/// Lends it. `if .. { c.pinned } else { c.recent }` anywhere else copies every clip there is.
+fn Clips.list(c: Clips, slot: Slot) -> [Clip] { if slot == .Pins { c.pinned } else { c.recent } }
+
+/// The app pasted by itself, so there is no need to offer it any more.
+pub fn Clips.passed(mut c: Clips) { c.offer = .None; c.seen() }
+
+/// Typing went on. A link often follows a message, so its shortcut stays, on the same two minutes.
+pub fn Clips.typed(mut c: Clips, ms: u64) {
+    if c.offer.is_none() { return }
+    c.tidy(ms)
+    let .Some(o) = c.offer.take() else { return }
+    if !o.brief && o.clip.shortcut.is_none() {
+        if !o.clip.editable { return }
+        o.clip.shortcut = .Some(.Sharing(o.clip.text.trim()))
+    }
+    o.brief = true
+    c.offer = .Some(move o)
+}
+
+pub fn Clips.paste(mut c: Clips, from: From, id: u64, what: What, ms: u64) -> Pasted {
+    c.tidy(ms)
+    if c.barred().is_some() || what != .Text && c.here.private { return .Nothing }
+    let found: Option<Clip> = .None
+    if from == .Chip { if c.offer is .Some(o) { if o.clip.id == id { found = .Some(o.clip.clone()) } } }
+    if found.is_none() && (from == .List || what == .Text) {
+        for list in [Slot.Pins, .Recents] { for clip in c.list(list) { if clip.id == id { found = .Some(clip.clone()) } } }
+    }
+    let .Some(clip) = found else { return .Nothing }
+    let secret = clip.secret || c.here.private
+    if clip.id == c.unseen { c.seen() }
+    match what {
+        .Text => { c.offer = .None; .Type { text: clip.text, secret } }
+        .Shortcut => if clip.shortcut is .Some(s) { .Type { text: s.url(), secret } } else { .Nothing }
+        .Preview => if clip.editable && (from == .List || clip.shortcut is .Some(.Sharing(_))) { .Preview(clip.text.trim().replace(" ", "%20")) } else { .Nothing }
+    }
+}
+
+/// Pastes what Android just read as a sharing.sh link, or opens its choices. Nothing is kept.
+pub fn Clips.share(c: Clips, text: str, choices: bool) -> Pasted {
+    if c.barred().is_some() || c.here.private { return .No("Links are not shared from here") }
+    let .Some(url) = sharing_link(text) else { return .No("Copy one public link supported by sharing.sh first") }
+    if choices { .Preview(text.trim().replace(" ", "%20")) } else { .Type { text: url, secret: false } }
+}
+
+pub fn Clips.full(c: Clips) -> bool { c.pinned.len() == MOST }
+
+/// Pins a recent copy or lets a pin go, which starts its time again. False when there is no room for another pin.
+pub fn Clips.pin(mut c: Clips, id: u64, ms: u64) -> bool {
+    c.tidy(ms)
+    if c.barred().is_some() { return true }
+    if c.pinned.find_index({ p => p.id == id }) is .Some(i) {
+        let clip = c.pinned.remove(i) catch { NotFound { .. } => return true }
+        clip.at = ms.to_i64()
+        put_first<Clip>(mut c.recent, clip, MOST)
+    } else if c.recent.find_index({ r => r.id == id && !r.secret }) is .Some(i) {
+        if c.full() { return false }
+        let clip = c.recent.remove(i) catch { NotFound { .. } => return true }
+        put_first<Clip>(mut c.pinned, clip, MOST)
+    }
+    c.tidy(ms)
+    true
+}
+
+pub fn Clips.delete(mut c: Clips, id: u64, ms: u64) {
+    if c.barred().is_none() {
+        c.recent.retain { r => r.id != id }
+        c.pinned.retain { p => p.id != id }
+        if c.offer is .Some(o) { if o.clip.id == id { c.offer = .None } }
+    }
+    c.tidy(ms)
+}

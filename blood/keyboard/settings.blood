@@ -1,0 +1,69 @@
+/// Settings and the phone's looks, as they change.
+namespace keyboard
+
+/// Settings were saved. They apply at once, also to the word being written.
+pub fn Keyboard.reload(mut k: Keyboard, move next: config.Config, ms: u64) {
+    let tongues = next.list(.Languages)
+    tongues.push(next.word(.Language))
+    // Refused, the language is the one the settings name.
+    if tongues == k.tongues { next.set(.Language, .Word(k.config.word(.Language))) ?? () }
+    k.tongues = tongues
+    k.config = move next
+    if k.log.run != "" { k.name_settings() }
+    k.dress()
+    k.shelf.clips.choose(shelf.Policy.of(k.config))
+    k.shelf.stale = true
+    k.dictation.changed(k.config.word(.VoiceEngine), k.around(ms))
+    k.discard()
+    k.finish(ms)
+}
+
+/// The phone turned, went dark, got another wallpaper or another model.
+pub fn Keyboard.meet(mut k: Keyboard, move phone: Phone, ms: u64) {
+    if phone == k.phone { return }
+    k.phone = move phone
+    k.shelf.faces.still = k.phone.still
+    k.log.density = k.phone.density.to_f32()
+    k.touch.meet(k.keys, k.phone.density)
+    k.dress()
+    k.finish(ms)
+}
+
+/// A keyboard to try has these settings, and this look also while a slider is still in a hand.
+pub fn Keyboard.wear(mut k: Keyboard, move to: config.Config, move setup: board.Setup, move theme: paint.Theme, ms: u64) {
+    k.config = move to
+    k.space = k.config.space()
+    k.field.follow(edit.Rules.of(k.config, false))
+    k.board.set(move setup)
+    k.place_keys()
+    k.theme = move theme
+    k.shelf.compact = k.config.on(.CompactToolbar)
+    k.shelf.want(k.config.tools())
+    k.stale = true
+    k.finish(ms)
+}
+
+/// The parts take on the settings, the phone's colours and the language.
+fn Keyboard.dress(mut k: Keyboard) {
+    let c = k.config.clone()
+    k.theme = config.theme(c.look(), k.phone.night, k.phone.tones)
+    k.space = c.space()
+    k.voice = k.find_voice()
+    k.shelf.compact = c.on(.CompactToolbar)
+    k.shelf.want(c.tools())
+    k.field.follow(edit.Rules.of(c, k.reads()))
+    k.board.set(c.setup())
+    k.place_keys()
+    k.languages.pack([(config.PACKS[p].id.clone(), config.PACKS[p].words.clone()) for p in c.packs() if c.list(.WordPacks).contains(config.PACKS[p].id)])
+    if c.all_models() != k.asked { k.asked = c.all_models(); k.order(.Load(k.asked.clone())) }
+    k.stale = true
+}
+
+/// How this feels, if the person wants to feel or hear it.
+fn buzz(c: config.Config, feel: board.Feel) -> Option<Order> {
+    let style = c.word(.Vibration)
+    let still = style == "off" || feel == .Lift && !c.on(.ReleaseTick) || feel is .Hold | .Tick | .No && !c.on(.GestureTicks)
+    let click = feel == .Press && c.on(.KeySound)
+    if still && !click { return .None }
+    .Some(.Buzz { feel, style, strength: if still { 0 } else { c.number(.Haptics).to_u64() }, click })
+}

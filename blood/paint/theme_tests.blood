@@ -1,0 +1,100 @@
+namespace paint
+
+priv fn changed(list: str) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for pair in list.split(",") { out.insert(pair.split("=")[0].clone(), pair.split("=")[1].clone()) }
+    out
+}
+
+/// Every choice in Settings, by day and by night, the wallpaper's from tones of one plausible hue.
+priv fn every(changes: Map<str, str>) -> Vec<Theme> {
+    let day: [u32; 11] = [0xE0E4F0, 0xFAFBFF, 0xD8DEEE, 0xB8C2DA, 0x191C24, 0x444A5A, 0x3A5BA9, 0xFFFFFF, 0xD8E2FF, 0xF2F4FB, 0xD8DEEE]
+    let night: [u32; 11] = [0x191C24, 0x2E323D, 0x444A5A, 0x5C6374, 0xF2F4FB, 0xC4CADA, 0xAEC6FF, 0x10305F, 0x2A4678, 0x2E323D, 0x5C6374]
+    let out: Vec<Theme> = []
+    for group in CHOICES {
+        for choice in group.split("|").view_of()[1..] {
+            let look = Look { theme: choice.split("=")[0].clone(), changes: changes.clone() }
+            for dark in [false, true] {
+                out.push(if look.theme == "dynamic" { Theme.wallpaper(if dark { night[..] } else { day[..] }, look, dark) } else { Theme.of(look, dark) })
+            }
+        }
+    }
+    out
+}
+
+test "labels are legible in every theme" {
+    let all = every(Map.new())
+    assert all.len() == 78
+    for t in all {
+        assert contrast(t.text, t.key) >= 4.5 && contrast(t.text, t.special) >= 4.5 && contrast(t.text, t.pressed) >= 3.0
+        assert contrast(t.strip_text, t.background) >= 4.5 && contrast(t.hint, t.key) >= 3.0 && contrast(t.on_accent, t.accent) >= 3.0
+        assert apart(t.paused, t.scope)
+        for dot in [t.scope, t.scope_core, t.scope_cool, t.paused, t.paused_core] { assert contrast(dot, t.background) >= 3.0 }
+        assert contrast(t.key, t.background) >= 1.1 || contrast(t.special, t.background) >= 1.1
+    }
+}
+
+/// A button's icon in each state, on whatever a button stands on.
+priv fn check_states(t: Theme, least: f64) {
+    for (ink, on) in [(t.strip_text, t.background), (t.text, t.key), (t.text, t.special)] {
+        for fill in [0.0f32, 0.2] {
+            let under = over(faint(t.accent, fill), on)
+            assert contrast(t.lit(ink, under), under) >= if fill == 0.0 { 3.0 } else { least }
+        }
+        let dim = State.Cant.ink(t, ink, on)
+        assert contrast(dim, on) >= 1.2 && contrast(ink, on) >= 1.4 * contrast(dim, on)
+    }
+}
+
+test "every state of a button shows in every theme" { for t in every(Map.new()) { check_states(t, 3.0) } }
+
+test "no choice of colours hides a label" {
+    let rng = std.rand.seeded(7)
+    for round in 0u64..60 {
+        let changes: Map<str, str> = Map.new()
+        for name in COLOURS {
+            if rng.below(3) > 0 { changes.insert(name.clone(), std.text.fmt_hex_u64(rng.below(1 << 24), 6)) }
+        }
+        for t in every(changes) {
+            assert contrast(t.text, t.key) >= 3.0 && contrast(t.text, t.special) >= 3.0 && contrast(t.hint, t.key) >= 3.0
+            assert contrast(t.on_accent, t.accent) >= 3.0 && contrast(t.strip_text, t.background) >= 3.0
+            check_states(t, 2.0)
+            assert contrast(t.control, t.card) >= 4.5 && contrast(t.control, t.page) >= 4.5
+        }
+    }
+}
+
+test "changes go on top of the palette, and a wrong one keeps it" {
+    let look = Look { theme: "catppuccin", changes: changed("accent=F38BA8,radius=3,edge=1,hints=0,size=120,glow=x,key=red") }
+    let t = Theme.of(look, true)
+    let own = Theme.of(Look { theme: "catppuccin-mocha" }, false)
+    assert t.name == "catppuccin-mocha" && t.accent == 0xFFF38BA8 && t.key == own.key && t.text == own.text
+    assert t.radius == 3.0 && t.edge == .Border && t.hints == 0.0 && t.size == 1.2 && own.radius == 7.0
+    assert t.shifted != own.shifted
+    assert Theme.of(Look { theme: "purple" }, true).name == "dark"
+}
+
+test "a shared theme comes back, and only a real one pastes" {
+    let shared = Look { theme: "catppuccin", changes: changed("size=110,accent=89b4fa,edge=2") }.share()
+    assert shared == "hyvel-theme:catppuccin,accent=89b4fa,edge=2,size=110"
+    assert Look.paste("  $shared\n")?.share() == shared
+    assert Look.paste("hyvel-theme:nord,glow=1")?.changes.is_empty()
+    for bad in ["", "nord", "hyvel-theme:", "hyvel-theme:purple", "hyvel-theme:nord,accent=red", "hyvel-theme:nord,radius=99", "hyvel-theme:nord,size"] {
+        assert (try Look.paste(bad)).is_err()
+    }
+}
+
+test "every icon draws inside its square" {
+    for icon in ICONS {
+        let p = Pen { top: 100.0 }
+        p.icon(icon.0, 50.0, 50.0, 24.0, 0xFF000000)
+        assert !p.marks().is_empty()
+        for m in p.marks() {
+            match m {
+                .Line { at, .. } | .Shape { at, .. } => { for i in 0..at.len() / 2 { assert (at[2 * i] - 50.0).abs() <= 12.0 && (at[2 * i + 1] - 150.0).abs() <= 12.0 } }
+                .Box { at, .. } | .Frame { at, .. } => assert at.x >= 38.0 && at.right() <= 62.0 && at.y >= 138.0 && at.bottom() <= 162.0
+                _ => assert false
+            }
+        }
+    }
+}

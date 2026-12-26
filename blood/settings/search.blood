@@ -1,0 +1,127 @@
+/// Finding anything by a word. There is no index: these are the pages' own rows, so what is found works where it is.
+namespace settings
+
+/// Small letters without accents.
+priv fn folded(text: str) -> str {
+    let low = std.text.lower(text)
+    if std.text.is_ascii(low) { return low }
+    let out = ""
+    for c in low.chars() { out.push(std.text.from_scalar(shelf.plain(c))) }
+    out.replace("’", "'")
+}
+
+/// Whether a word in `text` starts with `find`. Where words aren't parted by spaces, any place will do.
+priv fn starts(text: str, find: str) -> bool {
+    let from: u64 = 0
+    loop {
+        let at = text.find_from(find, from) ?? return false
+        if at == 0 || !std.text.is_ascii_alnum(text.byte(at - 1)) { return true }
+        from = at + 1
+    }
+}
+
+/// How well a row fits, 0 being best: by its title, by what people call it, by what it says.
+priv fn rank(find: Vec<str>, page: str, title: str, words: str, about: str) -> Option<u64> {
+    let worst: u64 = 0
+    let any = false
+    for w in find {
+        let here: u64 = if starts(title, w) { 0 } else if starts(words, w) || w.len() > 2 && title.contains(w) { 1 } else if starts(about, w) { 2 } else { 3 }
+        // The name of its page helps, but isn't enough.
+        if here == 3 && !starts(page, w) { return .None }
+        if here < 3 { any = true; worst = std.num.max<u64>(worst, here) }
+    }
+    if any { .Some(worst) } else { .None }
+}
+
+fn App.find_field(a: App) -> Row {
+    Row { id: "query", kind: .Field, icon: "search", about: "Search settings", value: a.find.clone(), on: a.find == "", does: .Find }
+}
+
+/// A page with what was found on it, each with how well it fits.
+priv struct Found { page: config.Page, rows: Vec<(u64, Row)> }
+
+/// Says how many there are.
+fn App.search(a: App, mut out: Vec<Row>) -> str {
+    let find = std.text.split_whitespace(folded(a.find))
+    if find.is_empty() { out.push(note("none", "Try “haptic”, “dark” or “export”.")); return "Search" }
+    let all: Vec<Found> = []
+    let seen: Set<str> = Set.new()
+    for i in 0..config.ROWS.len() {
+        let r: view config.Row = config.ROWS[i]
+        if r.page == .None || r.key != .None && r.title == "" || r.kind is .Card { continue }
+        if all.is_empty() || all[all.len() - 1].page != r.page { all.push(Found { page: r.page, rows: [] }) }
+        let page = folded(r.page.title())
+        let words = folded(r.words)
+        if r.kind is .Choice { of, .. } && of != "" || r.key == .VoiceLanguage { for c in a.config.choices(r.key) { words.push(" ${folded(c.1)}") } }
+        for x in a.reachable(r, id_of(i), a.needs(i)) {
+            let .Some(fits) = rank(find, page, folded("${x.title} ${x.say}"), if x.words == "" { words.clone() } else { folded(x.words) }, folded(x.about)) else { continue }
+            if !seen.insert(x.id.clone()) { continue }
+            let last = all.len() - 1
+            all[last].rows.push((fits, x.clone()))
+        }
+    }
+    // The name over what was found on a page leads there already, and nobody who found the switch needs what it brings.
+    let named = [f.page for f in all if f.rows.any({ x => !(x.1.does is .Lead(_, "")) })]
+    for f in mut all {
+        f.rows.retain { x => !(x.1.does is .Lead(to, id) && (if id == "" { named.contains(to) } else { seen.contains(id) })) }
+        f.rows.sort_by { x, y => x.0.cmp(y.0) }
+    }
+    all.retain { f => !f.rows.is_empty() }
+    all.sort_by { x, y => x.rows[0].0.cmp(y.rows[0].0) }
+    let n: u64 = 0
+    for f in all {
+        a.put_found(mut out, f)
+        n += f.rows.len()
+    }
+    if n == 0 { out.push(Row { news: true, ..note("none", "Nothing here is called “${a.find.trim()}”.") }) }
+    counted(n, "result", "results")
+}
+
+/// A row's id on its own page.
+priv fn at_home(id: str) -> str { std.text.strip_prefix(id, "to ") ?? id.clone() }
+
+priv fn App.put_found(a: App, mut out: Vec<Row>, f: Found) {
+    if f.page != .Home {
+        // "Look › All themes", and it leads there.
+        let path = f.page.title()
+        let up = f.page.up()
+        while up != .Home && up != .None { path = "${up.title()} › $path"; up = up.up() }
+        out.push(Row { id: "open ${f.page}", kind: .Open })
+        out.push(Row { now: 14, say: "Open ${f.page.title()}", ..action("on ${f.page}", "", path, .Lead(f.page, at_home(f.rows[0].1.id))) })
+    }
+    out.push(Row { id: "card ${f.page}", kind: .Card, now: if out.is_empty() { 0 } else if f.page == .Home { 12 } else { 0 } })
+    let tiles = false
+    for (_, x) in f.rows {
+        let tile = x.kind == .Tile
+        out.push(Row { beside: tile && tiles, under: tile, ..x.clone() })
+        tiles = tile
+    }
+}
+
+/// What of a row can be used from here. The rest leads to where it can: what takes more than one step, and what isn't
+/// there until something else is set.
+priv fn App.reachable(a: App, r: config.Row, id: str, lacks: Option<(config.Key, str)>) -> Vec<Row> {
+    if lacks is .Some((key, why)) {
+        if r.title == "" { return [] }
+        let gate: view config.Row = config.ROWS[config.row(key)]
+        return [link("to $id", r.title, "Needs ${if why == "" { gate.title } else { why }}", .Lead(gate.page, gate.path.clone()))]
+    }
+    let rows: Vec<Row> = []
+    a.table_row(mut rows, r, id)
+    if r.kind is .Own(name) && r.title != "" {
+        let main = rows.find_index { x => x.id == name && x.kind == .Link }
+        return [link("to $id", r.title, if main is .Some(i) { rows[i].about.clone() } else { "" }, .Lead(r.page, name.clone()))]
+    }
+    if r.kind is .Own("languages") { a.every_language(mut rows) }
+    let out: Vec<Row> = []
+    for x in rows {
+        match x.does {
+            .Go(to) => out.push(Row { id: "to ${x.id}", on: false, does: .Lead(to, ""), ..x.clone() })
+            .Lead(_, _) | .Nothing | .Write => {}
+            // Away from the rest of its family, "Dark" needs its whole name.
+            .Look(theme) => out.push(Row { title: theme_name(theme), ..x.clone() })
+            _ => if !x.beside && !(x.kind is .Button | .Cap | .Chip) { out.push(x.clone()) }
+        }
+    }
+    out
+}

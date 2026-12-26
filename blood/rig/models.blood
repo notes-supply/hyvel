@@ -1,0 +1,22 @@
+/// The typing models that Hyvel ships, for tests and tools. They all run in `blood/`, beside the folders of the old app.
+namespace rig
+
+pub const SHIPPED: str = "../android/app/src/main/assets/typing"
+
+/// These languages from `folder`, loaded as the app does.
+pub fn models(codes: [str], folder: str = SHIPPED) -> typing.Languages needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    let all = typing.Languages {}
+    let never = std.sys.Fs.read_text("$folder/never-suggest.tsv")?
+    for code in codes {
+        all.load(typing.Files {
+            language: code.clone(), model: std.sys.Fs.read("$folder/$code.hextm")?
+            valid: list("$folder/$code.valid")?, capitals: list("$folder/$code.capitals")?, spellings: list("$folder/$code.spellings")?
+        }, never)?
+    }
+    all
+}
+
+/// Not every language has every list.
+priv fn list(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { std.sys.Fs.read(path)? } else { [] }
+}

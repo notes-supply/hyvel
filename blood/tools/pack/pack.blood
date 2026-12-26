@@ -1,0 +1,52 @@
+namespace pack
+
+/// It didn't come back as it went in.
+struct Lossy { file: str }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, typing.BadModel, Lossy } {
+    let args = std.os.args()
+    if args.len() != 2 { std.sys.Stdio.eprintln("pack FROM TO, two folders, or a dictionary.pressed and the file to unpack it to"); return 2 }
+    let (from, to) = (args[0].clone(), args[1].clone())
+    if from.ends_with(".pressed") {
+        let .Some(d) = press.open_dictionary(std.sys.Fs.read(from)?) else { fail Lossy { file: from } }
+        std.sys.Fs.write(to, convert.unfold(d))?
+        return 0
+    }
+    let never = std.sys.Fs.read_text("$from/never-suggest.tsv")?
+    for file in std.sys.Fs.list(from)? {
+        if !file.name.ends_with(".hextm") { continue }
+        let code = file.name.replace(".hextm", "")
+        let l = language(from, code, never)?
+        let pressed = press.press(press.Language { files: l.files.clone(), never: l.never.clone() })
+        let .Some(again) = press.open(pressed) else { fail Lossy { file: code } }
+        let (a, b): (view typing.Files, view typing.Files) = (l.files, again.files)
+        if a.model != b.model || a.valid != b.valid || a.capitals != b.capitals || a.spellings != b.spellings || l.never != again.never { fail Lossy { file: code } }
+        let _ = typing.Model.open(move again.files, again.never)?
+        std.sys.Fs.write("$to/$code.pressed", pressed)?
+    }
+    dictionary(to, "ja", std.sys.Fs.read("$from/ja.kana")?)?
+    let list = std.sys.Fs.read_text("$from/zh.pinyin")?
+    let readings = convert.readings(list) catch { convert.BadList { line, why } => { std.sys.Stdio.eprintln("zh.pinyin, line ${line + 1}: $why"); return 1 } }
+    dictionary(to, "zh", readings)?
+    0
+}
+
+/// What there is of a language. Not every one has every list.
+priv fn language(from: str, code: str, never: str) -> press.Language needs { std.sys.Fs } fails { std.sys.IoError } {
+    let read = [Vec.new<u8>() for _ in 0..4]
+    for i in 0..4 {
+        let path = "$from/$code.${["hextm", "valid", "capitals", "spellings"][i]}"
+        if std.sys.Fs.exists(path)? { read[i] = std.sys.Fs.read(path)? }
+    }
+    let files = typing.Files {
+        language: code.clone(), model: std.mem.take(mut read[0]), valid: std.mem.take(mut read[1])
+        capitals: std.mem.take(mut read[2]), spellings: std.mem.take(mut read[3])
+    }
+    let mine = [l.clone() for l in never.lines() if l.starts_with("*\t") || l.starts_with("$code\t")]
+    press.Language { files, never: std.text.join(mine, "\n") }
+}
+
+priv fn dictionary(to: str, code: str, whole: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError, Lossy } {
+    let pressed = press.press_dictionary(whole)
+    if press.open_dictionary(pressed) is .Some(again) && again == whole { std.sys.Fs.write("$to/$code.pressed", pressed)? } else { fail Lossy { file: code.clone() } }
+}

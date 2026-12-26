@@ -1,0 +1,135 @@
+/// Hold menus: what else a key can type, over the key, and what else an emoji can be. Arranged as AOSP LatinIME's
+/// (Apache-2.0; behaviour, not code).
+namespace board
+
+pub struct Menu {
+    /// Who holds it open; nobody if a screen reader opened it.
+    finger: Option<u32>
+    key: u64
+    /// Words, capital if they were when it opened: what is shown is what is typed.
+    items: Vec<str>
+    cells: Vec<paint.Rect>
+    /// None once the finger slides away: then lifting types nothing.
+    pick: Option<u64> = .Some(0)
+    /// The finger hasn't moved: the first item stays picked, wherever it is.
+    still: bool = true
+}
+
+fn Board.menu_of(b: Board, key: u64, finger: Option<u32>) -> Menu {
+    let k = b.keys()[key]
+    let capital = b.capitals()
+    let items = [if capital && std.text.char_count(w) == 1 { upper(b.setup.language, w) } else { w.clone() } for w in k.menu]
+    let room = paint.Rect { x: SIDE, y: -b.screen.above, w: b.screen.width - 2.0 * SIDE, h: b.screen.height + b.screen.above }
+    Menu { finger, key, cells: spread(k.at, k.at.w / k.units, items.len(), room), items: move items }
+}
+
+/// These over what is held `at` a place that isn't a key's, inside `room`.
+pub fn Menu.over(at: paint.Rect, room: paint.Rect, move items: Vec<str>, finger: u32) -> Menu { Menu { finger: .Some(finger), key: 0, cells: spread(at, at.w, items.len(), room), items: move items } }
+
+/// The finger held its key long enough.
+fn Board.unfold(mut b: Board, i: u64) {
+    let f = b.fingers[i].clone()
+    if f.page != b.shown() {
+        b.fingers[i].doing = .Tap(.None)
+        return
+    }
+    b.menu = .Some(b.menu_of(f.key, .Some(f.id)))
+    b.fingers[i].doing = .Choose
+    b.did.push(.Felt(.Hold))
+    b.stale = true
+}
+
+/// Another finger landed: the menu goes, and types nothing.
+fn Board.fold(mut b: Board) {
+    b.menu = .None
+    for f in mut b.fingers { if f.doing == .Choose { f.doing = .Done } }
+}
+
+fn Board.point(mut b: Board, x: f32, y: f32) {
+    let .Some(m) = std.mem.take(mut b.menu) else { return }
+    let f = b.fingers[b.fingers.find_index({ f => f.doing == .Choose }) ?? 0].clone()
+    if m.slide(b.keys()[m.key].at, (f.x, f.y), (x, y)) {
+        b.stale = true
+        if m.pick.is_some() { b.did.push(.Felt(.Tick)) }
+    }
+    b.menu = .Some(move m)
+}
+
+/// The finger that went down on `key`, at `from`, is at `to` now. True if that picks something else.
+pub fn Menu.slide(mut m: Menu, key: paint.Rect, from: (f32, f32), to: (f32, f32)) -> bool {
+    if m.still && (to.0 - from.0).hypot(to.1 - from.1) >= m.cells[0].w / 2.0 { m.still = false }
+    let was = m.pick
+    if !m.still { m.pick = m.under(key, to.0, to.1) }
+    m.pick != was
+}
+
+/// Types the picked item. True if there was one.
+fn Board.choose(mut b: Board) -> bool {
+    let .Some(m) = std.mem.take(mut b.menu) else { return false }
+    b.stale = true
+    let .Some(i) = m.pick else { return false }
+    b.act(meaning(m.items[i]).does, .None, 0)
+    true
+}
+
+/// The cell under the finger, or nearest in its row. From below the menu to half a key under the key counts as the row
+/// above the key; further away, or well past the other sides, is nowhere.
+fn Menu.under(m: Menu, key: paint.Rect, x: f32, y: f32) -> Option<u64> {
+    let c = m.cells[0]
+    let all = around(m.cells)
+    if x < all.x - c.w * 0.75 || x > all.right() + c.w * 0.75 { return .None }
+    if y < all.y - c.h * 0.75 || y > c.bottom().max(key.y + key.h * 1.5) { return .None }
+    let best: Option<u64> = .None
+    let least = (std.f32.MAX, std.f32.MAX)
+    for i in 0..m.cells.len() {
+        let k = m.cells[i]
+        let up = (k.y - y).max(y - k.bottom()).max(0.0)
+        let off = if x >= k.x && x < k.right() { 0.0 } else { (x - k.mid_x()).abs() }
+        if up < least.0 || up == least.0 && off < least.1 {
+            least = (up, off)
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// The box around them all.
+pub fn around(cells: Vec<paint.Rect>) -> paint.Rect {
+    let r = cells[0]
+    for c in cells {
+        let x = r.x.min(c.x)
+        let y = r.y.min(c.y)
+        r = paint.Rect { x, y, w: r.right().max(c.right()) - x, h: r.bottom().max(c.bottom()) - y }
+    }
+    r
+}
+
+/// Up to six in one row, up to twelve in two, and more in three.
+priv fn columns(n: u64) -> u64 { if n <= 6 { n } else if n <= 12 { (n + 1) / 2 } else { (n + 2) / 3 } }
+
+/// No larger than a thumb needs, sliding: what is nearest to it is picked, not only what it hits.
+const HIGH: f32 = 40.0
+const BROAD: f32 = 36.0
+
+/// `n` cells over `key`, inside `room`. Every row starts over the key and goes on to the side with more room, so the first
+/// ones are the nearest, and only the far end of the last row can be empty.
+priv fn spread(key: paint.Rect, unit: f32, n: u64, room: paint.Rect) -> Vec<paint.Rect> {
+    let w = (0.88 * unit.min(key.w).min(key.h)).min(BROAD)
+    let across = columns(n)
+    // Where little room is above the key, wider rows come before lower ones, and those before narrower cells.
+    loop {
+        let most = std.num.max((room.w / w).to_u64(), 1)
+        across = std.num.min(across, most)
+        if room.h / ((n + across - 1) / across).to_f32() >= 0.7 * HIGH || w < 12.0 { break }
+        if across < most && across < n { across += 1 } else { w *= 0.9 }
+    }
+    let rows = (n + across - 1) / across
+    let h = HIGH.min(key.h * 0.9).min(room.h / rows.to_f32())
+    let bottom = key.y.max(room.y + rows.to_f32() * h).min(room.bottom())
+    let step = if key.mid_x() <= room.mid_x() { w } else { -w }
+    let cells = [paint.Rect { x: key.mid_x() - w / 2.0 + step * (i % across).to_f32(), y: bottom - (i / across + 1).to_f32() * h, w, h } for i in 0..n]
+    let all = around(cells)
+    let over = if all.x < room.x { room.x - all.x } else { (room.right() - all.right()).min(0.0) }
+    for c in mut cells { c.x += over }
+    cells
+}

@@ -1,0 +1,294 @@
+/// Writing: letters, the end of a word, picks, and everything else that goes in at the cursor.
+namespace edit
+
+/// Two spaces this close become a period.
+const DOUBLE_SPACE_MS: u64 = 950
+
+/// A key that types, touched at `tap` if it was touched at all.
+pub fn Field.letter(mut f: Field, t: str, tap: Option<typing.Tap> = .None) {
+    if f.place.kind.composes() && goes_on(f, t) { write(mut f, t, tap); return }
+    if f.word != "" { end_word(mut f, t, true, tap); return }
+    if takes_space(f, t) { swap(mut f, " ", t) } else { insert_as(mut f, t, .Typed, .Typing) }
+}
+
+/// Whether `t` belongs to a word rather than ending it.
+priv fn goes_on(f: Field, t: str) -> bool {
+    if (t == "." || t == "-") && expands(f) && f.phrases.goes_on("${f.word}$t", f.rules.languages) { return true }
+    if renders(f) && f.rules.script.marks().contains(t) { return true }
+    if t == "'" || t == "’" { return ends_in(f.word, { c => std.text.is_alphabetic(c) }) && !closes(f, t) }
+    let reading = f.converts()
+    for c in t.chars() { if !(if reading { std.text.is_alphabetic(c) } else { in_word(c) }) { return false } }
+    t != ""
+}
+
+/// Whether this apostrophe is the end of a quote around an abbreviation. Anywhere else it is part of the word.
+priv fn closes(f: Field, t: str) -> bool {
+    is_phrase(f.answer) && f.before.ends_with(if t == "'" { "'" } else { "‘" })
+}
+
+priv fn write(mut f: Field, t: str, tap: Option<typing.Tap>) {
+    // The app replaces a selection with the word, and won't tell what was in it.
+    if f.selected > 0 { forget_steps(mut f); f.selected = 0 }
+    // A script without spaces never ends its word.
+    if utf16(f.draft.keys) >= 128 { f.settle() }
+    f.lower = .None
+    let first = f.word == ""
+    if f.known && f.after is .None { f.changes.push(.Read) }
+    if renders(f) { f.draft.keys.push(t); f.word = f.rules.script.render(f.draft.keys) } else { f.word.push(t) }
+    f.draft.swiped = .No
+    if f.draft.keys == "" { for _ in t.chars() { f.draft.taps.push(tap) } }
+    if f.watched { f.changes.push(.Did(.Wrote { added: t.clone(), word: f.word.clone(), first, at: if tap is .Some(p) { .Some((p.x, p.y)) } else { .None } })) }
+    f.changes.push(.Compose(f.word.clone()))
+    changed(mut f)
+}
+
+pub fn Field.space(mut f: Field, now: u64, tap: Option<typing.Tap> = .None) {
+    if f.word != "" && f.converts() {
+        if f.answer.strip.get_view(0) is .Some(o) && o.kind is .Reading(_) { f.pick(0) } else { f.settle() }
+        return
+    }
+    let spaced = f.spaced
+    f.spaced = .None
+    if spaced is .Some(s) && now <= s.0 + DOUBLE_SPACE_MS && ends_sentence_twice(f, s.1) { swap(mut f, " ", ". "); return }
+    f.letter(" ", tap)
+    f.spaced = .Some((now, f.at))
+}
+
+/// Whether the space typed at `at` still follows a letter or a digit.
+priv fn ends_sentence_twice(f: Field, at: u64) -> bool {
+    f.rules.style != .Casual && f.place.kind.is_prose() && f.known && f.word == "" && f.selected == 0 && f.at == at
+        && f.before.ends_with(" ") && ends_in(f.before[..f.before.len() - 1], { c => std.text.is_alphanumeric(c) })
+}
+
+/// A mark right after a pick or a correction goes where the space is that came with it.
+priv fn takes_space(f: Field, t: str) -> bool {
+    let .Some(step) = last_step(f) else { return false }
+    step.why is .Picked | .Fixed | .Phrase && step.put.ends_with(" ") && stands(f, step) && ",.!?;:)".contains(t)
+}
+
+/// Leaves the word as it was typed.
+pub fn Field.settle(mut f: Field) { if f.word != "" { end_word(mut f, "", false, .None) } }
+
+/// Ends the word and adds `after`. If it `may_fix`, the engine's correction goes in instead, together with any words
+/// before it that this word gave a new meaning. All of it is one step to undo.
+priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap>) {
+    let typed = f.word.clone()
+    let code = in_code(f)
+    // A slash or an @ goes on with a path or an address.
+    let ends = without(after, { c => is_space(c) || is_in(c, ",.;:!?)]}\"'”’»›…") }) == 0
+    let prose = ends && !code
+    let fix = if may_fix && ends { fix_for(f, after, code) } else { Option<typing.Fix>.None }
+    let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
+    let draft = std.mem.replace(mut f.draft, Draft {})
+    let untouched = draft.was == Option<str>.Some(typed.clone())
+    let from = if fix is .Some(x) { x.gone.clone() } else { typed.clone() }
+    let put = if fix is .Some(x) { "${x.put}$after" } else { "$typed$after" }
+    let earlier = from.len() - typed.len()
+    keep_word(mut f)
+    f.word = ""
+    if f.watched {
+        let fixes: dataset.Fix = if fix is .None { .None } else if is_phrase(answer) { .Phrase } else { .Word }
+        f.changes.push(.Did(.Ended { typed: typed.clone(), earlier: from[..earlier].clone(), put: put.clone(), after: after.clone(), fix: fixes, code, read: read_as(answer.read) }))
+    }
+    if earlier > 0 {
+        // The word goes in as typed first. If the app then refuses the rest, only the correction is lost.
+        f.changes.push(.Commit("$typed$after"))
+        f.changes.push(.Replace { gone: "$from$after", put: put.clone() })
+        cut(mut f, earlier)
+    } else {
+        f.changes.push(if put == typed { .Settle } else { .Commit(put.clone()) })
+    }
+    let before = f.before.clone()
+    append(mut f, put)
+    changed(mut f)
+    let phrase = fix is .Some(_) && is_phrase(answer)
+    let fixed = fix is .Some(_)
+    let said = prose && !untouched && !phrase && is_open(f)
+    let new = said && !fixed && draft.was is .None && draft.swiped == .No && is_new(f, typed, before, answer) && !ends_in(typed, { c => is_quote(c) })
+    if new { teach(mut f, .Seen(typed.clone())) }
+    if said && fixed { teach(mut f, .Wrong(typed.clone())) }
+    if said {
+        let end: typing.End = if fixed { .Fixed } else if answer.known { .Stood } else { .Unknown }
+        teach(mut f, .Word { typed: typed.clone(), before, taps: draft.taps.clone(), end })
+    }
+    if untouched && after == "" { return }
+    draft.taps.push(tap)
+    record(mut f, Step {
+        at: f.at, put, gone: if fixed { "$from$after" } else { draft.was ?? "" }, typed: if code || untouched { "" } else { from }, taps: draft.taps, seen: new
+        why: if phrase { .Phrase } else if fixed { .Fixed } else { .Typed }
+        teaches: said && fixed && earlier == 0 && !answer.known && is_wordlike(typed) && utf16(typed) > 1
+            && ends_in(typed, { c => std.text.is_alphabetic(c) })
+    })
+}
+
+/// Nobody knows this word yet, and it is a whole one: letters right before it belong to it.
+priv fn is_new(f: Field, typed: str, before: str, a: typing.Answer) -> bool {
+    !a.known && is_wordlike(typed) && !f.phrases.has(typed, f.rules.languages) && !ends_in(before, { c => std.text.is_alphabetic(c) })
+}
+
+priv fn is_phrase(a: typing.Answer) -> bool { a.strip.any { c => c.kind == .Phrase } }
+
+/// The engine's correction, if it still fits what is in front of the cursor.
+priv fn fix_for(f: Field, after: str, code: bool) -> Option<typing.Fix> {
+    let .Some(fix) = f.answer.fix else { return .None }
+    let phrase = is_phrase(f.answer)
+    if !may_correct(f) || !phrase && (code || !f.rules.corrects) { return .None }
+    // A period may belong to the word ("etc.").
+    if f.draft.was == Option<str>.Some(f.word.clone()) || !phrase && f.rules.english && after.starts_with(".") && typing.is_abbreviation(f.word) { return .None }
+    if !fix.gone.ends_with(f.word) || !"${f.before}${f.word}".ends_with(fix.gone) { return .None }
+    .Some(fix.clone())
+}
+
+/// `text` goes in at the cursor as it is: pasted, spoken, an emoji, or a key that isn't part of a word. No copy of a
+/// `secret` stays here, not even for undo. A log keeps it only where `from` says that a person typed it.
+pub fn Field.insert(mut f: Field, text: str, from: dataset.From = .Clipboard, secret: bool = false) {
+    insert_as(mut f, text, .Typed, from)
+    if secret { forget(mut f) }
+}
+
+priv fn insert_as(mut f: Field, text: str, why: Why, from: dataset.From) {
+    f.settle()
+    f.changes.push(.Commit(text.clone()))
+    // A terminal takes text as it comes and has no place in it.
+    if f.place.kind == .Terminal { return }
+    if f.watched && why != .Picked { f.changes.push(.Did(.Put { text: text.clone(), from })) }
+    let over = f.selected > 0
+    f.selected = 0
+    append(mut f, text)
+    changed(mut f)
+    if over { forget_steps(mut f) } else { record(mut f, Step { at: f.at, put: text.clone(), gone: "", why }) }
+}
+
+/// `put` takes the place of `gone`, right before the cursor.
+priv fn swap(mut f: Field, gone: str, put: str) {
+    f.changes.push(.Replace { gone: gone.clone(), put: put.clone() })
+    if f.watched { f.changes.push(.Did(.Took(gone.clone()))); f.changes.push(.Did(.Put { text: put.clone(), from: .Typing })) }
+    cut(mut f, gone.len())
+    append(mut f, put)
+    changed(mut f)
+    record(mut f, Step { at: f.at, put: put.clone(), gone: gone.clone(), why: .Typed })
+}
+
+/// A tap on the strip.
+pub fn Field.pick(mut f: Field, i: u64) {
+    let offers = f.offers()
+    let .Some(offer) = offers.get_view(i) else { return }
+    let put = if f.word != "" && f.converts() { offer.text.clone() } else { "${offer.text} " }
+    if f.word == "" {
+        insert_as(mut f, put, .Picked, .Typing)
+        if f.watched { f.changes.push(.Did(.Picked { i, typed: "", text: offer.text.clone(), kind: f.name(offer), put })) }
+        return
+    }
+    let kind = f.name(offer)
+    let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
+    let typed = f.word.clone()
+    let code = in_code(f)
+    let draft = std.mem.replace(mut f.draft, Draft {})
+    let as_typed = offer.kind is .Typed
+    // A reading may use up only the first of the keys. The rest stay as the word being written.
+    let rest = if offer.kind is .Reading(n) && n > 0 { draft.keys[n..].clone() } else { "" }
+    let tail = f.rules.script.render(rest)
+    let teaches = !code && is_open(f) && !is_phrase(answer)
+    let said = teaches && draft.was is .None
+    let before = f.before.clone()
+    let new = said && as_typed && is_new(f, typed, before, answer)
+    keep_word(mut f)
+    f.word = ""
+    f.changes.push(.Commit(put.clone()))
+    if f.watched { f.changes.push(.Did(.Picked { i, typed: typed.clone(), text: offer.text.clone(), kind, put: put.clone(), more: tail.clone() })) }
+    append(mut f, put)
+    if as_typed { f.kept.push(typing.plain(typed)) }
+    if new { teach(mut f, if answer.fix is .Some(_) { .Chosen(typed.clone()) } else { .Seen(typed.clone()) }) }
+    if !as_typed && teaches && typing.plain(offer.text) != typing.plain(typed) { teach(mut f, .Wrong(typed.clone())) }
+    if said {
+        let end: typing.End = if as_typed && answer.fix is .Some(_) { .Kept } else { .Picked(offer.text.clone()) }
+        teach(mut f, .Word { typed: typed.clone(), before, taps: draft.taps.clone(), end })
+    }
+    record(mut f, Step {
+        at: f.at + utf16(tail), put: "$put$tail", gone: if as_typed { draft.was ?? "" } else { typed.clone() }
+        typed: typed.clone(), why: .Picked, seen: new, keys: if as_typed { "" } else { draft.keys.clone() }, rest: rest.clone()
+    })
+    if rest != "" {
+        f.word = tail.clone()
+        f.draft = Draft { keys: rest, was: .Some(tail.clone()) }
+        f.changes.push(.Compose(tail))
+    }
+    changed(mut f)
+}
+
+/// How a swiped word goes in here. The space before it comes with it, so after a mark its sentence has started already.
+pub fn Field.as_swiped(f: Field, word: str, capital: bool) -> str {
+    if f.caps { typing.upper(word) } else if capital || f.sentence() != .Inside { typing.capital(word) } else { word.clone() }
+}
+
+/// A swipe wrote the first of what was `read`. The others are what else it may have been. `capital`: Shift was on.
+pub fn Field.swipe(mut f: Field, read: [typing.Reading], capital: bool = false) {
+    if read.is_empty() || !f.place.kind.is_prose() { return }
+    let words = [f.as_swiped(r.text, capital) for r in read]
+    f.settle()
+    let spaced = ends_in(f.before, { c => std.text.is_alphanumeric(c) || is_in(c, ".,;:!?)]}\"”’»›…") })
+    if spaced { insert_as(mut f, " ", .Typed, .Typing) }
+    if f.selected > 0 { forget_steps(mut f); f.selected = 0 }
+    f.word = words[0].clone()
+    // Whoever writes on adds taps to a word that has none.
+    f.draft = Draft { swiped: if spaced { .SpaceAndWord } else { .Word }, taps: [Option<typing.Tap>.None for _ in f.word.chars()] }
+    f.lower = .None
+    f.changes.push(.Compose(f.word.clone()))
+    if f.watched { f.changes.push(.Did(.Wrote { added: f.word.clone(), word: f.word.clone(), first: true, read: .Some(dataset.Decoded { readings: scored(read), typed_cost: .None, typed_known: .None, decode_us: .None }) })) }
+    changed(mut f)
+    for w in words { f.answer.strip.push(typing.Choice { text: w.clone(), kind: if f.answer.strip.is_empty() { .Typed } else { .Word } }) }
+}
+
+/// Enter never corrects: the word may be on its way to someone.
+pub fn Field.enter(mut f: Field, meta: u32 = 0) {
+    let reading = f.word != "" && f.converts()
+    f.settle()
+    if reading && meta == 0 { return }
+    if meta == 0 && f.place.enter == .Act {
+        f.changes.push(.Act)
+        if f.watched { f.changes.push(.Did(.Acted)) }
+        outside(mut f, true)
+        // What was written may be gone to someone.
+        f.theirs = .Maybe
+        f.after = .None
+    } else if meta == 0 && f.place.enter == .Line && sees(f) {
+        insert_as(mut f, "\n", .Typed, .Typing)
+    } else {
+        f.press(.Enter, meta)
+    }
+}
+
+/// A key for the app itself. What it does to the text shows in the next report; it may take `gone`.
+pub fn Field.press(mut f: Field, key: Key, meta: u32, gone: str = "") {
+    f.settle()
+    f.changes.push(.Press { key, meta })
+    if f.watched { f.changes.push(.Did(.Pressed { key: key.name(), meta, gone: gone.clone() })) }
+    outside(mut f, key is .Backspace | .Delete | .Enter | .Tab)
+    if key is .Delete { f.after = without_first(f, meta) } else if key is .Letter(_) { f.after = .None }
+    if key is .Left | .Right | .Up | .Down | .Home | .End | .PageUp | .PageDown { f.moved = .ByText }
+}
+
+/// What follows the cursor when the character there is deleted, if we can tell.
+priv fn without_first(f: Field, meta: u32) -> Option<str> {
+    if f.after is .Some(a) && a != "" && f.selected == 0 && meta == 0 {
+        let rest = a[std.text.next_grapheme(a, 0)..].clone()
+        if rest != "" { return .Some(rest) }
+    }
+    .None
+}
+
+pub fn Field.menu(mut f: Field, what: Menu) {
+    f.settle()
+    f.changes.push(.Menu(what))
+    if f.watched { f.changes.push(.Did(.Menu(match what { .SelectAll => "select_all", .Cut => "cut", .Copy => "copy", .Paste => "paste" }))) }
+    outside(mut f, what is .Cut | .Paste)
+    f.after = .None
+}
+
+/// The app is about to change something by itself, the text if it is `edited`.
+priv fn outside(mut f: Field, edited: bool) {
+    forget_steps(mut f, edited)
+    f.trail.clear()
+    changed(mut f)
+    f.moved = .ByKey
+}

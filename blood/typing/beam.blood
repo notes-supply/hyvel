@@ -1,0 +1,65 @@
+/// The prefixes a search follows: for each length the cheapest 48, and of equals the ones found first.
+namespace typing
+
+const BEAM: u64 = 48
+
+/// One prefix: where it is in the word list, the next tap, and what it cost so far.
+@derive(Copy)
+struct State { cost: f64 = 0.0, node: u32 = 0, tap: u16 = 0, slips: u16 = 0 }
+
+/// The prefixes of one length, in the order they were found; once there are more than `BEAM`, the cheapest in the order
+/// of their cost.
+struct Layer {
+    /// Each of them may also leave out a tap without a new letter, hence twice the room.
+    states: [State; 96]
+    count: u64 = 0
+    /// What a prefix must stay under to be followed. Until a layer overflows it must be told of every one.
+    limit: f64 = std.f64.INFINITY
+}
+
+/// Room for every search of one word, a layer for each length: the taps, a slip, and two free apostrophes.
+struct Beam { layers: Vec<Layer> }
+
+fn Beam.new(taps: u64) -> Beam { Beam { layers: Vec.filled(taps + 4, Layer { states: [State {}; 96] }) } }
+
+fn Beam.start(mut b: Beam, deepest: u64, tap: u64) {
+    for d in 0..=deepest {
+        b.layers[d].count = 0
+        b.layers[d].limit = std.f64.INFINITY
+    }
+    b.layers[0].push(State { tap: tap.to_u16() })
+}
+
+/// Adds a prefix without asking for room.
+@inline(always)
+fn Layer.push(mut l: Layer, s: State) {
+    l.states[l.count] = s
+    l.count += 1
+}
+
+/// Follows `s`, which costs less than the limit.
+@inline(always)
+fn Layer.add(mut l: Layer, s: State) { if l.count < BEAM { l.push(s) } else { l.squeeze(s) } }
+
+/// Puts `s` in a full layer in place of the dearest prefix.
+@inline(never)
+fn Layer.squeeze(mut l: Layer, s: State) {
+    if l.limit == std.f64.INFINITY {
+        for n in 1u64..48 { sink(mut l.states, n, l.states[n]) }
+        l.limit = l.states[47].cost
+        if s.cost >= l.limit { return }
+    }
+    sink(mut l.states, 47, s)
+    l.limit = l.states[47].cost
+}
+
+/// Puts `s` among the sorted states before place `n`, after its equals.
+@inline(always)
+fn sink(mut states: [State; 96], n: u64, s: State) requires n < 96 {
+    let at = n
+    while at > 0 && states[at - 1].cost > s.cost {
+        states[at] = states[at - 1]
+        at -= 1
+    }
+    states[at] = s
+}

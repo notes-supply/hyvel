@@ -1,0 +1,84 @@
+/// What a scrolling frame costs: `blood test shelf -k frame --release --show-output`.
+namespace shelf
+
+const CATALOGUE_FILE: str = "../android/app/src/main/assets/emoji.tsv"
+
+priv fn full(open: Open) -> Shelf needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let s = Shelf { compact: open == .Keys }
+    s.clips = started(Policy { history: true, keep: .Week })
+    s.catalogue = Catalogue.read(std.sys.Fs.read_text(CATALOGUE_FILE)?) ?? Catalogue {}
+    for i in 0u64..20 { s.copied("Copy number $i, long enough to need three lines on a phone because it goes on and on, and then on again until it ends somewhere here", .App, i) }
+    for i in 0u64..20 { s.clips.pinned.push(s.clips.recent[i].clone()) }
+    s.have([f.file() for f in config.FILES])
+    s.show(open)
+    if open == .Keys { s.revealed = true; s.revealed_at = 1 }
+    s
+}
+
+/// Frames of a long fling, back and forth, once warm: the time and allocations of one, and all allocations of laying it out.
+/// After every frame the screen must show what is drawn when nothing was kept.
+priv fn fling(mut s: Shelf, width: f32) -> (u64, u64, u64) {
+    let pen = paint.Pen.new()
+    let glass = paint.Glass {}
+    let theme = paint.Theme.of(paint.Look {}, true)
+    let ms: u64 = 10_000
+    let spent: u64 = 0
+    let news: u64 = 0
+    let frames: u64 = 0
+    let own: u64 = 0
+    for round in 0u64..40 {
+        let y: f32 = if round % 2 == 0 { 300.0 } else { 150.0 }
+        let by: f32 = if round % 2 == 0 { -18.0 } else { 18.0 }
+        let sideways = s.compact
+        for i in 0u64..70 {
+            let from = std.perf.now_ns()
+            let before = std.perf.heap_allocs()
+            let along = by * std.num.min<u64>(i, 6).to_f32()
+            let phase: board.Phase = if i == 0 { .Down } else if i < 6 { .Move } else { .Up }
+            if i <= 6 { s.touch(1, phase, if sideways { 200.0 + along } else { 30.0 }, if sideways { 24.0 } else { y + along }, ms) } else { s.step(ms) }
+            pen.clear()
+            s.draw(mut pen, theme, width, KEYS, ms)
+            pen.finish()
+            if round >= 8 { spent += std.perf.now_ns() - from; news += std.perf.heap_allocs() - before; frames += 1 }
+            glass.show(pen)
+            let all = paint.Pen.new()
+            s.draw(mut all, theme, width, KEYS, ms)
+            assert glass.marks() == all.marks()
+            let laid = std.perf.heap_allocs()
+            s.lay(width, KEYS, ms)
+            if round >= 8 { own += std.perf.heap_allocs() - laid }
+            ms += 8
+        }
+        ms += 2000
+    }
+    (spent / frames, news / frames, own)
+}
+
+test "a scrolling frame is cheap for every panel" {
+    provide { std.sys.Host } {
+        for (open, name) in [(Open.Keys, "folded tools"), (.Clips, "clipboard"), (.Emoji, "emoji"), (.Gifs, "GIFs")] {
+            let s = full(open)?
+            let (ns, allocs, own) = fling(mut s, if open == .Keys { 330.0 } else { 411.0 })
+            std.sys.Stdio.eprintln("$name: $ns ns and $allocs allocations a frame")
+            assert ns < 1_000_000 && allocs == 0 && own == 0
+        }
+    }
+}
+
+test "reading and searching emoji is quick enough to do while someone types" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text(CATALOGUE_FILE)?
+        let from = std.perf.now_ns()
+        let c = Catalogue.read(text) ?? Catalogue {}
+        std.sys.Stdio.eprintln("catalogue: ${(std.perf.now_ns() - from) / 1000} us")
+        for query in ["h", "heart", "woman cod", "kaffe", "zzz", "👩🏽‍💻"] {
+            let start = std.perf.now_ns()
+            let found: u64 = 0
+            for _ in 0u64..100 { found = c.search(query, FOUND).len() }
+            std.sys.Stdio.eprintln("search $query: ${(std.perf.now_ns() - start) / 100_000} us, $found found")
+        }
+        let start = std.perf.now_ns()
+        for _ in 0u64..1000 { assert shortcut("https://x.com/demo/status/42?s=20&t=abc").is_some() }
+        std.sys.Stdio.eprintln("shortcut: ${(std.perf.now_ns() - start) / 1000} ns")
+    }
+}

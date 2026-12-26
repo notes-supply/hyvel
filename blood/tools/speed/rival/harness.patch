@@ -1,0 +1,56 @@
+diff --git a/crates/core/src/predict/language.rs b/crates/core/src/predict/language.rs
+index 1f3ddd0..c79d85e 100644
+--- a/crates/core/src/predict/language.rs
++++ b/crates/core/src/predict/language.rs
+@@ -20,7 +20,7 @@ pub enum LangMode {
+ pub struct WeightedLanguage {
+     pub code: &'static str,
+     pub model: &'static str,
+-    pub(crate) confidence: f32,
++    pub confidence: f32,
+ }
+ 
+ impl LangMode {
+diff --git a/crates/core/src/predict/mod.rs b/crates/core/src/predict/mod.rs
+index f0a15f4..3ac3e5b 100644
+--- a/crates/core/src/predict/mod.rs
++++ b/crates/core/src/predict/mod.rs
+@@ -21,7 +21,7 @@ use personal::Personal;
+ 
+ pub const DEV_VOCAB: &str = include_str!("../../data/dev-vocab.txt");
+ 
+-pub use language::LangMode;
++pub use language::{LangMode, WeightedLanguage};
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+ #[serde(rename_all = "snake_case")]
+diff --git a/crates/core/src/typing/adaptive.rs b/crates/core/src/typing/adaptive.rs
+index 2e4a1f3..aca50d3 100644
+--- a/crates/core/src/typing/adaptive.rs
++++ b/crates/core/src/typing/adaptive.rs
+@@ -861,6 +861,8 @@ impl Rejections {
+ pub struct FastTaps {
+     speeds: [u8; super::MAX_LENGTH],
+     gain: f32,
++    /// Over 1, as recorded.
++    extra: [f64; super::MAX_LENGTH],
+ }
+ 
+ impl FastTaps {
+@@ -874,7 +876,15 @@ impl FastTaps {
+     }
+ 
+     pub(crate) fn spread(&self, i: usize) -> f64 {
+-        1.0 + f64::from(self.gain) * f64::from(self.speeds[i]) / 240.0
++        1.0 + self.extra[i]
++    }
++
++    pub fn of(spreads: &[f64]) -> FastTaps {
++        let mut f = FastTaps::default();
++        for (e, s) in f.extra.iter_mut().zip(spreads) {
++            *e = s - 1.0;
++        }
++        f
+     }
+ 
+     pub(crate) fn mean(&self, n: usize) -> f32 {

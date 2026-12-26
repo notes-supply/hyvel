@@ -1,0 +1,211 @@
+namespace config
+
+test "settings come back as they were stored, and what is unknown or impossible is left out" {
+    assert Config {}.write() == "{}"
+    let c = read(r#"{"swipe": false, "theme": "purple", "keyboard_size": 99, "hold_ms": 5, "delete_rate": 30, "compact_toolbar": true, "writing_style": "casual", "profiles": {}}"#)
+    assert !c.on(.Swipe) && c.on(.CompactToolbar) && c.word(.WritingStyle) == "casual"
+    assert c.word(.Theme) == "auto" && c.number(.KeyboardHeight) == 125 && c.number(.HoldMs) == 100 && c.number(.DeleteRate) == 30
+    assert read(c.write()).write() == c.write()
+    let t = read(r#"{"theme": "catppuccin-mocha", "theme_custom": {"accent": "89b4fa", "radius": 4, "x": "y"}}"#)
+    assert t.word(.Theme) == "catppuccin-mocha" && t.map(.ThemeCustom) == [("accent", "89b4fa"), ("x", "y")]
+    for broken in ["", "not json", "[1]", r#"{"swipe": "no", "languages": 3, "voice": []}"#] { assert read(broken).write() == "{}" }
+}
+
+test "one wrong value costs only itself" {
+    let c = read(r#"{"autocorrect": "yes", "swipe": false, "hold_ms": 1.5, "clipboard": {"retention": "never", "passwords": true}}"#)
+    assert c.on(.Autocorrect) && !c.on(.Swipe) && c.number(.HoldMs) == 250 && c.word(.ClipRetention) == "hour" && c.on(.ClipPasswords)
+}
+
+test "the usual hold is a quarter of a second, also for who comes from the app before and never chose" {
+    for (stored, ms) in [("{}", 250i64), (r#"{"hold_ms": 300, "swipe": true, "release_tick": true}"#, 250), (r#"{"hold_ms": 300, "swipe": false}"#, 300), (r#"{"hold_ms": 340, "swipe": true}"#, 340)] {
+        let c = read(stored)
+        assert c.number(.HoldMs) == ms && read(c.write()).number(.HoldMs) == ms
+    }
+}
+
+test "settings that depend on each other agree" {
+    let c = read(r#"{"share_dictionary": true, "learn_words": false, "languages": ["xx", "de", "de", "fr"], "language": "sv", "haptics": 0, "word_packs": ["dev", "agi"], "pack_order": ["dev"]}"#)
+    assert !c.on(.ShareDictionary) && c.list(.Languages) == ["de", "fr"] && c.word(.Language) == "auto"
+    assert c.word(.Vibration) == "off" && c.number(.Haptics) == 25
+    assert c.list(.WordPacks) == ["dev", "agi"] && c.list(.PackOrder) == ["dev", "underclass", "chat", "agi", "infra", "db"]
+    assert read(r#"{"primary": "fr", "secondary": "it"}"#).list(.Languages) == ["fr", "it"] && read(r#"{"primary": "nl", "secondary": ""}"#).list(.Languages) == ["nl"]
+    let one = read(r#"{"languages": ["sv"], "language": "sv"}"#)
+    one.set(.Languages, .List(["sv", "de"]))?
+    assert one.word(.Language) == "auto"
+}
+
+test "the toolbar keeps a person's order, always leads to the settings, and shows GIFs only to who asked for them" {
+    let usual = ["clipboard", "paste", "copy", "undo", "redo", "globe", "edit", "shield", "settings"]
+    assert Config {}.tools() == usual
+    // As the old app stored it.
+    assert read(r#"{"gif_search": true}"#).tools()[1] == "gif" && read(r#"{"gif_search": true}"#).write() == r#"{"gif_search":true}"#
+    let c = read(r#"{"toolbar": ["undo", "rocket", "clipboard", "undo"]}"#)
+    assert c.tools() == ["undo", "clipboard", "settings"] && read(c.write()).tools() == c.tools()
+    c.set(.GifSearch, .Flag(true))?
+    assert c.tools() == ["gif", "undo", "clipboard", "settings"]
+    // One that was taken off and comes back is where it was.
+    let list = [t.clone() for t in Config {}.list(.Tools) if t != "copy"]
+    add_tool(mut list, "copy")
+    assert list == Config {}.list(.Tools)
+}
+
+test "dictation never sends sound anywhere a person has not agreed to" {
+    for unsafe in [r#"{"voice": {"endpoint": "http://example.com", "enabled": true, "consent_version": 1}}"#, r#"{"voice": {"enabled": true}}"#] {
+        let c = read(unsafe)
+        assert !c.on(.Voice) && c.word(.Endpoint) == "https://api.openai.com/v1"
+    }
+    let c = Config {}
+    c.use_voice("cloud", true)?
+    assert read(c.write()).on(.Voice) && c.word(.Discard) == "all"
+    c.use_voice("tiny", true)?
+    assert c.on(.Voice) && c.number(.VoiceConsent) == 0
+    for bad in ["http://example.com", "https://user@example.com", "https://x.com/v1?k=1", "https://x.com/../v1", "x.com", ""] {
+        let before = c.write()
+        let tried = try { c.set(.Endpoint, .Word(bad.clone()))? }
+        assert tried is .Err(_)
+        assert c.write() == before
+    }
+    c.set(.Endpoint, .Word("http://localhost:8080/v1"))?
+    assert base("https://example.com/v1/") == "https://example.com/v1"
+}
+
+test "a language the next model can't hear goes back to detection" {
+    let c = Config {}
+    c.set(.VoiceLanguage, .Word("sv"))?
+    c.use_voice("whistle", false)?
+    assert c.word(.VoiceLanguage) == "auto"
+    let local = "local-tiny.en-77704715-${"0123456789abcdef".repeat(4)}"
+    c.use_voice(local, true)?
+    assert !c.shows(.Asks) && runs(local) == "own whisper"
+    // One that finds out by itself keeps what was chosen for another.
+    let kept = read(r#"{"voice": {"engine": "parakeet", "languages": "sv", "model": "mine"}}"#)
+    assert !kept.shows(.Asks) && kept.word(.VoiceLanguage) == "sv" && kept.word(.VoiceModel) == "mine"
+    assert read(r#"{"voice": {"engine": "whistle", "languages": "sv", "model": "mine"}}"#).word(.VoiceModel) == "mine"
+}
+
+test "dictation listens for the languages a person types" {
+    let c = read(r#"{"languages": ["nb", "en-GB", "en", "de", "fr-CA"], "voice": {"engine": "whisper", "languages": "typed"}}"#)
+    assert c.expects() == "no_en_de"
+    c.use_voice("whistle", true)?
+    assert c.expects() == "auto"
+    c.set(.VoiceLanguage, .Word("de"))?
+    assert c.expects() == "de"
+}
+
+/// The names of what is offered to someone who types `languages`.
+priv fn offered(languages: str, p: Strength) -> Vec<str> { [m.id.clone() for m in read("{\"languages\":[$languages]}").offers(p)] }
+
+test "a person is offered few models, and the best for their languages and their phone first" {
+    let strong = Strength { memory: 11_000, fast: true, room: std.u64.MAX }
+    let plain = Strength { memory: 5500, fast: true, room: std.u64.MAX }
+    let old = Strength { memory: 2800, fast: false, room: std.u64.MAX }
+    assert offered("\"en\"", strong) == ["ultra", "parakeet"] && offered("\"en\"", old) == ["parakeet"]
+    assert offered("\"sv\"", strong) == ["pianissimo", "ultra", "kb"] && offered("\"sv\"", old) == ["kb-base"]
+    assert offered("\"de\",\"en\"", strong) == ["ultra", "small", "parakeet"] && offered("\"de\",\"en\"", old) == ["whistle", "parakeet"]
+    assert offered("\"ja\",\"en\"", strong) == ["small", "parakeet"] && offered("\"ja\",\"en\"", old) == ["base", "parakeet"]
+    // The one for Swedish brings the one for English.
+    assert offered("\"en\",\"sv\"", strong) == ["pianissimo", "ultra", "small", "parakeet", "kb"] && MODELS[0].languages(["en", "sv"]) == "English and Swedish" && MODELS[0].bytes() == 620_798_592
+    // Without room for the best, one that fits comes first.
+    assert offered("\"en\"", Strength { room: 200_000_000, ..strong }) == ["parakeet", "ultra"]
+    for l in LANGUAGES {
+        for p in [strong, plain, old, Strength { memory: 0, fast: false, room: 0 }] {
+            let offers = fresh(l.code).offers(p)
+            assert !offers.is_empty() && offers.len() <= 5 && offers[0].hears(tongue(l.code))
+        }
+        assert tongue_name(tongue(l.code)) != tongue(l.code)
+    }
+}
+
+test "the old file carries over only what a person chose" {
+    let c = read_toml("""
+        version = 26
+        [appearance]
+        mode = "compact"
+        number_row = false
+        theme = "dark"
+        key_height_dp = 60
+        [feedback]
+        haptics = 70
+        [typing]
+        autocorrect = false
+        word_suffix = "x"
+        [language]
+        mode = "sv"
+        [clipboard]
+        history = true
+        [voice]
+        enabled = true
+        consent_version = 1
+        endpoint = "https://example.com/v1"
+        mode = "clean"
+        cleanup_prompt = "Keep my style."
+        review_before_insert = true
+        [layout]
+        name = "mine"
+        """)
+    assert c.word(.Language) == "sv" && !c.on(.Autocorrect) && c.on(.Swipe) && c.on(.ClipboardHistory) && !c.on(.NumberRow) && !c.on(.SplitWide)
+    assert c.word(.Theme) == "dark" && c.number(.Haptics) == 70 && c.number(.KeyboardHeight) == 100
+    assert c.on(.Voice) && c.word(.Endpoint) == "https://example.com/v1" && c.on(.CleanUp) && c.word(.CleanupPrompt) == "Keep my style."
+    assert read_toml("not toml [").write() == "{}"
+    let strong = read_toml("[feedback]\nhaptics = \"strong\"\n[voice]\nendpoint = \"ftp://x\"")
+    assert strong.number(.Haptics) == 100 && strong.word(.Endpoint) == "https://api.openai.com/v1"
+}
+
+test "every row can be read, shown and explained" {
+    let c = Config {}
+    let seen: Vec<Key> = []
+    for r in ROWS {
+        if r.key == Key.None { assert r.path == "" && r.page != Page.None; continue }
+        assert r.path != "" && !seen.contains(r.key)
+        seen.push(r.key)
+        assert c.get(r.key) == r.kind.start()
+        let _ = c.shows(r.when)
+        let choices = c.choices(r.key)
+        if r.kind is .Choice { is, .. } && r.key != .Theme && r.key != .VoiceEngine && r.key != .Discard { assert choices.any({ p => p.0 == is }) }
+    }
+}
+
+test "only signs become shortcuts, and only on keys that can have one" {
+    for good in [("base:q", "=>"), ("sym:•", "::"), ("base:ñ", "!")] { assert binds(good.0, good.1) }
+    for bad in [("base:Q", "!"), ("base:qq", "!"), ("sym:a", "!"), ("other:a", "!"), ("base:q", "ab"), ("base:q", "!!!!"), ("base:q", ""), ("q", "!")] { assert !binds(bad.0, bad.1) }
+}
+
+test "the keyboard gets what was chosen" {
+    let c = read(r#"{"languages": ["sv", "ja"], "theme": "nord", "theme_custom": {"accent": "89b4fa"}, "keyboard_height": 110, "wide_layout": "full", "shortcuts": {"base:q": "=>"}}"#)
+    let s = c.setup()
+    assert s.language == "sv" && s.height == 110 && !s.split && s.shortcuts.get_cloned_str("base:q") == .Some("=>")
+    assert theme(c.look(), true, []).accent == 0xFF89B4FA
+    c.wear(paint.Look { theme: "purple" })
+    assert c.word(.Theme) == "auto" && c.map(.ThemeCustom).is_empty()
+}
+
+priv fn names(json: str) -> Vec<str> { [f.name.clone() for f in read(json).files()] }
+
+test "what is fetched follows the choices, and English needs nothing" {
+    assert names(r#"{"languages": ["en"]}"#) == [] && names(r#"{"languages": ["en-GB", "ar", "ko"]}"#) == []
+    // Whoever never chose types in both, and three kinds of French share one file.
+    assert names("{}") == ["sv.pressed"] && names(r#"{"languages": ["fr-CA", "zh", "fr", "ja", "fr-CH"]}"#) == ["fr.pressed", "zh.pressed", "ja.pressed"]
+    assert fresh("de").files()[0].name == "de.pressed" && fresh("en").files().is_empty()
+    let gifs = names(r#"{"languages": ["en", "nb"], "gif_search": true}"#)
+    assert gifs.len() == 25 && gifs[0] == "nb.pressed" && gifs[1] == "laugh.gif"
+    for l in LANGUAGES { if l.model != "" { assert (pressed(l.model) == "typing/en.pressed") == (l.model == "en") } }
+    let seen: Set<str> = Set.new()
+    for f in FILES {
+        assert f.digest.len() == 64 && only(f.digest, "0123456789abcdef") && f.size > 0 && seen.insert(f.file())
+        assert f.address().starts_with("https://raw.githubusercontent.com/notes-supply/hyvel/") && f.file().ends_with(f.name[f.name.find(".")?..])
+        assert f.is_in(["${f.file()}=${f.size}"]) && !f.is_in(["${f.file()}=${f.size - 1}", "${f.name}=${f.size}", "${f.file()}.part=${f.size}"])
+    }
+}
+
+test "a new phone starts in its own language" {
+    let c = fresh(from_phone("sv-SE"))
+    assert c.list(.Languages) == ["sv", "en"] && c.word(.VoiceLanguage) == "typed" && c.expects() == "sv_en" && c.word(.Arrangement) == "auto" && !c.on(.Voice)
+    assert from_phone("zh-Hant-TW") == "en" && from_phone("en-GB") == "en-GB" && fresh("en-GB").list(.Languages) == ["en-GB"]
+}
+
+test "hints keep the first spelling and the order" {
+    assert hints("  Hyvel, New  York\n   \r\n   HYVEL , Яндекс,José, JOSÉ, C++")? == ["Hyvel", "New York", "Яндекс", "José", "C++"]
+    assert hints(" \n,,\r\n")?.is_empty()
+    for bad in ["word\0", "…", "hi 🙂", "話".repeat(67)] { assert (try hints(bad)).is_err() }
+    assert hints("話".repeat(66))?.len() == 1
+}

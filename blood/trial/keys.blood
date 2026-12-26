@@ -1,0 +1,46 @@
+/// Types a sentence on the whole keyboard with the shipped models, over and over, for the profiler:
+///
+///     blood profile trial.keys.main --release --alloc -- keys 100     what allocates for a key; `frames` for a frame
+namespace trial.keys
+
+const SAID: str = "the quick brown fox jumps over the lazy dog and tehn we went home becuase it was geting late "
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    let args = std.os.args()
+    if args.len() != 2 { std.sys.Stdio.eprintln("keys|frames COUNT"); return 2 }
+    let k = keyboard.Keyboard.new()
+    let ms: u64 = 1_000_000
+    let _ = k.fit(411.0, 800.0)
+    k.reload(config.read("{}"), ms)
+    k.equip(rig.models(["en", "sv"])?, ms)
+    let pen = paint.Pen.new()
+    let (allocs, copies): (u64, u64) = (0, 0)
+    let count = std.text.parse_u64(args[1]) ?? 1
+    for round in 0..(if args[0] == "keys" { count } else { 1 }) {
+        k.enter(edit.Place {}, edit.Report { start: 0, end: 0, before: .Some(""), after: .Some("") }, false, "", "", ms)
+        k.orders.clear()
+        let (a, c) = (std.perf.heap_allocs(), std.perf.buffer_copies())
+        for letter in SAID.chars() {
+            let word = if letter == ' ' { "space" } else { std.text.from_scalar(letter) }
+            let keys = k.board.keys()
+            let at = keys[keys.find_index({ key => key.word == word }) ?? 0].at
+            for phase in [board.Phase.Down, .Up] {
+                ms += 60
+                k.touch(1, phase, at.mid_x(), at.mid_y() + k.shelf.height(), ms)
+                k.orders.clear()
+            }
+        }
+        if round > 0 { allocs += std.perf.heap_allocs() - a; copies += std.perf.buffer_copies() - c }
+    }
+    if args[0] == "frames" {
+        let (a, c) = (std.perf.heap_allocs(), std.perf.buffer_copies())
+        for _ in 0..count { ms += 8; pen.clear(); k.draw(mut pen, ms); k.orders.clear() }
+        allocs = std.perf.heap_allocs() - a
+        copies = std.perf.buffer_copies() - c
+        std.sys.Stdio.write_out("a frame: ${allocs / count} allocations, ${copies / count} copies\n")?
+        return 0
+    }
+    let n = std.num.max<u64>(count - 1, 1) * SAID.len()
+    std.sys.Stdio.write_out("a key: ${allocs / n} allocations, ${copies / n} copies\n")?
+    0
+}

@@ -1,0 +1,237 @@
+/// Replays the requests `tools/parity/record.rs` wrote down: `replay MODELS LANGUAGES FILE...`.
+namespace replay
+
+/// One request, what Rust answered, and how long it took.
+struct Asked {
+    moment: typing.Moment
+    /// Which keys were on the screen.
+    keys: u64
+    /// Which words were yours.
+    rules: u64
+    /// The recorded line.
+    f: Vec<str>
+}
+
+@derive(Copy)
+struct Counts { asked: u64 = 0, heard: u64 = 0, wrong: u64 = 0 }
+
+const UNIT: str = "\u{1f}"
+
+fn tap(text: str) -> Option<typing.Tap> fails { std.Malformed } {
+    let f = text.split(",")
+    if f[0] == "-1" { return .None }
+    .Some(typing.Tap {
+        x: std.num.parse_f32(f[0])?, y: std.num.parse_f32(f[1])?, haste: if f.len() > 2 { std.num.parse_f64(f[2])? } else { 0.0 }
+    })
+}
+
+fn taps(text: str) -> Vec<Option<typing.Tap>> fails { std.Malformed } {
+    let out: Vec<Option<typing.Tap>> = []
+    if text != "" { for t in text.split(";") { out.push(tap(t)?) } }
+    out
+}
+
+fn keys(text: str) -> typing.Keys fails { std.Malformed, std.Overflow } {
+    let out: Vec<typing.Key> = []
+    for k in text.split(";") {
+        let f = k.split(",")
+        let letter = std.num.parse_i64(f[0])?
+        if letter < 0 { continue }
+        // The second key of a letter, which Rust doesn't know, is marked by a bit.
+        out.push(typing.Key {
+            letter: letter.to_u32() & 0xFF_FFFF, x: std.num.parse_f32(f[1])?, y: std.num.parse_f32(f[2])?
+            w: std.num.parse_f32(f[3])?, h: std.num.parse_f32(f[4])?
+        })
+    }
+    typing.Keys.of(out)
+}
+
+fn in_use(text: str) -> Vec<typing.InUse> fails { std.Malformed } {
+    let out: Vec<typing.InUse> = []
+    for u in text.split(";") {
+        if u == "" { continue }
+        let pair = u.split("=")
+        out.push(typing.InUse { language: pair[0].clone(), sure: std.num.parse_f32(pair[1])? })
+    }
+    out
+}
+
+/// Your words, those from elsewhere, those never offered and those never changed.
+struct Rules { yours: Vec<str> = [], lent: Vec<str> = [], hidden: Vec<str> = [], kept: Vec<str> = [] }
+
+fn Rules.apply(r: Rules, mut l: typing.Languages) { l.keep(r.yours, r.hidden, r.kept, r.lent) }
+
+fn english(text: str) -> Option<typing.English> { match text { "us" => .Some(.American), "uk" => .Some(.British), _ => .None } }
+
+fn moment(f: Vec<str>) -> typing.Moment fails { std.Malformed } {
+    let last: Option<typing.Ended> = .None
+    if f[10] != "-" {
+        let p = f[10].split(UNIT)
+        last = .Some(typing.Ended { typed: p[0].clone(), taps: taps(p[1])?, space: if p[2] == "-" { .None } else { tap(p[2])? }, left: p[3].clone() })
+    }
+    typing.Moment {
+        typed: f[3].clone(), taps: taps(f[5])?, before: f[4].replace("\u{1e}", "\n"), last: move last, in_use: in_use(f[6])?
+        english: english(f[14])
+        corrects: f[7] == "1", capital: f[8] == "1", caps: f[16] == "1", refused: if f[9] == "" { [] } else { f[9].split(UNIT) }
+    }
+}
+
+/// The packs that were on, best first.
+fn packs(ids: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for id in ids.split(";") { for p in config.PACKS { if p.id == id { out.push((p.id.clone(), p.words.clone())) } } }
+    out
+}
+
+/// Reads enough memory to push everything else out of the caches, as the app's own work does between two keys.
+fn chill(mut junk: Vec<u64>) {
+    let i: u64 = 0
+    while i < junk.len() { junk[i] = junk[i].wrapping_add(1); i += 8 }
+}
+
+/// The answer the way the recorder writes Rust's.
+fn written(a: typing.Answer) -> str {
+    let strip: Vec<str> = []
+    let ranks = ""
+    for c in a.strip { ranks.push("${c.rank}"); strip.push("${match c.kind { .Typed => "t", .Fix => "f", .Next => "n", _ => "w" }}${c.text}") }
+    "${std.text.join(strip, UNIT)}\t${if a.fix is .Some(f) { "${f.gone}$UNIT${f.put}" } else { "-" }}\t${if a.known { "1" } else { "0" }}\t$ranks"
+}
+
+fn micros(sorted: Vec<u64>, share: f64) -> str {
+    std.text.fmt_f64_fixed(sorted[((sorted.len() - 1).to_f64() * share).to_u64()].to_f64() / 1000.0, 1)
+}
+
+fn spread(name: str, times: Vec<u64>) -> str {
+    let t = times.clone()
+    t.sort()
+    "  $name  median ${micros(t, 0.5)}  p90 ${micros(t, 0.9)}  p99 ${micros(t, 0.99)}  p99.9 ${micros(t, 0.999)}  worst ${micros(t, 1.0)} µs\n"
+}
+
+const PASSES: u64 = 5
+/// How many differences of a file are written out.
+const SHOWN: u64 = 6
+
+fn file(mut l: typing.Languages, path: str, mut out: str, mut counts: Counts) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let boards: Vec<typing.Keys> = [typing.Keys {}]
+    let asked: Vec<Asked> = []
+    let heard: u64 = 0
+    let misheard: u64 = 0
+    let ends: u64 = 0
+    let rules: Vec<Rules> = [Rules {}]
+    let paths: Vec<Vec<typing.Spot>> = []
+    let swiped: Vec<Swipe> = []
+    let pupil = Pupil {}
+    // The keys drawn, and as learned since the last lesson.
+    let drawn: u64 = 0
+    let aimed: Option<u64> = .None
+    for line in std.sys.Fs.read_text(path)?.lines() {
+        let f = line.split("\t")
+        if f[0] == "A" { pupil.aims(f)? }
+        pupil.check(boards[drawn], mut out)?
+        match f[0] {
+            "K" => { drawn = boards.len(); aimed = .None; boards.push(keys(f[1])?) }
+            "T" => { pupil.told(f, boards[drawn])?; aimed = .None }
+            "A" => {}
+            "F" => pupil.reads(f, boards, mut out)
+            "L" => rules.push(Rules { lent: f[1..].to_vec(), ..rules[rules.len() - 1].clone() })
+            "U" => rules.push(Rules { yours: f[1..].to_vec(), ..rules[rules.len() - 1].clone() })
+            "H" => rules.push(Rules { hidden: f[1..].to_vec(), ..rules[rules.len() - 1].clone() })
+            "N" => rules.push(Rules { kept: f[1..].to_vec(), ..rules[rules.len() - 1].clone() })
+            "P" => paths.push(spots(f[1])?)
+            "S" => swiped.push(Swipe.of(f, paths.len() - 1, drawn, rules.len() - 1)?)
+            "B" => {
+                let before = f[1].replace("\u{1e}", "\n")
+                let got = (typing.ends_sentence(before, true), typing.ends_sentence(before, false))
+                ends += 1
+                if got != (f[2] == "1", f[3] == "1") { misheard += 1; out.push("  does a sentence end in ${f[1]}|? ${f[2]} ${f[3]}\n") }
+            }
+            "E" => {
+                let spoken = l.speaking(asked[0].moment.in_use, f[1])
+                let want: Vec<str> = if f[2] == "" { [] } else { f[2].split(";") }
+                spoken.sort()
+                want.sort()
+                heard += 1
+                if spoken != want { misheard += 1; out.push("  ${f[1]} was heard in ${f[2]}, not in ${std.text.join(spoken, ";")}\n") }
+            }
+            _ => {
+                if pupil.lessons > 0 && aimed.is_none() { aimed = .Some(boards.len()); boards.push(pupil.touch.keys(boards[drawn], BOTH)) }
+                asked.push(Asked { moment: moment(f)?, keys: aimed ?? drawn, rules: rules.len() - 1, f: move f })
+            }
+        }
+    }
+    pupil.check(boards[drawn], mut out)?
+    if !swiped.is_empty() {
+        out.push("$path\n")
+        swipes(mut l, swiped, paths, boards, rules, mut out, mut counts)?
+        return
+    }
+    let wrong: u64 = 0
+    // Rust "fixes" a capital I to itself and offers it twice. Here a word that stays is no fix.
+    let itself: u64 = 0
+    // Rust offers a saved "Will" for "w"; here it is "will" while the word is typed in small letters.
+    let capitals: u64 = 0
+    let now = std.u64.MAX
+    l.pack(packs(asked[0].f[15]))
+    for a in asked {
+        if a.rules != now { now = a.rules; rules[now].apply(mut l) }
+        let answer = l.read(boards[a.keys], a.moment)
+        let twice = answer.strip.count { c => c.text == a.f[3] }
+        if a.f[12] == "${a.f[3]}$UNIT${a.f[3]}" && answer.fix.is_none() && twice == 1 { itself += 1; continue }
+        let got = written(answer)
+        let want = "${a.f[11]}\t${a.f[12]}\t${a.f[13]}\t${a.f[17]}"
+        if got == want { continue }
+        if std.text.eq_fold(got, want) && a.rules > 0 { capitals += 1; continue }
+        wrong += 1
+        if wrong <= SHOWN { out.push("  want $want\n  got  $got\n  for  ${std.text.join(a.f, " | ")}\n") }
+    }
+    let warm = Vec.filled<u64>(asked.len(), std.u64.MAX)
+    let cold: Vec<u64> = []
+    let junk = Vec.filled<u64>(12_000_000, 0)
+    let every = (asked.len() + 999) / 1000
+    for pass in 0..PASSES + 1 {
+        for i in 0..asked.len() {
+            let a = asked[i]
+            if pass == PASSES { if i % every != 0 { continue }; chill(mut junk) }
+            if a.rules != now { now = a.rules; rules[now].apply(mut l) }
+            let start = std.perf.now_ns()
+            let answer = l.read(boards[a.keys], a.moment)
+            let took = std.perf.now_ns() - start
+            if answer.strip.len().black_box() > 9 { out.push("?") }
+            if pass == PASSES { cold.push(took) } else { warm[i] = std.num.min(warm[i], took) }
+        }
+    }
+    let rust: Vec<u64> = []
+    let rust_cold: Vec<u64> = []
+    for i in 0..asked.len() {
+        rust.push(std.num.parse_u64(asked[i].f[1])?)
+        if i % every == 0 { rust_cold.push(std.num.parse_u64(asked[i].f[2])?) }
+    }
+    out.push("$path: ${asked.len()} asked, $wrong differ, $misheard of $heard words heard in another language, $ends sentence ends, $itself where Rust fixes a word to itself, $capitals in a saved word's capitals\n")
+    out.push("${spread("rust       ", rust)}${spread("blood      ", warm)}${spread("rust, cold ", rust_cold)}${spread("blood, cold", cold)}")
+    if pupil.lessons > 0 {
+        out.push("  ${pupil.lessons} lessons, ${pupil.wrong} make other keys, ${pupil.used} words with learned centres, up to ${pupil.off} px off Rust's; ${pupil.files} of its files read, with ${pupil.known} sets of keys, for ${pupil.forgotten} of which Rust had forgotten a grip\n")
+        out.push(spread("blood, lesson", pupil.times))
+    }
+    counts.asked += asked.len()
+    counts.heard += heard
+    counts.wrong += wrong + misheard + pupil.wrong
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, typing.BadModel } {
+    let args = std.os.args()
+    if args.len() < 3 { std.sys.Stdio.eprintln("replay MODELS LANGUAGES FILE..."); return 2 }
+    let start = std.perf.now_ns()
+    let resident = std.perf.rss_bytes() ?? 0
+    let l = rig.models(args[1].split(","), args[0])?
+    let took = (std.perf.now_ns() - start) / 1000
+    std.sys.Stdio.write_out("${l.models.len()} models in $took µs, ${((std.perf.rss_bytes() ?? 0) - resident) / 1024} kB\n")?
+    let counts = Counts {}
+    for i in 2..args.len() {
+        let out: str = ""
+        file(mut l, args[i], mut out, mut counts)?
+        std.sys.Stdio.write_out(out)?
+    }
+    std.sys.Stdio.write_out("${counts.asked} asked, ${counts.heard} words heard, ${counts.wrong} differ\n")?
+    // A recording without answers of either sort would agree with anything.
+    if counts.wrong == 0 && counts.asked > 0 && counts.heard > 0 { 0 } else { 1 }
+}

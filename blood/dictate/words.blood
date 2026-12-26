@@ -1,0 +1,196 @@
+/// How spoken words are written: the casual style a person chose, and the spaces around an insertion.
+namespace dictate
+
+priv fn is(c: std.text.Char, marks: str) -> bool {
+    for m in marks.chars() { if m == c { return true } }
+    false
+}
+priv fn blank(c: std.text.Char) -> bool { std.text.is_whitespace(c) }
+priv fn letter(c: std.text.Char) -> bool { std.text.is_alphabetic(c) }
+priv fn upper(c: std.text.Char) -> bool { std.text.lower_char(c) != c }
+priv fn lower(c: std.text.Char) -> bool { std.text.upper_char(c) != c }
+priv fn gap(c: std.text.Char) -> bool { c == ' ' || c == '\t' || c == 0xA0 }
+priv fn ends_line(c: std.text.Char) -> bool { c >= '\n' && c <= '\r' || c == 0x85 || c == 0x2028 || c == 0x2029 }
+
+const ENGLISH: str = " the and to of is you that it not on at an he was for are with this be have they we what so but do can there if my your or she from just like about would one all were when out up which their by as "
+const SWEDISH: str = " och att det är jag en som på inte för med den till av har de om ett var vi kan du han hon men när ska nu bara från eller sin skulle hade här där efter min vad få ta mig under upp ut mycket över mot vid än "
+
+/// Whether these words are English rather than Swedish, by the small words that every sentence has. No words are, too: a
+/// model for Swedish may write nothing for speech it doesn't know.
+pub fn english(text: str) -> bool {
+    let (en, sv, words): (u64, u64, u64) = (0, 0, 0)
+    for w in std.text.split_whitespace(std.text.lower(text)) {
+        let word = ""
+        for c in w.chars() { if letter(c) { std.text.push_char(mut word, c) } }
+        if word == "" { continue }
+        words += 1
+        if ENGLISH.contains(" $word ") { en += 1 }
+        if SWEDISH.contains(" $word ") || word.contains("å") || word.contains("ä") || word.contains("ö") { sv += 1 }
+    }
+    words == 0 || en > sv
+}
+
+const CLOSERS: str = "\"'’”»」』)）]}"
+
+/// The transcript in the style of `o`: with or without a capital at each sentence, and a final full stop.
+pub fn shaped(raw: str, o: Options) -> str {
+    let c: Vec<std.text.Char> = []
+    for x in raw.trim_view().chars() { c.push(x) }
+    if !o.capitals {
+        let (at, joined): (u64, bool) = (0, false)
+        while at < c.len() {
+            let end = sentence(c, at)
+            if !joined { uncapital(mut c, at, end, o.languages == "tr" || o.languages == "az") }
+            joined = continues(c[at..end])
+            at = end
+        }
+    }
+    if !o.period {
+        let end = c.len()
+        while end > 0 && is(c[end - 1], CLOSERS) { end -= 1 }
+        if end > 1 && is(c[end - 1], ".。．") && !is(c[end - 2], ".。．…") && !initials(c[..end - 1]) {
+            let _ = c.try_remove(end - 1)
+        }
+    }
+    let out = ""
+    for x in c { std.text.push_scalar(mut out, x) }
+    out
+}
+
+/// Where the sentence that starts at `from` ends, by the parts of Unicode's rules (UAX 29) that speech needs.
+priv fn sentence(c: [std.text.Char], from: u64) -> u64 {
+    let i = from
+    while i < c.len() {
+        if ends_line(c[i]) { return if c[i] == '\r' && i + 1 < c.len() && c[i + 1] == '\n' { i + 2 } else { i + 1 } }
+        if !is(c[i], ".!?。！？") {
+            i += 1
+            continue
+        }
+        let j = i + 1
+        while j < c.len() && is(c[j], CLOSERS) { j += 1 }
+        while j < c.len() && blank(c[j]) && !ends_line(c[j]) { j += 1 }
+        if j == c.len() { return j }
+        if ends_line(c[j]) {
+            i = j
+            continue
+        }
+        let next = c[j]
+        let inside = c[i] == '.' && j == i + 1 && (next >= '0' && next <= '9' || i > from && letter(c[i - 1]) && upper(next))
+        if inside || is(next, ".!?。！？,-:;–—") || c[i] == '.' && then_lower(c[j..]) { i = j } else { return j }
+    }
+    c.len()
+}
+
+priv fn then_lower(c: [std.text.Char]) -> bool {
+    for x in c {
+        if lower(x) { return true }
+        if letter(x) || ends_line(x) || is(x, ".!?。！？") { return false }
+    }
+    false
+}
+
+/// Lowers a sentence's first letter, but not in "I", an initial, or a word with other capitals.
+priv fn uncapital(mut c: Vec<std.text.Char>, from: u64, end: u64, turkic: bool) {
+    let i = from
+    while i < end && (blank(c[i]) || is(c[i], "([{\"'“‘«¿¡")) { i += 1 }
+    if i == end || !upper(c[i]) { return }
+    let j = i + 1
+    while j < end && letter(c[j]) {
+        if upper(c[j]) { return }
+        j += 1
+    }
+    if j == i + 1 && (c[i] == 'I' && !turkic || j < end && c[j] == '.') { return }
+    c[i] = if turkic && c[i] == 'I' { 0x131 } else { std.text.lower_char(c[i]) }
+}
+
+const TITLES: [str; 25] = ["vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol", "mr", "mrs", "ms", "mx", "dr", "prof", "rev", "hon", "sgt", "capt", "lt", "col", "gen", "st", "mt"]
+
+/// A full stop that doesn't end the sentence: "Dr. Lee", "J. R.", but not "250 ms."
+priv fn continues(whole: [std.text.Char]) -> bool {
+    let end = whole.len()
+    while end > 0 && gap(whole[end - 1]) { end -= 1 }
+    if end == 0 || whole[end - 1] != '.' { return false }
+    let c = whole[..end - 1]
+    if initial(c) || initials(c) { return true }
+    let from = c.len()
+    while from > 0 && !blank(c[from - 1]) { from -= 1 }
+    while from < c.len() && !letter(c[from]) { from += 1 }
+    let word = ""
+    for x in c[from..] { std.text.push_scalar(mut word, x) }
+    if std.text.eq_ignore_ascii_case(word, "ms") {
+        while from > 0 && gap(c[from - 1]) { from -= 1 }
+        if from > 0 && c[from - 1] >= '0' && c[from - 1] <= '9' { return false }
+    }
+    if std.text.eq_ignore_ascii_case(word, "st") || std.text.eq_ignore_ascii_case(word, "mt") { return upper(c[c.len() - 2]) }
+    TITLES.any { t => std.text.eq_ignore_ascii_case(t, word) }
+}
+
+/// Ends in a single capital.
+priv fn initial(c: [std.text.Char]) -> bool {
+    let n = c.len()
+    n > 0 && upper(c[n - 1]) && !(n > 1 && letter(c[n - 2]))
+}
+
+/// Ends like "U.S" or "J. R".
+priv fn initials(c: [std.text.Char]) -> bool {
+    let n = c.len()
+    if n < 3 || !letter(c[n - 1]) { return false }
+    let dot = n - 1
+    while dot > 0 && gap(c[dot - 1]) { dot -= 1 }
+    if dot < 2 || c[dot - 1] != '.' || !letter(c[dot - 2]) { return false }
+    dot == n - 1 || initial(c[..dot - 1])
+}
+
+/// `text` with the spaces it needs between what is before and after the cursor.
+pub fn spaced(before: str, text: str, after: str) -> str {
+    let left = if apart(before, text) { " " } else { "" }
+    let right = if apart(text, after) { " " } else { "" }
+    "$left$text$right"
+}
+
+const OPEN: str = "([{“‘«"
+const CLOSE: str = ".,!?;:)]}”’»"
+
+priv fn apart(before: str, after: str) -> bool {
+    if before == "" || after == "" { return false }
+    let at = std.text.char_start_before(before, before.len())
+    let left = std.text.decode_char(before, at).c
+    let right = std.text.decode_char(after, 0).c
+    if right == '\'' && std.text.is_alphanumeric(left) && !closes(after[1..]) { return false }
+    if left == '"' || left == '\'' {
+        if at == 0 { return false }
+        let prior = std.text.decode_char(before, std.text.char_start_before(before, at)).c
+        if blank(prior) || prior == ':' || is(prior, OPEN) { return false }
+    }
+    if right == '"' || right == '\'' {
+        if after.len() == 1 { return false }
+        let next = std.text.decode_char(after, 1).c
+        if blank(next) || is(next, CLOSE) { return false }
+    }
+    !(blank(left) || blank(right) || is(left, OPEN) || is(right, CLOSE) || wide(left) || wide(right) || kanji(left) && kanji(right))
+}
+
+/// The line has a quote that closes one, not an apostrophe inside a word.
+priv fn closes(rest: str) -> bool {
+    let c: Vec<std.text.Char> = []
+    for x in rest.chars() {
+        if ends_line(x) { break }
+        c.push(x)
+    }
+    for i in 0..c.len() {
+        let inside = i > 0 && i + 1 < c.len() && letter(c[i - 1]) && letter(c[i + 1])
+        if c[i] == '\'' && !inside { return i > 0 && !blank(c[i - 1]) }
+    }
+    false
+}
+
+priv fn within(c: std.text.Char, ranges: [(u32, u32)]) -> bool { ranges.any { r => c >= r.0 && c <= r.1 } }
+
+/// Full-width punctuation.
+priv fn wide(c: std.text.Char) -> bool {
+    within(c, [(0x3000, 0x303F), (0xFF01, 0xFF0F), (0xFF1A, 0xFF20), (0xFF3B, 0xFF40), (0xFF5B, 0xFF65)])
+}
+
+priv fn kanji(c: std.text.Char) -> bool {
+    within(c, [(0x3040, 0x30FF), (0x31F0, 0x31FF), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF), (0xFF66, 0xFF9F), (0x20000, 0x2A6DF), (0x2A700, 0x2EE5F), (0x2F800, 0x2FA1F), (0x30000, 0x3347F)])
+}

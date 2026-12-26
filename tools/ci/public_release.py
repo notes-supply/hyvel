@@ -7,8 +7,6 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
-from .check_apk import check_alignment
-
 PUBLIC_CERT = "bcaeeaa36a3d9d416445f11020dd5e091655984360799a39af41d206797c8e7a"
 PACKAGE = "supply.notes.devkeyboard.dev"
 UNSIGNED = "apks/app-release-unsigned.apk"
@@ -46,7 +44,8 @@ def public_manifest(candidate, signed):
     if signed.name != f"hyvel-{package[3]}-{package[2]}.apk":
         raise SystemExit("APK filename differs from the version and build")
     compare(unsigned, signed)
-    check_alignment(signed)
+    # One libhyvel.so, for arm64 alone, stored and aligned for 16 KB pages, and every name that phones remember.
+    subprocess.run(["blood/android/check.sh", signed], check=True)
     return dict(source=source, unsigned_files=ci["files"], signing_certificate_sha256=PUBLIC_CERT,
                 files={signed.name: sha256(signed)}, package=PACKAGE,
                 versionCode=int(package[2]), versionName=package[3])

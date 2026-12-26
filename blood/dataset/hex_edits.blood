@@ -1,0 +1,165 @@
+/// What was typed, taken away, picked and corrected, in hex's words.
+namespace dataset
+
+priv fn removal(op: str, gone: Option<str>, n: u32, src: str) -> Change {
+    Change { op: op.clone(), src: src.clone(), deleted: gone.clone(), deleted_count: if gone is .None { .Some(n) } else { .None } }
+}
+
+priv fn time_of(read: Option<Decoded>) -> Option<u64> { if read is .Some(d) { d.decode_us } else { .None } }
+
+fn Hex.edit(mut h: Hex, i: u64, ms: Option<u64>, op: Op, via: Option<Via>) {
+    let .Some(open) = h.runs[i].session else { return }
+    let swiped = open.swipe
+    let src = match via { .Some(.Popup) => "accent", .Some(.Repeat) => "repeat", .Some(.Swipe) => "swipe", _ => "key" }
+    let c = match op {
+        // The rest of a reading is there again; nobody typed it.
+        .Compose { appended: .Some(""), composing, .. } => {
+            if composing is .None { return }
+            Change { op: "insert", src: "conversion", inserted: composing.clone() }
+        }
+        .Compose { appended: .Some(a), decoded, .. } => {
+            if swiped {
+                h.runs[i].during { mut s => s.swipe = false }
+                if decoded is .Some(d) { h.end_swipe(i, ms, d) }
+            }
+            let us = time_of(decoded)
+            if src == "swipe" && us is .Some(n) { h.card.times.push(n.to_f64()) }
+            Change { op: "insert", src, inserted: .Some(a.clone()), us }
+        }
+        .ComposeDelete { removed, .. } => removal("delete", removed, 1, src)
+        .Commit { autocorrected: true, .. } => h.correction(i, op)
+        .Commit { separator, .. } => {
+            if separator == "" { return }
+            Change { op: "insert", src: "key", inserted: .Some(separator.clone()) }
+        }
+        .Pick { typed, picked, index, text, .. } => Change {
+            op: "suggestion"
+            deleted: typed.clone()
+            inserted: text.clone()
+            slot: .Some(index)
+            text: picked.clone()
+            candidates: .Some(h.runs[i].strip.clone())
+        }
+        .PredictionPick { picked, index, text, .. } => Change {
+            op: "suggestion"
+            deleted: .Some("")
+            inserted: .Some(text.clone())
+            slot: .Some(index)
+            text: .Some(picked.clone())
+        }
+        .Insert { origin: "clipboard", .. } => Change { op: "paste" }
+        .Insert { origin: "voice", .. } => {
+            if move h.at(i, ms) is .Some(at) { h.write(.Dictation { at }) }
+            return
+        }
+        .Insert { origin, text, .. } => Change {
+            op: "insert"
+            src: if origin == "emoji" { "emoji" } else { "key" }
+            inserted: text.clone()
+        }
+        .Delete { utf16, removed } => match via {
+            .Some(.WordRepeat) => removal("delete_word", removed, utf16, "repeat_word")
+            .Some(.Slide) => removal("delete_word", removed, utf16, "slide")
+            _ => removal("delete", removed, utf16, src)
+        }
+        .DeleteSelection => Change { op: "delete", src: "selection" }
+        .RevertAutocorrect { removed, inserted, .. } => {
+            h.card.undone += 1
+            Change { op: "autocorrect_undo", src: "backspace", deleted: removed.clone(), inserted: inserted.clone() }
+        }
+        .Undo { removed, inserted, .. } => Change { op: "undo", deleted: removed.clone(), inserted: inserted.clone() }
+        .Redo { removed, inserted, .. } => Change { op: "redo", deleted: removed.clone(), inserted: inserted.clone() }
+        .Key { key: "enter", .. } => Change { op: "return", inserted: .Some("\n") }
+        .Key { key: "del" | "backspace", removed, .. } => removal("delete", removed, 1, src)
+        .Key { key, .. } => Change { op: "key", key: .Some(key.clone()) }
+        .Context { action: "paste" } => Change { op: "paste" }
+        .EditorAction => Change { op: "return", return_key_type: .Some("action"), send: .Some(true) }
+        _ => return
+    }
+    h.runs[i].during { mut s => s.edits += 1 }
+    if c.inserted is .Some(t) && (t.ends_with(" ") || t.ends_with("\n")) { h.card.words += 1 }
+    if move h.at(i, ms) is .Some(at) { h.write(.Edit { at, it: c }) }
+}
+
+/// A word that Hyvel corrected, together with what it changed before it.
+priv fn Hex.correction(mut h: Hex, i: u64, op: Op) -> Change {
+    let c = Change { op: "autocorrect" }
+    let .Commit { typed, committed, text, separator, revised, decoded, .. } = op else { return c }
+    h.card.corrected += 1
+    let earlier = if revised is .Some(r) { r.removed ?? "" } else { "" }
+    if typed is .Some(t) { c.from = .Some("$earlier$t") }
+    if text is .Some(t) { c.to = .Some(if t.ends_with(separator) { t[..t.len() - separator.len()].clone() } else { t.clone() }) }
+    if c.from is .Some(from) && c.to is .Some(to) {
+        c.edit_dist = .Some(distance(from, to))
+        count(mut h.card.edits, distance(from, to))
+    }
+    if typed is .Some(t) && committed is .Some(b) && h.far(i, t, b) is .Some(n) {
+        c.key_dist = .Some(n)
+        count(mut h.card.keys, n)
+    }
+    if decoded is .Some(d) {
+        c.from_in_dict = d.typed_known
+        if committed is .Some(b) && d.readings.any({ r => std.text.eq_fold(r.text, b) }) { c.to_in_dict = .Some(true) }
+    }
+    c.deleted = c.from.clone()
+    c.inserted = text.clone()
+    c.us = time_of(decoded)
+    c
+}
+
+priv fn Hex.end_swipe(mut h: Hex, i: u64, ms: Option<u64>, d: Decoded) {
+    h.card.swipes += 1
+    h.card.read += 1
+    let .Some(at) = move h.at(i, ms) else { return }
+    if d.decode_us is .Some(us) { h.card.ends.push(us.to_f64()) }
+    let all = d.readings
+    h.write(.Ui { at, it: Swiping {
+        action: "swipe_end"
+        chosen_rank: .Some(std.json.Value.from_u64(1))
+        readings: .Some([Guess { text: r.text.clone(), score: round(-r.cost.to_f64(), 3) } for r in all])
+        top_score: if all.len() > 0 { .Some(round(-all[0].cost.to_f64(), 3)) } else { .None }
+        margin: if all.len() > 1 { .Some(round((all[1].cost - all[0].cost).to_f64(), 3)) } else { .None }
+        ms: d.decode_us.map({ move us => round(us.to_f64() / 1000.0, 3) })
+    } })
+}
+
+/// How far the keys of two words are from each other, in key widths, letter by letter. Nothing for words of other lengths
+/// or letters without a key.
+priv fn Hex.far(h: Hex, i: u64, typed: str, meant: str) -> Option<u64> {
+    let .Some(s) = h.runs[i].session else { return .None }
+    let all = h.runs[i].keys.keys()
+    let id = all.find_index({ id => s.layout != "" && id.starts_with(s.layout) })?
+    let g = h.runs[i].keys.get_view_str(all[id])?
+    let a: Vec<std.text.Char> = [c for c in std.text.lower(typed).chars()]
+    let b: Vec<std.text.Char> = [c for c in std.text.lower(meant).chars()]
+    if a.len() != b.len() { return .None }
+    let sum: f64 = 0.0
+    for n in 0..a.len() {
+        if a[n] == b[n] { continue }
+        let (x, y) = (g.letter(a[n])?, g.letter(b[n])?)
+        let (dx, dy) = (x.x + x.w / 2.0 - y.x - y.w / 2.0, x.y + x.h / 2.0 - y.y - y.h / 2.0)
+        sum += (std.f32.sqrt(dx * dx + dy * dy) / x.w.max(1.0)).to_f64()
+    }
+    .Some(std.f64.round(sum).to_u64())
+}
+
+priv fn Geometry.letter(g: Geometry, c: std.text.Char) -> Option<Rect> {
+    let action = "text:${std.text.from_scalar(c)}"
+    .Some(g.keys[g.keys.find_index({ k => k.action == action })?].rect)
+}
+
+/// Letters to change, add or leave out to make one of the other (Levenshtein).
+priv fn distance(a: str, b: str) -> u64 {
+    let to: Vec<std.text.Char> = [c for c in b.chars()]
+    let row: Vec<u64> = [j for j in 0..=to.len()]
+    for c in a.chars() {
+        let corner = row[0]
+        row[0] += 1
+        for j in 0..to.len() {
+            let above = row[j + 1]
+            row[j + 1] = std.num.min<u64>(std.num.min<u64>(corner + (if c == to[j] { 0 } else { 1 }), row[j] + 1), above + 1)
+            corner = above
+        }
+    }
+    row[to.len()]
+}

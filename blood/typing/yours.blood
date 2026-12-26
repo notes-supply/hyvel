@@ -1,0 +1,157 @@
+/// Your own words: never corrected into others, read from taps as fairly common ones, completed, and spelled your way.
+namespace typing
+
+/// Sorted by their plain spelling.
+pub struct Words {
+    plain: Vec<str> = []
+    texts: Vec<str> = []
+    /// Whether it is lent, not your own.
+    lent: Vec<bool> = []
+    /// Words never offered or put in, and words never changed; both plain.
+    hidden: Set<str> = Set.new()
+    kept: Set<str> = Set.new()
+}
+
+/// Your words in one model's letters, and which of `Words` each is; a word with other letters is left out.
+struct Own { list: Lexicon = Lexicon.of([]), ids: Vec<u64> = [] }
+
+/// The first spelling of a word counts, and your own before a lent one. Words are 2 to 32 letters and apostrophes.
+pub fn Words.of(own: Vec<str>, lent: Vec<str> = []) -> Words {
+    let texts = own.clone()
+    texts.append_cloned(lent)
+    let all: Vec<(str, u64)> = []
+    for i in 0..texts.len() {
+        let word = plain(texts[i])
+        if can_be_yours(word) { all.push((move word, i)) }
+    }
+    all.sort()
+    let w = Words {}
+    for (word, i) in all {
+        if !w.plain.is_empty() && w.plain[w.plain.len() - 1] == word { continue }
+        w.plain.push(word.clone())
+        w.texts.push(texts[i].clone())
+        w.lent.push(i >= own.len())
+    }
+    w
+}
+
+priv fn can_be_yours(word: str) -> bool {
+    for c in word.chars() { if !is_word(c) { return false } }
+    let n = std.text.char_count(word)
+    n >= 2 && n <= LONGEST
+}
+
+/// Your own word `text`, also if it was lent. Says where it went if it is a new one.
+fn Words.put(mut w: Words, text: str) -> Option<u64> {
+    let word = plain(text)
+    if !can_be_yours(word) { return .None }
+    if w.find(word) is .Some(at) {
+        w.texts[at] = text.clone()
+        w.lent[at] = false
+        return .None
+    }
+    let at = w.plain.view_of().partition_point { p => p < word }
+    w.plain.insert(at, word) ?? ()
+    w.texts.insert(at, text.clone()) ?? ()
+    w.lent.insert(at, false) ?? ()
+    .Some(at)
+}
+
+/// The words from `at` on have moved up by one.
+fn Own.make_room(mut o: Own, at: u64) { for i in 0..o.ids.len() { if o.ids[i] >= at { o.ids[i] += 1 } } }
+
+/// Your word with these letters, in any case.
+pub fn Words.find(w: Words, text: str) -> Option<u64> { (try w.plain.binary_search(plain(text))).ok() }
+
+pub fn Words.has(w: Words, text: str) -> bool { w.find(text).is_some() }
+
+/// How you spell this word, if you ever said so.
+fn Words.spelled(w: Words, text: str) -> Option<str> {
+    if w.find(text) is .Some(i) && !w.lent[i] { .Some(w.texts[i].clone()) } else { .None }
+}
+
+/// Your words that go on from `start`, shortest first.
+pub fn Words.completions(w: Words, start: str) -> Vec<str> {
+    let from = w.plain.view_of().partition_point { p => p <= start }
+    let out: Vec<str> = []
+    for i in from..w.plain.len() {
+        if !w.plain[i].starts_with(start) { break }
+        out.push(w.texts[i].clone())
+    }
+    out.sort_by_key { t => std.text.char_count(t) }
+    out
+}
+
+fn Words.hides(w: Words, text: str) -> bool { w.hidden.len() > 0 && text.split(" ").any({ t => w.hidden.contains(plain(t)) }) }
+
+/// Whether `f` keeps to what you asked: nothing hidden put in, no kept word changed, nothing you put back changed again.
+fn Words.allows(w: Words, f: Fix, m: Moment) -> bool {
+    let gone = plain(f.gone)
+    if m.refused.any({ r => plain(r) == gone || plain(r) == plain(m.typed) }) { return false }
+    let old = gone.split(" ")
+    let new = plain(f.put).split(" ")
+    !new.any({ n => w.hidden.contains(n) && !old.contains(n) }) && !old.any({ o => w.kept.contains(o) && !new.contains(o) })
+}
+
+fn Words.within(w: Words, m: Model) -> Own {
+    let words: Vec<Vec<u8>> = []
+    let ids: Vec<u64> = []
+    for i in 0..w.plain.len() {
+        let letters = m.encode(w.plain[i])
+        if letters.contains(0) { continue }
+        words.push(move letters)
+        ids.push(i)
+    }
+    Own { list: Lexicon.of(words), ids }
+}
+
+/// Words read from a swipe beside the model's: contractions, which the books split in two ("do n't"), and your own.
+struct Beside {
+    list: Lexicon = Lexicon.of([])
+    words: Vec<Extra> = []
+}
+
+struct Extra {
+    /// As it goes in inside a sentence.
+    text: str
+    /// In nats.
+    cost: f64
+    /// The model's word with these letters, and a contraction's first word.
+    same: u64 = NONE
+    head: u64 = NONE
+}
+
+/// Takes on your words.
+fn Model.keep(mut m: Model, w: Words) {
+    m.yours = w.within(m)
+    let all: Vec<(Vec<u8>, Extra)> = []
+    if m.tongue.code == "en" {
+        for (list, cost) in CONTRACTIONS {
+            for pair in list.split(" ") {
+                let at = pair.find("=") ?? pair.len()
+                let word = pair[..at].clone()
+                let head = m.word(pair[std.num.min(at + 1, pair.len())..]) ?? NONE
+                all.push((m.encode(word), Extra { text: m.written(word), cost: 0.92 + cost, same: m.word(word) ?? NONE, head }))
+            }
+        }
+    }
+    for i in 0..w.plain.len() {
+        let same = m.word(w.plain[i]) ?? NONE
+        // "Will" is your word, but "will" is one too.
+        let ordinary = same != NONE && !inner_capital(w.texts[i]) && !(m.is_name(w.plain[i]) ?? false)
+        let text = if ordinary { w.plain[i].clone() } else { w.texts[i].clone() }
+        all.push((m.encode(w.plain[i]), Extra { text, cost: 0.92 + YOURS, same }))
+    }
+    // The first of two with the same letters counts.
+    all.sort_by { a, b => std.bytes.cmp(a.0, b.0) }
+    let letters: Vec<Vec<u8>> = []
+    for x in m.beside.words { if x.same != NONE { m.never.words[x.same] = m.never.words[x.same] & ~BESIDE } }
+    m.beside = Beside {}
+    for (spelled, extra) in all {
+        if spelled.contains(0) || letters.len() > 0 && letters[letters.len() - 1] == spelled { continue }
+        letters.push(spelled.clone())
+        if extra.same != NONE { m.never.words[extra.same] = m.never.words[extra.same] | BESIDE }
+        m.beside.words.push(extra.clone())
+    }
+    m.beside.list = Lexicon.of(letters)
+}

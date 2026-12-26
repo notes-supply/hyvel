@@ -1,0 +1,353 @@
+/// What may be kept of typing, and when it may leave. Whoever runs the keyboard says what happens, in order; what is
+/// kept of it is decided here and nowhere else:
+///
+/// - Nothing, unless a person started a run and `allow` was told of a place where it may be kept.
+/// - A record waits until no word is being written and no finger that did something is still down. When `allow` is told
+///   otherwise before that, all that waits is gone.
+/// - Text is kept only if it was seen typed, here and since the last `allow`. All else is null, whoever says it.
+/// - Whatever is left out leaves no gap in the numbers that would tell.
+///
+/// `wait` and `send` are the only ways into it, and no other package can call them or make a `Batch`: the compiler sees to it
+/// that nothing gets around these rules.
+namespace dataset
+
+/// Most of what waits for a word to end, of what waits for storage, and of one touch.
+const WAITING: u64 = 512
+const WAITING_BYTES: u64 = 2 << 20
+pub const LEAVING_BYTES: u64 = 16 << 20
+const SAMPLES: u64 = 256
+const ACTS: u64 = 64
+/// Letters before the cursor that are known to be ours.
+const OWN: u64 = 4096
+/// How long records wait for others before they are stored.
+const FLUSH: u64 = 5000
+
+/// The word being written.
+@derive(Eq, Show)
+struct Word {
+    id: u64
+    /// Every letter of it was seen typed.
+    seen: bool
+    /// What the app had there when it was taken up.
+    was: str = ""
+}
+
+/// An edit that can be undone: `put` stands where `gone` was.
+struct Edit {
+    put: str
+    gone: str
+    /// `gone` may be told again.
+    kept: bool
+    word: Option<u64>
+    typed: str
+    from: str
+    /// It was undone, so that only a redo does it again.
+    undone: bool = false
+}
+
+/// How many of each there were. What is forgotten is counted back, so that a reader finds no gap and learns of nothing.
+@derive(Copy)
+struct Counts { gestures: u64 = 0, words: u64 = 0, strips: u64 = 0, fields: u64 = 0 }
+
+pub struct Log {
+    /// "" while the person doesn't want one.
+    run: str = ""
+    /// Everything before the last clear is of an older one.
+    epoch: u64 = 0
+    /// The person paused it until then.
+    paused: Option<u64> = .None
+    /// What the settings are called, and what they are.
+    config: str = ""
+    settings: str = "null"
+    /// How far the clock that never sleeps is ahead of the one that tells the time here.
+    ahead: u64 = 0
+    /// Pixels in a dp.
+    density: f32 = 1.0
+    priv ms: u64 = 0
+    /// Where records are kept now, if they may be.
+    priv here: Option<Context> = .None
+    priv open: Vec<Open> = []
+    /// The finger that this call is about, the one whose doing it is, and the gesture that caused what is told now.
+    priv moving: Option<u32> = .None
+    priv by: Option<u32> = .None
+    priv cause: Option<u64> = .None
+    priv word: Option<Word> = .None
+    /// Only a part of a reading was picked: what came before the rest needn't wait for it.
+    priv part: bool = false
+    /// The text before the cursor, as far back as it was seen typed.
+    priv own: str = ""
+    priv last: Option<(u64, str)> = .None
+    priv edits: Vec<Edit> = []
+    /// The keys now, and those that were described.
+    priv keys: Option<Keys> = .None
+    priv described: Vec<str> = []
+    /// Which of the keyboard's fields it was last in.
+    priv visit: u64 = 0
+    /// Each with the word it is about.
+    priv waiting: Vec<(Record, Option<u64>)> = []
+    priv heavy: u64 = 0
+    priv seq: u64 = 0
+    priv count: Counts = Counts {}
+    /// The same without what waits, and when only a part was picked.
+    priv sure: Counts = Counts {}
+    priv parted: Counts = Counts {}
+    /// On their way to storage, from when on, and what had no room.
+    priv leaving: Vec<Record> = []
+    priv weight: u64 = 0
+    priv due: Option<u64> = .None
+    priv lost: Loss = Loss.of("outbox")
+}
+
+pub fn Log.new() -> Log { Log {} }
+
+/// What has left the log. Only `Log.take` makes one, and a `Store` takes nothing else, so no other text can be stored.
+pub struct Batch { priv epoch: u64, priv records: Vec<Record> }
+
+pub fn Batch.is_empty(b: Batch) -> bool { b.records.is_empty() }
+pub fn Batch.epoch(b: Batch) -> u64 { b.epoch }
+pub fn Batch.records(b: Batch) -> [Record] { b.records }
+
+@derive(Copy, Eq, Show)
+pub enum State { Off, Recording, Paused, Elsewhere }
+
+pub fn Log.state(g: Log) -> State {
+    if g.run == "" { .Off } else if g.paused.is_some() { .Paused } else if g.here.is_some() { .Recording } else { .Elsewhere }
+}
+
+/// Something may be kept now, so it is worth telling.
+pub fn Log.listens(g: Log) -> bool { g.here.is_some() }
+
+/// The time of what is told next.
+pub fn Log.at(mut g: Log, ms: u64) { g.ms = ms }
+
+// A run.
+
+/// Starts a run, or ends the one there is when `run` is "". What the person typed until then stays, also of a word they
+/// didn't finish.
+pub fn Log.start(mut g: Log, run: str, epoch: u64) {
+    if g.run != "" { g.stop() }
+    g.begin(run, epoch)
+}
+
+/// Nothing that was told so far is kept. If there is a run, another begins.
+pub fn Log.clear(mut g: Log, run: str, epoch: u64) {
+    g.leaving = []
+    g.weight = 0
+    g.lost = Loss.of("outbox")
+    g.begin(if g.run == "" { "" } else { run }, epoch)
+}
+
+priv fn Log.begin(mut g: Log, run: str, epoch: u64) {
+    let old = std.mem.replace(mut g, Log { run: run.clone(), epoch })
+    let paused = if run == "" { Option<u64>.None } else { old.paused }
+    g = Log {
+        run: run.clone()
+        epoch
+        paused
+        config: old.config.clone()
+        settings: old.settings.clone()
+        ahead: old.ahead
+        density: old.density
+        ms: old.ms
+        leaving: std.mem.take(mut old.leaving), weight: old.weight, due: old.due, lost: old.lost.clone()
+    }
+    if run != "" { send(mut g, .Run { schema: SCHEMA, schema_version: VERSION, reason: "configured", config_id: g.config.clone() }) }
+}
+
+priv fn Log.stop(mut g: Log) {
+    // Nobody knows what a finger that is still down will come to.
+    let down = [o.it.gesture for o in g.open]
+    let cut = g.waiting.find_index { w => w.0.body is .Edit { cause: .Some(c), .. } && down.contains(c) }
+    if cut is .Some(i) { g.waiting.truncate(i) }
+    let discarded = !down.is_empty()
+    let unfinished: Option<u64> = .None
+    if g.word is .Some(w) {
+        if !w.seen {
+            discarded = true
+            g.waiting.clear()
+        } else if g.waiting.any({ r => r.0.body is .Edit { word, .. } && word == .Some(w.id) }) {
+            unfinished = .Some(w.id)
+        }
+    }
+    g.release()
+    g.forget()
+    send(mut g, .Stop { discarded, unfinished })
+}
+
+/// Where the person is now, if what they type there may be kept; otherwise all that waits is gone, at once. `visit` is
+/// another number in every field. `writing`: a word is being written; of one that began where nothing may be kept,
+/// nothing is.
+pub fn Log.allow(mut g: Log, visit: u64, move place: Option<Context>, writing: bool) {
+    let next = if g.run == "" || g.paused.is_some() { Option<Context>.None } else { place }
+    if next is .Some(new) {
+        let now = new.clone()
+        // What ended with the field before is told of before this one begins.
+        if g.visit != visit && g.word is .None { g.release() }
+        if g.visit != visit || g.count.fields == 0 {
+            g.visit = visit
+            g.count.fields += 1
+            g.sure.fields += 1
+            lose_text(mut g)
+            g.edits.clear()
+        }
+        now.field = g.count.fields
+        if g.here is .Some(old) {
+            // How learned touch stands changes with every word. It is told as it was when the rest changed.
+            now.adaptive = old.adaptive
+            if old == now { return }
+            now.adaptive = new.adaptive
+        } else if writing { let _ = begin_word(mut g, false) }
+        g.here = .Some(now.clone())
+        send(mut g, .Context { it: now })
+    } else if g.here.is_some() {
+        g.here = .None
+        g.forget()
+        send(mut g, .Pause)
+    }
+}
+
+/// Until when, or go on at once. While it is paused `allow` allows nothing.
+pub fn Log.pause(mut g: Log, until: Option<u64>) { if g.run != "" { g.paused = until } }
+
+/// Nothing that waits or goes on is left.
+priv fn Log.forget(mut g: Log) {
+    g.waiting.clear()
+    g.heavy = 0
+    g.open.clear()
+    g.cause = .None
+    g.word = .None
+    g.part = false
+    g.count = g.sure
+    lose_text(mut g)
+    g.edits.clear()
+}
+
+/// What stands before the cursor is no longer known.
+priv fn lose_text(mut g: Log) {
+    g.own = ""
+    g.last = .None
+}
+
+// Leaving.
+
+priv fn Log.record(g: Log, move body: Body, move op: Option<Op> = .None) -> Record {
+    Record { run: g.run.clone(), seq: .None, ms: .Some(g.ms + g.ahead), body: move body, op: move op }
+}
+
+/// About what a record weighs once it is written. Only touches and keys are large.
+priv fn Record.weight(r: Record) -> u64 {
+    match r.body {
+        .Gesture { it } => 512 + 160 * it.samples.x.len() + 64 * it.actions.len()
+        .Geometry { it } => 400 * it.keys.len()
+        .Context { it } => 512 + it.settings.len()
+        _ => 512
+    }
+}
+
+/// Holds a record until its word has ended.
+priv fn wait(mut g: Log, move body: Body, during: Option<u64>, move op: Option<Op> = .None) {
+    let r = g.record(move body, move op)
+    g.heavy += r.weight()
+    g.waiting.push((move r, during))
+    if g.waiting.len() <= WAITING && g.heavy <= WAITING_BYTES { return }
+    // Letting go of them early would tell of a word that may yet have to be forgotten. So they are gone, and the word with them.
+    let lost = Loss.of("staging")
+    for w in g.waiting { lost.count(w.0) }
+    g.waiting.clear()
+    g.heavy = 0
+    g.count = g.sure
+    // The strip in view was told of, and is forgotten.
+    g.count.strips += 1
+    g.part = false
+    g.cause = .None
+    for o in mut g.open {
+        o.it.gesture = 0
+        o.during = .None
+    }
+    if g.word is .Some(_) { let _ = begin_word(mut g, false) }
+    lose_text(mut g)
+    g.edits.clear()
+    send(mut g, .Loss { it: lost })
+}
+
+/// Lets go of what need not wait any more. Call it when all that happened was told.
+pub fn Log.settle(mut g: Log) {
+    g.moving = .None
+    g.by = .None
+    g.cause = .None
+    if g.waiting.is_empty() || g.open.any({ o => o.did }) { return }
+    if g.word is .None { g.release() } else if g.part { g.release_before() }
+    g.part = false
+}
+
+priv fn Log.release(mut g: Log) {
+    g.heavy = 0
+    g.sure = g.count
+    for w in move std.mem.take(mut g.waiting) { g.leave(w.0) }
+}
+
+/// Lets go of what isn't about the word being written.
+priv fn Log.release_before(mut g: Log) {
+    let now: Option<u64> = if g.word is .Some(w) { .Some(w.id) } else { .None }
+    let all = std.mem.take(mut g.waiting)
+    g.heavy = 0
+    g.sure = g.parted
+    for w in move all {
+        if w.1 == now {
+            g.heavy += w.0.weight()
+            g.waiting.push(move w)
+        } else {
+            g.leave(w.0)
+        }
+    }
+}
+
+/// What has no text in it doesn't wait.
+priv fn send(mut g: Log, move body: Body) {
+    let r = g.record(move body)
+    g.leave(move r)
+}
+
+priv fn Log.leave(mut g: Log, move r: Record) {
+    g.seq += 1
+    r.seq = .Some(g.seq)
+    let weight = r.weight()
+    if g.weight + weight > LEAVING_BYTES {
+        g.lost.count(r)
+        return
+    }
+    g.weight += weight
+    if g.leaving.is_empty() { g.due = .Some(g.ms + FLUSH) }
+    g.leaving.push(move r)
+}
+
+/// When there is something to do: go on after a pause, or store what is leaving.
+pub fn Log.wake(g: Log) -> Option<u64> {
+    if g.paused is .Some(a) && g.due is .Some(b) { .Some(std.num.min<u64>(a, b)) } else if g.paused.is_some() { g.paused } else { g.due }
+}
+
+/// Whether to store what is leaving, `now` or because it is time. Until someone does `take` it, it is asked for again.
+pub fn Log.is_due(mut g: Log, now: bool) -> bool {
+    let ripe = g.due is .Some(at) && (now || g.ms >= at)
+    if ripe { g.due = .Some(g.ms + FLUSH) }
+    ripe
+}
+
+/// All that has left, for storage, led by what was lost on the way.
+pub fn Log.take(mut g: Log) -> Batch {
+    let records = std.mem.take(mut g.leaving)
+    if g.lost.records > 0 {
+        records.insert(0, Record { seq: .None, ms: .None, ..g.record(.Loss { it: std.mem.replace(mut g.lost, Loss.of("outbox")) }) }) ?? ()
+    }
+    g.weight = 0
+    g.due = .None
+    Batch { epoch: g.epoch, records: move records }
+}
+
+// Words.
+
+priv fn begin_word(mut g: Log, seen: bool) -> Word {
+    g.count.words += 1
+    g.word = .Some(Word { id: g.count.words, seen })
+    Word { id: g.count.words, seen }
+}

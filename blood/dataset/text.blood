@@ -1,0 +1,321 @@
+/// The text, as the one who changes it tells of it, and what of that may be kept.
+namespace dataset
+
+/// What was done to the text. It may name any text; what wasn't seen typed goes no further than here.
+@derive(Eq, Show)
+pub enum Did {
+    /// `added` went on the word being written, which reads `word` now. `first`: it began with this. `at`: where the letter
+    /// was touched.
+    Wrote { added: str, word: str, first: bool, at: Option<(f32, f32)> = .None, read: Option<Decoded> = .None }
+    /// `gone` went off its end.
+    Cut { gone: str, word: str }
+    /// A word that was there already is being written on.
+    TookUp(str)
+    /// The word ended, with `after` behind it, as it was `typed` or as what a `fix` put in. A fix can change the words before
+    /// it too: `earlier` is what they were. `code`: nothing would ever correct it.
+    Ended { typed: str, earlier: str = "", put: str, after: str, fix: Fix, code: bool, read: Option<Decoded> = .None }
+    /// Item `i` of the strip took its place, or came as the next word when nothing was `typed`. With `more` a part of the
+    /// reading is still to be picked.
+    Picked { i: u64, typed: str, text: str, kind: str, put: str, more: str = "" }
+    /// The word goes, and what it was taken up as comes back.
+    Dropped(str)
+    Put { text: str, from: From }
+    Took(str)
+    TookSelection
+    /// `put` is back where `gone` was. `back`: Backspace took back a correction. `again`: that was undone before.
+    Turned { gone: str, put: str, back: bool, again: bool, of: str }
+    /// A key for the app, which may take `gone` from the text.
+    Pressed { key: str, meta: u32, gone: str = "" }
+    Menu(str)
+    SelectedWord
+    Acted
+    /// Nobody knows any more what is written where, and why not.
+    Lost(str)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fix { None, Word, Phrase }
+
+/// Where text that goes in as it is comes from. Only the first two are a person typing.
+@derive(Copy, Eq, Show)
+pub enum From { Typing, Emoji, Clipboard, Voice }
+
+priv fn From.name(f: From) -> str { match f { .Typing => "typing", .Emoji => "emoji", .Clipboard => "clipboard", .Voice => "voice" } }
+
+/// `text` if it may be kept.
+priv fn kept(yes: bool, text: str) -> Option<str> { if yes { .Some(text.clone()) } else { .None } }
+
+/// The text before the cursor ends with this, and all of it was seen typed.
+priv fn Log.owns(g: Log, text: str) -> bool { text != "" && g.own.ends_with(text) }
+
+/// `text` left the text before the cursor. If it wasn't ours, nothing before it is known either.
+priv fn Log.lose(mut g: Log, text: str) { g.own = if g.owns(text) { g.own[..g.own.len() - text.len()].clone() } else { "" } }
+
+/// Null is text that isn't kept.
+priv fn Log.gain(mut g: Log, text: Option<str>) {
+    let .Some(t) = text else {
+        g.own = ""
+        return
+    }
+    g.own.push(t)
+    let n = std.text.char_count(g.own)
+    if n > OWN {
+        let from: u64 = 0
+        for _ in 0..n - OWN { from += std.text.decode_char(g.own, from).len }
+        g.own = g.own[from..].clone()
+    }
+}
+
+priv fn Log.edited(mut g: Log, move e: Edit) {
+    g.edits.push(move e)
+    if g.edits.len() > 64 { g.edits.drop_front(1) }
+}
+
+/// Takes out the edit that put `put` where `gone` was and is taken back now, or done `again`. Deletions in a row are taken
+/// back as one, and which are is only clear from their text.
+priv fn Log.take_edit(mut g: Log, put: str, gone: str, again: bool) -> Option<Edit> {
+    let (all, kept) = ("", true)
+    let i = g.edits.len()
+    while put == "" && !again && i > 0 {
+        i -= 1
+        let e = g.edits[i].clone()
+        if e.undone { continue }
+        if e.put != "" { break }
+        all.push(e.gone)
+        kept = kept && e.kept
+        if all == gone {
+            g.edits.truncate(i)
+            return .Some(Edit { gone: all, kept, ..e })
+        }
+    }
+    i = g.edits.len()
+    while i > 0 {
+        i -= 1
+        if g.edits[i].put == put && g.edits[i].gone == gone && g.edits[i].undone == again { return g.edits.try_remove(i) }
+    }
+    .None
+}
+
+/// Stages what was done, about the word it was done to.
+priv fn Log.note(mut g: Log, word: Option<u64>, move op: Op) {
+    for o in mut g.open { if o.did && g.cause == .Some(o.it.gesture) && o.during.is_none() { o.during = word } }
+    wait(mut g, .Edit { cause: g.cause, field: .Some(g.count.fields), word }, word, .Some(move op))
+}
+
+/// The word being written. One that nobody told of was begun out of sight.
+priv fn Log.writes(mut g: Log, first: bool = false) -> Word { if g.word is .Some(w) { w.clone() } else { begin_word(mut g, first) } }
+
+pub fn Log.edit(mut g: Log, did: Did) {
+    if g.here is .None { return }
+    match did {
+        .Wrote { added, word, first, at, read } => {
+            let w = g.writes(first)
+            let spot: Option<Vec<i32>> = if at is .Some(p) {
+                .Some([std.f32.round(p.0 * g.density).to_i32(), std.f32.round(p.1 * g.density).to_i32()])
+            } else {
+                .None
+            }
+            g.note(.Some(w.id), .Compose {
+                appended: .Some(added.clone())
+                composing: kept(w.seen, word)
+                len: std.text.char_count(word)
+                engine_touch: spot
+                decoded: if w.seen { read.clone() } else { .None }
+            })
+        }
+        .Cut { gone, word } => {
+            let w = g.writes()
+            g.note(.Some(w.id), .ComposeDelete {
+                removed: kept(w.seen, gone)
+                composing: kept(w.seen, word)
+                len: std.text.char_count(word)
+            })
+            if word != "" { return }
+            if w.was != "" { g.edited(Edit { put: "", gone: w.was.clone(), kept: w.seen, word: .None, typed: "", from: "delete" }) }
+            g.word = .None
+        }
+        .TookUp(word) => g.took_up(word)
+        .Ended { .. } => g.commit(did)
+        .Picked { i, typed, text, kind, put, more } => g.picked(i, typed, text, kind, put, more)
+        .Dropped(word) => {
+            let w = g.writes()
+            let back = kept(w.seen, w.was)
+            g.note(.Some(w.id), .Undo {
+                origin: "composing"
+                target_word: .Some(w.id)
+                removed: kept(w.seen, word)
+                inserted: back.clone()
+            })
+            g.gain(back)
+            g.word = .None
+        }
+        .Put { text, from } => {
+            let keep = from is .Typing | .Emoji
+            g.note(.None, .Insert { origin: from.name(), text: kept(keep, text), redacted: !keep })
+            g.gain(kept(keep, text))
+            g.edited(Edit { put: text.clone(), gone: "", kept: true, word: .None, typed: "", from: from.name() })
+        }
+        .Took(text) => {
+            let ours = g.owns(text)
+            g.note(.None, .Delete { utf16: std.utf16.utf8_to_utf16(text).len().to_u32(), removed: kept(ours, text) })
+            g.lose(text)
+            g.edited(Edit { put: "", gone: text.clone(), kept: ours, word: .None, typed: "", from: "delete" })
+        }
+        .Turned { gone, put, back, again, of } => g.turned(gone, put, back, again, of)
+        .Pressed { key, meta, gone } => {
+            g.note(.None, .Key { key: key.clone(), meta, removed: kept(g.owns(gone), gone) })
+            g.lose(gone)
+        }
+        .TookSelection => {
+            g.note(.None, .DeleteSelection)
+            g.own = ""
+        }
+        .Menu(action) => {
+            g.note(.None, .Context { action: action.clone() })
+            g.own = ""
+        }
+        .SelectedWord => {
+            g.note(.None, .SelectWord)
+            g.own = ""
+        }
+        .Acted => {
+            g.note(.None, .EditorAction)
+            g.own = ""
+        }
+        .Lost(reason) => {
+            let words: Vec<u64> = if g.word is .Some(w) { [w.id] } else { [] }
+            let about = g.about()
+            g.word = .None
+            lose_text(mut g)
+            wait(mut g, .Invalidate { field: .Some(g.count.fields), words, reason: reason.clone() }, about)
+        }
+    }
+}
+
+priv fn Log.took_up(mut g: Log, word: str) {
+    let last = g.last is .Some(l) && l.1 == word
+    let resumes: Option<u64> = if last && g.last is .Some(l) { .Some(l.0) } else { .None }
+    let ours = last || g.owns(word)
+    if ours && g.owns(word) { g.lose(word) } else { g.own = "" }
+    g.last = .None
+    // `allow` was told of it first where recording begins with it.
+    let w = if g.word is .Some(w) { w.clone() } else { begin_word(mut g, ours) }
+    g.word = .Some(Word { was: word.clone(), ..w })
+    g.note(.Some(w.id), .Adopt { len: std.text.char_count(word), resumes, text: kept(ours, word) })
+}
+
+priv fn Log.commit(mut g: Log, did: Did) {
+    let .Ended { typed, earlier, put, after, fix, code, read } = did else { return }
+    let w = g.writes()
+    // Two words that a fix changes together are told of together, or not at all.
+    let ours = w.seen && (earlier == "" || g.owns(earlier))
+    let keep = ours && fix != .Phrase
+    let body = put[..put.len() - after.len()].clone()
+    let split = if earlier == "" { Option<u64>.None } else { (try body.rfind(" ")).ok() }
+    let last = if split is .Some(i) { body[i + 1..].clone() } else { body.clone() }
+    let before = if split is .Some(i) { kept(keep, body[..i].clone()) } else { Option<str>.None }
+    let revised: Option<Revised> = if earlier == "" {
+        .None
+    } else {
+        .Some(Revised { word: if g.last is .Some(l) { .Some(l.0) } else { .None }, removed: kept(keep, earlier), result: before })
+    }
+    g.note(.Some(w.id), .Commit {
+        typed: kept(keep, typed)
+        committed: kept(keep, last)
+        text: kept(keep, put)
+        separator: after.clone()
+        autocorrected: fix != .None
+        untouched: w.was == typed && fix == .None
+        protected: code
+        finalized: after == ""
+        revised
+        decoded: if keep { read.clone() } else { .None }
+    })
+    if earlier != "" { g.lose(earlier) }
+    g.ended(w, keep, put, if fix == .None { w.was.clone() } else { "$earlier$typed$after" }, ours, typed, last, match fix { .None => "typing", .Word => "correction", .Phrase => "shortcut" })
+}
+
+priv fn Log.picked(mut g: Log, i: u64, typed: str, text: str, kind: str, put: str, more: str) {
+    let strip = g.count.strips
+    if typed == "" {
+        g.note(.None, .PredictionPick { picked: text.clone(), index: i, strip, text: put.clone() })
+        g.gain(.Some(put.clone()))
+        g.edited(Edit { put: put.clone(), gone: "", kept: true, word: .None, typed: "", from: "candidate" })
+        return
+    }
+    let w = g.writes()
+    let keep = w.seen && kind != "shortcut"
+    g.note(.Some(w.id), .Pick {
+        typed: kept(keep, typed)
+        picked: kept(keep, text)
+        kind: kind.clone()
+        index: i
+        strip
+        text: kept(keep, put)
+    })
+    g.ended(w, keep, "$put$more", if kind == "typed" { w.was.clone() } else { typed.clone() }, w.seen, typed, text, "candidate")
+    if more == "" { return }
+    g.lose(more)
+    g.part = true
+    g.parted = g.count
+    let rest = begin_word(mut g, w.seen)
+    g.word = .Some(Word { was: more.clone(), ..rest })
+    g.note(g.about(), .Compose {
+        appended: .Some("")
+        composing: kept(w.seen, more)
+        len: std.text.char_count(more)
+        engine_touch: .None
+        decoded: .None
+    })
+}
+
+/// The word `w` has its final form, with `put` in the text.
+priv fn Log.ended(mut g: Log, w: Word, keep: bool, put: str, gone: str, tells: bool, typed: str, now: str, from: str) {
+    g.gain(kept(keep, put))
+    g.last = if keep { .Some((w.id, now.clone())) } else { .None }
+    // One that is as it was can't be undone, so what was deleted before it is undone together with what comes after.
+    if put != gone {
+        g.edited(Edit { put: put.clone(), gone: gone.clone(), kept: tells, word: .Some(w.id), typed: typed.clone(), from: from.clone() })
+    }
+    g.word = .None
+}
+
+/// Undo, redo and a correction taken back. What comes back may be told only if it was seen since the last `allow`.
+priv fn Log.turned(mut g: Log, gone: str, put: str, back: bool, again: bool, of: str) {
+    let e = g.take_edit(gone, put, again) ?? Edit {
+        put: gone.clone()
+        gone: put.clone()
+        kept: false
+        word: .None
+        typed: ""
+        from: of.clone()
+    }
+    let removed = kept(gone == "" || g.owns(gone), gone)
+    let inserted = kept(put == "" || e.kept, put)
+    let (origin, target_word) = (e.from.clone(), e.word)
+    g.note(.None, if back {
+        .RevertAutocorrect { target_word, restored: if e.kept && target_word.is_some() { .Some(e.typed.clone()) } else { .None }, removed: removed.clone(), inserted: inserted.clone() }
+    } else if again {
+        .Redo { origin, target_word, removed: removed.clone(), inserted: inserted.clone() }
+    } else {
+        .Undo { origin, target_word, removed: removed.clone(), inserted: inserted.clone() }
+    })
+    if gone != "" { g.lose(gone) }
+    if put != "" { g.gain(inserted) }
+    // Done the other way round it is the same edit.
+    g.edits.push(Edit { put: put.clone(), gone: gone.clone(), kept: removed.is_some(), undone: !again, ..e })
+}
+
+/// What the strip offers now: each text with its kind, and which of them a space would put in.
+pub fn Log.offer(mut g: Log, items: Vec<(str, str)>, fix: Option<u64>) {
+    if g.here is .None || items.is_empty() { return }
+    let unseen = if g.word is .Some(w) { !w.seen } else { items.any { i => i.1 == "typed" } }
+    // A phrase is what a person saved, perhaps their address.
+    let redacted = unseen || items.any({ i => i.1 == "shortcut" })
+    g.count.strips += 1
+    let word = g.about()
+    wait(mut g, .Candidates {
+        strip: g.count.strips, field: .Some(g.count.fields), word, autocorrect: fix, redacted
+        items: if redacted { .None } else { .Some([Offer { text: .Some(i.0.clone()), kind: i.1.clone() } for i in items]) }
+    }, word)
+}

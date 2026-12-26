@@ -1,0 +1,82 @@
+/// What the APK doesn't have because most people never need it: the words of every language but English, the dictionaries of
+/// Japanese and Chinese, and Hyvel's own GIFs. Choosing what needs one fetches it, once.
+namespace config
+
+pub struct File { name: str, size: u64, digest: str }
+
+/// Where they lie in Hyvel's public repository, each at a commit, so what an address leads to never changes.
+const REPOSITORY: str = "https://raw.githubusercontent.com/notes-supply/hyvel"
+const GIFS: str = "bab21ab35ef5568c1df80ffbbf93110910f934e2/android/app/src/main/assets/gifs"
+/// What `tools/files.sh` makes. While the commit is only zeros, `android/build.sh` makes nothing for people.
+const WORDS: str = "d9474218c630cfde7836adc4718dabae5feed7a8/files/languages"
+
+/// `tools/files.sh` writes the rows of the languages, and the build fails when they aren't what it makes. The GIFs are in
+/// their panel's order.
+pub const FILES: [File; 33] = [
+    File { name: "de.pressed", size: 1033500, digest: "27fc253bdcbc0a9efe180018c2b3d95837cfc3516afb18b4eec8be8a59cdd843" }
+    File { name: "es.pressed", size: 853876, digest: "f91659d1c49984961d22b4497d07400f69d1a0428fedc4ee232510e69b627a98" }
+    File { name: "fr.pressed", size: 962192, digest: "0003bb711571c1afc49762d7b03d847ccabbe739a53e53b4351a5cc982ef209f" }
+    File { name: "it.pressed", size: 898136, digest: "5ab7a4f0ae51e747b0f1660edfd1bd246ef8c84decc3f23b1de2e920e0aa94c0" }
+    File { name: "ja.pressed", size: 1222144, digest: "274a330c5e148c6b9e9d19657c298a97063240b4d78a40c93d8fc8976f49836f" }
+    File { name: "nb.pressed", size: 735060, digest: "15444fff84ab2140ca44454033293cb4d469e1ba1fafe9c46a7d74a5b59e5144" }
+    File { name: "pt.pressed", size: 817524, digest: "ed741dd70751bf6ae93802f205b086d46d6b4345069a53849fe713456b44fffd" }
+    File { name: "sv.pressed", size: 929220, digest: "6ed7b11962214611134a0ee9281293d48cbeb2efeb87ed17011e69c2a3c3632c" }
+    File { name: "zh.pressed", size: 163068, digest: "89774db5179a3d7e0d82a0753505fe1bfe9dd12a18a8417897e177adac519208" }
+    File { name: "laugh.gif", size: 219071, digest: "ee149285f6ef670b10697518fef0ce7818934c8159ccbb017631ce9f3dfa768a" }
+    File { name: "melting.gif", size: 465785, digest: "e528a1dfc9b160bf7e3bfd991687b32fa81db4bfec3524a3f0e98c532e301475" }
+    File { name: "love.gif", size: 185750, digest: "44a060780f5bbe0042a9cb8a2be68f5b08907ac691f8f17d26592470760ebf62" }
+    File { name: "eyes.gif", size: 161871, digest: "bdb21e592481ad1cce44b2f2ad8519c6338507a52154039e45546a698720e665" }
+    File { name: "dead.gif", size: 468783, digest: "18add15c7b38969652f0c2256f1cfbdf7c21118cc7df74a98d08e1a95cf3e762" }
+    File { name: "party.gif", size: 130870, digest: "c4555eae0476ed5179f169e8c69aa361eb09f0f5c65c1fc17499fa6f262bb76f" }
+    File { name: "sob.gif", size: 226477, digest: "2cd540be34afeed7db26da5218a23218c2e823ee52b12e1c03098c4cf4a20771" }
+    File { name: "fire.gif", size: 92755, digest: "2302bb956e5d8d9956bc7d37875f50786d41b172c9f2743a0b1e61582e94c8df" }
+    File { name: "clap.gif", size: 54982, digest: "25c6ed36b8980f69fca5cc782f82d9e8ba28afb474c3bf44b3e03b4fca0877b3" }
+    File { name: "please.gif", size: 466625, digest: "c9198a04a440ee581339f8a395295982e915754a417586dd9fba9f5a10f58e17" }
+    File { name: "popcorn.gif", size: 314702, digest: "3af63afd49d2d00b9482970a9434a7bbcdc5ea84b8ba46dcb4c4e5bbf241566d" }
+    File { name: "mindblown.gif", size: 225855, digest: "4ef86f9170f9759ce0c1461fc8381ecc54e75042e2dc283f495ee43a6eff4205" }
+    File { name: "hi.gif", size: 109048, digest: "357d984591bafba609e0ac249e49b5a81868c790f75a6320a81d65912c00932e" }
+    File { name: "thanks.gif", size: 136666, digest: "fdad51d93c77aa73eec7d5ba26905619b493cf71c980795f0a743d507b283152" }
+    File { name: "nope.gif", size: 113832, digest: "0478113913be565678b40c1fc3c0874e025d4d51072800043711d6bfd8faa3d0" }
+    File { name: "yes.gif", size: 223372, digest: "6338d976ccf569ff8d108291bfce06873719bbf86f01e44a0b246388127e148e" }
+    File { name: "hmm.gif", size: 296895, digest: "e13ec07627985e30dcf2e32bd8d42be75bf9c6760c644cf3bae0322fcd577fc4" }
+    File { name: "salute.gif", size: 294431, digest: "2665ffce58f07b0e79fa76b47a87ddd498bec5749e6e9390b4e149d560724421" }
+    File { name: "kiss.gif", size: 234605, digest: "bec6f717e0d3408e352ccf074512b479d147f1a9bdc5babcf053c78c592758cc" }
+    File { name: "oops.gif", size: 193481, digest: "2e79313df9e679ed0c185e7e920c6cd875e2c11944ae6479fbf5d2c8f6ba94c8" }
+    File { name: "rage.gif", size: 300329, digest: "5f9b498bffd1e040e19bc4da51a1fbe5a182b8c4b456f58eae3eef6efd12c6d0" }
+    File { name: "sleep.gif", size: 235195, digest: "17fe6ced8dfc95f7f79a5b88f931fc0b8d23984e3b9fc25017b77576538d8b08" }
+    File { name: "cool.gif", size: 286462, digest: "061fcb953002ae8b3d78514e768922b8cd35848ba9633526ce59a44961e3c9de" }
+    File { name: "wow.gif", size: 174720, digest: "6aef1fb714b463abfa35b0eff5d8d5e8d043b5f5f5c2c63e0915a73bd4834c90" }
+]
+
+/// Its name on the phone. Another version is another file, and one that was damaged doesn't go by its name.
+pub fn File.file(f: File) -> str { f.name.replace(".", "-${f.digest[..8]}.") }
+
+pub fn File.address(f: File) -> str { "$REPOSITORY/${if f.name.ends_with(".gif") { "$GIFS/${f.name}" } else { "$WORDS/${f.file()}" }}" }
+
+/// Whether all of it is among `files`, each "name=size".
+pub fn File.is_in(f: File, files: Vec<str>) -> bool { files.contains("${f.file()}=${f.size}") }
+
+/// What the words of a language need: one file at most.
+pub fn words_of(code: str) -> Vec<File> {
+    let name = "${if model_of(code) == "" { code } else { model_of(code) }}.pressed"
+    [f.clone() for f in FILES if f.name == name]
+}
+
+pub fn gifs() -> Vec<File> { [f.clone() for f in FILES if f.name.ends_with(".gif")] }
+
+/// What this person's choices need, in the order to get it.
+pub fn Config.files(c: Config) -> Vec<File> {
+    let out: Vec<File> = []
+    for code in c.all_models() { out.append_move(words_of(code)) }
+    if c.on(.GifSearch) { out.append_move(gifs()) }
+    out
+}
+
+/// Where the words of a language lie, or the dictionary: the name of a file that is fetched, or a path in the APK.
+pub fn pressed(code: str) -> str { fetched("$code.pressed") ?? "typing/$code.pressed" }
+
+/// The file on the phone of one that is fetched.
+pub fn fetched(name: str) -> Option<str> {
+    for f in FILES { if f.name == name { return .Some(f.file()) } }
+    .None
+}

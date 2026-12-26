@@ -1,0 +1,40 @@
+/// The settings app's doors. Its order and page numbers are in `settings/orders.blood`.
+namespace android
+
+@export("hyvel_settings")
+pub fn open_settings() -> u64 { std.hot.box_new(settings.App {}) }
+
+/// Something Android says, or a row that was used.
+@export("hyvel_told")
+pub fn told(app: u64, what: u32, n: u64, text: [u8]) { let _ = std.hot.try_with_box_mut<settings.App, ()>(app) { mut a => a.told(what, n, text) } }
+
+@export("hyvel_asks")
+pub fn asks(app: u64, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.Bytes.new()
+    let _ = std.hot.try_with_box_mut<settings.App, ()>(app) { mut a =>
+        for o in a.orders { let (what, n, text) = o.sent(); say(mut bytes, what, n, text) }
+        if bytes.len() <= out.len() { a.orders.clear() }
+    }
+    give(bytes.view_of(), mut out)
+}
+
+/// The page as it is now. `keys` is the keyboard to try, or 0; it wears what the page has.
+@export("hyvel_page")
+pub fn page(app: u64, keys: u64, ms: u64, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.Bytes.new()
+    let worn: Option<(config.Config, board.Setup, paint.Theme)> = .None
+    let _ = std.hot.try_with_box_mut<settings.App, ()>(app) { mut a =>
+        if keys != 0 && std.mem.replace(mut a.fresh, false) { worn = .Some((a.config.clone(), a.setup(), a.theme.clone())) }
+        a.show().write(a.theme, mut bytes)
+    }
+    if worn is .Some(w) { let _ = std.hot.try_with_box_mut<Host, ()>(keys) { mut h => h.k.wear(w.0.clone(), w.1.clone(), w.2.clone(), time(ms)) } }
+    give(bytes.view_of(), mut out)
+}
+
+/// The page to come back to, by name.
+@export("hyvel_place")
+pub fn place(app: u64, mut out: [u8]) -> u64 { give(std.bytes.of_str(std.hot.try_with_box<settings.App, str>(app) { a => a.place() } ?? ""), mut out) }
+
+/// What a file a person picked can be called as a dictation model; nothing if it is none.
+@export("hyvel_imported")
+pub fn imported(file: [u8], digest: [u8], mut out: [u8]) -> u64 { give(std.bytes.of_str(dictate.imported(file, std.text.from_utf8_lossy(digest)) ?? ""), mut out) }

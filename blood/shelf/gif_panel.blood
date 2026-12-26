@@ -1,0 +1,207 @@
+/// Finding a "gif", looking at it, and putting it in the field.
+namespace shelf
+
+@derive(Eq, Show)
+pub enum Search {
+    /// Hyvel's own, or GIPHY's answer.
+    Shown
+    /// Nothing asked yet.
+    Ready
+    NoKey
+    Waiting { ticket: u64 }
+    Failed(str)
+}
+
+/// A picture Android has or is getting. `source` is what the number stands for.
+priv struct Picture { number: u32, source: str, loaded: bool = false }
+
+@derive(Eq, Show)
+pub enum Fetch {
+    Ask { ticket: u64, address: str }
+    /// Decode this and call it `number` from now on.
+    Load { number: u32, source: str, small: bool }
+    Drop(u32)
+}
+
+pub struct GifPanel {
+    online: bool = false
+    /// GIPHY can be asked: Android has a key.
+    keyed: bool = false
+    /// The open field takes pictures; otherwise a "gif" is shared.
+    takes: bool = false
+    search: Search = .Shown
+    gifs: Vec<Gif> = []
+    /// The files of Hyvel's own that are on this phone, and how many more there will be of what is looked for.
+    here: Vec<str> = []
+    coming: u64 = 0
+    page: u64 = 0
+    /// The one being looked at.
+    chosen: Option<u64> = .None
+    pictures: Vec<Picture> = []
+    /// Android has GIPHY's mark. A picture is only drawn once it is there: when it comes later, its layer looks the same.
+    powered: bool = false
+    fetches: Vec<Fetch> = []
+    numbers: u32 = FIRST
+    deck: Deck = Deck {}
+    foot: Bar = Bar {}
+}
+
+/// Android's own drawing of "Powered by GIPHY", which GIPHY requires. The rest are numbered from the next.
+const POWERED: u32 = 1
+const FIRST: u32 = 2
+const FOOT: f32 = 44.0
+
+pub fn GifPanel.open(mut p: GifPanel, online: bool, query: str) {
+    p.leave()
+    p.online = online
+    p.page = 0
+    if online { p.search = if p.keyed { .Ready } else { .NoKey } } else { p.look(query); p.search = .Shown }
+}
+
+/// What there is of Hyvel's own. The one being looked at stays that.
+fn GifPanel.look(mut p: GifPanel, query: str) {
+    let seen = if p.chosen is .Some(i) { p.gifs[i].small.clone() } else { "" }
+    let (gifs, coming) = own_gifs(query, p.here)
+    p.gifs = gifs
+    p.coming = coming
+    p.chosen = p.gifs.find_index { g => g.small == seen }
+}
+
+/// Lets go of everything on the screen. An answer still on its way is for nobody.
+pub fn GifPanel.leave(mut p: GifPanel) {
+    p.gifs.clear()
+    p.coming = 0
+    p.chosen = .None
+    p.search = .Ready
+    for held in p.pictures { p.fetches.push(.Drop(held.number)) }
+    p.pictures.clear()
+    p.deck.top()
+}
+
+pub fn GifPanel.ask(mut p: GifPanel, query: str, page: u64) {
+    p.leave()
+    p.page = page
+    p.numbers += 1
+    let ticket = p.numbers.to_u64()
+    p.search = .Waiting { ticket }
+    p.fetches.push(.Ask { ticket, address: giphy_address(query, page) })
+}
+
+/// GIPHY's answer, or in `trouble` why there is none.
+pub fn GifPanel.answered(mut p: GifPanel, ticket: u64, json: str, trouble: str) {
+    let .Waiting { ticket: asked } = p.search else { return }
+    if asked != ticket { return }
+    if trouble != "" { p.search = .Failed(trouble.clone()); return }
+    let .Some(gifs) = read_giphy(json) else { p.search = .Failed("Couldn’t load GIFs. Tap to retry"); return }
+    p.gifs = gifs
+    p.search = .Shown
+}
+
+pub fn GifPanel.loaded(mut p: GifPanel, number: u32) { if number == POWERED { p.powered = true }; for held in mut p.pictures { if held.number == number { held.loaded = true } } }
+
+/// Asks for the pictures now on the screen, keeps them in that order and drops the others.
+priv fn GifPanel.hold(mut p: GifPanel, wanted: Vec<str>, small: bool) {
+    let old = std.mem.replace(mut p.pictures, [])
+    for source in wanted {
+        if p.pictures.any({ held => held.source == source }) { continue }
+        if old.find_index({ held => held.source == source }) is .Some(i) { p.pictures.push(old[i].clone()); continue }
+        p.numbers += 1
+        p.pictures.push(Picture { number: p.numbers, source: source.clone() })
+        p.fetches.push(.Load { number: p.numbers, source: source.clone(), small })
+    }
+    for held in old { if !wanted.contains(held.source) { p.fetches.push(.Drop(held.number)) } }
+}
+
+/// The picture's number once Android has it.
+priv fn GifPanel.number(p: GifPanel, source: str) -> Option<u32> {
+    for held in p.pictures { if held.loaded && held.source == source { return .Some(held.number) } }
+    .None
+}
+
+pub fn GifPanel.lay(mut p: GifPanel, room: paint.Rect, row: bool) {
+    let foot = !row && (p.online || p.chosen.is_some() || p.lacks())
+    let grid = if foot { paint.Rect { h: room.h - FOOT, ..room } } else { room }
+    p.deck.sideways = row
+    if row { p.deck.row(grid, [56.0f32 for _ in p.gifs]) } else {
+        let wide: f32 = if p.online { 105.0 } else { 80.0 }
+        p.deck.grid(grid, p.gifs.len(), std.num.clamp<u64>((room.w / wide).to_u64(), 2, if p.online { 7 } else { 9 }), if p.online { 97.0 } else { 76.0 })
+    }
+    p.foot.clear()
+    if p.chosen is .Some(i) {
+        let g = p.gifs[i]
+        let ready = p.number(g.full).is_some()
+        p.foot.add(Button { does: if ready { .Gif { source: g.full.clone(), share: !p.takes } } else { .Nothing }, label: if !ready { "Loading…" } else if p.takes { "Insert GIF" } else { "Share GIF…" }, tone: if ready { .Main } else { .Plain }, state: if ready { .Rest } else { .Cant }, w: 0.0 })
+        if g.link != "" { p.foot.add(Button { does: .Type { text: g.link.clone(), secret: false }, label: "Insert link", tone: .Lit, w: 0.0 }) }
+    } else if foot && p.online {
+        p.foot.add(Button { does: if p.page > 0 { .Here(.GifPage(p.page - 1)) } else { .Nothing }, icon: "arrow_left", state: if p.page > 0 { .Rest } else { .Cant }, w: 0.0 })
+        p.foot.add(Button { does: .Nothing, w: 124.0 })
+        let more = p.gifs.len() == PAGE
+        p.foot.add(Button { does: if more { .Here(.GifPage(p.page + 1)) } else { .Nothing }, icon: "arrow_right", state: if more { .Rest } else { .Cant }, w: 0.0 })
+    }
+    if foot { p.foot.lay(p.under()) }
+    if p.chosen is .Some(i) { p.hold([p.gifs[i].small.clone(), p.gifs[i].full.clone()], false) } else {
+        let (from, to) = p.deck.visible()
+        // Called for every frame, so it looks before it builds a list.
+        let same = p.pictures.len() == to - from
+        for i in from..to { if same && p.pictures[i - from].source != p.gifs[i].small { same = false } }
+        if !same { p.hold([p.gifs[i].small.clone() for i in from..to], true) }
+    }
+}
+
+/// What stands where there are no pictures.
+fn GifPanel.words(p: GifPanel) -> str {
+    match p.search {
+        .Shown => if p.gifs.len() > 0 {
+            ""
+        } else if p.coming == 0 { "No matches. Try another word" } else if p.coming == 1 { "One GIF is on its way" } else { "${p.coming} GIFs are on their way" }
+        .Ready => "Tap to search GIPHY", .NoKey => "Add a GIPHY key in Settings", .Waiting { .. } => "Searching GIPHY…", .Failed(why) => why.clone()
+    }
+}
+
+/// Some of Hyvel's own are shown while others are still to come. `more` stands under them then.
+fn GifPanel.lacks(p: GifPanel) -> bool { p.coming > 0 && !p.gifs.is_empty() && p.chosen.is_none() }
+fn GifPanel.more(p: GifPanel) -> str { if p.coming == 1 { "One more is on its way" } else { "${p.coming} more are on their way" } }
+
+/// The room below the pictures, for buttons or for that.
+fn GifPanel.under(p: GifPanel) -> paint.Rect { paint.Rect { y: p.deck.room.bottom(), h: FOOT, ..p.deck.room } }
+
+pub fn GifPanel.draw(p: GifPanel, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64) {
+    pen.layer()
+    if p.chosen is .Some(i) {
+        let g = p.gifs[i]
+        let room = p.deck.room.inset(8.0)
+        let side = if g.link == "" { std.f32.min(150.0, room.h) } else { room.h }
+        picture(mut pen, theme, paint.Rect { x: room.mid_x() - side / 2.0, y: room.mid_y() - side / 2.0, w: side, h: side }, if p.number(g.full) is .Some(n) { .Some(n) } else { p.number(g.small) }, g.title)
+    } else {
+        if p.words() != "" { say(mut pen, theme, p.deck.room, p.words()) }
+        for n in 0..p.deck.rows() {
+            p.deck.layer(mut pen)
+            let (from, to) = p.deck.row_of(n)
+            for i in from..to { picture(mut pen, theme, p.deck.place(i).inset(3.0), p.number(p.gifs[i].small), p.gifs[i].title) }
+        }
+    }
+    if p.deck.sideways { return }
+    if p.lacks() { pen.layer(); return say(mut pen, theme, p.under(), p.more()) }
+    if !p.online && p.chosen.is_none() { return }
+    p.foot.draw(mut pen, theme, mut faces, ms)
+    if p.chosen.is_none() && p.powered { let at = p.foot.deck.at(1); pen.picture(paint.Rect { x: at.x, y: at.mid_y() - 12.0, w: 124.0, h: 24.0 }, POWERED, 0.0) }
+}
+
+/// Until the picture is here, its name stands in its place.
+priv fn picture(mut pen: paint.Pen, theme: paint.Theme, at: paint.Rect, number: Option<u32>, title: str) {
+    if number is .Some(n) { pen.picture(at, n, 12.0); return }
+    pen.fill(at, theme.key, 12.0)
+    pen.words(paint.Ink { argb: theme.strip_hint, size: 12.0, room: at.w - 8.0, least: 9.0 }, at.mid_x(), at.mid_y(), title)
+}
+
+pub fn GifPanel.touch(mut p: GifPanel, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
+    if !p.deck.sideways { let did = p.foot.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
+    let press = p.deck.touch(finger, phase, x, y, ms)
+    if p.chosen.is_some() { return if phase == .Up && p.deck.room.holds(x, y) { .Here(.Choose(.None)) } else { .Nothing } }
+    if press is .Tap(i) { return .Here(.Choose(.Some(i))) }
+    // With nothing to show, the whole room is the button its words describe.
+    if p.gifs.len() == 0 && phase == .Up && p.deck.room.holds(x, y) {
+        return match p.search { .NoKey => .Settings("gifs"), .Failed(_) => .Here(.GifPage(p.page)), .Waiting { .. } => .Nothing, _ => .Here(.Query) }
+    }
+    .Nothing
+}

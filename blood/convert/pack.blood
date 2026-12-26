@@ -1,0 +1,106 @@
+/// Lays `zh.pinyin`, a list for people to read, out as `Pinyin` reads it. The build makes every check on the list, so the
+/// phone never has to.
+namespace convert
+
+/// What is wrong, and in which line.
+@derive(Eq, Show)
+pub struct BadList { line: u64, why: str }
+
+/// A word before it has a place: its key, and what else a table says of it.
+@derive(Eq, Ord)
+struct Entry { key: str, cost: u64, line: u64, class: u32, text: str }
+
+/// `list` as `Pinyin` reads it.
+pub fn pack(list: str) -> Vec<u8> fails { BadList } { unfold(readings(list)?) }
+
+/// `spelling<TAB>length of each syllable<TAB>cost<TAB>word` a line, by spelling and then by cost, as a dictionary like the
+/// Japanese one: its table is the first of the three, and there is no grammar.
+pub fn readings(list: str) -> Vec<u8> fails { BadList } {
+    let all: Vec<Entry> = []
+    if !list.ends_with("\n") { fail BadList { line: 0, why: "the end is missing" } }
+    for row in list.lines() {
+        let line = all.len()
+        let f = row.split("\t")
+        if f.len() != 4 { fail BadList { line, why: "not four fields" } }
+        let (key, text) = (f[0].clone(), f[3].clone())
+        let cost = std.num.parse_u64(f[2]) ?? 0
+        if cost == 0 || cost > 255 { fail BadList { line, why: "a cost from 1 to 255" } }
+        let class: u32 = 0
+        let start: u64 = 0
+        for w in std.bytes.of_str(f[1]) {
+            if w < '1' || w > '6' || start >= key.len() { fail BadList { line, why: "syllables of 1 to 6 letters that make the spelling" } }
+            class |= 1u32 << start.to_u32()
+            start += (w - '0').to_u64()
+        }
+        if start != key.len() || start > KEY || !std.bytes.of_str(key).all({ b => b >= 'a' && b <= 'z' }) { fail BadList { line, why: "syllables that make a spelling in small letters" } }
+        for c in text.chars() { if c < 0x4E00 || c > 0x9FFF { fail BadList { line, why: "Chinese characters only" } } }
+        if text.len() != 3 * f[1].len() || f[1].len() > 4 { fail BadList { line, why: "one to four characters, one a syllable" } }
+        let entry = Entry { key, cost, line, class, text }
+        if line > 0 && all[line - 1] > entry { fail BadList { line, why: "out of order" } }
+        all.push(move entry)
+    }
+    if !all.any({ e => e.text.len() == 6 }) { fail BadList { line: all.len(), why: "no word of two characters" } }
+    let out: Vec<u8> = b"KAN1"
+    out.push_u32_le(1)
+    out.push_u32_le(keys(all))
+    out.push(0)
+    write(mut out, all)
+    out
+}
+
+/// A dictionary as it is read: the Japanese one as it is, and what `readings` made with the two tables that follow from it.
+pub fn unfold(move file: Vec<u8>) -> Vec<u8> {
+    match Kana.open(file) { .Some(k) if k.classes == 1 => pinyin(k.table), _ => file }
+}
+
+fn pinyin(t: Table) -> Vec<u8> {
+    let initials: Vec<Entry> = []
+    let firsts: Vec<Entry> = []
+    for row in 0..t.count {
+        let key = t.key(row)
+        for w in t.words(row) {
+            let (text, line) = (t.text(w), initials.len())
+            let abbreviation = std.text.from_utf8_lossy([key[i] for i in 0..key.len() if w.class.to_u64() >> i & 1 == 1])
+            if text.len() == 6 { firsts.push(Entry { key: text[..3].clone(), cost: w.cost, line, class: 0, text: text[3..].clone() }) }
+            initials.push(Entry { key: abbreviation, cost: w.cost, line, class: w.class, text })
+        }
+    }
+    initials.sort()
+    // A word of two can have more than one reading: the likeliest counts.
+    firsts.sort_by_key { e => (e.key.clone(), e.text.clone(), e.cost) }
+    firsts.dedup_by { a, b => a.key == b.key && a.text == b.text }
+    let out: Vec<u8> = b"PIN1"
+    out.push_u32_le(t.count.to_u32())
+    out.push_u32_le(keys(initials))
+    out.push_u32_le(keys(firsts))
+    out.push_bytes(t.d[t.index..t.end])
+    write(mut out, initials)
+    write(mut out, firsts)
+    out
+}
+
+/// How many keys these have, which are in order.
+fn keys(entries: Vec<Entry>) -> u32 {
+    let n: u32 = 0
+    for i in 0..entries.len() { if i == 0 || entries[i].key != entries[i - 1].key { n += 1 } }
+    n
+}
+
+/// A table of these, which are in order.
+fn write(mut out: Vec<u8>, entries: Vec<Entry>) {
+    let rows: Vec<u8> = []
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if i == 0 || e.key != entries[i - 1].key {
+            out.push_u32_le(rows.len().to_u32())
+            rows.push(e.key.len().to_u8())
+            rows.push_bytes(std.bytes.of_str(e.key))
+        }
+        rows.push_u32_le(e.class)
+        rows.push(e.cost.to_u8())
+        rows.push(e.text.len().to_u8())
+        rows.push_bytes(std.bytes.of_str(e.text))
+    }
+    out.push_u32_le(rows.len().to_u32())
+    out.push_bytes(rows)
+}

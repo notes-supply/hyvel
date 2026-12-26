@@ -1,0 +1,68 @@
+/// Sorted keys, each with its words, read where they lie in a dictionary's bytes:
+///
+///     u32[count + 1]  where each row starts, counted from the first
+///     rows            u8 length, key, then its words: u32 class, u8 cost, u8 length, UTF-8
+///
+/// Little endian. Costs are lower for likelier words; what a class means is the dictionary's.
+namespace convert
+
+@derive(Copy)
+struct Table { d: [u8], index: u64, count: u64, rows: u64, end: u64 }
+
+@derive(Copy)
+struct Word { class: u32, cost: u64, from: u64, end: u64 }
+
+/// The table of `count` keys at `at`, if there is room for it. There is no time to check the rows, which are read again for
+/// every key pressed: `row`, `key` and `words` never leave the table, so what is damaged there reads as other words.
+fn Table.open(d: [u8], at: u64, count: u64) -> Option<Table> {
+    let rows = at + 4 * (count + 1)
+    if count == 0 || count > 1_000_000 || rows > d.len() || std.bytes.load_u32_le(d, at) != 0 { return .None }
+    let end = rows + std.bytes.load_u32_le(d, rows - 4).to_u64()
+    if end > d.len() { return .None }
+    .Some(Table { d, index: at, count, rows, end })
+}
+
+fn Table.row(t: Table, i: u64) -> u64 { std.num.min(t.rows + std.bytes.load_u32_le(t.d, t.index + 4 * i).to_u64(), t.end) }
+
+fn Table.key(t: Table, i: u64) -> [u8] from { t } {
+    let row = t.d[t.row(i)..t.end]
+    if row.is_empty() { row } else { row[1..std.num.min(1 + row[0].to_u64(), row.len())] }
+}
+
+/// The first row from `from` on whose key isn't before `key`.
+fn Table.seek(t: Table, key: [u8], from: u64 = 0) -> u64 {
+    let lo = from
+    let hi = t.count
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if std.bytes.cmp(t.key(mid), key) == .Less { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+fn Table.words(t: Table, i: u64) -> Vec<Word> {
+    let out: Vec<Word> = []
+    let at = t.row(i) + 1 + t.key(i).len()
+    let end = t.row(i + 1)
+    while at + 6 <= end {
+        let from = at + 6
+        let word = Word {
+            class: std.bytes.load_u32_le(t.d, at)
+            cost: t.d[at + 4].to_u64()
+            from
+            end: std.num.min(from + t.d[at + 5].to_u64(), end)
+        }
+        out.push(word)
+        at = word.end
+    }
+    out
+}
+
+/// The words of exactly this key.
+fn Table.find(t: Table, key: [u8]) -> Vec<Word> {
+    let i = t.seek(key)
+    if i < t.count && t.key(i) == key { t.words(i) } else { [] }
+}
+
+fn Table.spelled(t: Table, w: Word) -> [u8] from { t } { t.d[w.from..w.end] }
+fn Table.text(t: Table, w: Word) -> str { std.text.from_utf8_lossy(t.spelled(w)) }

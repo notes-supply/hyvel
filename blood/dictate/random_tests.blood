@@ -1,0 +1,175 @@
+/// Dictation under random events, against an Android whose disk can be full, whose apps can refuse text and whose
+/// answers come late or never. Whatever happens, in any order: a finished dictation never exists only in memory, comes
+/// back after a restart, nothing leaves in a private field, and every draft can be ended.
+namespace dictate
+
+@derive(Copy)
+priv struct Work { job: u64, kind: Kind }
+@derive(Copy, Eq, Show)
+priv enum Kind { Sound, Listen, Tidy }
+
+struct Host {
+    d: Dictation = Dictation {}
+    here: Here = Here { ms: 1000 }
+    rng: std.rand.Rng
+    /// The two files, and lists on their way to theirs.
+    list: str = ""
+    draft: str = ""
+    saves: Vec<(u64, str)> = []
+    work: Vec<Work> = []
+    full: bool = false
+    refuses: bool = false
+    /// Originals that were inserted or dismissed: they may go.
+    used: Set<str> = Set.new<str>()
+    words: u64 = 0
+    fields: u64 = 0
+}
+
+/// Does what was ordered, and checks what must hold after every event.
+priv fn Host.obey(mut h: Host) {
+    let texts: Vec<(u64, str)> = []
+    for o in h.d.orders {
+        match o {
+            .Keep(draft) => h.draft = draft.clone()
+            .Drop => h.draft = ""
+            .Save { job, list } => h.saves.push((job, list.clone()))
+            .Record { job, .. } => h.begin(job, .Sound)
+            .Send { job, post } => h.begin(job, if post.sound { .Listen } else { .Tidy })
+            .Decode { job, .. } => h.begin(job, .Listen)
+            .Insert { job, text } => texts.push((job, text.clone()))
+            _ => {}
+        }
+    }
+    h.d.orders.clear()
+    assert !h.here.private || h.d.look(h.here).shows == .Nothing
+    for t in h.d.recent { assert h.used.contains(t.original) || h.list.contains(t.text()) || h.draft.contains(t.text()) }
+    for (job, text) in texts { h.insert(job, text) }
+}
+
+priv fn Host.begin(mut h: Host, job: u64, kind: Kind) {
+    assert !h.here.private
+    h.work.push(Work { job, kind })
+}
+
+priv fn Host.insert(mut h: Host, job: u64, text: str) {
+    assert !h.here.private && h.here.field.is_some()
+    assert !text.trim_view().is_empty()
+    let usable = h.rng.below(6) > 0
+    if usable && !h.refuses { for t in h.d.recent { if t.text() == text { let _ = h.used.insert(t.original.clone()) } } }
+    h.d.answer(job, if !usable { .Nowhere } else if h.refuses { .Refused } else { .Inserted }, h.here)
+    h.obey()
+}
+
+priv fn Host.save(mut h: Host) {
+    if h.saves.is_empty() { return }
+    let (job, list) = h.saves.remove(0) ?? (0, "")
+    if !h.full { h.list = list.clone() }
+    h.d.answer(job, if h.full { .Failed("disk full") } else { .Saved }, h.here)
+    h.obey()
+}
+
+priv fn Host.open(mut h: Host, private: bool) {
+    h.fields += 1
+    h.here.field = .Some(h.fields)
+    h.here.private = private
+    h.d.moved(h.here)
+    h.obey()
+}
+
+priv fn Host.tap(mut h: Host, act: Act) { h.d.act(act, h.here); h.obey() }
+
+priv fn Host.finish_work(mut h: Host) {
+    if h.work.is_empty() { return }
+    let at = h.rng.below(h.work.len())
+    let Work { job, kind } = h.work.remove(at) ?? Work { job: 0, kind: .Sound }
+    h.words += 1
+    let how = h.rng.below(5)
+    let answer: Answer = match kind {
+        .Sound => {
+            // Some sound first, then the end of the longest recording.
+            h.d.hear(job, LOUD, h.here)
+            if how == 0 { .Failed("broken") } else if how == 1 { .Silenced } else { .Open(120_000) }
+        }
+        .Listen if how == 0 => .Empty
+        .Listen if how == 1 => .Reply { status: 1, body: [] }
+        .Listen if how == 2 => .Reply { status: 200, body: std.bytes.of_str("{\"text\":\" \\n\"}") }
+        .Tidy if how == 0 => .Reply { status: 503, body: [] }
+        .Listen => words("W${h.words}.")
+        .Tidy => tidied("W${h.words}.")
+    }
+    h.d.answer(job, answer, h.here)
+    h.obey()
+}
+
+priv fn Host.pick(mut h: Host) {
+    if h.d.recent.is_empty() { return }
+    let at = h.rng.below(h.d.recent.len())
+    let how: Pick = match h.rng.below(4) { 0 => .Insert, 1 => .Copy, 2 => .Version, _ => .Dismiss }
+    let id = h.d.recent[at].id
+    if how == .Dismiss && !h.here.private { let _ = h.used.insert(h.d.recent[at].original.clone()) }
+    h.d.pick(id, how, h.here)
+    h.obey()
+}
+
+/// The process dies and starts again with what is on disk.
+priv fn Host.restart(mut h: Host) {
+    let had = h.d.recent.clone()
+    h.d = Dictation {}
+    h.saves.clear()
+    h.work.clear()
+    h.here = Here { ms: 1000 }
+    h.d.load(h.list.clone(), h.draft.clone(), 1000, "cloud", h.here)
+    h.obey()
+    h.open(false)
+    for t in had { assert had.len() == 20 || h.used.contains(t.original) || h.d.recent.any({ now => now.original == t.original }) }
+}
+
+priv fn Host.step(mut h: Host) {
+    h.here.ms += 700
+    let look = h.d.look(h.here)
+    match h.rng.below(26) {
+        0 | 1 | 2 => {
+            h.d.start(Options { clean: true }, Place { app: "org.example.notes" }, h.here)
+            h.obey()
+        }
+        3 | 4 | 5 | 6 | 7 => h.tap(look.button)
+        8 => h.tap(look.tap)
+        9 | 10 => h.tap(look.back)
+        11 | 12 | 13 | 14 => h.finish_work()
+        15 | 16 | 17 => h.save()
+        18 => h.full = !h.full
+        19 => h.refuses = !h.refuses
+        20 => { let private = h.rng.below(3) == 0; h.open(private) }
+        21 => { h.d.left(); h.obey() }
+        22 => h.pick()
+        23 => h.restart()
+        24 => { h.here.ms += 60_000; h.d.tick(h.here); h.obey() }
+        _ => h.here.locked = !h.here.locked
+    }
+}
+
+/// With room on the disk and a field to use, the bar leads out.
+priv fn Host.end(mut h: Host) {
+    h.full = false
+    h.refuses = false
+    h.here.locked = false
+    h.open(false)
+    for _ in 0u64..8 {
+        while !h.saves.is_empty() { h.save() }
+        let look = h.d.look(h.here)
+        if look.shows == .Nothing { break }
+        h.tap(if look.back != .Nothing { look.back } else { look.button })
+    }
+    assert h.d.state == .Idle && h.draft == ""
+}
+
+test "no order of events loses a dictation, sends one from a private field or leaves one stuck" (seed: u64) {
+    for life in 0u64..40 {
+        let h = Host { rng: std.rand.seeded(seed * 40 + life) }
+        h.d.load("", "", 0, "cloud", h.here)
+        h.open(false)
+        for _ in 0u64..80 { h.step() }
+        h.end()
+        assert h.d.state == .Idle
+    }
+}

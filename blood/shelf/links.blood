@@ -1,0 +1,254 @@
+/// Cleaning a shared link offline. Whatever isn't removed keeps its own spelling: repeated parameters, percent
+/// escapes, `+` and the fragment.
+namespace shelf
+
+const SERVICE: str = "https://sharing.sh"
+const TRACKERS: str = "fbclid gclid dclid msclkid mc_cid mc_eid igshid twclid ttclid gbraid wbraid srsltid gclsrc yclid _gl"
+const SIGNATURES: str = "sig signature x-amz-signature x-goog-signature access_token secret_token"
+
+@derive(Eq, Show)
+pub struct Link {
+    clean: str
+    /// Its sharing.sh address, where that site has a preview for it.
+    embed: Option<str>
+}
+
+/// What pasting a link offers besides the link itself.
+@derive(Eq, Show)
+pub enum Shortcut { Sharing(str), Clean(str) }
+
+pub fn Shortcut.name(s: Shortcut) -> str { if s is .Sharing(_) { "sharing.sh" } else { "Clean link" } }
+pub fn Shortcut.url(s: Shortcut) -> str { match s { .Sharing(url) | .Clean(url) => url.clone() } }
+
+pub fn shortcut(text: str) -> Option<Shortcut> {
+    let link = clean_link(text, false)?
+    if link.embed is .Some(url) { return .Some(.Sharing(url.clone())) }
+    if link.clean == text.trim() { .None } else { .Some(.Clean(link.clean)) }
+}
+
+/// `shared` text may have a title around the address. Any other must be just one address.
+pub fn clean_link(text: str, shared: bool) -> Option<Link> {
+    let (clean, found) = resolve(if shared { incoming(text)?.0 } else { text.trim() }, false)?
+    .Some(Link { clean, embed: found.map { move p => "$SERVICE${p.path}" } })
+}
+
+/// The sharing.sh address of a link, also of one that is such an address already.
+pub fn sharing_link(text: str) -> Option<str> {
+    let (_, found) = resolve(text.trim(), true)?
+    .Some("$SERVICE${found?.path}")
+}
+
+/// A sharing.sh address as copied: its preview can be edited, but it needs no shortcut.
+pub fn is_sharing_link(text: str) -> bool { text.trim().starts_with("$SERVICE/") && sharing_link(text).is_some() }
+
+/// The one address in a shared text. A line anchor can end a file name with spaces in it, but can't prove the words
+/// before it belong to the name, so the bare address comes too and the person chooses.
+priv fn incoming(text: str) -> Option<(str, Option<str>)> {
+    let one = ""
+    for word in std.text.split_whitespace(text) {
+        if word.contains("://") {
+            if one != "" { return .None }
+            one = word.clone()
+        }
+    }
+    if one == "" { return .None }
+    if !one.contains("#") && !one.contains("?") {
+        let line = std.text.lines(text[text.find(one) ?? 0..])[0].clone()
+        if cut(line, "#") is .Some(at) {
+            let named = "${at.before}#${(std.text.split_whitespace(at.after).get(0)) ?? ""}"
+            if named.contains(" ") && !at.after.starts_with(" ") && picks_lines(named) && preview(named).map_or(false, { move p => p.file }) { return .Some((named, .Some(one))) }
+        }
+    }
+    .Some((one, .None))
+}
+
+priv fn picks_lines(url: str) -> bool {
+    cut(url, "#").map_or(false) { move at => at.before == at.before.trim_end() && read_lines(at.after).is_some() }
+}
+
+/// The preview, unless the short path would lead somewhere else than the link did.
+priv fn faithful(source: str) -> Option<Preview> {
+    let .Some(p) = preview(source) else { return app_link(source) }
+    if preview(p.path)?.original != p.original || p.original.starts_with("https://www.youtube.com/") && !keeps_place(source, p.path) {
+        return .None
+    }
+    .Some(p)
+}
+
+/// A video link may choose a time, a place in a playlist or a comment. Each must be in the short path, once.
+priv fn keeps_place(source: str, path: str) -> bool {
+    let (page, ask) = opened(source)
+    let kept = "&${past(path, "?")}"
+    let left: Vec<str> = [key.clone() for key in ["list", "index", "lc"] if kept.contains("&$key=")]
+    if "/${page.trim_matches("/")}".ends_with("/watch") { left.push("v") }
+    if !(ask.fragment ?? "").starts_with("t=") { left.push("t") }
+    for pair in ask.params.split("&") {
+        let key = parameter(pair)
+        if key == "start" { key = "t" }
+        if !among(key, "v t list index lc end") { continue }
+        let .Some(i) = left.find_index({ l => l == key }) else { return false }
+        left.swap_remove(i) ?? ""
+    }
+    true
+}
+
+/// A parameter's name, decoded and in lower case.
+priv fn parameter(pair: str) -> str {
+    let name = ""
+    std.enc.push_percent_decode_lossy(mut name, upto(pair, "="))
+    std.text.ascii_lower_str(name)
+}
+
+/// The clean link, and its preview if it has one. `existing` also takes a sharing.sh address for what it previews.
+priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
+    // Code hosts copy names such as `app/[id]/page.ts` as they are.
+    let strict = url.clone()
+    if !is_address(url) {
+        let start = url.find("://") ?? url.len()
+        let path = url.find_from("/", std.num.min<u64>(start + 3, url.len())) ?? url.len()
+        let end = url.find_byte_from(path, { b => b == '?' || b == '#' }) ?? url.len()
+        let name = url[path..end].clone()
+        if name.contains("://") || name.contains(" ") && !picks_lines(url) || !preview(url)?.stored { return .None }
+        strict = "${url[..path]}${name.replace("[", "%5B").replace("]", "%5D").replace(" ", "%20")}${url[end..]}"
+        if !is_address(strict) { return .None }
+    }
+    let at = cut(strict, "://")?
+    let host_end = at.after.find_byte_from(0, { b => b == '/' || b == '?' || b == '#' }) ?? at.after.len()
+    let place = std.text.ascii_lower_str(at.after[..host_end].clone())
+    let scheme = std.text.ascii_lower_str(at.before)
+    let full = upto(place, ":")
+    if scheme != "http" && scheme != "https" || full == "" || place.contains("@") || hides_direction(url) { return .None }
+    let host = after(full, "www.") ?? full
+    let found: Option<Preview> = if place.contains(":") {
+        .None
+    } else if existing && url.starts_with("$SERVICE/") {
+        faithful(url[SERVICE.len()..])
+    } else {
+        faithful(url)
+    }
+
+    let (page, ask) = opened(url)
+    let clean = page.replace(" ", "%20")
+    let sep = "?"
+    let pairs: Vec<str> = if upto(url, "#").contains("?") { ask.params.split("&") } else { [] }
+    // A short is the same video as on the normal player, which also keeps a playlist and a time.
+    if among(place, "youtube.com www.youtube.com m.youtube.com") {
+        if fits(past(clean, "://").split("/"), "*/shorts/*") is .Some(m) {
+            if video_id(m[1]) && !pairs.any({ p => parameter(p) == "v" }) {
+                clean = "https://www.youtube.com/watch?v=${m[1]}"
+                sep = "&"
+            }
+        }
+    }
+    let video = among(host, "youtube.com m.youtube.com music.youtube.com youtu.be youtube-nocookie.com")
+    for pair in pairs {
+        let key = parameter(pair)
+        // The signature may cover the whole query.
+        if among(key, SIGNATURES) || key == "token" && among(host, "github.com raw.githubusercontent.com gist.github.com") {
+            return .Some((url.clone(), .None))
+        }
+        if key.starts_with("utm_") || among(key, TRACKERS) || video && among(key, "si feature pp ab_channel") || share_tag(host, key, found.is_some()) {
+            continue
+        }
+        clean.push("$sep$pair")
+        sep = "&"
+    }
+    if ask.fragment is .Some(f) { clean.push("#$f") }
+    .Some((clean, found))
+}
+
+/// Parameters that only say who shared it. The loose ones go only from a link the parser knows.
+const SHARE_TAGS: [(str, str, str); 5] = [
+    ("x.com twitter.com mobile.twitter.com mobile.x.com", "ref_src ref_url", "s t"), ("instagram.com", "igsh", ""), ("open.spotify.com", "si", "")
+    ("soundcloud.com m.soundcloud.com on.soundcloud.com", "", "si"), ("reddit.com old.reddit.com np.reddit.com m.reddit.com redd.it", "", "share_id")
+]
+
+priv fn share_tag(host: str, key: str, known: bool) -> bool {
+    for (hosts, always, when_known) in SHARE_TAGS { if among(host, hosts) { return among(key, always) || known && among(key, when_known) } }
+    false
+}
+
+/// Marks that turn text around can make an address look like another one.
+priv fn hides_direction(s: str) -> bool {
+    for c in s.chars() { if c == 0x200E || c == 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069 { return true } }
+    false
+}
+
+/// Whether every character may stand where it does (RFC 3987). An address with a bare IPv6 number isn't one here.
+priv fn is_address(s: str) -> bool {
+    let .Some(at) = cut(s, "://") else { return false }
+    if !handle(at.before, 64, "+-.") || !std.text.is_ascii_alpha(at.before.byte(0)) { return false }
+    let host = at.before.len() + 3 + (at.after.find_byte_from(0, { b => b == '/' || b == '?' || b == '#' }) ?? at.after.len())
+    let query_at = s.find("?") ?? s.len()
+    let hash_at = s.find("#") ?? s.len()
+    let port = cut(at.after[..host - at.before.len() - 3], ":")
+    if port is .Some(p) { if p.after != "" && !digits(p.after) && !p.before.contains("@") { return false } }
+    let i: u64 = 0
+    for c in s.chars() {
+        if c < 128 {
+            let b = c.to_u8()
+            if b == '%' {
+                if i + 3 > s.len() || !std.text.is_ascii_hexdigit(s.byte(i + 1)) || !std.text.is_ascii_hexdigit(s.byte(i + 2)) {
+                    return false
+                }
+            }
+            else if b == '#' { if i != hash_at { return false } }
+            else if !std.text.is_ascii_alnum(b) && std.bytes.find_byte_opt("-._~:/?@!$&'()*+,;=", b).is_none() { return false }
+        } else if c < 0xA0 || c >= 0xFDD0 && c <= 0xFDEF || c >= 0xFFF0 && c < 0x10000 || c % 0x10000 >= 0xFFFE || c >= 0xE0000 && c < 0xE1000 { return false }
+        // Private characters are only allowed in the query.
+        else if (c >= 0xE000 && c <= 0xF8FF || c >= 0xF0000) && !(i > query_at && i < hash_at) { return false }
+        i += std.text.scalar_len(s.byte(i))
+    }
+    true
+}
+
+/// What the share sheet shows. `languages` and `lines` are there only where there is such a choice.
+@derive(Eq, Show)
+pub struct Sheet {
+    clean: str
+    /// The address without the words that may belong to its file name. Both must be offered.
+    bare: Option<str> = .None
+    embed: Option<str> = .None
+    /// It was a sharing.sh address already.
+    wrapped: bool = false
+    languages: Option<Vec<str>> = .None
+    lines: Option<(str, str)> = .None
+}
+
+/// The sheet for a shared text, after choosing `languages` or `lines` (first and last, empty for none).
+pub fn sheet(text: str, codes: Option<Vec<str>>, lines: Option<(str, str)>) -> Option<Sheet> {
+    let (url, bare) = incoming(text)?
+    let (clean, found) = resolve(url, true)?
+    let out = Sheet { clean, bare }
+    let .Some(p) = found else { return .Some(out) }
+    let plain = lines.is_some() && past(upto(out.clean, "#"), "?").split("&").contains("plain=1")
+    if out.clean.starts_with("$SERVICE/") {
+        out.wrapped = true
+        out.clean = p.original.clone()
+    }
+    if codes is .Some(chosen) {
+        if !(p.edit is .Languages(_)) || chosen.len() > 0 && languages(std.text.join(chosen, ",")).is_none() { return .None }
+        p = faithful(p.original)?
+        if chosen.len() > 0 { p = faithful("/${std.text.join(chosen, ",")}${p.path}")? }
+    }
+    if lines is .Some(range) {
+        let (from, to) = range.clone()
+        if !(p.edit is .Lines(_)) || from == "" && to != "" { return .None }
+        let target = upto(p.original, "#")
+        if !plain { target = before(target, "?plain=1") ?? target }
+        if from != "" {
+            if !digits(from) || to != "" && !digits(to) { return .None }
+            let anchor = if to == "" || to == from { "L$from" } else { "L$from-L$to" }
+            read_lines(anchor)?
+            target.push("#$anchor")
+        }
+        p = faithful(target)?
+    }
+    match p.edit {
+        .Languages(selected) => out.languages = .Some(selected.clone())
+        .Lines(selected) => out.lines = .Some(selected.map_or(("", "")) { move l => ("${l.first}", if l.last == l.first { "" } else { "${l.last}" }) })
+        .Nothing => {}
+    }
+    out.embed = .Some("$SERVICE${p.path}")
+    .Some(out)
+}

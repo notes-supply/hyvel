@@ -1,0 +1,435 @@
+namespace settings
+
+/// The app on a phone nobody can see, used by the names a screen reader would say.
+fn phone(json: str) -> App {
+    let a = App {}
+    a.hear(.Phone(Phone { version: "0.7.66-alpha", build: 126, keyboard: true, microphone: true, files: ["tiny-818710568da3=32152673"], width: 411 }))
+    a.hear(.Stored { json: json.clone(), toml: "", language: "en-US" })
+    // The words are read by whoever asks for them.
+    a.words.wants.clear()
+    a.orders.clear()
+    a
+}
+
+fn App.find(a: App, name: str) -> Option<Row> {
+    for r in a.show().all() { if r.name() == name && !(r.does is .Nothing) { return .Some(r.clone()) } }
+    .None
+}
+
+fn App.press(mut a: App, name: str) {
+    let found = a.find(name)
+    assert found is .Some(_)
+    if found is .Some(r) { assert r.live; a.did(r.id) }
+}
+
+fn App.enter(mut a: App, name: str, text: str, moving: bool = true) { if a.find(name) is .Some(r) { a.did(r.id, text, moving) } else { assert false } }
+
+fn App.saved(a: App) -> config.Config {
+    let last = "{}"
+    for o in a.orders { if o is .Save(text) { last = text.clone() } }
+    config.read(last)
+}
+
+fn App.said(a: App, words: str) -> bool { a.orders.any { o => o is .Say(t) && t.contains(words) } }
+
+fn App.shows(a: App, words: str) -> bool { a.show().all().any { r => r.title == words || r.about == words } }
+
+test "a switch is stored as it is pressed, and what depends on it comes and goes" {
+    let a = phone("{}")
+    a.press("Typing")
+    a.press("Auto-correct")
+    assert !a.saved().on(.Autocorrect)
+    a.press("Back")
+    a.press("Words")
+    assert a.find("Share new words with it") is .Some(_)
+    a.press("Learn new words")
+    assert a.find("Share new words with it") is .None
+    a.press("Back")
+    assert a.page == .Home && !a.show().back
+}
+
+test "a choice is stored from its list" {
+    let a = phone("{}")
+    a.press("Sound and touch")
+    a.press("Vibration")
+    a.press("Deep tap")
+    assert a.saved().word(.Vibration) == "deep" && a.sheet is .None && a.orders.contains(Order.Feel)
+    a.press("Vibration")
+    a.press("Off")
+    assert a.find("Strength") is .None
+    a.press("Backspace")
+    a.press("Switch to whole words")
+    a.press("After 3 seconds")
+    assert a.saved().number(.WordDeleteMs) == 3000
+}
+
+test "a slider shows where it is held, and is stored once it is let go" {
+    let a = phone("{}")
+    a.press("Look")
+    a.press("Try keys")
+    a.enter("Key height", "120")
+    assert a.find("Key height") is .Some(r) && r.value == "120%" && a.setup().height == 120 && a.orders.is_empty() && a.show().keys == .Here
+    a.enter("Key height", "115", false)
+    assert a.saved().number(.KeyboardHeight) == 115
+    a.enter("Key height", "", false)
+    assert a.config.number(.KeyboardHeight) == 100
+    a.press("Hide keys")
+    assert a.show().keys == .No
+}
+
+test "what deletes or exposes something asks first" {
+    let a = phone(r#"{"clipboard_history": true, "voice": {"engine": "tiny", "enabled": true}}"#)
+    a.press("Clipboard")
+    a.press("Clipboard history")
+    assert a.orders.is_empty()
+    a.press("Cancel")
+    assert a.config.on(.ClipboardHistory)
+    a.press("Sensitive copies")
+    a.press("Keep sensitive copies")
+    assert a.saved().on(.ClipSensitive)
+    a.press("Back")
+    a.orders.clear()
+    a.press("Dictation")
+    a.press("Dictation")
+    assert a.orders.is_empty() || !a.orders.any({ o => o is .Save(_) })
+    a.press("Turn off")
+    assert !a.saved().on(.Voice) && a.saved().word(.Discard) == "all"
+}
+
+test "a field keeps what is written until it is left, and a refusal changes nothing" {
+    let a = phone(r#"{"voice": {"enabled": true, "consent_version": 1}}"#)
+    a.press("Dictation")
+    a.orders.clear()
+    a.enter("Provider", "http://example.com")
+    assert a.orders.is_empty()
+    a.enter("Provider", "http://example.com", false)
+    assert a.said("Not saved") && !a.orders.any({ o => o is .Save(_) })
+    assert a.find("Provider") is .Some(r) && r.value == "http://example.com" && r.wrong.contains("https://")
+    a.enter("Provider", "https://example.com/v1")
+    a.press("Back")
+    assert a.saved().word(.Endpoint) == "https://example.com/v1"
+}
+
+test "an API key goes to the Keystore for one address, and stays in its field if that fails" {
+    let a = phone(r#"{"voice": {"enabled": true, "consent_version": 1}}"#)
+    a.press("Dictation")
+    a.orders.clear()
+    a.enter("API key", "short")
+    a.press("Save key")
+    assert a.said("8-512 printable characters")
+    a.orders.clear()
+    a.enter("API key", " synthetic-key ")
+    a.press("Save key")
+    assert a.orders == [Order.Seal { name: "key", with: "https://api.openai.com/v1", text: "synthetic-key" }]
+    a.hear(.Sealed { name: "key", ok: false })
+    assert a.said("could not encrypt") && a.find("API key") is .Some(kept) && kept.value == " synthetic-key "
+    a.hear(.Sealed { name: "key", ok: true })
+    assert a.find("API key (saved)") is .Some(done) && done.value == ""
+    a.enter("Provider", "https://example.com/v1", false)
+    assert a.orders.contains(Order.Unseal { name: "key", with: "https://example.com/v1", tell: false })
+    a.hear(.Found { name: "key", is: .Other, text: "" })
+    assert a.find("API key (saved for another provider)") is .Some(_)
+}
+
+test "the offline vocabulary is checked as it is written" {
+    let a = phone(r#"{"voice": {"engine": "tiny", "enabled": true}}"#)
+    a.press("Dictation")
+    a.press("Names and words")
+    a.hear(.Found { name: "hints", is: .Secret, text: "Hyvel" })
+    a.enter("Names and phrases", "Hyvel, …")
+    assert a.find("Save") is .Some(no) && !no.live
+    a.enter("Names and phrases", "Hyvel, New  York\nhyvel")
+    assert a.show().sheet is .Some(f) && f.rows[2].title == "2 hints · Only on this device"
+    a.press("Save")
+    assert a.orders.contains(Order.Seal { name: "hints", with: "", text: "Hyvel\nNew York" })
+    a.hear(.Sealed { name: "hints", ok: true })
+    assert a.said("Offline vocabulary saved") && a.sheet is .None
+}
+
+test "a sign on a key, and taking it off again" {
+    let a = phone("{}")
+    a.press("Typing")
+    a.press("Symbols on the keys")
+    a.press("Hold q, now %")
+    a.enter("One to three punctuation marks", "ab")
+    a.press("Save")
+    assert a.said("Not saved") && a.sheet is .Some(_)
+    a.press("=>")
+    a.press("Save")
+    assert a.saved().map(.Shortcuts) == [("base:q", "=>")]
+    a.press("Hold q, now =>")
+    a.press("Reset")
+    assert a.config.map(.Shortcuts).is_empty()
+}
+
+test "a theme and what is changed on it" {
+    let a = phone("{}")
+    a.press("Look")
+    a.press("Theme: Nord")
+    a.press("Customize")
+    a.press("Accent bf616a")
+    a.enter("Corner roundness", "12")
+    assert a.theme.radius == 12.0 && !a.saved().map(.ThemeCustom).any({ c => c.0 == "radius" })
+    a.enter("Corner roundness", "12", false)
+    a.press("Labels: another colour")
+    a.enter("89b4fa", "#3B4252")
+    a.press("Use")
+    assert a.show().rows.any({ r => r.id == "warning" })
+    a.press("Copy")
+    assert a.orders.any({ o => o is .Copy { text, .. } && text == "hyvel-theme:nord,accent=bf616a,text=3b4252,radius=12" })
+    a.hear(.Pasted("hyvel-theme:purple"))
+    assert a.said("Not pasted")
+    a.press("Reset Accent to the preset")
+    a.press("Done")
+    a.press("All themes")
+    a.press("Theme: Dracula")
+    assert a.saved().word(.Theme) == "dracula" && a.saved().map(.ThemeCustom) == [("radius", "12")]
+}
+
+test "tools go on and off the bar and change places, but the way to the settings stays" {
+    let a = phone("{}")
+    a.go(.Toolbar)
+    // The bar and the table have the same tools.
+    assert [t.1.clone() for t in shelf.TOOLS[..10]] == a.config.list(.Tools)
+    let listed = [r.id.clone() for r in a.show().rows if r.kind is .Switch | .Words]
+    a.press("Copy")
+    // It stays under the finger.
+    assert [r.id.clone() for r in a.show().rows if r.kind is .Switch | .Words] == listed
+    a.press("Move Paste up")
+    assert a.saved().tools() == ["paste", "clipboard", "undo", "redo", "globe", "edit", "shield", "settings"]
+    a.press("Copy")
+    a.press("Find a GIF")
+    assert a.saved().on(.GifSearch) && a.saved().tools().contains("gif") && a.saved().tools().contains("copy")
+    a.did("tool settings")
+    assert a.saved().tools().contains("settings")
+}
+
+const PAGES_ALL: [config.Page; 22] = [
+    .Home, .Search, .Languages, .Look, .Themes, .EditTheme, .Typing, .Shortcuts, .Words, .Packs, .Files, .Feel, .Hold, .Backspace, .Toolbar, .Voice, .Clips, .Privacy, .Log, .About, .Installed, .Update
+]
+
+test "everything that can be used has a name and an id of its own, on a phone and unfolded" {
+    let a = phone(r#"{"languages": ["en", "sv", "ja"], "gif_search": true, "clipboard_history": true, "voice": {"enabled": true, "consent_version": 1, "mode": "clean"}}"#)
+    let wrong: Vec<str> = []
+    for width in [411u64, 900] {
+        a.phone.width = width
+        for page in PAGES_ALL {
+            a.go(page)
+            let p = a.show()
+            let ids: Set<str> = Set.new()
+            let used: u64 = 0
+            for r in p.all() {
+                if !ids.insert(r.id.clone()) { wrong.push("two ${r.id} on $page") }
+                if r.does is .Nothing { continue }
+                if r.name() == "" { wrong.push("${r.id} on $page has no name") }
+                used += 1
+            }
+            if used < 2 { wrong.push("nothing to do on $page") }
+            let out = std.bytes.Bytes.new()
+            p.write(a.theme, mut out)
+            assert out.len() % 4 == 0
+        }
+    }
+    assert std.text.join(wrong, ", ") == ""
+    a.phone.text = 200
+    a.go(.Home)
+    assert a.show().rows.is_empty() && !a.wide()
+}
+
+test "a row that has gone or can't be used does nothing" {
+    let a = phone(r#"{"languages": ["en", "sv", "de"]}"#)
+    a.go(.Languages)
+    let up = a.find("Move German up") ?? Row { id: "", kind: .Open }
+    a.did("up en")
+    assert a.orders.is_empty()
+    a.did(up.id)
+    assert a.saved().list(.Languages) == ["en", "de", "sv"]
+    a.press("Add or remove languages")
+    a.press("English (US)")
+    a.enter("Find a language", "united")
+    a.enter("Find a language", "english")
+    a.press("English (UK)")
+    a.press("Save (3)")
+    assert a.saved().list(.Languages) == ["de", "sv", "en-GB"]
+    a.go(.Typing)
+    a.orders.clear()
+    a.did(up.id)
+    assert a.orders.is_empty()
+}
+
+fn release(build: u64, body: str) -> str {
+    let name = "hyvel-0.7.54-alpha-$build.apk"
+    let at = "https://github.com/notes-supply/hyvel/releases/download/v0.7.54-alpha/$name"
+    r#"{"tag_name": "v0.7.54-alpha", "draft": false, "body": "BODY", "assets": [{"name": "manifest.json"}, {"name": "NAME", "state": "uploaded", "size": 3, "digest": "sha256:DIGEST", "browser_download_url": "AT"}]}"#
+        .replace("BODY", body).replace("NAME", name).replace("DIGEST", "ab".repeat(32)).replace("AT", at)
+}
+
+fn weigh(feed: Vec<str>, installed: u64) -> (Updates, Vec<Order>) {
+    let u = Updates {}
+    let orders: Vec<Order> = []
+    u.weigh("[${std.text.join(feed, ",")}]", installed, mut orders)
+    (move u, move orders)
+}
+
+const SIGNED: str = "News.\\n<!-- hyvel-android-v1:QUJD -->"
+
+test "only the highest public build is offered, once its signature is proven" {
+    let (u, orders) = weigh([release(99, "Old"), release(113, SIGNED).replace("\"draft\": false", "\"draft\": true"), release(112, SIGNED), release(111, "Second")], 99)
+    assert u.step == .Proving && u.offer is .Some(o) && o.build == 112
+    assert orders == [Order.Prove { text: "Hyvel Android release v1\nsupply.notes.devkeyboard.dev\nhyvel-0.7.54-alpha-112.apk 3 sha256:${"ab".repeat(32)}\n", signature: "QUJD" }]
+    assert u.notes == "# Hyvel 0.7.54-alpha\n\nNews.\n\n# Hyvel 0.7.54-alpha\n\nSecond"
+    u.proven(false, mut orders)
+    assert u.offer is .None && u.problem == NO_PROOF && orders.len() == 1
+    assert weigh([release(112, SIGNED)], 112).1 == [Order.Found { saved: "", notes: "" }]
+}
+
+test "what a look found is there again after a restart, until it is installed" {
+    let (u, orders) = weigh([release(112, SIGNED)], 99)
+    u.proven(true, mut orders)
+    let (saved, notes) = if orders[1] is .Found { saved, notes } { (saved.clone(), notes.clone()) } else { ("", "") }
+    assert saved == "hyvel-0.7.54-alpha-112.apk 3 sha256:${"ab".repeat(32)}"
+    let a = phone("{}")
+    a.phone.build = 111
+    a.hear(.Watch { on: true, blocked: false, last: "Dec 25", saved: saved.clone(), notes: notes.clone() })
+    a.go(.About)
+    assert a.orders.contains(Order.Seen) && a.shows("Update to 0.7.54-alpha") && a.find("Notify about updates").map_or(false, { move r => r.on })
+    a.press("Notify about updates")
+    assert a.orders.contains(Order.Watch(false))
+    for (build, kept) in [(112u64, saved.clone()), (111, ""), (111, saved.replace("sha256", "md5"))] {
+        a.phone.build = build
+        a.hear(.Watch { on: true, blocked: false, last: "Dec 25", saved: kept.clone(), notes: "" })
+        assert a.shows("Last checked Dec 25")
+    }
+}
+
+test "an incomplete or unsigned newest build is a problem, never an older offer or good news" {
+    for broken in [release(113, SIGNED).replace("\"size\": 3, ", ""), release(113, SIGNED).replace("uploaded", "new"), release(113, SIGNED).replace("v0.7.54-alpha\", \"draft", "v0.7.53-alpha\", \"draft"), release(113, SIGNED).replace("github.com/notes", "example.org/notes")] {
+        let (u, orders) = weigh([broken.clone(), release(112, SIGNED)], 111)
+        assert u.offer is .None && u.problem == NO_CHECK && orders.is_empty()
+    }
+    let cut = SIGNED.replace(" -->", "")
+    for body in ["", "$SIGNED$SIGNED", cut.clone(), cut.replace("News.\\n", ""), "A --> B $cut"] { assert weigh([release(113, body)], 111).0.problem == NO_PROOF }
+    assert weigh([], 1).0.problem == NO_CHECK
+}
+
+test "release notes lose comments and the install section, and keep what only looks like code" {
+    let text = clean("<!-- hidden\nheader -->## News\r\n\r\nOne<!-- signed -->.\r\n\r\n- Two\n- Three\n## Install\nDownload\n### Step\nTap\n## More\nFour<!-- unfinished")
+    assert blocks("# Hyvel 1.0\n\n$text") == [Block { level: 1, text: "Hyvel 1.0" }, Block { level: 2, text: "News" }, Block { level: 0, text: "One.\n\n• Two\n• Three" }, Block { level: 2, text: "More" }, Block { level: 0, text: "Four" }]
+    assert styled("**Tap** `**word**` <img src='x'> [link](intent://x) & **a\nb** `") == "<b>Tap</b> <tt>**word**</tt> &lt;img src='x'> [link](intent://x) &amp; **a<br>b** `"
+    let fits: Vec<str> = ["a".repeat(ROOM - 27), "b".repeat(25)]
+    assert together(fits) == std.text.join(fits, "\n\n") && together(["a".repeat(ROOM - 26), "b".repeat(25)]).len() <= ROOM && together([]) == ""
+}
+
+/// Android's side of the words: a file, its copy, and which writes work.
+struct Disk { file: str, copy: str = "", works: Vec<bool> = [], said: str = "", forgot: bool = false }
+
+priv fn Disk.obey(mut d: Disk, mut a: App) {
+    while !a.orders.is_empty() {
+        for o in std.mem.take(mut a.orders) {
+            match o {
+                .Words { copy } => a.hear(.Words { copy, text: if copy { d.copy.clone() } else { d.file.clone() } })
+                .Write { copy, text } => {
+                    let ok = d.works.try_remove(0) ?? true
+                    if ok { if copy { d.copy = text.clone() } else { d.file = text.clone() } }
+                    a.hear(.Wrote(ok))
+                }
+                .Say(words) => d.said = words.clone()
+                .ForgetTouch => d.forgot = true
+                _ => {}
+            }
+        }
+    }
+}
+
+priv fn Disk.press(mut d: Disk, mut a: App, name: str) { a.press(name); d.obey(mut a) }
+
+test "words are listed, ruled, learned meanwhile, replaced and restored, and nothing is lost when a write fails" {
+    let own = "{\"version\":2,\"accepted\":{\"quivora\":{\"display\":\"Quivora\",\"count\":1,\"origin\":\"saved\"}},\"pending\":{\"zorble\":1}}"
+    let d = Disk { file: own.clone() }
+    let a = phone("{}")
+    d.press(mut a, "Words")
+    assert a.shows("2 words") && a.find("Quivora") is .Some(_)
+    // The keyboard learns one while the page is open. A rule for another keeps it.
+    d.file = own.replace("\"zorble\":1", "\"zorble\":1,\"late\":1")
+    d.press(mut a, "Quivora")
+    d.press(mut a, "Never autocorrect")
+    assert d.file.contains("late") && d.file.contains("\"never_correct\":[\"quivora\"]")
+    // Another list is looked over first. What changed meanwhile must be looked over again.
+    let before = d.file.clone()
+    let new = "{\"version\":2,\"suppressed\":[\"quivora\",\"grumf\"]}"
+    d.press(mut a, "Back")
+    a.hear(.Picked("nonsense"))
+    d.obey(mut a)
+    assert d.said.contains("unchanged") && d.file == before
+    a.hear(.Picked(new.clone()))
+    d.obey(mut a)
+    assert a.shows("1 added · 2 removed · 1 modified")
+    d.file = own.clone()
+    d.press(mut a, "Replace my words")
+    assert d.said.contains("changed meanwhile") && d.file == own
+    for (works, said) in [([false].to_vec(), "Backup could not be saved"), ([true, false, true].to_vec(), "Previous vocabulary restored")] {
+        d.works = works.clone()
+        d.press(mut a, "Replace my words")
+        assert d.said.contains(said) && d.file == own
+    }
+    d.press(mut a, "Replace my words")
+    assert d.said.contains("were replaced") && d.file == new && d.copy == own && a.shows("2 words")
+    d.press(mut a, "Export and import")
+    d.press(mut a, "Undo the last import…")
+    d.press(mut a, "Bring them back")
+    assert d.file == own && d.copy == new
+    d.press(mut a, "Back")
+    d.press(mut a, "Forget what I taught it")
+    d.press(mut a, "Forget")
+    assert !d.file.contains("quivora") && a.shows("0 words") && d.forgot
+}
+
+test "search ignores case and curly apostrophes but not accents" {
+    let w = Words { all: [edit.Entry { form: "O’Neill", familiar: .Saved }, edit.Entry { form: "räksmörgås", familiar: .Learned, count: 3 }, edit.Entry { form: "you've" }] }
+    assert w.browse("O'NEILL").0 == [0] && w.browse("YOU’VE").0 == [2] && w.browse("RÄK").0 == [1] && w.browse("rak").0.is_empty()
+    w.of = 1
+    assert w.browse("").0 == [1] && w.browse("").1[0] == 3
+}
+
+test "the typing log is agreed to first, and an export that failed says so until it is read" {
+    let a = phone("{}")
+    a.press("Privacy")
+    a.press("Typing log")
+    // Privacy asks whether there are keys.
+    a.orders.clear()
+    a.press("Record a typing log")
+    assert a.orders.is_empty() && a.show().sheet is .Some(f) && f.rows[0].title.contains("can reproduce what you wrote")
+    a.press("Start recording")
+    assert a.orders == [Order.Record(true)]
+    a.press("Record a typing log")
+    assert a.orders[1] == .Record(false) && !a.log.on
+    a.told(40, 0, std.bytes.of_str(r#"{"on":true,"known":true,"bytes":1572864,"files":2,"lost_batches":1,"lost_lines":3,"errors":0,"full":false,"phone_low":true}"#))
+    assert a.show().rows.any { r => r.title.starts_with("Stored: 1.5 MB in 2 segments\nNot stored: 1 batches, 3 records\nRecording paused: the phone has less than 1 GB free") }
+    a.press("Export for hex")
+    a.press("Choose file")
+    assert a.orders[2].sent() == (41, 1, "application/zip\0hyvel-for-hex-\0.zip")
+    a.told(41, 0, std.bytes.of_str("Not exported: the recorded data was cleared meanwhile."))
+    assert a.show().sheet is .Some(f) && f.title == "Export failed" && !a.said("Not exported")
+    a.press("OK")
+    a.press("Delete the typing log")
+    a.press("Delete")
+    assert a.orders[3] == .ClearLog
+}
+
+test "a file that can't be read is said on its page, and left alone until the person decides" {
+    let a = phone("{}")
+    a.press("Words")
+    a.hear(.Words { copy: false, text: "{\"version\":" })
+    let broken = "Your saved words can’t be read. The file was left as it is: import or restore a copy, or forget them below."
+    assert a.shows(broken) && !a.said("can’t be read") && !a.orders.any { o => o is .Write { .. } }
+    a.press("Forget what I taught it")
+    a.press("Forget")
+    a.hear(.Words { copy: false, text: "{\"version\":" })
+    assert !a.shows(broken) && a.orders.any { o => o is .Write { .. } }
+    a.press("Back")
+    a.press("Dictation")
+    let aside = "Some earlier dictations couldn’t be read, so they were set aside. New ones are kept as usual."
+    assert !a.shows(aside)
+    a.hear(.Phone(Phone { keyboard: true, width: 411, aside: true }))
+    assert a.shows(aside)
+}

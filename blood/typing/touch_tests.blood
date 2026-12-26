@@ -1,0 +1,202 @@
+/// A person's touch, learned from words tapped beside their keys.
+namespace typing
+
+priv const BOTH: Learns = Learns { places: true, haste: true }
+
+/// Someone who types `look and think to the` over and over, so far off each key, in one field after another.
+priv struct Someone { touch: Touch, keys: Keys, text: str = "", count: u64 = 0 }
+
+priv fn beside_keys(word: str, dx: f32, dy: f32) -> Vec<Option<Tap>> {
+    let out: Vec<Option<Tap>> = []
+    for c in word.chars() {
+        let at = centre(c)
+        out.push(.Some(Tap { x: at.x + dx * 39.5, y: at.y + dy * 56.0 }))
+    }
+    out
+}
+
+priv fn Someone.field(mut h: Someone) {
+    h.touch.learn(.Field, h.keys, BOTH, .Openly)
+    h.text = ""
+}
+
+priv fn Someone.ends(mut h: Someone, word: str, move end: End, dx: f32 = 0.25, typed: Typed = .Openly) {
+    h.touch.learn(.Word { typed: word.clone(), before: h.text.clone(), taps: beside_keys(word, dx, 0.1), end }, h.keys, BOTH, typed)
+    h.text = "${h.text}$word "
+}
+
+priv fn Someone.types(mut h: Someone, words: u64, dx: f32 = 0.25, typed: Typed = .Openly) {
+    for _ in 0..words {
+        h.ends(["look", "and", "think", "to", "the"][h.count % 5], .Stood, dx, typed)
+        h.count += 1
+    }
+}
+
+priv fn hand() -> Someone fails { BadModel } { Someone { touch: Touch.new(), keys: Typist.new([english()])?.keys } }
+
+/// How far to the right of its key "t" is now taken to be, in keys.
+priv fn Someone.moved(h: Someone) -> f64 {
+    let k = h.touch.keys(h.keys, BOTH)
+    k.centres[k.centres.find_index({ c => c.letter == 't' }) ?? 0].dx / 39.5
+}
+
+test "the centres move after 400 taps in three fields, and are kept as sums only" {
+    let h = hand()?
+    h.field()
+    h.types(150)
+    assert !h.touch.keys(h.keys, BOTH).learned
+    for _ in 0..2 {
+        h.field()
+        h.types(6)
+    }
+    assert h.touch.keys(h.keys, BOTH).learned && h.moved() > 0.15 && h.moved() <= 0.3
+    // Other keys, or the same at another size, start from the drawn ones.
+    let wider = Keys.of([Key { letter: c.letter, x: c.x.to_f32() * 1.2, y: c.y.to_f32(), w: 47.0, h: 56.0 } for c in h.keys.centres])
+    assert !h.touch.keys(wider, BOTH).learned
+    let stored = h.touch.store(true) ?? []
+    assert h.touch.store(true).is_none() && !std.text.from_utf8_lossy(stored).contains("look")
+    let again = Someone { touch: Touch.read(stored), keys: h.keys.clone() }
+    assert again.moved() == h.moved()
+    // It goes on from there.
+    h.types(60)
+    again.types(60)
+    assert (again.moved() - h.moved()).abs() < 0.001
+    assert !h.touch.keys(h.keys, Learns { places: false, haste: true }).learned
+    // Damaged anywhere, it is thrown away.
+    for at in [0u64, 4, 9, 40, stored.len() - 1] {
+        let bad = stored.clone()
+        bad[at] = bad[at] ^ 1
+        assert !Touch.read(bad).keys(h.keys, BOTH).learned
+    }
+    stored.truncate(stored.len() - 1)
+    assert !Touch.read(stored).keys(h.keys, BOTH).learned && !Touch.read([]).keys(h.keys, BOTH).learned
+}
+
+test "a private field teaches nothing, and neither does the word before it" {
+    let h = hand()?
+    h.field()
+    h.types(300, 0.25, .InPrivate)
+    assert h.touch.store(true).is_none()
+    h.ends("look", .Stood)
+    h.ends("think", .Stood, 0.25, .InPrivate)
+    h.ends("the", .Stood)
+    assert h.touch.store(true).is_none()
+    h.ends("and", .Stood)
+    assert h.touch.store(true).is_some()
+}
+
+test "a word teaches once the next one shows that it stood" {
+    let h = hand()?
+    h.field()
+    h.ends("the", .Stood)
+    // Its last letters went.
+    h.text = "th "
+    h.ends("think", .Stood)
+    assert h.touch.unsaved == 0
+    h.ends("the", .Fixed)
+    assert h.touch.unsaved == 5
+    h.ends("look", .Unknown)
+    // Neither a correction nor a word nobody knows has shown what was meant.
+    h.ends("the", .Fixed)
+    assert h.touch.unsaved == 5
+    h.touch.learn(.Undone { from: "the", to: "thee ", taps: [] }, h.keys, BOTH, .Openly)
+    h.ends("the", .Picked("thr"))
+    h.text = "thr "
+    assert h.touch.unsaved == 8
+    h.ends("and", .Stood)
+    assert h.touch.unsaved == 11
+}
+
+test "a letter typed again shows where its first tap was meant" {
+    let h = hand()?
+    h.field()
+    // "tje", back, "the": the tap on j was meant for h.
+    h.touch.learn(.Erased { at: 2, tap: .Some(centre('e')) }, h.keys, BOTH, .Openly)
+    h.touch.learn(.Erased { at: 1, tap: .Some(centre('j')) }, h.keys, BOTH, .Openly)
+    h.touch.learn(.Erased { at: 0, tap: .Some(centre('t')) }, h.keys, BOTH, .Openly)
+    h.ends("the", .Unknown, 0.0)
+    h.ends("and", .Stood, 0.0)
+    assert h.touch.unsaved == 1
+}
+
+test "another hand gets the drawn keys back, and then its own" {
+    let h = hand()?
+    for _ in 0..4 {
+        h.field()
+        h.types(60)
+    }
+    assert h.moved() > 0.2
+    h.field()
+    h.types(20, -0.25)
+    assert !h.touch.keys(h.keys, BOTH).learned
+    for _ in 0..4 {
+        h.field()
+        h.types(60, -0.25)
+    }
+    assert h.moved() < -0.2
+    // The first one is still known.
+    h.field()
+    h.types(40)
+    assert h.moved() > 0.2
+}
+
+test "haste spreads taps by as much as your corrections show" {
+    let h = hand()?
+    let hasty: Vec<Option<Tap>> = [.Some(Tap { x: 9.0, y: 9.0, haste: haste(90) }) for _ in 0..3]
+    let after = h.touch.keys(h.keys, BOTH).hurry
+    h.touch.learn(.Word { typed: "tge", before: "", taps: hasty.clone(), end: .Picked("the") }, h.keys, BOTH, .Openly)
+    assert (h.touch.keys(h.keys, BOTH).hurry - after - 0.04).abs() < 0.0001
+    for (from, to) in [("tge", "tgeir "), ("ide", "idé "), ("im", "I'm "), ("a tge", "a the ")] {
+        h.touch.learn(.Undone { from: from.clone(), to: to.clone(), taps: hasty.clone() }, h.keys, BOTH, .Openly)
+    }
+    h.touch.learn(.Undone { from: "tge", to: "the ", taps: hasty.clone() }, h.keys, BOTH, .Openly)
+    assert (h.touch.keys(h.keys, BOTH).hurry - after).abs() < 0.0001
+    // With that switch off it neither learns nor allows for it, and the other one doesn't matter.
+    let places = Learns { places: true, haste: false }
+    h.touch.learn(.Undone { from: "tge", to: "the ", taps: hasty.clone() }, h.keys, places, .Openly)
+    assert (h.touch.keys(h.keys, BOTH).hurry - after).abs() < 0.0001 && h.touch.keys(h.keys, places).hurry == 0.0
+    assert haste(110) == 1.0 && haste(350) == 0.0 && haste(9999) == 0.0
+}
+
+test "learned centres change what is offered, never a word the drawn ones would leave alone" {
+    let t = Typist.new([made("en", "cat:60 vat:20 the:16", "")])?
+    let own = t.keys.clone()
+    own.learned = true
+    // This hand lands on c when it means v.
+    for c in mut own.centres { if c.letter == 'v' || c.letter == 'c' { c.dx = -39.5 } }
+    let drawn = t.languages.read(t.keys, t.moment("cat"))
+    let learned = t.languages.read(own, t.moment("cat"))
+    assert drawn.fix.is_none() && learned.fix.is_none()
+    assert learned.strip.any({ c => c.text == "vat" && c.kind == .Word })
+    // Both would change this one.
+    assert t.languages.read(own, t.moment("cst")).fix == .Some(Fix { gone: "cst", put: "vat" })
+}
+
+@tag("edge")
+test "what the app before Blood stored of touch is taken whatever numbers it has" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let old: Vec<u8> = OLD.to_vec()
+    // Its grips, their sums and how far their centres moved: numbers of every kind but those that are none.
+    for _ in 0u64..5824 { old.push_u32_le(rng.below(if rng.below(2) == 0 { 8 } else { 0x7F00_0000 }).to_u32()) }
+    // One correction that was undone, and the haste.
+    old.push_u32_le(1)
+    old.push_bytes([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    old.push_u32_le(rng.below(0x7F00_0000).to_u32())
+    old.push_u64_le(std.hash.fnv1a(old))
+    let t = Touch.read(old)
+    let keys = Typist.new([])?.keys
+    assert t.known.refused.len() == 1 && t.keys(keys, BOTH).centres.len() == keys.centres.len()
+    // The names it has for keys mean nothing here, so it is told that these are the last ones it knew.
+    if !t.known.boards.is_empty() { t.known.boards[t.known.boards.len() - 1].keys = keys.old_name(2.5, 0.0) }
+    t.meet(keys, 2.5)
+    let k = t.keys(keys, BOTH)
+    for c in ["the", "quick", "fox"] {
+        t.learn(.Word {
+            typed: c.clone()
+            before: ""
+            taps: [.Some(Tap { x: 100.0, y: 100.0 }) for _ in c.chars()]
+            end: .Kept
+        }, k, BOTH, .Openly)
+    }
+    assert k.centres.len() == keys.centres.len() && t.store(true).is_some()
+}

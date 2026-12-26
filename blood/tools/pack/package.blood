@@ -1,0 +1,8 @@
+/// Presses what the keyboard knows of its languages into the files that the APK has: `blood run --release pack.main -- FROM TO`.
+/// Every check on them is made here, so that the phone needs none.
+Package {
+    name: "pack"
+    entry: "pack.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "convert", caps: [] }, Dep { name: "press", caps: [] }, Dep { name: "typing", caps: [] }]
+}

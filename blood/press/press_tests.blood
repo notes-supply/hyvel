@@ -1,0 +1,31 @@
+namespace press
+
+priv const SHIPPED: str = "../android/app/src/main/assets/typing"
+
+test "a language comes back to the byte, and nothing comes of a damaged file" {
+    provide { std.sys.Host } {
+        let (model, valid, capitals) = (std.sys.Fs.read("$SHIPPED/en.hextm")?, std.sys.Fs.read("$SHIPPED/en.valid")?, std.sys.Fs.read("$SHIPPED/en.capitals")?)
+        let files = typing.Files { language: "en", model: model.clone(), valid: valid.clone(), capitals: capitals.clone(), spellings: b"nato\tNATO\n" }
+        let file = press(Language { files, never: "*\tslur\tåäö 啊" })
+        assert file.len() < 800_000
+        let .Some(again) = open(file) else { fail std.NotFound {} }
+        assert again.files.language == "en" && again.files.spellings == b"nato\tNATO\n" && again.never == "*\tslur\tåäö 啊"
+        assert again.files.model == model
+        assert again.files.valid == valid
+        assert again.files.capitals == capitals
+        for n in [0u64, 3, file.len() - 1] { assert open(file[..n]).is_none() }
+        file[file.len() / 2] ^= 1
+        assert open(file).is_none()
+    }
+}
+
+test "a dictionary comes back to the byte" {
+    // Two classes of grammar, and two readings: one with two words, one with a kana and a kanji.
+    let file: Vec<u8> = b"KAN1\x02\x00\x00\x00\x02\x00\x00\x00\x05\x05\x05\x09"
+    let first = b"\x01\x42\x01\x00\x01\x00\x07\x03\xe3\x81\x82\x00\x00\x01\x00\x09\x03\xe4\xba\x9c"
+    let second = b"\x02\x42\x44\x01\x00\x00\x00\xff\x06\xe4\xba\x9c\xe3\x81\x84"
+    for at in [0u64, first.len(), first.len() + second.len()] { file.push_u32_le(at.to_u32()) }
+    file.push_bytes(first)
+    file.push_bytes(second)
+    assert open_dictionary(press_dictionary(file)) == .Some(file)
+}

@@ -1,0 +1,170 @@
+/// Small readers for the pieces of a web address.
+namespace shelf
+
+priv fn after(s: str, prefix: str) -> Option<str> { (try s.strip_prefix(prefix)).ok() }
+priv fn before(s: str, suffix: str) -> Option<str> { (try s.strip_suffix(suffix)).ok() }
+priv fn either<T>(move a: Option<T>, move b: Option<T>) -> Option<T> { if a.is_some() { a } else { b } }
+priv fn cut(s: str, sep: str) -> Option<std.text.Pair> { (try s.split_once(sep)).ok() }
+
+/// The text before the first `sep`, or all of it.
+priv fn upto(s: str, sep: str) -> str { if cut(s, sep) is .Some(at) { at.before.clone() } else { s.clone() } }
+/// The text after the first `sep`, or none of it.
+priv fn past(s: str, sep: str) -> str { if cut(s, sep) is .Some(at) { at.after.clone() } else { "" } }
+
+/// Whether `word` is one of the words in `list`.
+priv fn among(word: str, list: str) -> bool { word != "" && list.split(" ").contains(word) }
+
+/// Matches a path against `a/*/b|c/**`: a word is itself, `*` any part, `**` whatever is left.
+/// Gives what stood at each star and each choice.
+priv fn fits(parts: [str], pattern: str) -> Option<Vec<str>> {
+    let found: Vec<str> = []
+    let i: u64 = 0
+    for want in pattern.split("/") {
+        if want == "**" {
+            found.push(joined(parts[std.num.min<u64>(i, parts.len())..]))
+            return .Some(found)
+        }
+        if i >= parts.len() { return .None }
+        if want == "*" || want.contains("|") && want.split("|").contains(parts[i]) {
+            found.push(parts[i].clone())
+        } else if want != parts[i] {
+            return .None
+        }
+        i += 1
+    }
+    if i == parts.len() { .Some(found) } else { .None }
+}
+
+priv fn joined(parts: [str]) -> str {
+    let all = ""
+    for i in 0..parts.len() {
+        if i > 0 { all.push("/") }
+        all.push(parts[i])
+    }
+    all
+}
+
+/// ASCII letters, digits and `extra`, one to `most` of them.
+priv fn handle(s: str, most: u64, extra: str) -> bool {
+    if s == "" || s.len() > most { return false }
+    s.find_byte_from(0, { b => !std.text.is_ascii_alnum(b) && std.bytes.find_byte_opt(extra, b).is_none() }).is_none()
+}
+
+priv fn digits(s: str) -> bool { s != "" && s.find_byte_from(0, { b => !std.text.is_ascii_digit(b) }).is_none() }
+priv fn hexes(s: str, least: u64, most: u64) -> bool {
+    s.len() >= least && s.len() <= most && s.find_byte_from(0, { b => !std.text.is_ascii_hexdigit(b) }).is_none()
+}
+
+/// A whole number up to `most`.
+priv fn count(s: str, most: u64) -> Option<u64> {
+    let plain = after(s, "+") ?? s.clone()
+    if !digits(plain) { return .None }
+    let n = (try std.text.parse_u64(plain)).ok()?
+    if n <= most { .Some(n) } else { .None }
+}
+/// ... that is written the one way: from 1, with no sign or leading zero.
+priv fn ordinal(s: str, most: u64) -> Option<u64> { if s.starts_with("0") || s.starts_with("+") { .None } else { count(s, most) } }
+
+/// The first value of `key` in a query, decoded.
+priv fn query(params: str, key: str) -> Option<str> {
+    for pair in params.split("&") {
+        let name = ""
+        std.enc.push_percent_decode_form_lossy(mut name, upto(pair, "="))
+        if pair != "" && name == key {
+            let value = ""
+            std.enc.push_percent_decode_form_lossy(mut value, past(pair, "="))
+            return .Some(value)
+        }
+    }
+    .None
+}
+
+/// A stray `%` stands for itself; bytes that aren't text are refused.
+priv fn decoded(s: str) -> Option<str> {
+    let text = ""
+    std.enc.push_percent_decode_lossy(mut text, s)
+    if text.contains("\u{FFFD}") { .None } else { .Some(text) }
+}
+
+/// Everything but letters, digits and `-_.~/@` escaped.
+priv fn escaped(s: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(s) {
+        if b < 128 && (std.text.is_ascii_alnum(b) || std.bytes.find_byte_opt("-_.~/@", b).is_some()) {
+            out.push_byte(b)
+        } else {
+            out.push("%")
+            out.push_hex_u64_upper(b.to_u64(), 2)
+        }
+    }
+    out
+}
+
+priv fn is_control(c: u32) -> bool { c < 0x20 || c >= 0x7F && c < 0xA0 }
+
+/// A file picker may encode the slashes of a nested name, so the decoded path is what must be safe.
+priv fn repository_path(raw: str) -> Option<str> {
+    let path = decoded(raw)?
+    for c in path.chars() { if c == '\\' || is_control(c) { return .None } }
+    for part in path.split("/") { if part == "" || part == "." || part == ".." { return .None } }
+    let safe = escaped(path)
+    if safe.len() <= 1500 { .Some(safe) } else { .None }
+}
+
+const SECONDS: u64 = 4_294_967_295
+
+/// `1h2m3s`, `65s` or `65`.
+priv fn timestamp(s: str) -> Option<u64> {
+    let left = s.clone()
+    let total: u64 = 0
+    for (unit, each) in [("h", 3600u64), ("m", 60), ("s", 1)] {
+        if cut(left, unit) is .Some(at) {
+            total += count(at.before, SECONDS)? * each
+            left = at.after.clone()
+            if unit == "s" && left != "" { return .None }
+        }
+    }
+    if left != "" { total += count(left, SECONDS)? }
+    if total <= SECONDS { .Some(total) } else { .None }
+}
+
+/// SoundCloud also writes `1:02:03`.
+priv fn clock_time(ask: Ask) -> Option<u64> {
+    let raw = either(query(ask.fragment ?? "", "t"), query(ask.params, "t"))?
+    if !raw.contains(":") { return timestamp(raw).filter { t => t > 0 } }
+    let fields = raw.split(":")
+    if fields.len() > 3 { return .None }
+    let total = count(fields[0], SECONDS)?
+    for f in fields.view_of()[1..] {
+        if f.len() != 2 { return .None }
+        total = total * 60 + count(f, 59)?
+    }
+    if total > 0 && total <= SECONDS { .Some(total) } else { .None }
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+priv fn as_clock(t: u64) -> str {
+    if t >= 3600 { "${t / 3600}:${two(t / 60 % 60)}:${two(t % 60)}" } else { "${t / 60}:${two(t % 60)}" }
+}
+
+/// What follows the path of an address.
+priv struct Ask { params: str, fragment: Option<str> }
+
+/// An address as its path and what follows it.
+priv fn opened(s: str) -> (str, Ask) {
+    let head = upto(s, "#")
+    (upto(head, "?"), Ask { params: past(head, "?"), fragment: if s.contains("#") { .Some(past(s, "#")) } else { .None } })
+}
+
+pub const LANGUAGES: str = "ar العربية|bg Български|ca Català|zh 中文|hr Hrvatski|cs Čeština|da Dansk|nl Nederlands|en English|et Eesti|fi Suomi|fr Français|de Deutsch|el Ελληνικά|he עברית|hi हिन्दी|hu Magyar|id Bahasa Indonesia|it Italiano|ja 日本語|ko 한국어|lv Latviešu|lt Lietuvių|no Norsk|fa فارسی|pl Polski|pt Português|ro Română|ru Русский|sk Slovenčina|sl Slovenščina|es Español|sv Svenska|th ไทย|tr Türkçe|uk Українська|vi Tiếng Việt"
+
+/// The one or two different languages `codes` names.
+priv fn languages(codes: str) -> Option<Vec<str>> {
+    let found: Vec<str> = []
+    for code in codes.split(",") {
+        let low = std.text.ascii_lower_str(code)
+        if low.len() != 2 || !"|$LANGUAGES".contains("|$low ") || found.contains(low) || found.len() == 2 { return .None }
+        found.push(low)
+    }
+    .Some(found)
+}

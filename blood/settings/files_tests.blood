@@ -1,0 +1,124 @@
+/// Files on their way, in any order: late, damaged, twice, for a language that was taken off again, or never.
+namespace settings
+
+/// What Android knows, beside what the app was told of it.
+struct Sky {
+    a: App
+    rng: std.rand.Rng
+    /// By file: how much of it is here, and how getting it ended.
+    here: Map<str, u64> = Map.new()
+    ends: Map<str, u64> = Map.new()
+    online: bool = true
+    past: Vec<str> = []
+}
+
+/// Android tells what it knows, as it does whenever a screen comes to the front and when getting a file ended.
+priv fn Sky.tell(mut s: Sky) {
+    let p = Phone { version: "1", keyboard: true, width: 411, online: s.online, files: ["typing-touch=3000", "sv.pressed=929220"] }
+    for f in config.FILES {
+        let n = s.here.lookup(f.file()) ?? 0
+        if n > 0 { p.files.push(if n == f.size { "${f.file()}=$n" } else { "${f.file()}.part=$n" }) }
+        if s.ends.lookup(f.file()) is .Some(how) { p.stuck.push("${f.file()}=$how") }
+    }
+    s.a.hear(.Phone(move p))
+}
+
+priv fn Sky.act(mut s: Sky) {
+    // Mostly one of a few, so that much happens to each.
+    let f = config.FILES[if s.rng.below(3) == 0 { s.rng.below(config.FILES.len()) } else { [7u64, 0, 4, 2, 10][s.rng.below(5)] }].clone()
+    let name = f.file()
+    let what = s.rng.below(10)
+    s.past.push("$what ${f.name}")
+    match what {
+        0 | 1 => {
+            // More of it comes, or the news of that comes twice.
+            if s.rng.below(4) > 0 && (s.here.lookup(name) ?? 0) < f.size { s.here.insert(name.clone(), s.rng.below(f.size - 1) + 1) }
+            let n = s.here.lookup(name) ?? 0
+            if n == 0 || n == f.size { return }
+            s.online = true
+            let _ = s.ends.remove(name)
+            s.a.told(27, n, std.bytes.of_str(name))
+        }
+        2 | 3 => {
+            s.here.insert(name.clone(), f.size)
+            let _ = s.ends.remove(name)
+            s.tell()
+            s.a.told(28, 0, std.bytes.of_str(name))
+            // Late news of one that is whole.
+            if s.rng.below(3) == 0 { s.a.told(27, f.size / 2, std.bytes.of_str(name)); s.online = true }
+        }
+        4 => {
+            // Lost, a full phone, or another file than was promised.
+            if s.here.lookup(name) == .Some(f.size) { return }
+            let how = [1u64, 2, 4][s.rng.below(3)]
+            if how == 4 { let _ = s.here.remove(name) }
+            s.ends.insert(name.clone(), how)
+            s.tell()
+            s.a.told(28, how, std.bytes.of_str(name))
+        }
+        5 => { let _ = s.here.remove(name); s.tell() }
+        6 => { s.online = s.rng.below(2) == 0; s.tell() }
+        7 | 8 => {
+            let l = config.LANGUAGES[if s.rng.below(2) == 0 { s.rng.below(26) } else { [23u64, 9, 13, 4][s.rng.below(4)] }]
+            if s.a.config.list(.Languages) != [l.code.clone()] { s.a.does(.Speak(l.code.clone()), "", "", false) }
+        }
+        _ => s.a.does(.Tool("gif"), "", "", false)
+    }
+}
+
+/// What a person must read there, from what Android knows.
+priv fn Sky.says(s: Sky, files: Vec<config.File>, them: str, capital: str) -> str {
+    let (had, all): (u64, u64) = (0, 0)
+    let how: u64 = 0
+    for f in files {
+        let n = s.here.lookup(f.file()) ?? 0
+        had += n
+        all += f.size
+        if n < f.size && s.ends.lookup(f.file()) is .Some(e) { how = e }
+    }
+    if had == all { "" } else if !s.online { "$capital come once there is internet" } else if how == 2 { "Couldn’t get $them: the phone is full" } else if how > 0 { "Couldn’t get $them" }
+    else if had == 0 { "Getting $them" } else { "Getting $them · ${had * 100 / all}%" }
+}
+
+priv fn Sky.must(s: Sky, holds: bool, what: str) {
+    if holds { return }
+    let story = "$what: online ${s.online}, files ${s.a.phone.files}, stuck ${s.a.phone.stuck}: ${std.text.join(s.past, " | ")}"
+    let _ = dbg(story.clone())
+    assert story == ""
+}
+
+priv fn Sky.check(mut s: Sky) {
+    s.a.go(.Languages)
+    let rows = s.a.show().rows
+    for i in 0..rows.len() {
+        let .Ok(code) = try rows[i].id.strip_prefix("language ") else { continue }
+        let says = s.says(config.words_of(code), "its words", "Its words")
+        s.must(if says == "" { !rows[i].about.contains("words") } else { rows[i].about == says }, "$code: ${rows[i].about} where it is $says")
+        let offers = rows.any { r => r.id == "again $code" && r.live && r.title == "Try again" }
+        s.must(offers == says.starts_with("Couldn"), "$code offers another try: $offers")
+    }
+    s.a.go(.Toolbar)
+    let gif = s.a.find("Find a GIF")
+    let says = if s.a.config.on(.GifSearch) { s.says(config.gifs(), "the GIFs", "The GIFs") } else { "" }
+    s.must(gif is .Some(r) && r.about == says, "the GIFs: $says")
+    s.a.go(.Home)
+    for r in s.a.show().all() { s.must(!r.about.contains("Getting") && !r.about.contains("internet") && !r.about.contains("Couldn"), "the first page says ${r.about}") }
+}
+
+test "a language says how far its words are, whatever becomes of them, and nothing else does" (seed: u64) {
+    for session in 0u64..10 {
+        let s = Sky { a: App {}, rng: std.rand.seeded(seed * 10 + session) }
+        s.a.hear(.Stored { json: "{\"languages\":[\"en\",\"sv\",\"fr\"]}", toml: "", language: "en-US" })
+        s.tell()
+        for _ in 0u64..30 {
+            s.act()
+            s.check()
+            s.must(s.a.hearing.coming.is_none() && s.a.hearing.wanted == "" && !s.a.orders.any({ o => o is .Get { .. } | .Say(_) | .Again }), "dictation has nothing to do with it")
+        }
+        // One press goes for all of them.
+        s.a.go(.Languages)
+        let i = s.a.show().rows.find_index({ r => r.id.starts_with("again ") }) ?? continue
+        s.a.did(s.a.show().rows[i].id)
+        s.must(s.a.orders.any({ o => o is .Again }), "another try")
+    }
+}

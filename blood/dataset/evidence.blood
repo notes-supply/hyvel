@@ -1,0 +1,108 @@
+/// What the reading view says of each finger.
+namespace dataset
+
+/// A finger behind a step: where it was, on which key, and what the keyboard made of it. Places in keys are in key widths
+/// and heights.
+@derive(std.Json)
+struct Evidence {
+    g: u64
+    source: str
+    outcome: Outcome
+    @std.Json(omit_empty) layer: Option<str>
+    @std.Json(omit_empty) key: Option<str>
+    @std.Json(omit_empty) at: Option<Vec<f32>>
+    @std.Json(omit_empty) rel: Option<Vec<f32>> = .None
+    @std.Json(omit_empty) nearest_other: Option<str> = .None
+    @std.Json(omit_empty) nearest_gap: Option<f32> = .None
+    actions: Vec<Vec<str>>
+    @std.Json(omit_empty) popup_items: Option<Vec<str>>
+    @std.Json(omit_empty) popup_picked: Option<u64>
+    @std.Json(omit_empty) other_fingers_down: Option<u32>
+    @std.Json(omit_empty) released_on_other_key: Option<str> = .None
+    @std.Json(omit_empty) path_keys: Option<str>
+    samples: u64
+}
+
+fn Reading.gesture(mut r: Reading, run: u64, e: Record, g: Gesture) {
+    if r.runs[run].fingers.len() < STEPS {
+        let seen = r.evidence(g)
+        r.runs[run].fingers.insert(g.gesture, seen)
+    } else {
+        r.full = true
+    }
+    let _ = if g.outcome == .Swipe { r.runs[run].swipes.insert(g.gesture) } else { r.runs[run].swipes.remove(g.gesture) }
+    if r.runs[run].named.contains(g.gesture) { return }
+    // It changed no text: Shift, a miss, a menu that was let go of. A swipe's word comes after it.
+    let ms = if g.down is .Some(d) && d.ms.is_some() { d.ms } else { e.ms }
+    let s = Step { seq: e.seq, ms, act: match g.outcome { .NoKey | .StaleGeometry => "miss", .Swipe => "swipe_path", _ => "touch" } }
+    if g.outcome == .Swipe {
+        s.detail = .Some("the finger swiped across path_keys; the word the decoder chose follows as a swipe step naming this gesture (none: nothing was decoded, or the field changed first)")
+    }
+    r.step(run, .Some(g.gesture), s)
+}
+
+/// Without its quotes.
+priv fn word(json: str) -> str { json[1..json.len() - 1].clone() }
+
+priv fn rounded(v: f32, by: f32) -> f32 { std.f32.round(v * by) / by }
+
+priv fn Rect.gap(r: Rect, x: f32, y: f32) -> f32 {
+    let dx = (r.x - x).max(0.0).max(x - (r.x + r.w))
+    let dy = (r.y - y).max(0.0).max(y - (r.y + r.h))
+    std.f32.sqrt(dx * dx + dy * dy)
+}
+
+priv fn Reading.evidence(r: Reading, g: Gesture) -> str {
+    let none: Vec<Key> = []
+    let keys: view Vec<Key> = if g.geometry_id is .Some(id) && r.keys.get_view_str(id) is .Some(k) { k } else { none }
+    let source = word(std.json.encode(g.source))
+    let v = Evidence {
+        g: g.gesture
+        source: if g.kind == "pointer" { source } else { "$source (${g.kind})" }
+        outcome: g.outcome
+        layer: g.layer.clone()
+        key: if g.key is .Some(k) { .Some(k.action.clone()) } else { .None }
+        at: if g.down is .Some(d) { .Some([rounded(d.x, 10.0), rounded(d.y, 10.0)]) } else { .None }
+        actions: [[a.action.clone(), word(std.json.encode(a.via))] for a in g.actions]
+        popup_items: if g.popup is .Some(p) { .Some(p.items.clone()) } else { .None }
+        popup_picked: if g.popup is .Some(p) { p.committed } else { .None }
+        other_fingers_down: if g.concurrent > 0 { .Some(g.concurrent) } else { .None }, samples: g.samples.t_ms.len(), path_keys: .None
+    }
+    if g.outcome == .Swipe && !keys.is_empty() { v.path_keys = .Some(path(g, keys)) }
+    let down = g.down
+    if !keys.is_empty() && down is .Some(d) {
+        let own: Option<u32> = if g.key is .Some(k) { .Some(k.id) } else { .None }
+        let on = keys.find_index { k => own == .Some(k.id) }
+        let unit = keys[on ?? 0].hit.w.max(1.0)
+        if on is .Some(i) {
+            let at = keys[i].hit
+            v.rel = .Some([rounded((d.x - (at.x + at.w / 2.0)) / at.w.max(1.0), 100.0), rounded((d.y - (at.y + at.h / 2.0)) / at.h.max(1.0), 100.0)])
+        }
+        let near: Option<u64> = .None
+        for i in 0..keys.len() {
+            if own != .Some(keys[i].id) && (near is .None || near is .Some(n) && keys[i].hit.gap(d.x, d.y) < keys[n].hit.gap(d.x, d.y)) {
+                near = .Some(i)
+            }
+        }
+        if near is .Some(i) {
+            v.nearest_other = .Some(keys[i].action.clone())
+            v.nearest_gap = .Some(rounded(keys[i].hit.gap(d.x, d.y) / unit, 100.0))
+        }
+        if g.up is .Some(up) && up.key.is_some() && own.is_some() && up.key != own {
+            if keys.find_index({ k => up.key == .Some(k.id) }) is .Some(i) { v.released_on_other_key = .Some(keys[i].action.clone()) }
+        }
+    }
+    std.json.encode(v)
+}
+
+/// The letters whose keys a swipe crossed.
+priv fn path(g: Gesture, keys: Vec<Key>) -> str {
+    let out = ""
+    for i in 0..std.num.min<u64>(g.samples.x.len(), g.samples.y.len()) {
+        let on = keys.find_index({ k => k.hit.holds(g.samples.x[i], g.samples.y[i]) }) ?? continue
+        if !keys[on].action.starts_with("text:") { continue }
+        let letter = keys[on].action[5..].clone()
+        if std.text.char_count(letter) == 1 && !out.ends_with(letter) { out.push(letter) }
+    }
+    out
+}

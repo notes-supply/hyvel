@@ -1,0 +1,188 @@
+/// The doors `bridge.c` opens to Java. `keyboard/wire.blood` has the numbers. Java holds a keyboard by a number, which it may
+/// still use when that keyboard has ended: every door then does nothing, or answers with nothing.
+namespace android
+
+/// The pen lives as long as the keyboard: it has what the screen shows, layer by layer.
+priv struct Host { k: keyboard.Keyboard, pen: paint.Pen = paint.Pen.new() }
+
+/// Java's clock, as the keyboard takes it.
+priv fn time(ms: u64) -> u64 { std.num.min(ms, keyboard.LATEST) }
+
+@export("hyvel_open")
+pub fn open() -> u64 { std.hot.box_new(Host { k: keyboard.Keyboard.new() }) }
+
+/// The end of a keyboard, and of all it holds.
+@export("hyvel_close")
+pub fn close(host: u64) { let _ = std.hot.try_box_drop<Host>(host) }
+
+/// True if the finger was on a key until now, and not on a button.
+@export("hyvel_touch")
+pub fn touch(host: u64, finger: u32, phase: u32, x: f32, y: f32, ms: u64) -> bool {
+    let now: board.Phase = match phase { 0 => .Down, 1 => .Move, 2 => .Up, _ => .Cancel }
+    std.hot.try_with_box_mut<Host, bool>(host) { mut h =>
+        let key = h.k.board.has(finger)
+        h.k.touch(finger, now, x, y, time(ms))
+        key
+    } ?? false
+}
+
+@export("hyvel_tell")
+pub fn tell(host: u64, what: u32, a: i64, b: i64, ms: u64, text: [u8]) {
+    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h => h.k.told(what, a, b, time(ms), text) }
+}
+
+/// Reads a little of a swipe, after order 60. True while there is more to read.
+@export("hyvel_ponder")
+pub fn ponder(host: u64, ms: u64) -> bool { std.hot.try_with_box_mut<Host, bool>(host) { mut h => h.k.ponder(time(ms)) } ?? false }
+
+/// How tall the keyboard is where there is this much room, in dp.
+@export("hyvel_fit")
+pub fn fit(host: u64, width: f32, height: f32) -> f32 { std.hot.try_with_box_mut<Host, f32>(host) { mut h => h.k.fit(width, height) } ?? 0.0 }
+
+// The typing models take too long to read before the first key, so another thread fills a box of its own with them.
+
+@export("hyvel_models")
+pub fn models() -> u64 { std.hot.box_new_shared(typing.Languages {}) }
+
+/// A language from its file, for `learn`, or 0 if that is damaged. Any thread may, and more than one at a time.
+@export("hyvel_read")
+pub fn read(file: [u8]) -> u64 {
+    if press.open(file) is .Some(l) { std.hot.box_new_shared<press.Language>(l) } else { 0 }
+}
+
+/// Adds a language, for good. False if there is none.
+@export("hyvel_learn")
+pub fn learn(models: u64, language: u64) -> bool {
+    let .Some(l) = std.hot.try_box_into_inner<press.Language>(language) else { return false }
+    let .Some(all) = std.hot.try_box_take<typing.Languages>(models) else { return false }
+    let never = std.mem.take(mut l.never)
+    let whole = (try all.load(move l.files, never)).is_ok()
+    std.hot.box_put<typing.Languages>(models, move all)
+    whole
+}
+
+/// The files that the settings need and the APK hasn't, one to a line: its name, size, digest and address. Any thread.
+@export("hyvel_wanted")
+pub fn wanted(settings: [u8], mut out: [u8]) -> u64 {
+    let text = std.text.from_utf8_lossy(settings)
+    let part = text.split("\0")
+    if part.len() != 3 { return 0 }
+    let files = config.stored(part[0], part[1], part[2]).files()
+    give(std.bytes.of_str(std.text.join(["${f.file()} ${f.size} ${f.digest} ${f.address()}" for f in files], "\n")), mut out)
+}
+
+/// Unpacks the dictionary of Japanese or Chinese, and says how long it is: 0 if it is damaged. Any thread.
+@export("hyvel_unpack")
+pub fn unpack(file: [u8], mut out: [u8]) -> u64 { if press.open_dictionary(file) is .Some(d) { give(convert.unfold(d), mut out) } else { 0 } }
+
+/// Hands them over, for good, to nobody when that keyboard has ended meanwhile.
+@export("hyvel_equip")
+pub fn equip(host: u64, models: u64, ms: u64) {
+    let .Some(all) = std.hot.try_box_into_inner<typing.Languages>(models) else { return }
+    let .Some(h) = std.hot.try_box_take<Host>(host) else { return }
+    h.k.equip(move all, time(ms))
+    std.hot.box_put<Host>(host, move h)
+}
+
+/// The emoji of the table that this phone can draw, for `stock`. Another thread reads them, as it does the models.
+@export("hyvel_emoji")
+pub fn emoji(drawn: [u8], table: [u8]) -> u64 { std.hot.box_new_shared(shelf.Catalogue.on(std.text.from_utf8_lossy(drawn), std.text.from_utf8_lossy(table))) }
+
+/// Hands them over, for good, with the ones used last. `host` is 0 when nobody wants them any more.
+@export("hyvel_stock")
+pub fn stock(host: u64, emoji: u64, recents: [u8], ms: u64) {
+    let .Some(all) = std.hot.try_box_into_inner<shelf.Catalogue>(emoji) else { return }
+    let .Some(h) = std.hot.try_box_take<Host>(host) else { return }
+    h.k.stock(move all, std.text.from_utf8_lossy(recents), time(ms))
+    std.hot.box_put<Host>(host, move h)
+}
+
+/// The dictionary that order 47 asked for, read while this runs.
+@export("hyvel_convert")
+pub fn convert(host: u64, dictionary: [u8], ms: u64) {
+    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h => h.k.convert(dictionary, time(ms)) }
+}
+
+/// Hands over `bytes` if they fit; the caller asks again with more room when they don't.
+priv fn give(bytes: [u8], mut out: [u8]) -> u64 {
+    if bytes.len() <= out.len() { std.slice.copy_bytes(mut out, bytes) }
+    bytes.len()
+}
+
+/// Draws a frame that began at `ms`, and says what the view has to do for it: what it is for (`Doing`), how many layers
+/// there are, and for each, back to front, whether it must be played again, at how many frames a second it wants to move,
+/// the box around it, how far it has moved, and the room it is seen in, whose width is below 0 if that doesn't matter.
+@export("hyvel_draw")
+pub fn draw(host: u64, ms: u64, mut out: [u8]) -> u64 {
+    let .Some(h) = std.hot.try_box_take<Host>(host) else { return 0 }
+    h.k.draw(mut h.pen, time(ms))
+    let all = h.pen.layers.view_of()
+    let n = 8 + 48 * all.len()
+    if n <= out.len() {
+        let doing: u32 = match h.k.doing() { .Typing => 0, .Swiping => 1, .Scrolling => 2, .Dictating => 3 }
+        std.bytes.store_u32_le_slice(mut out, 0, doing)
+        std.bytes.store_u32_le_slice(mut out, 4, all.len().to_u32())
+        for i in 0..all.len() {
+            let l: view paint.Layer = all[i]
+            let (a, r) = (l.around, l.room ?? paint.Rect { x: 0.0, y: 0.0, w: -1.0, h: -1.0 })
+            std.bytes.store_u32_le_slice(mut out, 8 + 48 * i, if l.stale { 1 } else { 0 })
+            let at = 12 + 48 * i
+            for v in [l.rate, a.x, a.y, a.w, a.h, l.by.x, l.by.y, r.x, r.y, r.w, r.h] { std.bytes.store_u32_le_slice(mut out, at, v.to_bits()); at += 4 }
+        }
+    }
+    std.hot.box_put<Host>(host, move h)
+    n
+}
+
+/// The marks of one layer, for the view to play.
+@export("hyvel_marks")
+pub fn marks(host: u64, layer: u32, mut out: [u8]) -> u64 {
+    let .Some(h) = std.hot.try_box_take<Host>(host) else { return 0 }
+    let n = if layer.to_u64() < h.pen.layers.len() { give(h.pen.layers[layer.to_u64()].bytes(), mut out) } else { 0 }
+    std.hot.box_put<Host>(host, move h)
+    n
+}
+
+/// Everything a screen reader can name: its number, place and flags (it can't be pressed, it is on, it is typed by lifting
+/// off it, it is in a menu), its name, and what holding it does.
+@export("hyvel_nodes")
+pub fn nodes(host: u64, ms: u64, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.Bytes.new()
+    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h =>
+        for n in h.k.nodes(time(ms)) {
+            for v in [n.at.x, n.at.y, n.at.w, n.at.h] { bytes.push_u32_le(v.to_bits()) }
+            let role: u64 = match n.role { .Button => 0, .Key => 4, .Cell => 12 }
+            say(mut bytes, n.id, (if n.held { 1 } else { 0 }) | (if n.picked { 2 } else { 0 }) | role, n.say)
+            say(mut bytes, 0, 0, if n.drags { "Move the cursor" } else { n.menu })
+        }
+    }
+    give(bytes.view_of(), mut out)
+}
+
+/// One of the strip's colours, for what isn't drawn here: a chip, its words, its quieter words, and what is behind it.
+@export("hyvel_ink")
+pub fn ink(host: u64, which: u32) -> u32 {
+    std.hot.try_with_box<Host, u32>(host) { h =>
+        let t = h.k.theme
+        match which { 0 => t.key, 1 => t.strip_text, 2 => t.strip_hint, _ => t.background }
+    } ?? 0
+}
+
+@export("hyvel_orders")
+pub fn orders(host: u64, now: u64, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.Bytes.new()
+    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h =>
+        for o in h.k.orders { let (what, n, text) = o.sent(now); say(mut bytes, what, n, text) }
+        if bytes.len() <= out.len() { h.k.orders.clear() }
+    }
+    give(bytes.view_of(), mut out)
+}
+
+/// Every order is its number, one amount and some text.
+priv fn say(mut out: std.bytes.Bytes, what: u32, n: u64, text: str) {
+    out.push_u32_le(what)
+    out.push_u32_le(n.to_u32())
+    out.push_u32_le(text.len().to_u32())
+    out.push_str(text)
+    while out.len() % 4 != 0 { out.push_byte(0) }
+}

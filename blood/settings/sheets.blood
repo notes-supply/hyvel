@@ -1,0 +1,173 @@
+/// What stands in front of a page: a question, a list to choose from, or a line to write.
+namespace settings
+
+pub enum Sheet {
+    Text { title: str, words: str, mono: bool, more: Vec<(str, Msg)> }
+    Ask { title: str, words: str, buttons: Vec<(str, Msg)> }
+    Choose(config.Key)
+    /// What hears a person.
+    Hears
+    List { title: str, choices: Vec<(str, Msg)>, now: u64 }
+    /// The languages picked so far.
+    Languages(Vec<str>)
+    Shortcut { id: str, original: str }
+    Colour(str)
+    Word
+    /// All that is in one of `config.PACKS`.
+    Pack(u64)
+    Hints
+    /// The first and last line of a preview, and its languages so far.
+    Lines(str, str)
+    Preview(Vec<str>)
+}
+
+fn asks(title: str, words: str, yes: str, move then: Msg) -> Sheet {
+    .Ask { title: title.clone(), words: words.clone(), buttons: [("Cancel", .Shut), (yes.clone(), .Then([move then]))] }
+}
+
+/// Its field, if it has one, starts with what is there now.
+fn App.open(mut a: App, sheet: Sheet) {
+    let text = match sheet {
+        .Shortcut { id, original } => config.find(a.config.map(.Shortcuts), id) ?? original.clone()
+        .Colour(name) => a.colour(name)
+        .Hints => a.hints.clone()
+        _ => ""
+    }
+    a.drafts.insert("sheet", text)
+    if sheet is .Lines(from, to) { a.drafts.insert("from", from.clone()); a.drafts.insert("to", to.clone()) }
+    a.sheet = .Some(sheet.clone())
+}
+
+priv fn write(label: str, hint: str, a: App, as_: Writes = .Plain) -> Row {
+    Row {
+        id: "sheet"
+        kind: .Field
+        title: label.clone()
+        about: hint.clone()
+        value: a.drafts.get_cloned_str("sheet") ?? ""
+        now: as_.number()
+        does: .Write
+    }
+}
+
+/// The choices that match what is being looked for.
+fn App.found(a: App, choices: Vec<(str, str)>) -> Vec<(str, str)> {
+    let find = std.text.lower(a.draft("sheet"))
+    [c.clone() for c in choices if std.text.lower(c.0) == find || std.text.lower(c.1).contains(find)]
+}
+
+const FIND: str = "Find a language"
+
+fn App.front(a: App, sheet: Sheet) -> Front {
+    let cancel: (str, Msg) = ("Cancel", .Shut)
+    let f = Front { title: "" }
+    let buttons: Vec<(str, Msg)> = []
+    match sheet {
+        .Text { title, words, mono, more } => {
+            f.title = title.clone()
+            f.rows.push(Row { mono, ..note("words", words) })
+            for m in more { buttons.push(m.clone()) }
+            buttons.push(("OK", .Shut))
+        }
+        .Ask { title, words, buttons: own } => {
+            f.title = title.clone()
+            f.rows.push(note("words", words))
+            buttons = own.clone()
+        }
+        .Choose(key) => {
+            f.title = config.ROWS[config.row(key)].title.clone()
+            let all = a.config.choices(key)
+            if all.len() > 12 {
+                f.rows.push(write("", FIND, a))
+                all = a.found(all)
+            }
+            for c in all {
+                f.rows.push(Row {
+                    id: "= ${c.0}"
+                    kind: .Radio
+                    title: c.1.clone()
+                    on: c.0 == a.config.word(key)
+                    does: .Pick(key, c.0.clone())
+                })
+            }
+            buttons.push(cancel)
+        }
+        .Hears => {
+            a.choices(mut f)
+            buttons.push(cancel)
+        }
+        .List { title, choices, now } => {
+            f.title = title.clone()
+            for i in 0..choices.len() {
+                f.rows.push(Row {
+                    id: "= $i"
+                    kind: .Radio
+                    title: choices[i].0.clone()
+                    on: i == now
+                    does: .Then([choices[i].1.clone()])
+                })
+            }
+            buttons.push(cancel)
+        }
+        .Languages(picked) => {
+            f.title = "Typing languages"
+            f.rows.push(write("", FIND, a))
+            for c in a.found([(l.code.clone(), l.label()) for l in config.LANGUAGES]) {
+                f.rows.push(Row { id: "= ${c.0}", kind: .Check, title: c.1.clone(), on: picked.contains(c.0), does: .Mark(c.0.clone()) })
+            }
+            buttons = [cancel, ("Save (${picked.len()})", .Then([.Set(.Languages, .List(a.in_order(picked)))]))]
+        }
+        .Shortcut { id, original } => {
+            f.title = "${if a.layer == .Letters { "Hold" } else { "Replace" }} ${id[(id.find(":") ?? 0) + 1..]}"
+            f.rows.push(write("One to three punctuation marks", "", a))
+            for op in "=> -> :: != && ||".split(" ") {
+                f.rows.push(Row { beside: op != "=>", ..button(op, op, false, .Example(op.clone())) })
+            }
+            buttons = [cancel, ("Reset", .Shortcut {
+                id: id.clone()
+                original: original.clone()
+                save: false
+            }), ("Save", .Shortcut { id: id.clone(), original: original.clone(), save: true })]
+        }
+        .Colour(name) => {
+            f.title = "${colour_name(name)}: six hex digits"
+            f.rows.push(write("", "89b4fa", a))
+            buttons = [cancel, ("Use", .Colour(name.clone()))]
+        }
+        .Word => {
+            f.title = "Add a word"
+            f.rows.push(write("", "Word or name", a))
+            buttons = [cancel, ("Rules only", .Words(.Add { save: false })), ("Add", .Words(.Add { save: true }))]
+        }
+        .Pack(which) => {
+            f.title = config.PACKS[which].plain.clone()
+            let words = config.PACKS[which].words.split("|")
+            words.sort_by { x, y => std.text.lower(x).cmp(std.text.lower(y)) }
+            f.rows.push(note("words", std.text.join(words, "\n")))
+            buttons = [("Done", .Shut)]
+        }
+        .Hints => {
+            f.title = "Offline vocabulary"
+            f.rows.push(write("Names and phrases", "Hyvel, Sigrid, Côte d’Azur", a, .Lines))
+            f.rows.push(note("how", "Separate names and phrases with commas or new lines."))
+            f.rows.push(Row { news: true, ..note("count", a.hints_say()) })
+            buttons = [cancel, ("Save", .Hints)]
+        }
+        .Lines(from, to) => buttons = a.share_lines(from, to, mut f)
+        .Preview(codes) => buttons = a.share_languages(codes, mut f)
+    }
+    if f.rows.len() > 1 && f.rows[f.rows.len() - 1].id == "sheet" { f.rows.push(note("none", "No matching languages")) }
+    for i in 0..buttons.len() {
+        f.buttons.push(Row { id: "button $i", kind: .Button, title: buttons[i].0.clone(), does: buttons[i].1.clone() })
+    }
+    if sheet is .Languages(picked) && picked.is_empty() { f.buttons[1].live = false }
+    if sheet is .Hints && a.hints_now().is_err() { f.buttons[1].live = false }
+    f
+}
+
+/// Languages that stay keep their place on the globe; new ones go last.
+fn App.in_order(a: App, picked: Vec<str>) -> Vec<str> {
+    let out = [c.clone() for c in a.config.list(.Languages) if picked.contains(c)]
+    for c in picked { if !out.contains(c) { out.push(c.clone()) } }
+    out
+}

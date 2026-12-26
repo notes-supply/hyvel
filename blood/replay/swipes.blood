@@ -1,0 +1,75 @@
+/// Swipes: `P` lines have a finger's path, `S` lines how much of it was read, for a first guess or whole, and the words.
+namespace replay
+
+struct Swipe {
+    /// Which path, and how many places of it.
+    path: u64
+    count: u64
+    keys: u64
+    rules: u64
+    moment: typing.Moment
+    f: Vec<str>
+}
+
+fn spots(text: str) -> Vec<typing.Spot> fails { std.Malformed } {
+    let out: Vec<typing.Spot> = []
+    for spot in text.split(";") {
+        let f = spot.split(",")
+        out.push(typing.Spot { x: std.num.parse_f32(f[0])?, y: std.num.parse_f32(f[1])?, at: std.num.parse_f64(f[2])?.to_u64() })
+    }
+    out
+}
+
+fn Swipe.of(f: Vec<str>, path: u64, keys: u64, rules: u64) -> Swipe fails { std.Malformed, std.Overflow } {
+    let moment = typing.Moment { before: f[5].replace("\u{1e}", "\n"), in_use: in_use(f[6])?, english: english(f[9]) }
+    Swipe { path, count: std.num.parse_u64(f[3])?, keys, rules, moment, f: f.clone() }
+}
+
+/// Reads every swipe, says which words differ, and how long first guesses and whole paths take.
+fn swipes(
+    mut l: typing.Languages, all: Vec<Swipe>, paths: Vec<Vec<typing.Spot>>, boards: Vec<typing.Keys>, rules: Vec<Rules>
+    mut out: str, mut counts: Counts,
+) fails { std.Malformed, std.Overflow } {
+    if all.is_empty() { return }
+    let now = std.u64.MAX
+    let wrong: u64 = 0
+    // Two words cost the same to eight decimals, and rounding put them the other way around.
+    let ties: u64 = 0
+    let warm = Vec.filled<u64>(all.len(), std.u64.MAX)
+    let cold = Vec.filled<u64>(all.len(), 0)
+    let junk = Vec.filled<u64>(12_000_000, 0)
+    let every = (all.len() + 999) / 1000
+    for pass in 0..PASSES + 1 {
+        for i in 0..all.len() {
+            let s = all[i]
+            if pass == PASSES { if i % every != 0 { continue }; chill(mut junk) }
+            if s.rules != now { now = s.rules; rules[now].apply(mut l) }
+            let start = std.perf.now_ns()
+            let read = l.swipe(boards[s.keys], paths[s.path][..s.count], s.moment)
+            let took = std.perf.now_ns() - start
+            if pass == PASSES { cold[i] = took } else { warm[i] = std.num.min(warm[i], took) }
+            if pass > 0 { continue }
+            let got = std.text.join([r.text.clone() for r in read], UNIT)
+            let costs: Vec<f64> = if s.f[8] == "" { [] } else { [std.num.parse_f64(c)? for c in s.f[8].split(";")] }
+            let same = costs.len() == read.len()
+            for n in 0..std.num.min(costs.len(), read.len()) { if (costs[n] - read[n].cost).abs() > 0.00000001 { same = false } }
+            if same && got == s.f[7] { continue }
+            if same { ties += 1; continue }
+            wrong += 1
+            if wrong <= SHOWN { out.push("  want ${s.f[7]} ${s.f[8]}\n  got  $got ${std.text.join([std.text.show(r.cost) for r in read], ";")}\n  for  ${s.f[5]}| ${s.f[6]}\n") }
+        }
+    }
+    out.push("  ${all.len()} swipes, $wrong differ, $ties in the order of two that cost the same\n")
+    for live in ["1", "0"] {
+        let of = [i for i in 0..all.len() if all[i].f[4] == live]
+        if of.is_empty() { continue }
+        let what = if live == "1" { "guess" } else { "word " }
+        let chilled = [i for i in of if i % every == 0]
+        out.push(spread("rust,  $what      ", [std.num.parse_u64(all[i].f[1])? for i in of]))
+        out.push(spread("blood, $what      ", [warm[i] for i in of]))
+        out.push(spread("rust,  $what, cold", [std.num.parse_u64(all[i].f[2])? for i in chilled]))
+        out.push(spread("blood, $what, cold", [cold[i] for i in chilled]))
+    }
+    counts.asked += all.len()
+    counts.wrong += wrong
+}

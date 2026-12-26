@@ -1,0 +1,458 @@
+/// Where someone really lands on each key, and how much further when in haste: learned from words that stood, on this
+/// phone only. What is kept is sums of distances, never a word, a letter or a time.
+/// Method and numbers from hex (`AdaptiveTouch.kt`, `AdaptiveTouchModel.kt` and `AdaptiveTouchLabels.kt` at b174c41f,
+/// `FastTaps.kt` at f6c628d5), MIT, (c) 2026 Christopher Langton and the hex authors: licenses/hex-MIT.txt.
+namespace typing
+
+/// Only `learn` changes it. To forget it all, start with a `Touch.new()` and throw the stored bytes away.
+pub struct Touch {
+    priv known: Known = Known {}
+    priv hand: Hand = Hand {}
+    /// Taps learned since it was last stored.
+    priv unsaved: u64 = 0
+}
+
+/// What the person lets us learn and use: where they land on each key, and how much further in haste. Like `Typed`, it has
+/// no defaults, so that nobody can forget to ask.
+@derive(Copy, Eq, Show)
+pub struct Learns { places: bool, haste: bool }
+
+/// Where something was typed. A private field teaches nothing, and what was in hand before it is dropped.
+@derive(Copy, Eq, Show)
+pub enum Typed { InPrivate, Openly }
+
+/// What happened, as far as it shows where someone aims.
+pub enum Lesson {
+    /// The person went to another field.
+    Field
+    /// The letter at `at` of the word being typed was deleted, which had been tapped there.
+    Erased { at: u64, tap: Option<Tap> }
+    /// A word ended, with a tap for each letter that was tapped. `before` is the text before it, or before all that its
+    /// correction changed.
+    Word { typed: str, before: str, taps: Vec<Option<Tap>>, end: End }
+    /// The correction just made was taken back.
+    Undone { from: str, to: str, taps: Vec<Option<Tap>> }
+    /// Something else changed the text.
+    Lost
+}
+
+/// How a word ended.
+@derive(Eq, Show)
+pub enum End {
+    /// As typed, and a dictionary has it.
+    Stood
+    /// As typed, and no dictionary has it. It may well be a slip.
+    Unknown
+    /// As typed, over a correction.
+    Kept
+    /// Corrected.
+    Fixed
+    /// This went in from the strip.
+    Picked(str)
+}
+
+@derive(bind.Pack)
+struct Known {
+    hurry: f32 = HURRY
+    /// How many fields have been typed in.
+    fields: u64 = 0
+    /// The eight sets of keys used last, the latest at the end.
+    boards: Vec<Learned> = []
+    /// Corrections that were undone twice before there were words to keep of them: a hash of what was typed and what went in.
+    refused: Vec<u64> = []
+}
+
+/// One set of keys, by its `Keys.id`. Someone may hold the phone in two ways, and then it has two grips.
+@derive(bind.Pack)
+struct Learned {
+    keys: u64
+    grips: Vec<Grip>
+    /// Which one new taps teach, and which one moves the centres.
+    learns: u64 = 0
+    used: Option<u64> = .None
+}
+
+@derive(bind.Pack)
+struct Grip {
+    /// How many taps taught it, in how many fields, and the last of those.
+    taps: u64 = 0
+    fields: u64 = 0
+    field: u64 = 0
+    /// For each centre four times: how much its taps weigh together, and the sums of how far off they were, in key sizes.
+    /// 200 taps go in each of the four, and then the oldest four start again.
+    sums: Vec<(f32, f32, f32)>
+    /// How far each centre moves, in key sizes. Empty until 100 taps.
+    moved: Vec<(f32, f32)> = []
+    /// How much better the moved centres explain each of the last 32 taps than the drawn ones, across and down, in nats.
+    /// Not stored.
+    gains: Vec<(f32, f32)> = []
+}
+
+/// The word being typed and the one before, until the next one shows that it stood.
+struct Hand {
+    word: Option<Finished> = .None
+    /// The first tap that was deleted at each place, and how long the word was when that began.
+    erased: Vec<Option<Tap>> = []
+    from: u64 = 0
+}
+
+/// A word that ended.
+struct Finished {
+    keys: u64
+    /// As typed and as it stands, in small letters.
+    typed: Vec<u32>
+    stands: Vec<u32>
+    taps: Vec<Tap>
+    end: End
+    /// It was deleted back and typed again with other letters: where they were first tapped.
+    erased: Vec<Option<Tap>>
+}
+
+pub fn Touch.new() -> Touch { Touch {} }
+
+/// What was stored, here or by the app before Blood; nothing if it is damaged.
+pub fn Touch.read(bytes: [u8]) -> Touch {
+    // Now it is to be stored the new way.
+    if read_old(bytes) is .Some(k) { return Touch { known: k, unsaved: 1 } }
+    Touch { known: try_read(bytes) ?? Known {} }
+}
+
+/// These are the keys now, on a screen with so many pixels in a dp. What the app before Blood learned on them is theirs.
+pub fn Touch.meet(mut t: Touch, keys: Keys, density: f64) {
+    if keys.centres.is_empty() || t.known.boards.any({ b => b.keys == keys.id }) { return }
+    for lift in [0.0f64, 0.001, -0.001] {
+        let name = keys.old_name(density, lift)
+        let .Some(i) = t.known.boards.find_index({ b => b.keys == name }) else { continue }
+        t.known.boards[i].keys = keys.id
+        for g in mut t.known.boards[i].grips { g.fit(keys) }
+        t.unsaved += 1
+        return
+    }
+}
+
+/// Whether this person undid this correction twice in the app before Blood. The words' own list has those since.
+pub fn Touch.refuses(t: Touch, f: Fix) -> bool {
+    t.known.refused.contains(std.hash.fnv1a(std.bytes.of_str("${plain(f.gone)}\0${plain(f.put)}")))
+}
+
+priv const MARK: [u8; 4] = b"HYVT"
+priv const VERSION: u8 = 1
+
+priv fn try_read(bytes: [u8]) -> Known fails { bind.TooLarge, std.Malformed } {
+    let r = bind.reader(bytes)?
+    bind.expect_header(bytes, mut r, MARK, VERSION)?
+    let sum = bind.Pack.unpack<u64>(bytes, mut r)?
+    // The rest is then exactly what was stored.
+    if std.hash.xxh64(bytes[r.at..], 0) != sum { fail std.Malformed { at: r.at } }
+    let k = bind.Pack.unpack<Known>(bytes, mut r)?
+    bind.finished(bytes, r)?
+    k
+}
+
+/// What to store now, if anything: while `leaving` a field, or once there is much that would be lost.
+pub fn Touch.store(mut t: Touch, leaving: bool) -> Option<Vec<u8>> {
+    if t.unsaved == 0 || !leaving && t.unsaved < 400 { return .None }
+    t.unsaved = 0
+    let k = t.known.clone()
+    for b in mut k.boards { for g in mut b.grips { g.gains.clear() } }
+    let body: Vec<u8> = []
+    bind.Pack.pack(k, mut body.items)
+    let out: Vec<u8> = []
+    out.push_bytes(MARK)
+    out.push(VERSION)
+    bind.Pack.pack(std.hash.xxh64(body, 0), mut out.items)
+    out.push_bytes(body)
+    .Some(out)
+}
+
+/// `drawn` the way this person uses it. The centres move only once enough taps in enough fields show that it helps.
+pub fn Touch.keys(t: Touch, drawn: Keys, learns: Learns) -> Keys {
+    let k = drawn.clone()
+    k.hurry = if learns.haste { t.known.hurry } else { 0.0 }
+    if !learns.places { return k }
+    let .Some(b) = t.known.boards.find_index({ b => b.keys == k.id }) else { return k }
+    let .Some(used) = t.known.boards[b].used else { return k }
+    let moved: view Vec<(f32, f32)> = t.known.boards[b].grips[used].moved
+    k.learned = true
+    for i in 0..k.centres.len() {
+        let c = k.centres[i]
+        // Which of a letter's two keys was meant isn't known, so neither moves.
+        if k.centres.count({ o => o.letter == c.letter }) > 1 { continue }
+        k.centres[i].dx = moved[i].0.to_f64() * c.w
+        k.centres[i].dy = moved[i].1.to_f64() * c.h
+    }
+    k
+}
+
+/// Whether it moves the centres of `drawn`, and how many taps taught it that, in how many fields.
+pub fn Touch.standing(t: Touch, drawn: Keys) -> (bool, u64, u64) {
+    let .Some(b) = t.known.boards.find_index({ b => b.keys == drawn.id }) else { return (false, 0, 0) }
+    let (taps, fields): (u64, u64) = (0, 0)
+    for g in t.known.boards[b].grips {
+        taps += g.taps
+        fields = std.num.max(fields, g.fields)
+    }
+    (t.known.boards[b].used.is_some(), taps, fields)
+}
+
+/// Learns what it may from what happened on `keys`.
+pub fn Touch.learn(mut t: Touch, what: Lesson, keys: Keys, learns: Learns, place: Typed) {
+    if place == .InPrivate || keys.centres.is_empty() {
+        t.hand = Hand {}
+        return
+    }
+    match what {
+        .Field => {
+            t.hand = Hand {}
+            t.known.fields += 1
+        }
+        .Lost => t.hand = Hand {}
+        .Erased { at, tap } => {
+            if t.hand.from == 0 { t.hand.from = at + 1 }
+            if t.hand.erased.len() <= at { t.hand.erased.append_move(Vec.filled(at + 1 - t.hand.erased.len(), .None)) }
+            if t.hand.erased[at].is_none() { t.hand.erased[at] = tap }
+        }
+        .Word { typed, before, taps, end } => {
+            if end is .Picked(text) && learns.haste { t.hurried(typed, text, taps, 1.0) }
+            let hand = std.mem.replace(mut t.hand, Hand {})
+            if !learns.places { return }
+            t.hand.word = finished(keys, typed, taps, end, hand)
+            if hand.word is .Some(w) && w.keys == keys.id && ends_with_word(before, w.stands) { t.teach(keys, w) }
+        }
+        .Undone { from, to, taps } => {
+            // Several words say nothing about how one was tapped.
+            if learns.haste && !from.contains(" ") { t.hurried(from, to, taps, -1.0) }
+            let word = std.mem.replace(mut t.hand, Hand {}).word
+            if word is .Some(w) && w.end == .Fixed { t.hand.word = .Some(Finished { end: .Kept, stands: w.typed.clone(), ..w }) }
+        }
+    }
+}
+
+const MOST_HURRY: f32 = 0.8
+
+/// Someone who picks a correction of a hasty word strays further in haste than we thought, and someone who takes one back
+/// less far. Capitals, accents, marks and the rest of a word say nothing about that.
+priv fn Touch.hurried(mut t: Touch, typed: str, put: str, taps: Vec<Option<Tap>>, way: f32) {
+    let a = bare(typed)
+    let b = bare(put)
+    if taps.is_empty() || b == "" || b.starts_with(a) { return }
+    let haste: f64 = 0.0
+    for tap in taps { if tap is .Some(p) { haste += p.haste } }
+    let hurry = std.f32.clamp(t.known.hurry + way * (haste / taps.len().to_f64()).to_f32() * 0.04, 0.0, MOST_HURRY)
+    if hurry != t.known.hurry {
+        t.known.hurry = hurry
+        t.unsaved += 1
+    }
+}
+
+/// Only the letters, small and without accents.
+priv fn bare(text: str) -> str {
+    let out: str = ""
+    for c in std.text.lower(text).chars() { if std.text.is_alphabetic(c) { out.push_char(std.text.Char(unaccented(c))) } }
+    out
+}
+
+priv fn letters(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in std.text.lower(text).chars() {
+        let letter: u32 = c
+        out.push(letter)
+    }
+    out
+}
+
+/// Whether `text` ends with this word, whatever marks and spaces come after it.
+priv fn ends_with_word(text: str, word: Vec<u32>) -> bool {
+    let end = text.len()
+    while end > 0 && !is_letter(text, last(text[..end])) { end = last(text[..end]) }
+    let all = letters(text[..end])
+    let n = word.len()
+    if n == 0 || all.len() < n || all[all.len() - n..] != word[..] { return false }
+    all.len() == n || !std.text.is_alphabetic(std.text.Char(all[all.len() - n - 1]))
+}
+
+/// What this word can teach once it is known to stand; nothing if a letter wasn't tapped.
+priv fn finished(keys: Keys, typed: str, taps: Vec<Option<Tap>>, end: End, hand: Hand) -> Option<Finished> {
+    let as_typed = letters(typed)
+    if as_typed.len() > LONGEST || taps.len() != as_typed.len() || taps.any({ t => t.is_none() }) { return .None }
+    let tapped = [t ?? Tap { x: 0.0, y: 0.0 } for t in taps]
+    let how = end.clone()
+    let stands = match end { .Fixed => [], .Picked(text) => letters(text), _ => as_typed.clone() }
+    if end is .Picked(_) {
+        let near = stands.len() == as_typed.len() && stands.all({ c => std.text.is_alphabetic(std.text.Char(c)) })
+        if stands == as_typed { how = .Stood } else if !near || differ(stands, as_typed) > 2 { return .None }
+    }
+    // Deleted back to its end and typed again, but for one or two letters.
+    let erased: Vec<Option<Tap>> = [hand.erased.get_cloned(i) ?? .None for i in 0..tapped.len()]
+    let was = as_typed.clone()
+    for i in 0..was.len() { if erased[i] is .Some(e) { was[i] = keys.centres[keys.nearest(e)].letter } }
+    if hand.from != tapped.len() || differ(was, as_typed) > 2 { erased = [] }
+    .Some(Finished { keys: keys.id, typed: as_typed, stands, taps: tapped, end: how, erased })
+}
+
+priv fn differ(a: Vec<u32>, b: Vec<u32>) -> u64 { [i for i in 0..a.len() if a[i] != b[i]].len() }
+
+/// How far a tap is from a centre, in keys.
+priv fn Keys.off(k: Keys, t: Tap, i: u64) -> f64 {
+    distance((t.x.to_f64() - k.centres[i].x) / k.pitch_x, (t.y.to_f64() - k.centres[i].y) / k.pitch_y)
+}
+
+/// The key a tap lands on.
+priv fn Keys.nearest(k: Keys, t: Tap) -> u64 {
+    let best: u64 = 0
+    for i in 1..k.centres.len() { if !k.centres[i].twin && k.off(t, i) < k.off(t, best) { best = i } }
+    best
+}
+
+/// A word that stood: every tap of which it is clear what letter it meant. The surer that is, the more it weighs.
+priv fn Touch.teach(mut t: Touch, keys: Keys, w: Finished) {
+    let plain: u64 = 0
+    for i in 0..w.stands.len() {
+        let .Some(meant) = keys.centres.find_index({ c => c.letter == w.stands[i] }) else { continue }
+        // The first tap meant the letter that took its place, if it was only just beside that key.
+        if (w.erased.get_cloned(i) ?? .None) is .Some(first) {
+            let hit = keys.nearest(first)
+            let slipped = hit != meant && keys.centres[hit].letter != w.typed[i] && keys.off(first, meant) <= 1.25
+            if slipped { t.take(keys, meant, first, 3.0) }
+        }
+        let weight = match w.end {
+            .Kept => 3.0
+            .Picked(_) => 2.0
+            .Stood if keys.nearest(w.taps[i]) == meant && plain < 12 => {
+                plain += 1
+                1.0
+            }
+            _ => continue
+        }
+        t.take(keys, meant, w.taps[i], weight)
+    }
+}
+
+/// Learns one tap that meant key `i`.
+priv fn Touch.take(mut t: Touch, keys: Keys, i: u64, tap: Tap, weight: f32) {
+    let off = keys.off(tap, i)
+    // Further away it is a miss, and from 0.6 keys on it counts for less.
+    if !(off <= 1.5) { return }
+    let share = less(0.6 / std.f64.max(off, 0.0001), 1.0).to_f32()
+    let c = keys.centres[i]
+    let x = ((tap.x.to_f64() - c.x) / c.w).to_f32()
+    let y = ((tap.y.to_f64() - c.y) / c.h).to_f32()
+    let known = t.known.boards.find_index({ b => b.keys == keys.id }) ?? t.known.boards.len()
+    let b = t.known.boards.try_remove(known) ?? Learned { keys: keys.id, grips: [Grip.new(keys)] }
+    let stray = ((keys.stray_x / c.w).to_f32(), (keys.stray_y / c.h).to_f32())
+    for g in mut b.grips { if g.moved.len() > 0 { g.judge(i, x * share, y * share, stray) } }
+    b.grips[b.learns].add(i, x, y, weight * share, t.known.fields, keys)
+    b.choose(keys)
+    t.known.boards.push(b)
+    if t.known.boards.len() > 8 { t.known.boards.drop_front(1) }
+    t.unsaved += 1
+}
+
+const QUARTERS: u64 = 4
+priv const QUARTER: u64 = 200
+/// A centre moves at most so much of its key, and so much at a time.
+priv const FURTHEST: f32 = 0.3
+priv const NUDGE: f32 = 0.05
+
+priv fn Grip.new(k: Keys) -> Grip { Grip { sums: Vec.filled(k.centres.len() * QUARTERS, (0.0, 0.0, 0.0)) } }
+
+/// Notes how much better than the drawn centre the moved one of key `i` explains a tap, before that teaches anything.
+priv fn Grip.judge(mut g: Grip, i: u64, x: f32, y: f32, stray: (f32, f32)) {
+    let (dx, dy) = g.moved[i]
+    if g.gains.len() == 32 { g.gains.drop_front(1) }
+    g.gains.push(((x * dx - 0.5 * dx * dx) / (stray.0 * stray.0), (y * dy - 0.5 * dy * dy) / (stray.1 * stray.1)))
+}
+
+priv fn Grip.add(mut g: Grip, i: u64, x: f32, y: f32, weight: f32, field: u64, keys: Keys) {
+    if g.fields == 0 || g.field != field {
+        g.fields += 1
+        g.field = field
+    }
+    let at = i * QUARTERS + g.taps / QUARTER % QUARTERS
+    let s = g.sums[at]
+    g.sums[at] = (s.0 + weight, s.1 + weight * x, s.2 + weight * y)
+    g.taps += 1
+    if g.taps % QUARTER == 0 {
+        for n in 0..keys.centres.len() { g.sums[n * QUARTERS + g.taps / QUARTER % QUARTERS] = (0.0, 0.0, 0.0) }
+    }
+    if g.taps >= 100 && g.taps % 25 == 0 { g.shift(keys) }
+}
+
+/// Moves each centre to the mean of its taps. The fewer there are, the closer it stays to its row's mean, the row to that of
+/// all keys, and those to where they are drawn.
+priv fn Grip.shift(mut g: Grip, keys: Keys) {
+    let n = keys.centres.len()
+    if g.moved.is_empty() { g.moved = Vec.filled(n, (0.0, 0.0)) }
+    let sums: Vec<(f32, f32, f32)> = [add_up(g.sums.view_of()[i * QUARTERS..(i + 1) * QUARTERS]) for i in 0..n]
+    let all = mean(add_up(sums), 40.0, (0.0, 0.0))
+    for i in 0..n {
+        let row: Vec<(f32, f32, f32)> = [sums[o] for o in 0..n if (keys.centres[o].y - keys.centres[i].y).abs() < 1.0]
+        let to = mean(sums[i], 20.0, mean(add_up(row), 50.0, all))
+        let was = g.moved[i]
+        g.moved[i] = (nudged(was.0, to.0), nudged(was.1, to.1))
+    }
+}
+
+priv fn add_up(sums: [(f32, f32, f32)]) -> (f32, f32, f32) {
+    let out: (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for s in sums { out = (out.0 + s.0, out.1 + s.1, out.2 + s.2) }
+    out
+}
+
+/// The mean of these taps, as if `more` had been at `toward`.
+priv fn mean(s: (f32, f32, f32), more: f32, toward: (f32, f32)) -> (f32, f32) {
+    ((s.1 + more * toward.0) / (s.0 + more), (s.2 + more * toward.1) / (s.0 + more))
+}
+
+priv fn nudged(from: f32, to: f32) -> f32 { std.f32.clamp(std.f32.clamp(to, -FURTHEST, FURTHEST), from - NUDGE, from + NUDGE) }
+
+/// Enough taps in enough fields to go by.
+priv fn Grip.is_proven(g: Grip) -> bool { g.taps >= 400 && g.fields >= 3 }
+
+/// The mean of the last `n` gains.
+priv fn Grip.gain(g: Grip, n: u64) -> (f32, f32) {
+    let from = g.gains.len().saturating_sub(n)
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    for i in from..g.gains.len() {
+        x += g.gains[i].0
+        y += g.gains[i].1
+    }
+    let count = std.num.max(g.gains.len() - from, 1).to_f32()
+    (x / count, y / count)
+}
+
+/// Whether the moved centres do worse than the drawn ones, by so much along one axis or in all.
+priv fn Grip.misfits(g: Grip, axis: f32, all: f32) -> bool {
+    let (x, y) = g.gain(32)
+    x < -axis || y < -axis || x + y < -all
+}
+
+/// Whether the newest eight taps, too, fit the moved centres better.
+priv fn Grip.fits_now(g: Grip) -> bool {
+    let (x, y) = g.gain(8)
+    x + y > 0.0
+}
+
+/// Goes back to the drawn centres as soon as the moved ones fit the hand no more, learns the other grip once this one was
+/// proven and stopped fitting, and moves the centres when a grip is proven and fits.
+priv fn Learned.choose(mut b: Learned, keys: Keys) {
+    if b.used is .Some(u) && b.grips[u].gains.len() >= 16 && b.grips[u].misfits(0.06, 0.1) { b.used = .None }
+    let now = b.learns
+    if b.grips[now].is_proven() && b.grips[now].gains.len() >= 24 && b.grips[now].misfits(0.08, 0.12) && !b.grips[now].fits_now() {
+        b.learns = 1 - now
+        if b.grips.len() == 1 { b.grips.push(Grip.new(keys)) }
+        // The other grip is back if it fits. If it doesn't, this is a third one.
+        else if b.grips[b.learns].moved.len() > 0 && !b.grips[b.learns].fits_now() { b.grips[b.learns] = Grip.new(keys) }
+    }
+    if b.used.is_some() { return }
+    let most: f32 = 0.0
+    for i in 0..b.grips.len() {
+        let (x, y) = b.grips[i].gain(32)
+        if b.grips[i].is_proven() && b.grips[i].gains.len() >= 16 && x > -0.02 && y > -0.02 && x + y > most && b.grips[i].fits_now() {
+            most = x + y
+            b.used = .Some(i)
+            b.learns = i
+        }
+    }
+}

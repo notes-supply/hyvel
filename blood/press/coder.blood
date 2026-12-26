@@ -1,0 +1,133 @@
+/// An adaptive range coder: every choice costs what it was unlikely, by what came before it. A format is described once, for
+/// both ways. What writes says what it knows and hears it back; what reads says anything and hears what the file has.
+namespace press
+
+@derive(Copy, Eq)
+enum Way {
+    /// Before it writes, a format is gone through once to count which symbols are common.
+    Counts
+    Writes, Reads
+}
+
+struct Coder {
+    way: Way
+    bytes: Vec<u8> = []
+    at: u64 = 0
+    /// Writing: where the interval of all that is left to say starts. Reading: how far into it the file's number lies.
+    low: u64 = 0
+    range: u64 = std.u64.MAX
+}
+
+/// How likely a 1 is, in the high 22 bits, and in the low 10 how often this was asked, which makes it slower to change its mind.
+const EVEN: u32 = 0x8000_0000
+priv const OFTEN: u32 = 255
+
+/// Nothing when the file isn't whole. One that is whole is trusted: the build has read it back.
+fn Coder.reads(file: [u8]) -> Option<Coder> {
+    if file.len() < 4 { return .None }
+    let end = file.len() - 4
+    if std.hash.crc32(file[..end]) != std.bytes.load_u32_be(file, end) { return .None }
+    let c = Coder { way: .Reads, bytes: file[..end].to_vec() }
+    c.low = c.next() << 32
+    c.low |= c.next()
+    .Some(move c)
+}
+
+/// The next four bytes of the file. After its end come zeros.
+fn Coder.next(mut c: Coder) -> u64 {
+    c.at += 4
+    if c.at > c.bytes.len() { return 0 }
+    std.bytes.load_u32_be(c.bytes, c.at - 4).to_u64()
+}
+
+/// The whole file, once all is written.
+fn Coder.done(mut c: Coder) -> Vec<u8> {
+    for _ in 0..2 { c.low = c.shift(c.low) }
+    let out = std.mem.take(mut c.bytes)
+    let sum = std.hash.crc32(out)
+    out.push_u32_be(sum)
+    out
+}
+
+@inline(never)
+fn Coder.shift(mut c: Coder, low: u64) -> u64 {
+    if c.way is .Reads { return low << 32 | c.next() }
+    c.bytes.push_u32_be((low >> 32).to_u32())
+    low << 32
+}
+
+/// One choice, a 1 of which has this chance in 65536. `low` and `range` are the coder's own, which a loop keeps at hand.
+@inline(always)
+@overflow(wrap)
+fn Coder.split(mut c: Coder, mut low: u64, mut range: u64, reads: bool, chance: u64, bit: u64) -> u64 {
+    let bound = (range >> 16) * chance
+    // A branch and no arithmetic: most choices go the likely way, and the next one needn't wait then.
+    let one = if reads { low < bound } else { bit == 1 }
+    if one { range = bound } else {
+        if reads { low -= bound } else { c.raise(mut low, bound) }
+        range -= bound
+    }
+    if range >> 32 == 0 {
+        range <<= 32
+        low = c.shift(low)
+    }
+    if one { 1 } else { 0 }
+}
+
+/// Moves the start of the interval up, with the carry that may bring.
+@overflow(wrap)
+fn Coder.raise(mut c: Coder, mut low: u64, by: u64) {
+    low += by
+    if low >= by { return }
+    let i = c.bytes.len()
+    while i > 0 {
+        i -= 1
+        c.bytes[i] += 1
+        if c.bytes[i] != 0 { return }
+    }
+}
+
+/// `chance` learns from the bit it gets.
+@inline(always)
+@overflow(wrap)
+fn learn(mut chance: u32, bit: u64) {
+    let asked = chance & 255
+    let was = (chance >> 10).to_i64()
+    let now = was + ((bit.to_i64() * 0x3F_FFFF - was) * RATES[asked.to_u64()].to_i64() >> 16)
+    chance = now.to_u32() << 10 | std.num.min(asked + 1, OFTEN)
+}
+
+/// 65536 / (n + 1.5)
+priv const RATES: [u16; 256] = rates()
+priv fn rates() -> [u16; 256] {
+    let all = [0u16; 256]
+    for i in 0u32..256 { all[i.to_u64()] = (131072 / (2 * i + 3)).to_u16() }
+    all
+}
+
+@inline(always)
+fn Coder.bit(mut c: Coder, mut chance: u32, bit: u64) -> u64 {
+    if c.way is .Counts { return bit }
+    let (low, range) = (c.low, c.range)
+    let it = c.split(mut low, mut range, c.way is .Reads, (chance >> 16 | 1).to_u64(), bit)
+    learn(mut chance, it)
+    c.low = low
+    c.range = range
+    it
+}
+
+/// `n` bits of a number that nothing is known of, all at once.
+@inline(always)
+@overflow(wrap)
+fn Coder.flat(mut c: Coder, n: u64, number: u64) -> u64 {
+    if c.way is .Counts { return number }
+    let unit = c.range >> n
+    let it = if c.way is .Reads { c.low / unit } else { number }
+    if c.way is .Reads { c.low -= it * unit } else { let low = c.low; c.raise(mut low, it * unit); c.low = low }
+    c.range = unit
+    if c.range >> 32 == 0 {
+        c.range <<= 32
+        c.low = c.shift(c.low)
+    }
+    it
+}

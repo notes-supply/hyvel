@@ -1,0 +1,191 @@
+/// What a key costs: `rig/touch.sh`, which measures the old keyboard's Rust with the same touches.
+namespace keyboard
+
+const SAID: str = "the quick brown fox jumps over the lazy dog and tehn we went home becuase it was geting late "
+
+/// The orders as `android` hands them over.
+priv fn sent(k: Keyboard, ms: u64) -> u64 {
+    let all: u64 = 0
+    for o in k.orders {
+        let (what, n, text) = o.sent(ms)
+        all += what.to_u64() + n + text.len()
+    }
+    all
+}
+
+/// Types it twenty times, and gives the slowest key but for one in a hundred.
+priv fn Stage.time_keys(mut s: Stage, who: str) -> u64 needs { std.sys.Stdio } {
+    let pen = paint.Pen.new()
+    let names = ["finger down", "finger up, with its words", "the app's report", "a frame", "all of a key"]
+    let times: Vec<Vec<u64>> = [[], [], [], [], []]
+    let made: [u64; 5] = [0, 0, 0, 0, 0]
+    for round in 0u64..21 {
+        s.open(edit.Place {}, "")
+        for c in SAID.chars() {
+            let word = if c == ' ' { "space" } else { std.text.from_scalar(c) }
+            let keys = s.k.board.keys()
+            let at = keys[keys.find_index({ k => k.word == word }) ?? 0].at
+            let (x, y) = (at.mid_x(), at.mid_y() + s.k.shelf.height())
+            let spent: [u64; 5] = [0, 0, 0, 0, 0]
+            for part in 0u64..2 {
+                s.ms += 60
+                let span = std.perf.Span.begin()
+                s.k.touch(1, if part == 0 { .Down } else { .Up }, x, y, s.ms)
+                let _ = std.u64.black_box(sent(s.k, s.ms))
+                let cost = span.end()
+                spent[part] = cost.elapsed_ns
+                made[part] += cost.allocs
+                s.obey()
+                let span = std.perf.Span.begin()
+                pen.clear()
+                s.k.draw(mut pen, s.ms)
+                let cost = span.end()
+                spent[3] += cost.elapsed_ns
+                made[3] += cost.allocs
+                s.obey()
+            }
+            while s.app.reports.try_remove(0) is .Some(r) {
+                let span = std.perf.Span.begin()
+                s.k.saw(r.a, r.b, r.word, s.ms)
+                let _ = std.u64.black_box(sent(s.k, s.ms))
+                let cost = span.end()
+                spent[2] += cost.elapsed_ns
+                made[2] += cost.allocs
+                s.obey()
+            }
+            if round == 0 { continue }
+            spent[4] = spent[0] + spent[1] + spent[2] + spent[3]
+            for i in 0u64..5 { times[i].push(spent[i]) }
+        }
+    }
+    std.sys.Stdio.eprintln("$who wrote: ${s.app.string()}")
+    made[4] = made[0] + made[1] + made[2] + made[3]
+    for i in 0u64..5 {
+        times[i].sort()
+        let (half, most) = (times[i][times[i].len() / 2], times[i][times[i].len() * 99 / 100])
+        std.sys.Stdio.eprintln("$who ${names[i]}: median ${half.to_f64() / 1000.0} us, 99% ${most.to_f64() / 1000.0} us, ${made[i] / (21 * SAID.len())} allocations")
+    }
+    times[4][times[4].len() * 99 / 100]
+}
+
+test "a key costs little, also with the typing log on" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.late = true
+        // A frame of a 120 Hz screen has 8.3 ms. This computer is faster than a phone, a build for tests slower.
+        assert s.time_keys("new") < 60_000_000
+        s.keep_log(1, "r")
+        assert s.time_keys("new, logging,") < 60_000_000
+    }
+}
+
+test "a swipe costs little" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        let names = ["a finger's move", "lifting it, with its word"]
+        let times: [Vec<u64>; 2] = [[], []]
+        for round in 0u64..6 {
+            s.open(edit.Place {}, "")
+            for word in SAID.trim().split(" ") {
+                let last: Option<(f32, f32)> = .None
+                for c in word.chars() {
+                    let to = s.key(std.text.from_scalar(c))
+                    let from = last ?? to
+                    // A letter in 80 ms, on a screen that asks 120 times a second.
+                    for i in 1..=10u64 {
+                        let share = i.to_f32() / 10.0
+                        s.ms += 8
+                        let span = std.perf.Span.begin()
+                        s.k.touch(1, if last is .None { .Down } else { .Move }, from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share, s.ms)
+                        let cost = span.end()
+                        if round > 0 && last is .Some(_) { times[0].push(cost.elapsed_ns) }
+                        s.obey()
+                        if last is .None { break }
+                    }
+                    last = .Some(to)
+                }
+                let end = last ?? (0.0, 0.0)
+                let span = std.perf.Span.begin()
+                s.k.touch(1, .Up, end.0, end.1, s.ms)
+                let cost = span.end()
+                if round > 0 { times[1].push(cost.elapsed_ns) }
+                s.obey()
+                s.pass(300)
+            }
+        }
+        std.sys.Stdio.eprintln("swiped: ${s.app.string()}")
+        for i in 0u64..2 {
+            times[i].sort()
+            let (half, most) = (times[i][times[i].len() / 2], times[i][times[i].len() * 99 / 100])
+            std.sys.Stdio.eprintln("new ${names[i]}: median ${half.to_f64() / 1000.0} us, 99% ${most.to_f64() / 1000.0} us, most ${times[i][times[i].len() - 1].to_f64() / 1000.0} us")
+        }
+        assert times[1][times[1].len() * 99 / 100] < 60_000_000
+    }
+}
+
+// Counted, not timed, so they are the same on every machine: two allocations less without `--guard`. Lower them when you
+// make something cheaper.
+const KEY_ALLOCS: u64 = 70
+const KEY_COPIES: u64 = 7
+const FRAME_ALLOCS: u64 = 0
+
+/// What some work allocates and copies.
+priv fn cost(mut s: Stage, work: (mut Stage) -> ()) -> (u64, u64) {
+    let span = std.perf.Span.begin()
+    work(mut s)
+    let c = span.end()
+    (c.allocs, c.buffer_copies)
+}
+
+test "a key and a frame allocate and copy no more than they did" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.open(edit.Place {}, "")
+        // The first time over, buffers grow and the engine meets the words.
+        s.types(SAID)
+        s.open(edit.Place {}, "")
+        let (allocs, copies) = cost(mut s) { mut s => s.types(SAID) }
+        let n = SAID.len()
+        std.sys.Stdio.eprintln("a key, with the stage around it: ${allocs / n} allocations, ${copies / n} copies")
+        // Someone who writes `let a = if .. { x.list } else { y.list }` on this way copies a list for each key: see
+        // "Learned the hard way" in AGENTS.md. Where it is, `trial/keys.blood` says how to find.
+        assert allocs / n <= KEY_ALLOCS && copies / n <= KEY_COPIES
+        let pen = paint.Pen.new()
+        s.k.draw(mut pen, s.ms)
+        let (frame, of_it) = cost(mut s) { mut s =>
+            for _ in 0u64..100 {
+                pen.clear()
+                s.ms += 8
+                s.k.draw(mut pen, s.ms)
+            }
+        }
+        std.sys.Stdio.eprintln("a frame: ${frame / 100} allocations, ${of_it / 100} copies")
+        assert frame / 100 <= FRAME_ALLOCS && of_it == 0
+    }
+}
+
+
+/// What the space allocates that keeps a word whose correction was taken back, for someone with so many words of their own, in
+/// Hyvel and in Android's dictionary.
+priv fn kept(move languages: typing.Languages, words: u64) -> (typing.Languages, u64) {
+    let s = Stage.new(move languages, "{}")
+    let made = ["w${std.text.from_scalar(97 + (i / 26 % 26).to_u32())}${std.text.from_scalar(97 + (i % 26).to_u32())}${std.text.from_scalar(97 + (i / 676).to_u32())}rk" for i in 0..words]
+    s.k.know("{\"version\":2,\"accepted\":{${std.text.join(["\"$w\":{\"display\":\"$w\",\"count\":1}" for w in made], ",")}}}", s.ms)
+    s.k.lookup([("${w}s", "", "") for w in made], s.ms)
+    s.obey()
+    s.busy = true
+    s.open(edit.Place {}, "")
+    s.types("wrold <is")
+    let (allocs, _) = cost(mut s) { mut s => s.types(" ") }
+    assert s.text() == "wrold is " && s.ponders
+    (s.close(), allocs)
+}
+
+test "no key costs more for someone with thousands of words" {
+    provide { std.sys.Host } {
+        let (all, few) = kept(shipped()?, 10)
+        let (_, many) = kept(move all, 4000)
+        std.sys.Stdio.eprintln("a space that keeps a word: $few allocations with 10 words, $many with 4000")
+        assert many <= few + 20
+    }
+}

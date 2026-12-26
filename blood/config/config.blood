@@ -1,0 +1,216 @@
+/// What a person chose. Everything they left alone follows the table, so a better default reaches them too.
+namespace config
+
+@derive(Eq, Show)
+pub enum Value { Flag(bool), Number(i64), Word(str), List(Vec<str>), Map(Vec<(str, str)>) }
+
+/// Why a change was turned down, in words for the person.
+@derive(Eq, Show)
+pub struct Refused { why: str }
+
+/// A value for each of `ROWS`: what the table starts with until someone chooses, and again when they choose just that.
+pub struct Config { priv values: Vec<Value> = starts() }
+
+priv fn starts() -> Vec<Value> { [r.kind.start() for r in ROWS] }
+
+/// Every key but `None` has a row.
+pub fn row(key: Key) -> u64 {
+    for i in 0..ROWS.len() { if ROWS[i].key == key { return i } }
+    assert false
+    0
+}
+
+/// What the setting is until someone chooses.
+pub fn Kind.start(k: Kind) -> Value {
+    match k {
+        .Switch(is) | .Either { is, .. } => .Flag(is)
+        .Number { is, .. } | .Stops { is, .. } => .Number(is)
+        .Choice { is, .. } | .Text { is, .. } => .Word(is.clone())
+        .Map => .Map([])
+        .List(ids) => .List([id.clone() for id in ids.split("|") if id != ""])
+        _ => .List([])
+    }
+}
+
+pub fn Config.get(c: Config, key: Key) -> view Value { c.values[row(key)] }
+
+pub fn Config.on(c: Config, key: Key) -> bool { c.get(key) is .Flag(true) }
+pub fn Config.number(c: Config, key: Key) -> i64 { if c.get(key) is .Number(n) { n } else { 0 } }
+pub fn Config.word(c: Config, key: Key) -> str { match c.get(key) { .Word(w) => w.clone(), .Number(n) => "$n", _ => "" } }
+/// Copies, for whoever changes them. `get` lends.
+pub fn Config.list(c: Config, key: Key) -> Vec<str> { if c.get(key) is .List(all) { all.clone() } else { [] } }
+pub fn Config.map(c: Config, key: Key) -> Vec<(str, str)> { if c.get(key) is .Map(all) { all.clone() } else { [] } }
+
+pub fn find(all: Vec<(str, str)>, key: str) -> Option<str> {
+    for p in all { if p.0 == key { return .Some(p.1.clone()) } }
+    .None
+}
+
+/// Unchecked: `set` is for a person's change.
+fn Config.put(mut c: Config, key: Key, move v: Value) { c.values[row(key)] = move v }
+
+/// As if no one had ever chosen.
+fn Config.reset(mut c: Config, key: Key) { c.put(key, ROWS[row(key)].kind.start()) }
+
+/// Changes a setting and whatever has to follow it. When it is refused nothing changes.
+pub fn Config.set(mut c: Config, key: Key, move v: Value) fails { Refused } {
+    let next = c.clone()
+    let alone = key == .Languages && c.list(.Languages).len() == 1 && any_model(c.list(.Languages))
+    next.put(key, move v)
+    // One keyboard has no way to start in Automatic, so a second one starts there.
+    if alone { next.put(.Language, .Word("auto")) }
+    next.settle()
+    if next.trouble() is .Some(why) { fail Refused { why } }
+    c = move next
+}
+
+/// A theme and what was changed on it, together.
+pub fn Config.wear(mut c: Config, look: paint.Look) {
+    c.put(.Theme, .Word(look.theme.clone()))
+    c.put(.ThemeCustom, .Map(look.changes.entries()))
+    c.settle()
+}
+
+/// Turns dictation on or off with an engine. Agreeing to one provider never carries over to another. An unfinished
+/// recording goes on with another model on the phone, and is never sent anywhere it wasn't meant for.
+pub fn Config.use_voice(mut c: Config, engine: str, on: bool) fails { Refused } {
+    let next = c.clone()
+    let ends = on != c.on(.Voice)
+    let leaves = engine == "cloud" && c.word(.VoiceEngine) != "cloud"
+    next.put(.VoiceEngine, .Word(engine.clone()))
+    next.put(.Voice, .Flag(on))
+    next.put(.VoiceConsent, .Number(if on && engine == "cloud" { 1 } else { 0 }))
+    if ends || leaves { next.put(.Discard, .Word(if ends { "all" } else { "draft" })) }
+    next.settle()
+    if next.trouble() is .Some(why) { fail Refused { why } }
+    c = move next
+}
+
+/// A discard is asked for once, with the change that needs it. Android keeps it in the file until dictation has done it.
+pub fn Config.asked(mut c: Config) { c.reset(.Discard) }
+
+/// "value=Words|…" as pairs.
+pub fn pairs(of: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for one in of.split("|") {
+        let at = one.find("=") ?? continue
+        out.push((one[..at].clone(), one[at + 1..].clone()))
+    }
+    out
+}
+
+/// What a person can choose from, in the order they see it.
+pub fn Config.choices(c: Config, key: Key) -> Vec<(str, str)> {
+    match key {
+        .Language => {
+            let out: Vec<(str, str)> = if c.automatic().len() > 1 { [("auto", "Automatic")] } else { [] }
+            for code in c.list(.Languages) { if language(code) is .Some(l) { out.push((code.clone(), LANGUAGES[l].label())) } }
+            out
+        }
+        .VoiceLanguage => tongues(c.word(.VoiceEngine))
+        _ => if ROWS[row(key)].kind is .Choice { of, .. } | .Stops { of, .. } { pairs(of) } else { [] }
+    }
+}
+
+/// The languages Automatic writes in: the first keyboard of each word model, in globe order.
+pub fn Config.automatic(c: Config) -> Vec<str> {
+    let out: Vec<str> = []
+    let .List(codes) = c.get(.Languages) else { return out }
+    for code in codes {
+        let model = model_of(code)
+        if model != "" && !out.any({ o => model_of(o) == model }) { out.push(code.clone()) }
+    }
+    out
+}
+
+pub fn Config.shows(c: Config, w: When) -> bool { c.lacks(w).is_none() }
+
+/// Why a row isn't there: the setting that would bring it, and what that is in words.
+pub fn Config.lacks(c: Config, w: When) -> Option<(Key, str)> {
+    let engine = c.word(.VoiceEngine)
+    let (there, key, why): (bool, Key, str) = match w {
+        .Always => return .None
+        .On(k) => (c.on(k), k, if k == .GifSearch { "Find a GIF on the toolbar" } else { "" })
+        .Both(a, b) => (c.on(a) && c.on(b), if c.on(a) { b } else { a }, "")
+        .Is(k, words) => (words.split("|").contains(c.word(k)), k, "")
+        .Not(k, words) => (!words.split("|").contains(c.word(k)), k, "")
+        .Several => (c.list(.Languages).len() > 1, .Languages, "a second language")
+        .Writes(code) => (c.list(.Languages).contains(code), .Languages, if language(code) is .Some(l) { LANGUAGES[l].name.clone() } else { "" })
+        .Predicts => (any_model(c.list(.Languages)), .Languages, "a language with word suggestions")
+        .Asks => (if model(engine) is .Some(m) { m.asks } else { true }, .VoiceEngine, "a model that can’t tell by itself")
+        .Offline => (engine != "cloud", .VoiceEngine, "a model on this phone")
+        .Cloud => (engine == "cloud", .VoiceEngine, "an online provider")
+    }
+    if there { .None } else { .Some((key, why)) }
+}
+
+priv fn any_model(codes: Vec<str>) -> bool { codes.any { code => model_of(code) != "" } }
+
+/// The word model of a language, by its code; "" for none.
+fn model_of(code: str) -> str { if language(code) is .Some(l) { LANGUAGES[l].model.clone() } else { "" } }
+
+/// Makes settings that depend on each other agree.
+fn Config.settle(mut c: Config) {
+    if !c.on(.AndroidDictionary) || !c.on(.LearnWords) { c.put(.ShareDictionary, .Flag(false)) }
+    let theme = c.word(.Theme)
+    if !paint.CHOICES.any({ group => "$group|".contains("|$theme=") }) { c.put(.Theme, .Word("auto")) }
+    let codes: Vec<str> = []
+    for code in c.list(.Languages) { if language(code) is .Some(_) && !codes.contains(code) { codes.push(code.clone()) } }
+    if codes.is_empty() { codes = ["en"] }
+    c.put(.Languages, .List(codes.clone()))
+    if !codes.contains(c.word(.Language)) { c.put(.Language, .Word(if c.automatic().len() > 1 { "auto" } else { codes[0].clone() })) }
+    let order = c.packs()
+    let on = c.list(.WordPacks)
+    c.put(.WordPacks, .List([PACKS[p].id.clone() for p in order if on.contains(PACKS[p].id)]))
+    if !c.list(.PackOrder).is_empty() { c.put(.PackOrder, .List([PACKS[p].id.clone() for p in order])) }
+    let tools: Vec<str> = []
+    let asked = c.list(.Tools)
+    for t in asked { if !tools.contains(t) && is_tool(t) { tools.push(t.clone()) } }
+    // The way here stays, and the place of GIFs, whether they are on or not.
+    for t in ["gif", "settings"] { add_tool(mut tools, t) }
+    c.put(.Tools, .List(move tools))
+    c.put(.Shortcuts, .Map([s.clone() for s in c.map(.Shortcuts) if binds(s.0, s.1)]))
+    let custom = [p.clone() for p in c.map(.ThemeCustom) if p.0.len() <= 16 && p.1.len() <= 8]
+    c.put(.ThemeCustom, .Map(if custom.len() > 16 { [] } else { move custom }))
+    let engine = c.word(.VoiceEngine)
+    if engine != "cloud" { c.put(.VoiceConsent, .Number(0)) }
+    if !hears(engine, c.word(.VoiceLanguage)) { c.put(.VoiceLanguage, .Word("auto")) }
+}
+
+/// Every pack, best first: the saved order, then the ones it doesn't mention.
+pub fn Config.packs(c: Config) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for id in c.list(.PackOrder) { for i in 0..PACKS.len() { if PACKS[i].id == id && !out.contains(i) { out.push(i) } } }
+    for i in 0..PACKS.len() { if !out.contains(i) { out.push(i) } }
+    out
+}
+
+/// The tools on the bar, in order, by their faces' names (`shelf.TOOLS`).
+pub fn Config.tools(c: Config) -> Vec<str> { [t.clone() for t in c.list(.Tools) if t != "gif" || c.on(.GifSearch)] }
+
+priv fn is_tool(id: str) -> bool { ROWS[row(.Tools)].kind.start() is .List(usual) && usual.contains(id) }
+
+/// Puts a tool back where it usually is: before the first that usually comes after it.
+pub fn add_tool(mut tools: Vec<str>, id: str) {
+    let .List(usual) = ROWS[row(.Tools)].kind.start() else { return }
+    let mine = usual.find_index({ u => u == id }) ?? return
+    if tools.contains(id) { return }
+    tools.insert(tools.find_index({ t => (usual.find_index({ u => u == t }) ?? 0) > mine }) ?? tools.len(), id.clone()) ?? ()
+}
+
+/// Whether this key can have a sign of its own, and this is one.
+priv fn binds(name: str, sign: str) -> bool {
+    let word: view str = name[(name.find(":") ?? return false) + 1..]
+    board.may_bind(sign) && [board.Page.Letters, .Symbols, .More].any({ page => board.shortcut(page, word) == .Some(name.clone()) })
+}
+
+/// Whether `s` is written with these characters alone.
+priv fn only(s: str, these: str) -> bool {
+    for c in s.chars() { if !has(these, c) { return false } }
+    true
+}
+
+priv fn has(s: str, c: u32) -> bool {
+    for x in s.chars() { if x == c { return true } }
+    false
+}

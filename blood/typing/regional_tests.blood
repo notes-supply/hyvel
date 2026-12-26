@@ -1,0 +1,37 @@
+namespace typing
+
+test "each English has its spelling, and keeps the capitals" {
+    for (us, uk) in [("color", "colour"), ("Centers", "Centres"), ("ORGANIZATIONS", "ORGANISATIONS"), ("memorizing", "memorising"), ("travelers", "travellers"), ("gray", "grey"), ("dialog", "dialogue")] {
+        for word in [us.clone(), uk.clone()] {
+            assert English.American.spells(word) == .Some(us.clone()) && English.British.spells(word) == .Some(uk.clone())
+        }
+    }
+    // Words with a use each in Britain, words that only end alike, and names.
+    for word in ["practice", "licence", "program", "promise", "emphasis", "four", "or", "s", "memorization", "iColor", "färg"] {
+        assert English.British.spells(word) == .None
+    }
+}
+
+/// The strip after `typed`, in this English alone.
+priv fn offered(l: Languages, typed: str, english: Option<English>, before: str = "") -> Vec<str> {
+    [c.text.clone() for c in l.read(Keys {}, Moment {
+        typed: typed.clone()
+        before: before.clone()
+        in_use: [InUse { language: "en" }]
+        english
+    }).strip]
+}
+
+test "the strip has the chosen spelling, and the word as typed stays" {
+    let l = Languages {}
+    l.load(made("en", "color:40 colors:60 cold:30 the:16", "the+color:9"), "")?
+    let british: Option<English> = .Some(.British)
+    assert offered(l, "colo", .None) == ["colo", "color", "colors"] && offered(l, "colo", british) == ["colo", "colour", "colours"]
+    assert offered(l, "", british, "the ").contains("colour")
+    assert offered(l, "color", british)[..2] == ["color", "colour"][..]
+    // A spelling you hid stays away, and one you saved is right.
+    l.keep([], ["colour"], [])
+    assert offered(l, "colo", british) == ["colo", "color", "colours"]
+    l.keep(["color"], [], [])
+    assert !offered(l, "color", british).contains("colour")
+}

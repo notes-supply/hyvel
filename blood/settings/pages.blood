@@ -1,0 +1,186 @@
+/// Every page: the rows that `config.ROWS` has for it, with what only a person's own data can say.
+namespace settings
+
+pub fn App.show(a: App) -> Page {
+    let at = a.at()
+    let title = if a.looks_over() { a.words.title() } else { at.title() }
+    let p = Page { key: "$at $title ${a.words.open}", title: title.clone(), lit: a.lit.clone(), back: a.sheet is .Some(_) || a.back_to() is .Some(_) }
+    // Two panes leave no room for the keyboard these pages show.
+    if at == .Home || a.wide() && !(at is .EditTheme | .Shortcuts | .Link) { p.index = a.home() }
+    if at != .Home {
+        if a.back_to() is .Some(_) { p.bar.push(Row { say: "Back", wide: false, ..action("back", "back", "", .Back) }) }
+        p.bar.push(Row { beside: !p.bar.is_empty(), ..if at == .Search { a.find_field() } else { heading("title", p.title, 22) } })
+        if at == .Search && a.find != "" { p.bar.push(Row { beside: true, wide: false, say: "Clear", ..action("clear", "close", "", .Find) }) }
+        if can_try(at) { p.bar.push(Row { beside: true, wide: false, ..action("try", "", if a.trying { "Hide keys" } else { "Try keys" }, .Try) }) }
+        if at == .Search {
+            // A screen reader says how many there are, as it says what page this is.
+            p.title = a.search(mut p.rows)
+            p.key = "Search ${a.find}"
+        } else if at is .Installed | .Update { a.release_notes(mut p.rows) } else if at == .Link { a.share_page(mut p.rows) } else { a.table(mut p.rows, at) }
+    }
+    p.keys = if at == .EditTheme { .Here } else if !a.trying { .No } else if a.phone.chosen && !(at is .Look | .Themes | .Shortcuts) { .Real } else { .Here }
+    if a.trying { p.sample = .Some(if at == .Backspace { "Hold Backspace to try deleting letters and then whole words" } else { "" }) }
+    if a.sheet is .Some(s) { p.sheet = .Some(a.front(s)) }
+    p
+}
+
+/// Pages that change how the keyboard looks or behaves.
+priv fn can_try(p: config.Page) -> bool { p is .Languages | .Look | .Themes | .Typing | .Shortcuts | .Feel | .Hold | .Backspace | .Toolbar }
+
+/// By its place in the file, or its name in the table.
+priv fn id_of(i: u64) -> str {
+    let r: view config.Row = config.ROWS[i]
+    if r.path != "" { return r.path.clone() }
+    match r.kind { .Own(name) => name.clone(), .Do(name) => "do $name", _ => "row $i" }
+}
+
+/// Why a row, or the card it is in, isn't there now, as `Config.lacks` says it.
+fn App.needs(a: App, i: u64) -> Option<(config.Key, str)> {
+    let r: view config.Row = config.ROWS[i]
+    if r.page == .Voice && !(r.kind is .Own("voice.engine" | "aside")) && !a.hears() { return .Some((.Voice, "dictation")) }
+    let own = a.config.lacks(r.when)
+    let up = i
+    while own.is_none() && !(config.ROWS[up].kind is .Card) && up > 0 && config.ROWS[up - 1].page == r.page { up -= 1 }
+    if own.is_none() && config.ROWS[up].kind is .Card { a.config.lacks(config.ROWS[up].when) } else { own }
+}
+
+fn App.table(a: App, mut out: Vec<Row>, page: config.Page) {
+    if a.looks_over() { return a.looked_over(mut out) }
+    for i in 0..config.ROWS.len() {
+        let r: view config.Row = config.ROWS[i]
+        if r.page != page || r.key != .None && r.title == "" || a.needs(i).is_some() { continue }
+        // What the app makes itself brings its own card.
+        if out.is_empty() && !(r.kind is .Card | .Own(_)) { card(mut out, "", "$page") }
+        a.table_row(mut out, r, id_of(i))
+    }
+}
+
+fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
+    match r.kind {
+        .Card => if r.title == "" { next_card(mut out, id) } else { card(mut out, r.title) }
+        .Switch(_) | .Either { .. } => out.push(switch(id, r.title, r.about, a.config.on(r.key), .Flip(r.key)))
+        .Choice { .. } | .Stops { .. } => out.push(link(id, r.title, a.chosen(r.key), .Ask(.Choose(r.key))))
+        .Number { is, least, most, step, unit, zero } => {
+            let now = a.held_at(id, a.config.number(r.key))
+            let value = if now == 0 && zero != "" {
+                zero.clone()
+            } else if now == 1 && unit == " words/s" {
+                "1 word/s"
+            } else {
+                "$now$unit"
+            }
+            // Only the height has a usual value a person would want back.
+            out.push(Row {
+                id: id.clone()
+                kind: .Slider
+                title: r.title.clone()
+                value
+                now
+                least
+                most
+                step
+                on: r.key == .KeyboardHeight && now != is
+                does: .Slide(r.key)
+            })
+        }
+        .Text { lines, .. } => {
+            let wrong = if a.refused is .Some(no) && no.0 == id { no.1.clone() } else { "" }
+            let writes: Writes = if lines > 1 { .Lines } else if r.key == .Endpoint { .Address } else { .Plain }
+            out.push(Row {
+                id: id.clone()
+                kind: .Field
+                title: r.title.clone()
+                value: a.drafts.get_cloned_str(id) ?? a.config.word(r.key)
+                wrong
+                now: writes.number()
+                does: .Enter(r.key)
+            })
+        }
+        .Note => out.push(note(id, r.about))
+        .Aside => aside(mut out, id, r.about)
+        .Go { to, icon } => out.push(a.go_row(id, to, icon))
+        // What deletes is red.
+        .Do(what) => out.push(Row { ink: if what is "forget" | "clear log" { a.theme.danger } else { 0 }, ..link(id, r.title, r.about, a.deed(what)) })
+        .Own(name) => a.own(mut out, name)
+        .List(_) | .Map => {}
+    }
+}
+
+/// Rows that a person's own data makes. The main one has the same name.
+priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
+    match name {
+        "languages" => a.languages(mut out)
+        "themes" => a.themes(mut out)
+        "all themes" => a.all_themes(mut out)
+        "edit theme" => a.edit_theme(mut out)
+        "styles" => a.styles(mut out)
+        "shortcuts" => a.shortcuts(mut out)
+        "words" => a.word_list(mut out)
+        "packs" => a.packs(mut out)
+        "tools" => a.tools(mut out)
+        "gif key" => a.giphy(mut out)
+        "voice.engine" => a.voice(mut out)
+        "aside" => a.set_aside(mut out)
+        "key" => a.key_field(mut out, VOICE_KEY)
+        "example" => out.push(Row {
+            id: "example"
+            kind: .Sample
+            title: example(a.config)
+            say: "Example message. ${example(a.config)}"
+            news: true
+        })
+        "links" => for i in 0..CLEAN.len() { out.push(Row { under: i > 0, ..note(if i == 0 { "links" } else { "links $i" }, CLEAN[i]) }) }
+        "remembers" => a.remembers(mut out)
+        "log" => a.typing_log(mut out)
+        "installed" => {
+            card(mut out)
+            out.push(link("installed", "Hyvel ${a.phone.version}", "Build ${a.phone.build} · Release notes", .Go(.Installed)))
+        }
+        "update" => a.update(mut out)
+        _ => a.watch(mut out)
+    }
+}
+
+const CLEAN: [str; 2] = [
+    "Copy a link that tracks you, and Clean link beside the suggestions pastes it without the tracking. In other apps, choose Share → Clean link."
+    "For Reddit, YouTube, GitHub and many other sites, sharing.sh pastes a link with a preview. Hold it to choose lines or a translation. Hyvel makes these links on the phone; opening one, or an app that shows its preview, contacts sharing.sh."
+]
+
+/// Something to do, by its name in the table.
+fn App.deed(a: App, name: str) -> Msg {
+    match name {
+        "keyboards" => .Send(.Keyboards)
+        "dictionary" => .Send(.Open {
+            action: "android.settings.USER_DICTIONARY_SETTINGS"
+            data: ""
+            sorry: "This phone doesn't provide a personal dictionary screen"
+        })
+        "forget" => .Ask(asks("Forget what you taught Hyvel?", "This deletes your saved words, their rules, and what Hyvel learned from your typing. Android’s dictionary stays as it is.", "Forget", .Words(.Act { act: "clear", word: "" })))
+        "export" => .Send(.ExportWords)
+        "import" => .Send(.PickWords)
+        "restore" => .Words(.Act { act: "restore", word: "" })
+        "format" => .Send(.Read("vocabulary-format.txt"))
+        "hints" => .Send(.Unseal { name: HINTS, with: "", tell: true })
+        "log" | "hex" | "clear log" => log_deed(name)
+        "diagnostics" => .Ask(.Text {
+            title: "Diagnostics"
+            words: a.report()
+            mono: false
+            more: [("Copy details", .Then([.Send(.Copy { text: a.report(), secret: true, say: "Diagnostic details copied" })]))]
+        })
+        "report" => .Send(.Share { title: "Hyvel diagnostic report", text: a.report() })
+        "licences" => .Ask(.Text {
+            title: "Licences and sources"
+            words: "Hyvel ${a.phone.version} · Build ${a.phone.build}, $CREDITS"
+            mono: false
+            more: [("Third-party notices", .Then([.Send(.Read("licenses/NOTICES.txt"))]))]
+        })
+        _ => .Nothing
+    }
+}
+
+/// A slider's value while it is held, or as it is stored.
+fn App.held_at(a: App, name: str, now: i64) -> i64 { if a.held is .Some(h) && h.0 == name { h.1 } else { now } }
+
+/// What was chosen, in words.
+fn App.chosen(a: App, key: config.Key) -> str { config.find(a.config.choices(key), a.config.word(key)) ?? a.config.word(key) }

@@ -1,0 +1,9 @@
+/// The settings app: pages as values. Its pages follow `config.ROWS`; what isn't a plain setting has a file of its own.
+Package {
+    name: "settings"
+    caps: []
+    deps: [
+        Dep { name: "dataset", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }
+        Dep { name: "edit", caps: [] }, Dep { name: "shelf", caps: [] }, Dep { name: "typing", caps: [] }
+    ]
+}

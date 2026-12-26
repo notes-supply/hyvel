@@ -1,0 +1,111 @@
+/// Lists a person puts in order: languages, vocabulary packs and the toolbar's tools. And the three writing styles.
+namespace settings
+
+/// The keyboards in the globe's order.
+fn App.languages(a: App, mut out: Vec<Row>) {
+    let c = a.config
+    let codes = c.list(.Languages)
+    let auto = c.automatic()
+    card(mut out)
+    for i in 0..codes.len() {
+        let x = config.LANGUAGES[config.language(codes[i]) ?? 0]
+        let how = if auto.len() > 1 && auto.contains(x.code) {
+            "Automatic"
+        } else if x.model != "" {
+            ""
+        } else {
+            match x.code {
+                "ja" => if c.on(.KanaFlick) { "Kana flick" } else { "Romaji" }, "zh" => "Pinyin", "ko" => "두벌식", _ => "Tap typing"
+            }
+        }
+        let own = if x.own == x.name { "" } else { x.own.clone() }
+        let (coming, fails) = a.coming(config.words_of(x.code), "its words")
+        out.push(Row {
+            id: "language ${x.code}"
+            kind: .Words
+            title: x.name.clone()
+            about: if coming != "" { coming } else if own == "" || how == "" { "$own$how" } else { "$own · $how" }
+        })
+        if codes.len() > 1 { movers(mut out, .Languages, x.code, x.name, i, codes.len()) }
+        if fails { out.push(again(x.code, x.name)) }
+    }
+    out.push(action("languages", "plus", "Add or remove languages", .Ask(.Languages(codes.clone()))))
+    if codes.len() > 1 { aside(mut out, "globe", "Tap the globe to go through them in this order. Hold it to jump to one.") }
+    if auto.len() > 1 {
+        aside(mut out, "auto", "Automatic${if c.word(.Arrangement) == "auto" { " uses ${config.LANGUAGES[config.language(auto[0]) ?? 0].name} keys and" } else { "" }} suggests words in ${auto.len()} languages.")
+    }
+    for code in codes { if help(c, code) != "" { aside(mut out, "help $code", help(c, code)) } }
+}
+
+/// For the search: every language, on or off right there. The last one stays.
+fn App.every_language(a: App, mut out: Vec<Row>) {
+    let codes = a.config.list(.Languages)
+    for l in config.LANGUAGES {
+        let on = codes.contains(l.code)
+        if on && codes.len() == 1 { continue }
+        out.push(Row { words: l.own.clone(), ..switch("use ${l.code}", l.label(), "", on, .Speak(l.code.clone())) })
+    }
+}
+
+priv fn help(c: config.Config, code: str) -> str {
+    match code {
+        "ja" => "${if c.on(.KanaFlick) { "Try にほんご." } else { "Try nihongo for にほんご." }} Tap 日本語 or press 変換. 確定 keeps the kana."
+        "zh" => "Type nihao or nh for 你好. Use v for ü. Tap a choice or press 转换."
+        "ko" => "Type in 두벌식. Shift gives tense consonants and ㅒ or ㅖ. Backspace undoes one key at a time."
+        "el" => "Tap ´ after a vowel for tonos. Sigma changes to ς at the end of a word."
+        "cs" | "sk" => "Tap ´ or ˇ after a letter to add an accent."
+        _ => ""
+    }
+}
+
+/// What each makes of the same keys: two short sentences with two spaces between them, and no Shift.
+const STYLES: [(str, str); 3] = [("standard", "see you at five. bring cake"), ("casual", "see you at five  bring cake"), ("sentences", "See you at five. Bring cake")]
+
+fn App.styles(a: App, mut out: Vec<Row>) {
+    for (style, example) in STYLES {
+        out.push(Row {
+            id: "style $style"
+            kind: .Radio
+            title: config.find(a.config.choices(.WritingStyle), style) ?? ""
+            about: "“$example”"
+            on: a.config.word(.WritingStyle) == style
+            does: .Pick(.WritingStyle, style.clone())
+        })
+    }
+    out.push(note("styles", "The same keys without Shift, with two spaces in between."))
+}
+
+fn App.packs(a: App, mut out: Vec<Row>) {
+    let on = a.config.list(.WordPacks)
+    let order = a.config.packs()
+    out.push(note("packs", "Suggests these words as you type. Where two packs spell one differently, the higher one wins."))
+    for i in 0..order.len() {
+        let p = config.PACKS[order[i]]
+        let words = p.words.split("|")
+        next_card(mut out, p.id)
+        out.push(switch("pack ${p.id}", p.plain, "“${p.name}”\n${words[0]}  ·  ${words[1]}  ·  ${words[2]}", on.contains(p.id), .Pack(p.id.clone())))
+        out[out.len() - 1].words = p.about.clone()
+        out.push(Row { under: true, say: "View all ${words.len()} words in ${p.plain}", ..action("all ${p.id}", "", "View all ${words.len()}", .Ask(.Pack(order[i]))) })
+        movers(mut out, .PackOrder, p.id, p.plain, i, order.len())
+    }
+}
+
+/// Those on the bar in its order, then the others.
+fn App.tools(a: App, mut out: Vec<Row>) {
+    let on = a.config.tools()
+    let all = on.clone()
+    // One that is off stands where it would come back.
+    for t in shelf.TOOLS[..10] { config.add_tool(mut all, t.1) }
+    card(mut out)
+    for i in 0..all.len() {
+        let id = all[i].clone()
+        let name = shelf.TOOLS[shelf.TOOLS.find_index({ t => t.1 == id }) ?? 0].2
+        let at = on.find_index { t => t == id }
+        let (coming, fails) = if id == "gif" && at.is_some() { a.coming(config.gifs(), "the GIFs") } else { ("", false) }
+        let row = switch(if id == "gif" { "gif_search" } else { "tool $id" }, name, coming, at.is_some(), .Tool(id.clone()))
+        // Without it there would be no way back here.
+        out.push(if id == "settings" { Row { kind: .Words, about: "Always there", does: .Nothing, icon: id.clone(), ..row } } else { Row { icon: id.clone(), words: if id == "gif" { "toolbar emoji sticker reaction giphy search" } else { "" }, ..row } })
+        if at is .Some(n) { movers(mut out, .Tools, id, name, n, on.len()) }
+        if fails { out.push(again(id, name)) }
+    }
+}

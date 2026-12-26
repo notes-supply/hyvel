@@ -1,0 +1,311 @@
+/// One language: hex's HXTM v3 file and the word lists beside it, checked once and then read where they lie.
+/// Format and numbers come from hex (https://github.com/anomalyco/hex at b174c41f, `TypingModel.kt`, `Capitals.kt`,
+/// `NeverSuggest.kt`), MIT, (c) 2026 Christopher Langton and the hex authors: licenses/hex-MIT.txt.
+///
+///     "HXTM" u32 version=3, u32 words N, u32 pairs B, u32 letters' bytes, u32 alphabet size A, char[4] language
+///     A x (u32 scalar, u8 code, u8 base code, u16 0)       codes 1..A by scalar; the base of é is e
+///     u32[N+1] word starts, u8[N] word cost, padding to 4
+///     u32[N+1] first pair of each word, u32[B] second words, u8[B] pair cost, letters (one code each)
+///
+/// Costs are -ln(p) in eighths of a nat: P(word), and P(second | first).
+namespace typing
+
+/// A language's files as bytes. A list it doesn't ship stays empty.
+pub struct Files {
+    language: str
+    model: Vec<u8>
+    /// Real words outside the model, `word` or `word<TAB>cost` a line, sorted.
+    valid: Vec<u8> = []
+    /// `word<TAB>percent` of the time books give it a capital, sorted.
+    capitals: Vec<u8> = []
+    /// `word<TAB>Spelling` for words with a spelling of their own, sorted.
+    spellings: Vec<u8> = []
+}
+
+/// What is wrong with a language's files.
+@derive(Copy, Eq, Show)
+pub enum BadModel {
+    UnknownLanguage, NotAModel, AnotherLanguage
+    /// The sizes don't add up, or an offset points outside.
+    Sizes, Offsets
+    /// The alphabet, or a letter outside it.
+    Letters
+    /// A pair with a word outside the model.
+    Pairs
+    /// A list beside the model that doesn't end in a new line.
+    List
+    /// Words not sorted by their letters.
+    Order
+}
+
+/// No word before, or one the model lacks.
+pub const NONE: u64 = std.u64.MAX
+
+pub struct Model {
+    tongue: Tongue
+    /// The tongue's endings that its letters can spell.
+    endings: Vec<Ending> = []
+    list: Lexicon
+    alphabet: u64
+    /// By code: the letter, and the code of the letter without its accent.
+    letters: [u32; 64]
+    bases: [u8; 64]
+    /// Code by letter, for the letters up to the alphabet's last.
+    codes: Vec<u8>
+    costs: u64
+    rows: u64
+    seconds: u64
+    pairs: u64
+    valid: List
+    capitals: List
+    spellings: List
+    never: Never
+    /// Your words in its letters.
+    yours: Own = Own {}
+    beside: Beside = Beside {}
+}
+
+struct Ending { text: str, letters: Vec<u8> }
+
+/// What is never offered or put in: words, and pairs of words that are fine apart.
+struct Never {
+    /// Per word of the model.
+    words: Vec<u8> = []
+    spellings: Set<str> = Set.new()
+    pairs: Vec<Pair> = []
+}
+const BARRED: u8 = 1
+/// The word starts one of the pairs.
+priv const STARTS: u8 = 2
+/// `Beside` has the word, so a swipe finds it there.
+const BESIDE: u8 = 4
+
+struct Pair { first: str, second: str, before: u64, word: u64 }
+
+/// Opens a language's files, checking every number a reader follows. `never` is `never-suggest.tsv`.
+pub fn Model.open(move files: Files, never: str) -> Model fails { BadModel } {
+    let .Some(tongue) = TONGUES[..].find_index({ t => t.code == files.language }) else { fail .UnknownLanguage }
+    let d: [u8] = files.model
+    if d.len() < 36 { fail .NotAModel }
+    let field = [0u64; 6]
+    for i in 0..6 { field[i] = std.bytes.load_u32_le(d, 4 * i).to_u64() }
+    let words = field[2]
+    let count = field[3]
+    let size = field[4]
+    let alphabet = field[5]
+    if field[0] != 0x4d54_5848 || field[1] != 3 { fail .NotAModel }
+    if words == 0 || words > 250_000 || count > 2_000_000 || size == 0 || alphabet == 0 || alphabet > 62 { fail .Sizes }
+    let starts = 28 + 8 * alphabet
+    let costs = starts + 4 * (words + 1)
+    let rows = (costs + words + 3) / 4 * 4
+    let seconds = rows + 4 * (words + 1)
+    let pairs = seconds + 4 * count
+    let letters = pairs + count
+    if letters + size != d.len() { fail .Sizes }
+    if std.text.from_utf8_lossy(d[24..28]).replace("\0", "") != files.language { fail .AnotherLanguage }
+    if !rises(d, starts, words, size) || !rises(d, rows, words, count) { fail .Offsets }
+    for i in 0..size { if d[letters + i] == 0 || d[letters + i] > alphabet { fail .Letters } }
+    for i in 0..count { if std.bytes.load_u32_le(d, seconds + 4 * i) >= words { fail .Pairs } }
+    if !is_closed(files.valid) || !is_closed(files.capitals) || !is_closed(files.spellings) { fail .List }
+    let m = Model {
+        tongue: TONGUES[tongue].clone(), alphabet, costs, rows, seconds, pairs
+        letters: [0; 64], bases: [0; 64], codes: [], never: Never {}
+        list: Lexicon { data: move files.model, words, starts, letters }
+        valid: List.of(move files.valid), capitals: List.of(move files.capitals), spellings: List.of(move files.spellings)
+    }
+    for i in 1..=alphabet {
+        let at = 20 + 8 * i
+        let scalar = m.list.u32(at)
+        let base = m.list.data[at + 5]
+        let next = scalar >= m.codes.len() && scalar <= 0xD7FF
+        if !next || m.list.data[at + 4] != i || base == 0 || base > alphabet { fail .Letters }
+        m.codes.resize_u8(scalar + 1, 0)
+        m.codes[scalar] = i.to_u8()
+        m.letters[i] = scalar.to_u32()
+        m.bases[i] = base
+    }
+    for w in 1..words { if std.bytes.cmp(m.list.spelled(w - 1), m.list.spelled(w)) != .Less { fail .Order } }
+    m.list.grow()
+    for text in m.tongue.endings.split(" ") {
+        let letters = m.encode(text)
+        if text != "" && !letters.contains(0) { m.endings.push(Ending { text: text.clone(), letters }) }
+    }
+    m.bar(never)
+    m
+}
+
+/// `n + 1` offsets from 0 up to `last`, none before the one ahead of it.
+priv fn rises(d: [u8], at: u64, n: u64, last: u64) -> bool {
+    let before: u32 = 0
+    for i in 0..n + 1 {
+        let here = std.bytes.load_u32_le(d, at + 4 * i)
+        if here < before || (i == 0 && here != 0) { return false }
+        before = here
+    }
+    before == last
+}
+
+/// Reads `never-suggest.tsv`: language or `*`, category, then a word or two words.
+fn Model.bar(mut m: Model, never: str) {
+    m.never.words = Vec.filled(m.list.words, 0)
+    for line in never.lines() {
+        let f = line.split("\t")
+        if line.starts_with("#") || f.len() < 3 || (f[0] != "*" && f[0] != m.tongue.code) { continue }
+        let words = f[2].split(" ")
+        if words.len() == 1 {
+            m.never.spellings.insert(words[0].clone())
+            if m.word(words[0]) is .Some(w) { m.never.words[w] = m.never.words[w] | BARRED }
+            continue
+        }
+        // A word the model lacks still counts as the word before: a number past the model's own.
+        let before = m.word(words[0]) ?? m.list.words + m.never.pairs.len()
+        if before < m.list.words { m.never.words[before] = m.never.words[before] | STARTS }
+        m.never.pairs.push(Pair { first: words[0].clone(), second: words[1].clone(), before, word: m.word(words[1]) ?? NONE })
+    }
+}
+
+/// The code of a letter, 0 when the alphabet lacks it.
+@inline
+pub fn Model.code(m: Model, letter: u32) -> u8 { if letter < m.codes.len() { m.codes[letter.to_u64()] } else { 0 } }
+
+/// A spelling in letter codes, 0 for a letter the alphabet lacks.
+pub fn Model.encode(m: Model, text: str) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(text.len())
+    for c in text.chars() { out.push(m.code(c)) }
+    out
+}
+
+pub fn Model.text(m: Model, word: u64) -> str {
+    let out: str = ""
+    for code in m.list.spelled(word) { out.push_char(std.text.Char(m.letters[code.to_u64()])) }
+    out
+}
+
+/// The word spelled `text`, in small letters.
+pub fn Model.word(m: Model, text: str) -> Option<u64> {
+    let node: u32 = 0
+    let depth: u64 = 0
+    for c in text.chars() {
+        node = m.list.child(node, depth, m.code(c).to_u64())
+        if node == NOWHERE { return .None }
+        depth += 1
+    }
+    m.list.ending(node, depth)
+}
+
+/// What `text` is as the word before.
+pub fn Model.before(m: Model, text: str) -> u64 {
+    if m.word(text) is .Some(w) { return w }
+    for p in m.never.pairs { if p.first == text { return p.before } }
+    NONE
+}
+
+/// How rare a word is, in eighths of a nat.
+@inline
+pub fn Model.rarity(m: Model, word: u64) -> u64 { m.list.data[m.costs + word].to_u64() }
+
+/// The first word from `word` up to `hi` that is commoner than `rarity`, else `hi`.
+fn Model.commoner(m: Model, word: u64, hi: u64, rarity: u64) -> u64 { below(m.list.data, m.costs + word, m.costs + hi, rarity) - m.costs }
+
+/// The first place from `at` up to `end` that holds less than `than`, else `end`.
+fn below(bytes: [u8], at: u64, end: u64, than: u64) -> u64 {
+    if than > 255 { return at }
+    let i = at
+    while i < end && i + 32 <= bytes.len() {
+        let less = std.simd.u8x32.load_slice(bytes, i) < std.simd.u8x32.splat(than.to_u8())
+        if less.any() { return std.num.min(i + less.bitmask().trailing_zeros().to_u64(), end) }
+        i += 32
+    }
+    while i < end && bytes[i].to_u64() >= than { i += 1 }
+    std.num.min(i, end)
+}
+
+/// Where the pairs of `before` lie.
+fn Model.after(m: Model, before: u64) -> Span {
+    if before >= m.list.words { return Span { lo: 0, hi: 0 } }
+    Span { lo: m.list.u32(m.rows + 4 * before), hi: m.list.u32(m.rows + 4 * before + 4) }
+}
+
+@inline
+fn Model.second(m: Model, pair: u64) -> u64 { m.list.u32(m.seconds + 4 * pair) }
+
+@inline
+fn Model.pair_cost(m: Model, pair: u64) -> u64 { m.list.data[m.pairs + pair].to_u64() }
+
+/// The first pair in `s` whose second word is `word` or later.
+fn Model.pair_from(m: Model, s: Span, word: u64) -> u64 {
+    let lo = s.lo
+    let hi = s.hi
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if m.second(mid) < word { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+fn Model.pair(m: Model, before: u64, word: u64) -> Option<u64> {
+    let s = m.after(before)
+    let at = m.pair_from(s, word)
+    if at < s.hi && m.second(at) == word { .Some(m.pair_cost(at)) } else { .None }
+}
+
+/// What a word costs without a pair, in nats: how rare it is and a little more.
+@inline
+fn Model.alone(m: Model, word: u64) -> f64 { 0.92 + m.rarity(word).to_f64() * 0.125 }
+
+/// -ln P(word | before) in nats.
+pub fn Model.cost(m: Model, before: u64, word: u64) -> f64 {
+    let alone = m.alone(word)
+    if m.pair(before, word) is .Some(c) { std.f64.min(alone, c.to_f64() * 0.125) } else { alone }
+}
+
+/// Whether the books have `second` right after `first`.
+pub fn Model.follows(m: Model, first: str, second: str) -> bool {
+    if m.word(first) is .Some(a) && m.word(second) is .Some(b) { m.pair(a, b).is_some() } else { false }
+}
+
+/// A small number; a damaged one is only wrong.
+priv fn number(digits: [u8]) -> u64 {
+    let n: u64 = 0
+    for d in digits { n = std.num.min(n * 10 + (d & 15).to_u64(), 1000) }
+    n
+}
+
+/// Whether a list knows a spelling the model lacks: a rare word or a name.
+pub fn Model.listed(m: Model, word: str) -> bool { entry(m.valid, word).is_some() || entry(m.capitals, word).is_some() }
+
+/// What a rare word outside the model costs by its count, where the list has counts.
+pub fn Model.listed_cost(m: Model, word: str) -> Option<f64> {
+    let cost = number(entry(m.valid, word)?)
+    if cost > 0 && cost <= 255 { .Some(0.92 + cost.to_f64() * 0.125) } else { .None }
+}
+
+/// Whether the books nearly always give this word a capital; `None` when they do so less than half the time.
+pub fn Model.is_name(m: Model, word: str) -> Option<bool> {
+    if entry(m.capitals, word) is .Some(v) { .Some(number(v) >= 95) } else { .None }
+}
+
+/// The word's own spelling: "chatgpt" is "ChatGPT".
+pub fn Model.spelling(m: Model, word: str) -> Option<str> {
+    if entry(m.spellings, word) is .Some(v) { .Some(std.text.from_utf8_lossy(v)) } else { .None }
+}
+
+/// `word`, a small one, as this language writes it inside a sentence.
+fn Model.written(m: Model, word: str) -> str {
+    if m.tongue.code == "en" && (word == "i" || word.starts_with("i'")) { return capital(word) }
+    m.spelling(word) ?? (if m.is_name(word) ?? false { capital(word) } else { word.clone() })
+}
+
+/// Whether `word` right after `before` makes a pair that is never offered.
+pub fn Model.bars_after(m: Model, before: u64, word: u64) -> bool {
+    if before == NONE || (before < m.list.words && m.never.words[before] & STARTS == 0) { return false }
+    m.never.pairs.any { p => p.before == before && p.word == word }
+}
+
+@inline
+pub fn Model.bars(m: Model, before: u64, word: u64) -> bool { m.never.words[word] & BARRED != 0 || m.bars_after(before, word) }
+
+pub fn Model.bars_text(m: Model, before: u64, word: str) -> bool {
+    if m.never.spellings.contains_str(word) { return true }
+    before != NONE && m.never.pairs.any({ p => p.before == before && p.second == word })
+}

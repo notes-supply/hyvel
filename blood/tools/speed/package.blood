@@ -1,0 +1,7 @@
+/// Times `typing` on what `tools/parity` recorded, beside the same engine in Rust: `run.sh`.
+Package {
+    name: "speed"
+    entry: "speed.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "typing", caps: [] }, Dep { name: "rig", caps: [.Env, .Fs, .Stdio] }, Dep { name: "replay", caps: [.Env, .Fs, .Stdio] }]
+}

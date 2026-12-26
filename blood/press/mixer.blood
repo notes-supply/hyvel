@@ -1,0 +1,120 @@
+/// A symbol from three things that came before it at once. Each knows chances of its own, and what guesses best where is learned.
+namespace press
+
+struct Mixer {
+    /// The three tables of chances behind one another, each of 1 << `size`, by a hash of what came before and the place in the tree.
+    chances: Vec<u32>
+    size: u64
+    /// Three for each place in the tree, 65536 being all of a guess.
+    weights: Vec<i32>
+}
+
+/// Room to mix symbols of trees with up to so many of them.
+fn Mixer.of(symbols: u64, size: u64) -> Mixer { Mixer { chances: Vec.filled((3 << size) + symbols, EVEN), size, weights: Vec.filled(4 * symbols, 32768) } }
+
+/// 65536 / (1 + e^-x) for x from -8 to 8, by halves.
+priv const CURVE: [u32; 33] = [
+    22, 36, 60, 98, 162, 267, 439, 720, 1179, 1921, 3108, 4971, 7812, 11955, 17625, 24743, 32768
+    40793, 47911, 53581, 57724, 60565, 62428, 63615, 64357, 64816, 65097, 65269, 65374, 65438, 65476, 65500, 65514
+]
+
+/// The chance in 65536ths by its logit, ln(p / (1 - p)), in 256ths and counted from -2048.
+priv const CHANCES: [u16; 4096] = chances()
+priv fn chances() -> [u16; 4096] {
+    let all = [0u16; 4096]
+    for x in 0u32..4096 { all[x.to_u64()] = ((CURVE[(x >> 7).to_u64()] * (128 - (x & 127)) + CURVE[(x >> 7).to_u64() + 1] * (x & 127)) >> 7).to_u16() }
+    all
+}
+
+/// And back: the logit by the chance in 4096ths.
+priv const LOGITS: [i16; 4096] = logits()
+priv fn logits() -> [i16; 4096] {
+    let all = [2047i16; 4096]
+    let p: u64 = 0
+    for x in 1u64..4096 {
+        while p <= (CHANCES[x] >> 4).to_u64() { all[p] = x.to_i16() - 2048; p += 1 }
+    }
+    all
+}
+
+/// A symbol after three things, each as a number.
+@inline(always)
+fn Coder.mixed(mut c: Coder, mut m: Mixer, mut t: Tree, before: [u64; 3], symbol: u64) -> u64 {
+    match c.way {
+        .Reads => c.mix_in(true, mut m, mut t, before, symbol)
+        .Writes => c.mix_out(mut m, mut t, before, symbol)
+        .Counts => { t.counts[symbol] += 1; symbol }
+    }
+}
+
+@inline(never)
+priv fn Coder.mix_out(mut c: Coder, mut m: Mixer, mut t: Tree, before: [u64; 3], symbol: u64) -> u64 { c.mix_in(false, mut m, mut t, before, symbol) }
+
+@inline(always)
+@overflow(wrap)
+priv fn Coder.mix_in(mut c: Coder, reads: bool, mut m: Mixer, mut t: Tree, before: [u64; 3], symbol: u64) -> u64 {
+    let (a, b, d) = (m.slot(before[0]), m.slot(before[1]) + (1 << m.size), m.slot(before[2]) + (2 << m.size))
+    let way = if reads { 0 } else { t.ways[symbol] << t.ways[symbol].leading_zeros() + 1 }
+    let (low, range) = (c.low, c.range)
+    let node: u64 = 0
+    let out = loop {
+        let bit = mix(mut m.chances, mut m.weights, a + node, b + node, d + node, 4 * node, mut c, mut low, mut range, reads, way >> 63)
+        way <<= 1
+        let next = t.next[2 * node + bit]
+        if next >= LEAF { break (next ^ LEAF).to_u64() }
+        node = next.to_u64()
+    }
+    c.low = low
+    c.range = range
+    out
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn Mixer.slot(m: Mixer, what: u64) -> u64 { what * 0x9E37_79B9_7F4A_7C15 >> 64 - m.size }
+
+@inline(always)
+@overflow(wrap)
+priv fn mix(
+    mut chances: [u32], mut weights: [i32], i: u64, j: u64, k: u64, w: u64
+    mut c: Coder, mut low: u64, mut range: u64, reads: bool, bit: u64
+) -> u64 {
+    let x = LOGITS[(chances[i] >> 20).to_u64()].to_i32()
+    let y = LOGITS[(chances[j] >> 20).to_u64()].to_i32()
+    let z = LOGITS[(chances[k] >> 20).to_u64()].to_i32()
+    let sum = weights[w] * (x >> 1) + weights[w + 1] * (y >> 1) + weights[w + 2] * (z >> 1) >> 15
+    let at = if sum < -2047 { 1u64 } else if sum > 2047 { 4095 } else { (sum + 2048).to_u64() }
+    let chance = CHANCES[at].to_u64()
+    if c.split(mut low, mut range, reads, chance, bit) == 1 {
+        teach(mut chances, mut weights, i, j, k, w, x, y, z, 65535 - chance.to_i32(), 1)
+        1
+    } else {
+        teach(mut chances, mut weights, i, j, k, w, x, y, z, 0 - chance.to_i32(), 0)
+        0
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn teach(mut chances: [u32], mut weights: [i32], i: u64, j: u64, k: u64, w: u64, x: i32, y: i32, z: i32, off: i32, bit: u64) {
+    weights[w] += off * x + 16384 >> 15
+    weights[w + 1] += off * y + 16384 >> 15
+    weights[w + 2] += off * z + 16384 >> 15
+    learn(mut chances[i], bit)
+    learn(mut chances[j], bit)
+    learn(mut chances[k], bit)
+}
+
+/// Any text, each byte by the four before it.
+fn Coder.text(mut c: Coder, mut m: Mixer, mut t: Tree, text: [u8]) -> Vec<u8> {
+    let size = c.flat(32, text.len())
+    let out = Vec.with_capacity<u8>(size)
+    let last: u64 = 0
+    for i in 0..size {
+        let before = [1 << 60 | last & 0xFF, 2 << 60 | last & 0xFFFF, 3 << 60 | last & 0xFFFF_FFFF]
+        let byte = c.mixed(mut m, mut t, before, if i < text.len() { text[i].to_u64() } else { 0 })
+        out.push(byte.to_u8())
+        last = last << 8 & 0xFFFF_FFFF | byte
+    }
+    out
+}

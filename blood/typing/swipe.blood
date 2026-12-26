@@ -1,0 +1,462 @@
+/// A swipe read as words: every word whose letters the path passes, that starts and ends where the finger did and is about
+/// as long, by how far the straight way through its keys is from the path. The best of them also by how well its keys
+/// explain where the finger turned or slowed. Then the word before has its say.
+/// Method and numbers from hex (`SwipeDecoder.kt` and `SwipeReader` at b174c41f), MIT, (c) 2026 Christopher Langton and the
+/// hex authors: licenses/hex-MIT.txt. Following the letter tree along the path, instead of trying every word, is Hyvel's.
+namespace typing
+
+/// The words a finger's path may mean, the likeliest first and five at most, as they are written inside a sentence, with
+/// what each costs. None if it is too short to be a swipe. Of the moment it asks the text before, the languages, and which
+/// English to spell. That counts also beside other languages, as each word comes from one of them.
+pub fn Languages.swipe(l: Languages, keys: Keys, path: [Spot], m: Moment) -> Vec<Reading> {
+    let s = Swipe {}
+    l.start(mut s, keys, path, m)
+    while !l.read_on(mut s, std.u64.MAX) {}
+    l.words_of(s)
+}
+
+/// The same, a little at a time, so that a frame can be drawn in between: `start`, then `read_on` until it says it is done,
+/// then `words_of`. The languages must stay as they are until then. Starting again reuses the room.
+pub struct Swipe {
+    trail: Option<Trail> = .None
+    english: Option<English> = .None
+    /// The languages it may be in, the surest first, and the one it is being read in.
+    tongues: Vec<Spoken> = []
+    at: u64 = 0
+    stage: Stage = .Follow
+    route: Route = Route {}
+    /// Where the tree still goes on, and the words found in it.
+    left: Vec<Prefix> = []
+    all: Vec<Guess> = []
+    best: Vec<Guess> = []
+    found: Vec<Reading> = []
+}
+
+/// Its model, the nats its words pay for it being less likely than another, and the word before the swipe.
+@derive(Copy)
+struct Spoken { model: u64, penalty: f64, before: u64 }
+
+@derive(Copy, Eq)
+enum Stage {
+    /// Finds words in the tree of the model, and then in that of the words beside it.
+    Follow
+    FollowBeside
+    /// Compares the likeliest of them closely, from this one on.
+    Compare(u64)
+}
+
+pub fn Languages.start(l: Languages, mut s: Swipe, keys: Keys, path: [Spot], m: Moment) {
+    s.trail = Trail.of(keys, path)
+    s.english = m.english
+    s.tongues.clear()
+    s.found.clear()
+    for r in l.readers(keys, m.in_use, "", [], word_before(m.before)) {
+        let model = l.models.find_index { o => o.tongue.code == r.model.tongue.code }
+        if model is .Some(i) { s.tongues.push(Spoken { model: i, penalty: r.penalty, before: r.before }) }
+    }
+    s.at = 0
+    if s.trail is .Some(t) { let route = l.routed(s, t); s.enter(move route) }
+}
+
+/// Reads on for about `work` words, which is a few microseconds for ten. True once there is no more to read.
+pub fn Languages.read_on(l: Languages, mut s: Swipe, work: u64) -> bool {
+    let .Some(t) = std.mem.take(mut s.trail) else { return true }
+    let done: u64 = 0
+    while s.at < s.tongues.len() && done < work { done += l.step(mut s, t, work - done) }
+    s.trail = .Some(move t)
+    s.at == s.tongues.len()
+}
+
+pub fn Languages.words_of(l: Languages, s: Swipe) -> Vec<Reading> {
+    let out: Vec<Reading> = []
+    let found = s.found.clone()
+    found.sort_by { a, b => a.cost.cmp(b.cost) }
+    for f in found {
+        if out.len() < CHOICES && !l.words.hides(f.text) && !out.any({ o => plain(o.text) == plain(f.text) }) { out.push(f.clone()) }
+    }
+    out
+}
+
+/// The way through the letters of the language it is read in next.
+priv fn Languages.routed(l: Languages, s: Swipe, t: Trail) -> Route { if s.at < s.tongues.len() { t.route(l.models[s.tongues[s.at].model]) } else { Route {} } }
+
+priv fn Swipe.enter(mut s: Swipe, move route: Route) {
+    s.route = move route
+    s.stage = .Follow
+    s.left.clear()
+    s.left.push(Prefix {})
+    s.all.clear()
+    s.all.reserve(2048)
+    s.best.clear()
+}
+
+/// Says how much of `work` it did.
+priv fn Languages.step(l: Languages, mut s: Swipe, t: Trail, work: u64) -> u64 {
+    let m: view Model = l.models[s.tongues[s.at].model]
+    let .Compare(from) = s.stage else {
+        let done = t.follow(m, s.route, s.stage == .FollowBeside, mut s.left, mut s.all, work)
+        if !s.left.is_empty() { return done }
+        if s.stage == .Follow { s.left.push(Prefix {}); s.stage = .FollowBeside } else { s.all = likeliest(s.all); s.stage = .Compare(0) }
+        return done + 1
+    }
+    let to = if s.all.len() - from > work { from + work } else { s.all.len() }
+    t.compare(m, s.route, s.all.view_of()[from..to], mut s.best)
+    s.stage = .Compare(to)
+    if to == s.all.len() {
+        let had = s.found.len()
+        t.explain(m, s.route, s.best, s.tongues[s.at], mut s.found)
+        if m.tongue.code == "en" && s.english is .Some(e) { for i in had..s.found.len() { s.found[i].text = l.words.respelled(e, s.found[i].text) } }
+        s.at += 1
+        let route = l.routed(s, t)
+        s.enter(move route)
+    }
+    to - from + 1
+}
+
+priv const CHOICES: u64 = 5
+/// So many words are compared closely.
+priv const CLOSELY: u64 = 80
+/// Nats for a mean square of one key between the word's way and the path, and between their shapes.
+priv const PLACE: f64 = 30.0
+priv const SHAPE: f64 = 60.0
+/// Each key of a word is at most this far from the path.
+priv const NEAR: f64 = 1.5
+/// A word's way may be so much shorter or longer than the path.
+priv const LENGTHS: (f64, f64) = (0.4, 1.8)
+/// Names are in small letters in the models, where a loose swipe of a common word could find them. English has them at
+/// their own counts.
+priv const NAME: f64 = 4.0
+/// Not the 2,500 commonest, in eighths of a nat.
+priv const RARE: u64 = 80
+
+/// The stops each letter of one alphabet is swiped through: its own key, its plain letter's, or what stands in for it.
+struct Route {
+    /// A bit for each letter the path can go through, and for the apostrophe, which has no key.
+    open: u64 = 0
+    /// The same for a word's last letter.
+    ends: u64 = 0
+    stops: [[u8; 2]; 64] = [[NO_STOP; 2]; 64]
+}
+priv const NO_STOP: u8 = 255
+
+fn Trail.stop(t: Trail, letter: u32) -> Option<u64> { t.stops.find_index { s => s.letter == letter } }
+
+fn Trail.route(t: Trail, m: Model) -> Route {
+    let r = Route {}
+    for code in 1..=m.alphabet {
+        let letter = m.letters[code]
+        let through: Vec<Option<u64>> = [t.stop(letter)]
+        if through[0].is_none() { through[0] = t.stop(m.letters[m.bases[code].to_u64()]) }
+        if through[0].is_none() {
+            // The apostrophe needs no key, ß æ œ have others, and "?" has none.
+            let instead = match letter { '\'' => "", 0xDF => "s", 0xE6 => "ae", 0x153 => "oe", _ => "?" }
+            through = [t.stop(c) for c in instead.chars()]
+        }
+        let open = true
+        for i in 0..through.len() {
+            if through[i] is .Some(s) && t.stops[s].off <= NEAR * NEAR { r.stops[code][i] = s.to_u8() } else { open = false }
+        }
+        if !open { continue }
+        r.open = r.open | 1u64 << code
+        let last = through.get_cloned(through.len().wrapping_sub(1)) ?? .None
+        if last is .Some(s) && t.stops[s].last.cost == std.f64.INFINITY { continue }
+        r.ends = r.ends | 1u64 << code
+    }
+    r
+}
+
+/// The stops on the way of a word, with no stop twice in a row.
+struct Way { stops: [u8; 64] = [0; 64], count: u64 = 0 }
+
+/// Goes on through the stops of one more letter.
+@inline
+fn Way.add(mut w: Way, r: Route, code: u64) {
+    for s in r.stops[code] {
+        if s != NO_STOP && (w.count == 0 || w.stops[w.count - 1] != s) { w.stops[w.count] = s; w.count += 1 }
+    }
+}
+
+/// The dots a word's keys are: its first and last ones are where the finger went down and lifted.
+fn Trail.line(t: Trail, w: Way, mut out: [Dot]) {
+    for i in 0..w.count { out[i] = t.stops[w.stops[i].to_u64()].key }
+    out[0] = t.stops[w.stops[0].to_u64()].first.key
+    out[w.count - 1] = t.stops[w.stops[w.count - 1].to_u64()].last.key
+}
+
+/// A word that may be meant.
+@derive(Copy)
+struct Guess {
+    /// One of `Beside`, not of the model.
+    extra: bool
+    word: u64
+    /// How long its way is.
+    length: f64
+    /// What it costs whatever stands before it, as far as that is known: its ends, and then its shape.
+    set: f64
+    /// What the word costs with nothing before it.
+    alone: f64
+    cost: f64
+}
+
+/// Keeps the best of `some` words in `best`, by how close their way is to the path and its shape.
+fn Trail.compare(t: Trail, m: Model, route: Route, some: [Guess], mut best: Vec<Guess>) {
+    let line = [Dot {}; 64]
+    for g in some {
+        let most = if best.len() < CLOSELY { std.f64.INFINITY } else { best[CLOSELY - 1].cost }
+        let cost = g.set + g.alone
+        if cost > most { continue }
+        let way = m.way(route, g)
+        t.line(way, mut line)
+        if t.compared(line[..way.count], g.length, most - cost) is .Some((off, shape)) {
+            best.insert_top_k(Guess { set: g.set + shape, cost: cost + off + shape, ..g }, CLOSELY) { a, b =>
+                a.cost < b.cost || a.cost == b.cost && (a.extra == b.extra && a.word < b.word || !a.extra && b.extra)
+            }
+        }
+    }
+}
+
+/// The words of this language, with what they cost: those of `best` whose keys explain the path, after the word before.
+fn Trail.explain(t: Trail, m: Model, route: Route, best: Vec<Guess>, by: Spoken, mut out: Vec<Reading>) {
+    let line = [Dot {}; 64]
+    let top: Vec<Guess> = []
+    for g in best {
+        if !g.extra && m.bars_after(by.before, g.word) { continue }
+        let cost = g.set + m.swipe_cost(by.before, g.extra, g.word)
+        if top.len() == CHOICES && cost >= top[CHOICES - 1].cost { continue }
+        let way = m.way(route, g)
+        t.line(way, mut line)
+        cost += t.explained(line[..way.count], g.length)
+        top.insert_top_k(Guess { cost, ..g }, CHOICES) { a, b => a.cost < b.cost }
+    }
+    for g in top {
+        if g.extra { out.push(Reading { text: m.beside.words[g.word].text.clone(), cost: g.cost + by.penalty }); continue }
+        let word = m.text(g.word)
+        let name = m.tongue.code != "en" && m.rarity(g.word) > RARE && std.text.char_count(word) > 1 && (m.is_name(word) ?? false)
+        out.push(Reading { text: m.written(word), cost: g.cost + by.penalty + (if name { NAME } else { 0.0 }) })
+    }
+}
+
+fn Model.way(m: Model, r: Route, g: Guess) -> Way {
+    let w = Way {}
+    // Without `view` this copies the list.
+    let list: view Lexicon = if g.extra { m.beside.list } else { m.list }
+    for code in list.spelled(g.word) { w.add(r, code.to_u64()) }
+    w
+}
+
+/// So many words are compared at all.
+priv const COMPARED: u64 = 1500
+
+/// Those with the lowest costs, in order.
+priv fn likeliest(all: Vec<Guess>) -> Vec<Guess> {
+    let order: Vec<u64> = [all[i].cost.to_f32().to_bits().to_u64() << 32 | i for i in 0..all.len()]
+    order.sort_unstable()
+    order.truncate(COMPARED)
+    [all[i & 0xFFFF_FFFF] for i in order]
+}
+
+/// Letters that some words start with, and the way through them.
+@derive(Copy)
+struct Prefix {
+    node: u32 = 0
+    count: u8 = 0
+    /// The last stop.
+    stop: u8 = NO_STOP
+    /// What it costs to start here.
+    start: f64 = 0.0
+    /// How long the way is when it goes on, and when it ends here.
+    length: f64 = 0.0
+    ending: f64 = 0.0
+    /// The squares of how far its stops are from the path.
+    off: f64 = 0.0
+}
+
+/// One letter more.
+@inline(always)
+fn Prefix.add(mut p: Prefix, t: Trail, r: Route, code: u64) {
+    for s in r.stops[code] {
+        if s == p.stop || s == NO_STOP { continue }
+        let to: view Stop = t.stops[s.to_u64()]
+        if p.count == 0 { p.start = to.first.cost; p.off = to.first.off } else {
+            let from: view Stop = t.stops[p.stop.to_u64()]
+            let x = if p.count == 1 { from.first.key.x } else { from.key.x }
+            let y = if p.count == 1 { from.first.key.y } else { from.key.y }
+            p.ending = p.length + distance(to.last.key.x - x, to.last.key.y - y)
+            p.length += distance(to.key.x - x, to.key.y - y)
+            p.off += to.off
+        }
+        p.stop = s
+        p.count += 1
+    }
+}
+
+/// Whether more letters can follow. It still has to get to where the finger lifted, if only by the same letter on its
+/// other key.
+@inline(always)
+fn Prefix.goes_on(p: Prefix, t: Trail, longest: f64) -> bool {
+    if p.count == 0 || p.start == std.f64.INFINITY { return false }
+    let end: view Stop = t.stops[p.stop.to_u64()]
+    p.length + end.home <= longest || end.last.cost < std.f64.INFINITY && p.ending <= longest
+}
+
+/// Follows the tree along the path from where it was `left`, for `most` steps, and finds every word with a way about as long,
+/// and roughly what it costs. Says how many steps it took.
+fn Trail.follow(t: Trail, m: Model, r: Route, extra: bool, mut left: Vec<Prefix>, mut out: Vec<Guess>, most: u64) -> u64 {
+    let list: view Lexicon = if extra { m.beside.list } else { m.list }
+    let longest = LENGTHS.1 * t.length
+    let steps: u64 = 0
+    while left.len() > 0 && steps < most {
+        steps += 1
+        let p = left[left.len() - 1]
+        left.truncate(left.len() - 1)
+        let n = list.nodes[p.node.to_u64()]
+        let rest = n.next & r.open
+        while rest != 0 {
+            let code = rest.trailing_zeros()
+            rest = rest & (rest - 1)
+            let q = Prefix { node: n.child(code), ..p }
+            let node = list.nodes[q.node.to_u64()]
+            if node.next < TAIL {
+                let ends = node.ends() && r.ends >> code & 1 == 1
+                if !ends && node.next & r.open == 0 { continue }
+                q.add(t, r, code)
+                // One letter is a tap, also one swiped through two keys.
+                if ends && p.count > 0 { t.guess(m, extra, q, node.word.to_u64(), longest, mut out) }
+                if node.next & r.open != 0 && q.goes_on(t, longest) { left.push(q) }
+                continue
+            }
+            // One word is left: its last letters in one go.
+            let letters = node.next ^ TAIL
+            let last = if letters == 0 { code } else { letters >> (63 - letters.leading_zeros()) / 6 * 6 }
+            if r.ends >> last & 1 == 0 || letters == 0 && p.count == 0 { continue }
+            q.add(t, r, code)
+            while letters != 0 && r.open >> (letters & 63) & 1 == 1 && q.goes_on(t, longest) { q.add(t, r, letters & 63); letters = letters >> 6 }
+            if letters == 0 { t.guess(m, extra, q, node.word.to_u64(), longest, mut out) }
+        }
+    }
+    steps
+}
+
+/// The word that ends here, if its way is about as long as the path.
+@inline
+fn Trail.guess(t: Trail, m: Model, extra: bool, p: Prefix, word: u64, longest: f64, mut out: Vec<Guess>) {
+    if p.count < 2 || p.start == std.f64.INFINITY || !(p.ending >= LENGTHS.0 * t.length && p.ending <= longest) { return }
+    if !extra && m.never.words[word] & (BARRED | BESIDE) != 0 { return }
+    let end: view Stop = t.stops[p.stop.to_u64()]
+    let set = p.start + end.last.cost
+    let alone = if extra { m.swipe_cost(NONE, true, word) } else { m.alone(word) }
+    let near = PLACE * (p.off - end.off + end.last.off) / p.count.to_f64()
+    out.push(Guess { extra, word, length: p.ending, set, alone, cost: set + alone + near })
+}
+
+/// What the straight way through a word's keys costs for its place and its shape, or nothing if that is more than `most`.
+fn Trail.compared(t: Trail, line: [Dot], length: f64, most: f64) -> Option<(f64, f64)> {
+    let dots = [Dot {}; 32]
+    let w = Walk { span: line[0].far(line[1]) }
+    let step = length / (DOTS - 1).to_f64()
+    let off: f64 = 0.0
+    for i in 0..DOTS {
+        dots[i] = w.to(line, step * i.to_f64())
+        off += square(t.dots[i], dots[i])
+        if i % 8 == 7 && off * (PLACE / DOTS.to_f64()) > most { return .None }
+    }
+    .Some((PLACE * off / DOTS.to_f64(), SHAPE * t.unlike(dots)))
+}
+
+/// `std.f64.min` minds what isn't a number, which takes its time.
+@inline
+priv fn less(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
+
+@inline
+priv fn square(a: Dot, b: Dot) -> f64 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    dx * dx + dy * dy
+}
+
+/// The mean square between the path's shape and that of `dots`.
+fn Trail.unlike(t: Trail, dots: [Dot]) -> f64 {
+    let box = Box.around(dots)
+    let sum: f64 = 0.0
+    for i in 0..DOTS { sum += square(t.shape[i], Dot { x: (dots[i].x - box.x) * box.scale, y: (dots[i].y - box.y) * box.scale }) }
+    sum / DOTS.to_f64()
+}
+
+/// What a word costs by itself or after another. "I'm" is as much likelier after a word as "I" is.
+fn Model.swipe_cost(m: Model, before: u64, extra: bool, word: u64) -> f64 {
+    if !extra { return m.cost(before, word) }
+    let x = m.beside.words[word]
+    let cost = x.cost
+    if x.head != NONE && before < m.list.words {
+        let alone = m.cost(NONE, x.head)
+        cost += (if m.pair(before, x.head) is .Some(c) { c.to_f64() * 0.125 } else { alone + 3.0 }) - alone
+    }
+    if x.same == NONE { cost } else { std.f64.min(cost, m.cost(before, x.same)) }
+}
+
+/// What the way through a word's keys costs when either may run a little ahead, and what it leaves unexplained.
+fn Trail.explained(t: Trail, line: [Dot], length: f64) -> f64 {
+    let dots = [Dot {}; 32]
+    evenly(line, length, mut dots)
+    PLACE * t.warped(dots) + t.unexplained(line)
+}
+
+/// How far one line may run ahead of the other.
+priv const AHEAD: u64 = 3
+
+/// The mean square between the path and `dots` when each dot may also be compared with the next few of the other line.
+fn Trail.warped(t: Trail, dots: [Dot]) -> f64 {
+    let before = [std.f64.INFINITY; 40]
+    let here = [std.f64.INFINITY; 40]
+    // `here[j + 1]` is the cheapest way to have compared the first dots of the path up to `i` with those up to `j`.
+    for i in 0..DOTS {
+        std.mem.swap(mut before, mut here)
+        let from = i.saturating_sub(AHEAD)
+        here[from] = std.f64.INFINITY
+        for j in from..std.num.min(i + AHEAD + 1, DOTS) {
+            let off = square(t.dots[i], dots[j])
+            let both = if i + j == 0 { 0.0 } else { before[j] }
+            here[j + 1] = less(both + 2.0 * off, less(before[j + 1], here[j]) + off)
+        }
+    }
+    here[DOTS] / (2 * DOTS).to_f64()
+}
+
+/// A bend no key explains costs this much, if it is a clear one.
+priv const NO_KEY: f64 = 6.0
+/// A key the way turns at, or goes straight through, with no bend there.
+priv const NO_TURN: f64 = 2.0
+priv const NO_PAUSE: f64 = 2.5
+/// Less than 20 degrees is straight on (its cosine).
+priv const STRAIGHT: f64 = 0.9396926207859084
+/// A key explains a bend within 1.4 keys (squared), at the cost of how far off it is: 0.35 is one standard deviation.
+priv const REACHES: f64 = 1.96
+priv const OFF: f64 = 0.245
+
+/// What it costs to pair the word's keys with the bends of the path, in order. One key can explain several.
+fn Trail.unexplained(t: Trail, keys: [Dot]) -> f64 {
+    let n = t.bends.len()
+    let before = Vec.filled<f64>(n + 1, 0.0)
+    let here = Vec.filled<f64>(n + 1, 0.0)
+    for i in 0..keys.len() {
+        let skipped: f64 = 0.0
+        if i > 0 && i + 1 < keys.len() {
+            let a = keys[i - 1]
+            let k = keys[i]
+            let b = keys[i + 1]
+            let along = ((k.x - a.x) * (b.x - k.x) + (k.y - a.y) * (b.y - k.y)) / (a.far(k) * k.far(b))
+            skipped = if along < STRAIGHT { NO_TURN } else if t.timed { NO_PAUSE } else { 0.0 }
+        }
+        here[0] = before[0] + skipped
+        for j in 0..n {
+            let b = t.bends[j]
+            let off = square(keys[i], Dot { x: b.x, y: b.y })
+            let near = if off <= REACHES { off / OFF } else { std.f64.INFINITY }
+            let next = here[j] + less(NO_KEY * b.clear, near)
+            if i > 0 { next = less(next, less(before[j + 1] + skipped, before[j] + near)) }
+            here[j + 1] = next
+        }
+        std.mem.swap(mut before, mut here)
+    }
+    before[n]
+}

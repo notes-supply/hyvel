@@ -1,0 +1,128 @@
+/// Pinyin without tones into words: AOSP's dictionary, `zh.pinyin`, as `pack` lays it out:
+///
+///     "PIN1" u32 readings, u32 initials, u32 firsts, then a table of each
+///
+/// 1. By reading ("nihao"). A bit of a word's class is set where a syllable starts.
+/// 2. By the first letter of each syllable ("nh").
+/// 3. By a character, those that follow it in a word of two, in their own order, with the word's cost.
+namespace convert
+
+struct Pinyin { readings: Table, initials: Table, firsts: Table }
+
+/// The longest reading in the dictionary, and the most letters converted at once.
+const KEY: u64 = 20
+const INPUT: u64 = 32
+
+fn Pinyin.open(d: [u8]) -> Option<Pinyin> {
+    if d.len() < 16 || d[..4] != b"PIN1" { return .None }
+    let readings = Table.open(d, 16, std.bytes.load_u32_le(d, 4).to_u64())?
+    let initials = Table.open(d, readings.end, std.bytes.load_u32_le(d, 8).to_u64())?
+    .Some(Pinyin { readings, initials, firsts: Table.open(d, initials.end, std.bytes.load_u32_le(d, 12).to_u64())? })
+}
+
+/// What was typed as the dictionary spells it: small letters, v for ü.
+struct Reading {
+    key: Vec<u8> = []
+    /// A bit for each place where an apostrophe starts a syllable.
+    marks: u64 = 0
+    /// Where in the text each letter was.
+    places: Vec<u64> = []
+}
+
+/// Nothing if this can't be Pinyin.
+priv fn parse(text: str) -> Option<Reading> {
+    let r = Reading {}
+    for i in 0..text.len() {
+        if !text.is_char_boundary(i) { continue }
+        let c = std.text.scalar_at(text, i)
+        let small = c | 32
+        if small >= 'a' && small <= 'z' && c < 128 || c == 0xFC || c == 0xDC {
+            r.places.push(i)
+            r.key.push(if c < 128 { small.to_u8() } else { 'v' })
+        } else if is_mark(c) && r.key.len() > 0 && r.marks >> r.key.len() == 0 { r.marks |= 1u64 << r.key.len() }
+        else { return .None }
+    }
+    if r.key.is_empty() || r.marks >> r.key.len() > 0 { .None } else { .Some(r) }
+}
+
+priv fn is_mark(c: u32) -> bool { c == '\'' || c == 0x2019 }
+
+/// These sounds are words too, but nearly always the start of a longer one.
+priv fn is_sound(key: [u8]) -> bool { key == b"n" || key == b"m" || key == b"ng" || key == b"hng" }
+
+/// The words read exactly like this with a syllable at each mark. `None` if nothing starts like this.
+fn Pinyin.words(p: Pinyin, key: [u8], marks: u64) -> Option<Vec<Word>> {
+    let row = p.readings.seek(key)
+    if row == p.readings.count || !std.bytes.starts_with(p.readings.key(row), key) { return .None }
+    if p.readings.key(row).len() > key.len() { return .Some([]) }
+    let out = p.readings.words(row)
+    let inside = marks & ((1u64 << key.len()) - 1)
+    out.retain { w => inside & ~w.class.to_u64() == 0 }
+    .Some(out)
+}
+
+/// Words for all of `text`, then ones it may abbreviate, then words for its first part. `before` is the character it follows.
+fn Pinyin.read(p: Pinyin, text: str, before: str, most: u64) -> Vec<Choice> {
+    // A long text is converted from its start, and a mark that ends the part goes with it.
+    let end = text.floor_char_boundary(std.num.min<u64>(INPUT, text.len()))
+    let used = end
+    if end < text.len() && is_mark(std.text.scalar_at(text, end)) { used += std.text.decode_char(text, end).len }
+    let part = text[..end].clone()
+    if part != "" && is_mark(std.text.scalar_at(part, std.text.char_start_before(part, end))) {
+        part = part[..std.text.char_start_before(part, end)].clone()
+    }
+    let .Some(r) = parse(part) else { return [] }
+    let whole: u64 = if used == text.len() { 0 } else { used }
+    let out: Vec<Choice> = []
+    // A lone n or m is a word that hardly anyone means.
+    if r.key != b"n" && r.key != b"m" { for word in p.complete(r, before, most) { offer(mut out, word, whole, most) } }
+    if part.len() <= 4 && part.len() == r.key.len() { for w in p.initials.find(r.key) { offer(mut out, p.initials.text(w), whole, most) } }
+    for i in 1..r.key.len() {
+        let n = r.key.len() - i
+        let key = r.key.view_range(0, n)
+        if is_sound(key) || out.len() >= most { continue }
+        let words = p.words(key, r.marks) ?? []
+        words.truncate(most - out.len())
+        for w in words { offer(mut out, p.readings.text(w), r.places[n], most) }
+    }
+    out
+}
+
+/// The words read like this; if there are none, the likeliest sentence.
+fn Pinyin.complete(p: Pinyin, r: Reading, before: str, most: u64) -> Vec<str> {
+    let exact = p.words(r.key, r.marks) ?? []
+    if exact.is_empty() { return p.sentence(r) }
+    // A character that makes a common word with the one before goes first: 界 after 世, not 接.
+    let pairs = p.firsts.find(std.bytes.of_str(before))
+    exact.sort_by_key { w =>
+        let text = p.readings.spelled(w)
+        let at = pairs.view_of().partition_point { x => std.bytes.cmp(p.firsts.spelled(x), text) == .Less }
+        if at < pairs.len() && p.firsts.spelled(pairs[at]) == text {
+            std.num.min<u64>(w.cost, pairs[at].cost.saturating_sub(32))
+        } else {
+            w.cost
+        }
+    }
+    exact.truncate(most)
+    exact.map { w => p.readings.text(w) }
+}
+
+/// The cheapest words that together read like this; none if some part can't be read.
+fn Pinyin.sentence(p: Pinyin, r: Reading) -> Vec<str> {
+    let n = r.key.len()
+    let best: Vec<Option<(u64, str)>> = Vec.from_fn<Option<(u64, str)>>(n + 1) { _ => Option<(u64, str)>.None }
+    best[0] = .Some((0, ""))
+    for start in 0..n {
+        let .Some(so_far) = best[start].clone() else { continue }
+        for end in start + 1..=std.num.min<u64>(n, start + KEY) {
+            let key = r.key.view_range(start, end)
+            if is_sound(key) { continue }
+            let .Some(words) = p.words(key, r.marks >> start) else { break }
+            if words.is_empty() { continue }
+            let cost = so_far.0 + words[0].cost
+            if best[end] is .Some(b) && b.0 <= cost { continue }
+            best[end] = .Some((cost, "${so_far.1}${p.readings.text(words[0])}"))
+        }
+    }
+    if best[n] is .Some(b) { [b.1.clone()] } else { [] }
+}

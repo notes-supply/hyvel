@@ -1,0 +1,68 @@
+/// `speed MODELS LANGUAGES warm|cold|check EVERY ROUNDS FILE...`: a line for every EVERYth recorded request: its best time
+/// in nanoseconds, and what it allocated. `check` counts the answers that differ from the recorded ones instead.
+/// `rival/main.rs` is the same program in Rust.
+namespace speed
+
+struct Asked { moment: typing.Moment, keys: u64, rules: u64, answer: str }
+
+struct Rules { yours: Vec<str> = [], hidden: Vec<str> = [], kept: Vec<str> = [], lent: Vec<str> = [] }
+
+struct Recording { boards: Vec<typing.Keys>, rules: Vec<Rules>, asked: Vec<Asked> }
+
+fn Recording.add(mut r: Recording, path: str, every: u64) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let now = Rules {}
+    r.rules.push(now.clone())
+    let i: u64 = 0
+    for line in std.sys.Fs.read_text(path)?.lines() {
+        let f = line.split("\t")
+        match f[0] {
+            "K" => r.boards.push(replay.keys(f[1])?)
+            "L" => now.lent = f[1..].to_vec()
+            "U" => { now.yours = f[1..].to_vec(); r.rules.push(now.clone()) }
+            "H" => now.hidden = f[1..].to_vec()
+            "N" => { now.kept = f[1..].to_vec(); r.rules.push(now.clone()) }
+            "Q" => {
+                if i % every == 0 { r.asked.push(Asked { moment: replay.moment(f)?, keys: r.boards.len() - 1, rules: r.rules.len() - 1, answer: "${f[11]}\t${f[12]}\t${f[13]}\t${f[17]}" }) }
+                i += 1
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The one call that is measured, under a name a profiler can find.
+@inline(never)
+fn answer(l: typing.Languages, keys: typing.Keys, m: typing.Moment) -> typing.Answer { l.read(keys, m) }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, typing.BadModel } {
+    let args = std.os.args()
+    if args.len() < 6 { std.sys.Stdio.eprintln("speed MODELS LANGUAGES warm|cold EVERY ROUNDS FILE..."); return 2 }
+    let l = rig.models(args[1].split(","), args[0])?
+    let r = Recording { boards: [typing.Keys {}], rules: [], asked: [] }
+    let every = std.num.parse_u64(args[3])?
+    for path in args[5..] { r.add(path, every)? }
+    let junk: Vec<u64> = if args[2] == "cold" { Vec.filled(12_000_000, 0) } else { [] }
+    let best = Vec.filled<u64>(r.asked.len(), std.u64.MAX)
+    let heap = Vec.filled<u64>(r.asked.len(), 0)
+    let now = std.u64.MAX
+    let wrong: u64 = 0
+    for _ in 0..std.num.parse_u64(args[4])? {
+        for i in 0..r.asked.len() {
+            let a = r.asked[i]
+            if a.rules != now { now = a.rules; l.keep(r.rules[now].yours, r.rules[now].hidden, r.rules[now].kept, r.rules[now].lent) }
+            replay.chill(mut junk)
+            let before = std.perf.heap_allocs()
+            let start = std.perf.now_ns()
+            let got = answer(l, r.boards[a.keys], a.moment)
+            best[i] = std.num.min(best[i], std.perf.now_ns() - start)
+            heap[i] = std.perf.heap_allocs() - before
+            if got.strip.len().black_box() > 9 { return 3 }
+            if args[2] == "check" && replay.written(got) != a.answer { wrong += 1 }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    if args[2] == "check" { out.push_str("${best.len()} asked, $wrong differ\n"); std.sys.Stdio.write_out(out.view_of())?; return 0 }
+    for i in 0..best.len() { out.push_str("${best[i]} ${heap[i]}\n") }
+    std.sys.Stdio.write_out(out.view_of())?
+    0
+}

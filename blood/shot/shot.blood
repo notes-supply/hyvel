@@ -1,0 +1,34 @@
+namespace shot
+
+const WIDTH: f32 = 411.0
+
+/// A named screen. Add one for whatever you build.
+priv fn scene(name: str, mut k: keyboard.Keyboard, mut pen: paint.Pen) -> bool {
+    match name {
+        "letters" => {}
+        "held" => k.touch(1, .Down, 100.0, 180.0, 0)
+        _ => return if name.starts_with("dictate-") { filmed(name, mut pen) } else { shelf_scene(name, k, mut pen) }
+    }
+    pen.clear()
+    k.draw(mut pen, 0)
+    true
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    let args = std.os.args()
+    if args.len() != 2 { std.sys.Stdio.eprintln("shot NAME FILE"); return 2 }
+    let k = keyboard.Keyboard.new()
+    let _ = k.fit(WIDTH, 800.0)
+    let pen = paint.Pen.new()
+    let size = whole(args[0], mut pen)? ?? board_scene(args[0], mut pen) ?? buttons(args[0], mut pen) ?? taps(args[0], mut pen) ?? menus(args[0], mut pen) ?? (WIDTH, 0.0)
+    if size.1 == 0.0 && !scene(args[0], mut k, mut pen) { std.sys.Stdio.eprintln("no scene named ${args[0]}"); return 1 }
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(size.0.to_bits())
+    out.push_u32_le((if size.1 == 0.0 { k.height() } else { size.1 }).to_bits())
+    // One list of all its layers, where they are.
+    let all = paint.Pen.new()
+    all.play(pen.marks())
+    out.push_bytes(all.bytes())
+    std.sys.Fs.write(args[1], std.bytes.Bytes.into_vec(move out))?
+    0
+}

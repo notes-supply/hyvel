@@ -1,0 +1,136 @@
+/// The slowest key presses of the whole keyboard. It types held-out sentences with slips, sloppy fingers and missed spaces, and
+/// now and then takes a correction back, and writes a line for each finger that lifts: its best time in nanoseconds, what it
+/// did, and the word it did it to. `full` is with a typing log, fast taps, a long text and thousands of the person's own words.
+///
+///     blood build trial.tail.main -o tail; ./tail full 400 3 ../crates/core/src/tests/data/typing_gate_{en,sv}.tsv | sort -rn | head
+namespace trial.tail
+
+/// Deterministic noise (xorshift).
+@derive(Copy)
+struct Noise { state: u64 }
+
+@overflow(wrap)
+fn Noise.next(mut n: Noise) -> f32 {
+    n.state = n.state ^ n.state << 13
+    n.state = n.state ^ n.state >> 7
+    n.state = n.state ^ n.state << 17
+    (n.state >> 40).to_f32() / 16777216.0
+}
+
+/// Roughly normal, one unit wide.
+priv fn Noise.stray(mut n: Noise) -> f32 { 2.0 * (n.next() + n.next() + n.next()) - 3.0 }
+
+/// One finger that lifted: what it did, and the word it did it to.
+priv struct Lift { what: str, word: str, ns: u64 }
+
+priv struct Typist { k: keyboard.Keyboard, n: Noise, ms: u64 = 1_000_000, lifts: Vec<Lift> = [], hasty: bool = false }
+
+priv fn Typist.tap(mut t: Typist, word: str, what: str, sloppy: f32) {
+    let keys = t.k.board.keys()
+    let i = keys.find_index({ key => key.word == word }) ?? return
+    let at = keys[i].at
+    let (x, y) = (at.mid_x() + t.n.stray() * sloppy * at.w, at.mid_y() + t.n.stray() * sloppy * at.h + t.k.shelf.height())
+    t.ms += if t.hasty { 60 } else { 200 }
+    t.k.touch(1, .Down, x, y, t.ms)
+    t.k.orders.clear()
+    t.ms += 40
+    let from = std.perf.now_ns()
+    t.k.touch(1, .Up, x, y, t.ms)
+    let ns = std.perf.now_ns() - from
+    let kept = t.k.orders.any { o => o is .Keep }
+    t.k.orders.clear()
+    if kept { let _ = t.k.log.take() }
+    t.lifts.push(Lift { what: what.clone(), word: "${t.k.field.word}", ns })
+}
+
+/// The keys have no accents.
+priv fn plain(c: u32) -> str { match c { 'å' | 'ä' => "a", 'ö' => "o", 'é' => "e", _ => std.text.from_scalar(c) } }
+
+priv fn Typist.types(mut t: Typist, sentence: str) {
+    for word in std.text.lower(sentence).split(" ") {
+        let letters = [plain(c) for c in word.chars()]
+        // One word in five is written with two letters swapped, or one left out.
+        let slip = t.n.next()
+        let at = 1 + (t.n.next() * letters.len().to_f32()).to_u64()
+        if at + 1 < letters.len() {
+            if slip < 0.1 { letters.swap(at, at + 1) } else if slip < 0.2 { let _ = letters.try_remove(at) }
+        }
+        // One space in twelve isn't hit, and the word goes on.
+        for c in letters { t.tap(c, "letter", 0.17) }
+        if t.n.next() < 0.08 { continue }
+        let typed = t.k.field.word.clone()
+        t.tap("space", "space", 0.1)
+        if t.k.field.before.ends_with("$typed ") || t.n.next() < 0.8 { continue }
+        // The correction is taken back. Once the next word ends, what was typed is one of the person's own words.
+        t.tap("backspace", "undo", 0.0)
+    }
+    t.tap(".", "mark", 0.0)
+}
+
+/// Made-up words, the same each time.
+fn made(count: u64, mut n: Noise) -> Vec<str> {
+    let parts: [str; 16] = ["ba", "ko", "ri", "ten", "sla", "mun", "der", "vik", "os", "pel", "ga", "nor", "ti", "ful", "hem", "za"]
+    [std.text.join([parts[(n.next() * 16.0).to_u64()].clone() for _ in 0..2 + i % 3], "") for i in 0..count]
+}
+
+/// Thousands of words of their own, in Hyvel and in Android's dictionary, and a typing log.
+priv fn Typist.fill(mut t: Typist) {
+    let n = Noise { state: 99 }
+    let own: Vec<str> = []
+    for w in once(made(4000, mut n)) {
+        let origin = if own.len() % 4 == 0 { "saved" } else { "learned" }
+        own.push("\"$w\":{\"display\":\"$w\",\"count\":3,\"origin\":\"$origin\"}")
+    }
+    t.k.know("{\"version\":2,\"accepted\":{${std.text.join(own, ",")}}}", t.ms)
+    let rows: Vec<(str, str, str)> = []
+    for w in once(made(2000, mut n)) {
+        let short = if rows.len() % 3 == 0 { "${w[..2]}${rows.len()}" } else { "" }
+        rows.push((w.clone(), short, ""))
+    }
+    t.k.lookup(rows, t.ms)
+    t.k.keep_log(1, 1, "r", t.ms)
+    t.k.orders.clear()
+}
+
+fn once(words: Vec<str>) -> Vec<str> {
+    let all = words.clone()
+    all.sort()
+    all.dedup()
+    all
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
+    let args = std.os.args()
+    if args.len() < 4 { std.sys.Stdio.eprintln("tail plain|full COUNT ROUNDS FILE..."); return 2 }
+    let full = args[0] == "full"
+    let (count, rounds) = (std.text.parse_u64(args[1]) ?? 1, std.text.parse_u64(args[2]) ?? 1)
+    // A long text before the cursor, as in a note.
+    let before = if full { "one two three. ".repeat(500) } else { "" }
+    let languages = rig.models(["en", "sv"])?
+    let best: Vec<Lift> = []
+    for round in 0..rounds {
+        let t = Typist { k: keyboard.Keyboard.new(), n: Noise { state: 200_001 }, hasty: full }
+        let _ = t.k.fit(411.0, 800.0)
+        t.k.appear(true, t.ms)
+        t.k.reload(config.read(if full { "{\"fast_taps\":true}" } else { "{}" }), t.ms)
+        t.k.know("", t.ms)
+        t.k.equip(std.mem.replace(mut languages, typing.Languages {}), t.ms)
+        if full { t.fill() }
+        for path in args[3..] {
+            let done: u64 = 0
+            for line in std.sys.Fs.read_text(path)?.lines() {
+                if line.starts_with("#") || done == count { continue }
+                done += 1
+                if done % 10 == 1 { t.k.enter(edit.Place {}, edit.Report { start: before.len(), end: before.len(), before: .Some(before.clone()), after: .Some("") }, false, "", "", t.ms) }
+                let f = line.split("\t")
+                t.types(f[f.len() - 1])
+            }
+        }
+        if round == 0 { best = std.mem.take(mut t.lifts) } else { for i in 0..best.len() { best[i].ns = std.num.min(best[i].ns, t.lifts[i].ns) } }
+        languages = std.mem.replace(mut t.k.languages, typing.Languages {})
+    }
+    let out = std.bytes.Bytes.new()
+    for l in best { out.push_str("${l.ns}\t${l.what}\t${l.word}\n") }
+    std.sys.Stdio.write_out(out.view_of())?
+    0
+}

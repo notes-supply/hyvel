@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Android's own java.* classes, packed as `javac --system` wants them, so that using a method Android lacks doesn't compile.
+# Prints the folder; made once.
+set -euo pipefail
+. "$(dirname "$0")/env.sh"; core=$ANDROID_HOME/platforms/android-36/core-for-system-modules.jar
+to=$(cd "$(dirname "$0")" && pwd)/out/system
+if [ ! -d "$to" ]; then
+    work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+    { echo 'module java.base {'; unzip -Z1 "$core" '*.class' | sed -n 's|/[^/]*$||p' | sort -u | sed 's|/|.|g; s|.*|exports &;|'; echo '}'; } > "$work/module-info.java"
+    javac --system=none --patch-module java.base="$core" -d "$work" "$work/module-info.java"
+    cp "$core" "$work/core.jar"; jar uf "$work/core.jar" -C "$work" module-info.class
+    mkdir "$work/mods"
+    jmod create --module-version "$(javac -version 2>&1 | sed -n 's/^javac //p')" --target-platform LINUX-OTHER --class-path "$work/core.jar" "$work/mods/java.base.jmod"
+    jlink --module-path "$work/mods" --add-modules java.base --disable-plugin system-modules --output "$work/system"
+    cp "$JAVA_HOME/lib/jrt-fs.jar" "$work/system/lib/"
+    mkdir -p "$(dirname "$to")"; mv "$work/system" "$to"
+fi >&2
+echo "$to"

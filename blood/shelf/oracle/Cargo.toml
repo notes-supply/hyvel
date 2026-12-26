@@ -1,0 +1,16 @@
+# The old link cleaner and emoji search, compiled as they are, to compare with. See main.rs.
+[package]
+name = "oracle"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+iri-string = "=0.7.10"
+percent-encoding = "=2.3.2"
+serde = { version = "1", features = ["derive"] }
+sharing-links = { git = "https://github.com/notes-supply/sharing-is-caring.git", rev = "ec5845ec343b212f533d8d4c62b4517cab35c170" }
+unicode-general-category = "=1.1.0"
+unicode-normalization = "=0.1.25"

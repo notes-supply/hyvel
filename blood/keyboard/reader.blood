@@ -1,0 +1,64 @@
+/// The whole keyboard for a screen reader: one list of everything that can be pressed, by name, and what to say aloud.
+namespace keyboard
+
+/// Each part has its own numbers; these keep them apart.
+const SHELF: u32 = 0x10_0000
+const BAR: u32 = 0x20_0000
+
+/// What covers another comes after it.
+pub fn Keyboard.nodes(mut k: Keyboard, ms: u64) -> Vec<board.Node> {
+    k.mark_log(ms)
+    // It may be asked for before the next frame.
+    k.shelf.lay(k.room.0, k.screen().height, ms)
+    let out = [board.Node { id: SHELF + n.id, ..n.clone() } for n in k.shelf.nodes(ms)]
+    if k.shelf.covered { for (n, at, say) in k.bar.nodes(k.shelf.row, k.dictation.look(k.around(ms))) { out.push(board.Node { id: BAR + n, at, say: say.clone() }) } }
+    if !k.shelf.covers_keys() { for n in k.board.nodes() { out.push(board.Node { at: paint.Rect { y: n.at.y + k.shelf.height(), ..n.at }, ..n.clone() }) } }
+    out
+}
+
+/// What becomes of a key that a screen reader chose. Held, it opens its menu, and a space bar the page with the arrows: they
+/// stand in for the drag along it.
+@derive(Copy, Eq)
+priv enum Use { Press, Unroll, Arrows }
+
+/// Someone pressed one, or asked for what holding it does. On the shelf that is a finger in its middle.
+pub fn Keyboard.choose_node(mut k: Keyboard, id: u32, long: bool, ms: u64) {
+    if id < SHELF {
+        let use: Use = if !long { .Press } else if k.board.nodes().any({ n => n.id == id && n.drags }) { .Arrows } else { .Unroll }
+        k.log_node(id, use)
+        match use {
+            .Press => { let events = k.board.press(id, ms); k.follow(events, ms) }
+            .Unroll => k.board.unroll(id)
+            .Arrows => k.board.turn(.Editing)
+        }
+        return k.finish(ms)
+    }
+    let nodes = k.nodes(ms)
+    let i = nodes.find_index({ n => n.id == id }) ?? return
+    let (x, y) = (nodes[i].at.mid_x(), nodes[i].at.mid_y())
+    k.touch(READER, .Down, x, y, if long { ms.saturating_sub(shelf.HOLD) } else { ms })
+    if long { k.tick(ms) }
+    k.touch(READER, .Up, x, y, ms)
+}
+
+/// No real finger has this number.
+const READER: u32 = 99
+
+/// Which key it is on, if it is on one.
+pub fn Keyboard.focus(mut k: Keyboard, id: Option<u32>, ms: u64) { k.board.focus = id.filter({ i => i < SHELF }); k.stale = true; k.finish(ms) }
+
+/// Moves on what scrolls.
+pub fn Keyboard.page(mut k: Keyboard, forward: bool, ms: u64) { if k.shelf.page(forward) { k.stale = true }; k.finish(ms) }
+
+/// Says it aloud once, but nothing into an open microphone.
+fn Keyboard.tell(mut k: Keyboard, words: str) { if !(k.dictation.state is .Recording { .. }) { k.order(.Say(words.clone())) } }
+
+/// What is worth saying aloud when it changes.
+fn Keyboard.situation(k: Keyboard, ms: u64) -> str {
+    if k.shelf.covered {
+        let look = k.dictation.look(k.around(ms))
+        return match look.shows { .Listening { .. } => "", .Working => if k.dictation.state is .Loading { .. } { "Reading what was dictated before" } else { "Transcribing" }, _ => look.says() }
+    }
+    if k.shelf.open == .Emoji && k.shelf.emoji.tones is .Some(t) { return "Skin tones for ${k.shelf.catalogue.all[t.base].name}" }
+    match k.shelf.open { .Keys => k.board.shown().name(), .Clips => "Clipboard", .Emoji => "Emoji", .Gifs => "GIFs", .Conversions => "Conversions" }
+}

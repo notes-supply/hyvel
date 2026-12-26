@@ -1,0 +1,41 @@
+namespace dictate
+
+test "a provider's error is named and never repeated" {
+    let e = try heard_by(401, "{\"error\":\"bad key sk-secret\"}")
+    assert e is .Err(p) && p.why == "provider rejected the API key (HTTP 401)"
+    assert heard_by(200, "{\"text\":\"fixture\",\"languages\":[\"en\"]}")? == "fixture"
+    for bad in ["{\"text\":42}", "{}", "<html>"] { assert (try heard_by(200, bad)).is_err() }
+    assert (try heard_by(200, std.bytes.of_str(" ".repeat(LARGEST + 1)))).is_err()
+}
+
+priv fn reply(kind: str, status: str, text: str) -> str {
+    let inner = std.json.encode("{\"text\":${std.json.encode(text)}}")
+    "{\"status\":\"$status\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"$kind\",\"text\":$inner}]}]}"
+}
+
+/// What `gpt-4.1-mini` answers.
+priv fn mini(reason: str, extra: str) -> str {
+    "{\"object\":\"chat.completion\",\"choices\":[{\"finish_reason\":\"$reason\",\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"text\\\":\\\"Hi.\\\"}\"$extra}}]}"
+}
+
+test "only one complete, plain text counts as a cleanup" {
+    let place = Place { app: "org.example.messenger" }
+    assert tidied_by(200, reply("output_text", "completed", " Original words. "), "original words", place) == .Some("Original words.")
+    assert tidied_by(200, reply("refusal", "completed", "Original words."), "original words", place).is_none()
+    assert tidied_by(200, reply("output_text", "incomplete", "Original"), "original words", place).is_none()
+    assert tidied_by(200, reply("output_text", "completed", "Original words. ${std.json.encode(place)}"), "original words", place).is_none()
+    assert tidied_by(200, reply("output_text", "completed", "Destination  metadata: original words"), "original words", place).is_none()
+    assert tidied_by(200, reply("output_text", "completed", "Destination metadata"), "destination metadata", place).is_some()
+    assert tidied_by(200, reply("output_text", "completed", " \n"), "original words", place).is_none()
+    assert tidied_by(200, mini("stop", ""), "hi", place) == .Some("Hi.")
+    assert tidied_by(200, mini("length", ""), "hi", place).is_none()
+    assert tidied_by(200, mini("stop", ",\"refusal\":\"no\""), "hi", place).is_none()
+}
+
+test "an endpoint is HTTPS, or this machine, and nothing but a path" {
+    assert endpoint(" https://api.example.com/v1// ")? == "https://api.example.com/v1"
+    for good in ["http://localhost:8080/v1", "http://127.0.0.1", "http://[::1]:9/x", "https://a.b:8443"] { assert endpoint(good)? == good }
+    for bad in ["", "ftp://a.b", "http://example.com", "https://", "https://:80", "https://u@a.b", "https://a.b/?k=1", "https://a.b/#x", "https://a.b/../c", "https://a b", "http://localhost.evil.com"] {
+        assert (try endpoint(bad)).is_err()
+    }
+}

@@ -1,0 +1,103 @@
+/// GIFs: a few of Hyvel's own, and what GIPHY answers when someone asks it. Android holds the key and the network.
+namespace shelf
+
+@derive(Eq, Show)
+pub struct Gif {
+    title: str
+    /// Where the small and the full picture are: an address, or the file of one of Hyvel's own.
+    small: str
+    full: str
+    /// Its page on GIPHY, for a field that takes no pictures. Empty for Hyvel's own.
+    link: str = ""
+}
+
+/// How many GIPHY gives at a time, and how long a query may be.
+pub const PAGE: u64 = 24
+pub const LONGEST_QUERY: u64 = 50
+
+/// Name, picture, and the words that find it. `config.FILES` has where each comes from.
+const PACK: [str; 24] = [
+    "Laugh 😂 lol lmao haha funny tears skratta rolig risa jajaja", "Melting 🫠 awkward welp tired cringe trött derretido"
+    "Love 🥰 heart kiss cute aww happy kärlek älskar hjärta amor corazón", "Eyes 👀 looking see stare watching ögon ojos"
+    "Dead 💀 skull died lol rip funny död muerto", "Party 🥳 celebrate birthday dance confetti yay fest hurra fiesta cumpleaños"
+    "Sob 😭 sad crying tears ledsen llorar triste", "Fire 🔥 hot lit burn flame eld fuego"
+    "Clap 👏 applause bravo congrats yay win great bra glad aplausos", "Please 🥺 beg pls pretty sad cute puppy snälla por favor"
+    "Popcorn 🍿 drama watching tea snack hungry eating palomitas", "Mindblown 🤯 mind blown wow shocked surprise omg what oj sorpresa"
+    "Hi 👋 wave hello hey welcome bye goodbye hej hejdå hola adiós", "Thanks 🙏 thank you ty grateful pray tack gracias"
+    "Nope 🙂‍↔️ no nah stop head shake disagree nej", "Yes 🙂‍↕️ agree nod sure ok okay ja sí si"
+    "Hmm 🤔 thinking curious confused what fundera pensar", "Salute 🫡 respect yes sir understood roger saludo"
+    "Kiss 😘 blow love heart puss beso", "Oops 😅 sorry nervous laugh sweat awkward förlåt perdón"
+    "Rage 😡 angry mad grrr arg enfadado", "Sleep 😴 tired good night sleepy zzz trött godnatt dormir"
+    "Cool 😎 sunglasses swag nice chill genial", "Wow 😱 shocked scared scream panic omg help rädd miedo"
+]
+
+/// Hyvel's own where every word of `query` starts one of theirs: those whose file is `here`, and how many are still to come.
+pub fn own_gifs(query: str, here: Vec<str>) -> (Vec<Gif>, u64) {
+    let words = [" $w" for w in std.text.split_whitespace(std.text.lower(query))]
+    let found: Vec<Gif> = []
+    let coming: u64 = 0
+    for tags in PACK {
+        let low = " ${std.text.lower(tags)}"
+        if !words.all({ w => low.contains(w) }) { continue }
+        let name = upto(tags, " ")
+        let .Some(file) = config.fetched("${std.text.lower(name)}.gif") else { continue }
+        if here.contains(file) { found.push(Gif { title: name, small: file.clone(), full: file }) } else { coming += 1 }
+    }
+    (found, coming)
+}
+
+/// The question for GIPHY, for Android to add the key to.
+pub fn giphy_address(query: str, page: u64) -> str {
+    let out = "https://api.giphy.com/v1/gifs/search?rating=pg&limit=$PAGE&offset=${page * PAGE}&q="
+    std.url.encode_form(mut out, query.trim())
+    out
+}
+
+/// What GIPHY answered. One address that leads elsewhere spoils the lot; a size that is missing only loses that size.
+pub fn read_giphy(json: str) -> Option<Vec<Gif>> { (try giphy(json)).ok() }
+
+@derive(Copy)
+priv struct Strange {}
+
+priv fn giphy(json: str) -> Vec<Gif> fails { std.json.Bad, Strange } {
+    let found: Vec<Gif> = []
+    let data = std.json.Cursor.new(json).field("data")?
+    while data.next_elem()? is .Some(item) {
+        let images = item.field("images")?
+        let small = size_of(images, "fixed_height_small fixed_width_small fixed_height downsized")?
+        if small == "" || found.len() == PAGE { fail Strange {} }
+        let full = size_of(images, "downsized fixed_height fixed_width")?
+        let link = item.field("url")?.as_str()?
+        if !leads_to(link, "giphy.com") { fail Strange {} }
+        let title = item.str_or("title", "")?
+        found.push(Gif {
+            title: if title.trim() == "" { "GIPHY result ${found.len() + 1}" } else { title }
+            full: if full == "" { small.clone() } else { full }
+            small
+            link
+        })
+    }
+    found
+}
+
+priv fn size_of(images: std.json.Cursor, names: str) -> str fails { std.json.Bad, Strange } {
+    for name in names.split(" ") {
+        let .Some(image) = images.opt_field(name)? else { continue }
+        let url = image.opt_str("url")? ?? ""
+        if url.trim() == "" { continue }
+        if !leads_to(url, "media") { fail Strange {} }
+        return url
+    }
+    ""
+}
+
+/// https on GIPHY's own hosts, with no user, port or way around it.
+priv fn leads_to(url: str, host: str) -> bool {
+    let .Some(rest) = after(url, "https://") else { return false }
+    let .Some(at) = cut(rest, "/") else { return false }
+    let named = at.before == host || host == "media" && digits("0${before(after(at.before, "media") ?? "x", ".giphy.com") ?? "x"}")
+    named && upto(at.after, "?") != "" && is_address(url)
+}
+
+/// Whether a field that takes these kinds of content takes a GIF.
+pub fn takes_gifs(kinds: str) -> bool { kinds.split(",").any { k => among(std.text.ascii_lower_str(k.trim()), "image/gif image/* */*") } }

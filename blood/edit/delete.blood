@@ -1,0 +1,191 @@
+/// Taking text away. Whatever we delete or select we name, so that a wrong idea of the field can't delete anything.
+namespace edit
+
+pub fn Field.backspace(mut f: Field, meta: u32 = 0) {
+    if meta != 0 || f.place.kind == .Terminal { f.press(.Backspace, meta); return }
+    if f.word != "" { shorten(mut f); return }
+    // Right after a correction it brings back what was typed.
+    if last_step(f) is .Some(s) && s.why is .Fixed | .Phrase && stands(f, s) { if f.done.try_pop() is .Some(step) { take_back(mut f, step.clone(), true) }; return }
+    if f.selected > 0 {
+        f.changes.push(.Commit(""))
+        if f.watched { f.changes.push(.Did(.TookSelection)) }
+        f.selected = 0
+        forget_steps(mut f)
+        changed(mut f)
+        pick_up(mut f)
+    } else if f.known && f.before != "" {
+        remove(mut f, f.before.len() - std.text.prev_grapheme(f.before, f.before.len()))
+    } else {
+        // We can't see what is there, but the app can.
+        let gone = if f.before == "" { "" } else { f.before[std.text.prev_grapheme(f.before, f.before.len())..].clone() }
+        cut(mut f, gone.len())
+        f.press(.Backspace, 0, gone)
+    }
+}
+
+/// Takes the last letter off the word being written, or all of a word that was swiped.
+priv fn shorten(mut f: Field) {
+    let swiped = f.draft.swiped
+    let old = if renders(f) && f.draft.keys != "" { f.draft.keys.clone() } else { f.word.clone() }
+    if swiped != .No {
+        f.word = ""
+    } else if renders(f) && f.draft.keys != "" {
+        f.draft.keys = f.draft.keys[..std.text.char_start_before(f.draft.keys, f.draft.keys.len())].clone()
+        f.word = f.rules.script.render(f.draft.keys)
+    } else {
+        f.word = f.word[..std.text.prev_grapheme(f.word, f.word.len())].clone()
+        let n: u64 = 0
+        for _ in f.word.chars() { n += 1 }
+        if f.draft.taps.get_view(n) is .Some(tap) && is_open(f) { teach(mut f, .Erased { at: n, tap: tap.to_owned() }) }
+        f.draft.taps.truncate(n)
+    }
+    if f.watched {
+        let left = if f.word == "" { 0 } else if renders(f) && f.draft.keys != "" { f.draft.keys.len() } else { f.word.len() }
+        f.changes.push(.Did(.Cut { gone: old[left..].clone(), word: f.word.clone() }))
+    }
+    if f.word != "" { f.changes.push(.Compose(f.word.clone())); changed(mut f); return }
+    let was = std.mem.replace(mut f.draft, Draft {}).was ?? ""
+    f.changes.push(.Commit(""))
+    changed(mut f)
+    if was != "" { record(mut f, Step { at: f.at, put: "", gone: was, why: .Deleted }) }
+    if swiped == .SpaceAndWord && f.before.ends_with(" ") { f.backspace() } else { pick_up(mut f) }
+}
+
+/// Removes the last `n` bytes of `before`. Deletes in a row are one step to undo.
+priv fn remove(mut f: Field, n: u64) {
+    let gone = f.before[f.before.len() - n..].clone()
+    let from = f.at
+    f.changes.push(.Replace { gone: gone.clone(), put: "" })
+    if f.watched { f.changes.push(.Did(.Took(gone.clone()))) }
+    cut(mut f, n)
+    changed(mut f)
+    let step = Step { at: f.at, put: "", gone, why: .Deleted }
+    if last_step(f) is .Some(s) && s.why == .Deleted && s.at == from {
+        step.gone.push(s.gone)
+        f.done.truncate(f.done.len() - 1)
+    }
+    record(mut f, move step)
+    // The app gave us only the end of a long text, and that is nearly used up.
+    if !is_whole(f) && f.before.len() < 32 { f.changes.push(.Read) } else { pick_up(mut f) }
+    f.moved = .ByDelete
+}
+
+/// Removes the word before the cursor and what follows it, or one character where words can't be seen.
+pub fn Field.delete_word(mut f: Field) {
+    f.settle()
+    if f.known && f.at + f.selected == 0 { return }
+    let starts = if f.known && f.selected == 0 { word_starts(f.before, 1) } else { [] }
+    if starts.is_empty() { f.backspace() } else { remove(mut f, f.before.len() - starts[0]) }
+}
+
+/// What one repeat of a held Backspace took.
+@derive(Copy, Eq, Show)
+pub enum Gone { Letter, LastLetter, Word }
+
+/// Backspace is still held, `long` enough by now for whole words. They start where a word has ended letter by letter.
+pub fn Field.hold_backspace(mut f: Field, long: bool) -> Gone {
+    if long && f.moved == .ByWords && f.known { f.delete_word(); f.moved = .ByWords; return .Word }
+    let inside = is_in_word(f)
+    f.backspace()
+    if !long || !inside || is_in_word(f) || f.word != "" { return .Letter }
+    f.moved = .ByWords
+    .LastLetter
+}
+
+/// Whether the cursor is right behind a letter of a word that can be seen.
+priv fn is_in_word(f: Field) -> bool {
+    let text: view str = if f.word != "" { f.word } else { f.before }
+    f.selected == 0 && text != "" && (f.word != "" || f.known) && is_word_cluster(text, std.text.prev_grapheme(text, text.len()))
+}
+
+/// Selects `words` words back from where the cursor was, as a finger slides on delete. Says how many there were.
+pub fn Field.slide(mut f: Field, words: u64) -> u64 {
+    f.settle()
+    if !f.known || f.slid == "" && f.selected > 0 { return 0 }
+    let text = "${f.before}${f.slid}"
+    let starts = word_starts(text, words)
+    // The first word may go on before the text we know.
+    if !is_whole(f) && !starts.is_empty() && starts[starts.len() - 1] == 0 { starts.truncate(starts.len() - 1) }
+    let from = if starts.is_empty() { text.len() } else { starts[starts.len() - 1] }
+    if from == f.before.len() { return starts.len() }
+    let end = f.at + f.selected
+    f.slid = text[from..].clone()
+    f.before = text[..from].clone()
+    f.selected = utf16(f.slid)
+    f.at = end.saturating_sub(f.selected)
+    f.moved = .ByText
+    f.changes.push(.Select { start: f.at, end, text: f.slid.clone() })
+    changed(mut f)
+    starts.len()
+}
+
+/// The finger lifted: what the slide selected goes if it should.
+pub fn Field.end_slide(mut f: Field, delete: bool) {
+    let slid = std.mem.take(mut f.slid)
+    if slid == "" { return }
+    f.selected = 0
+    append(mut f, slid)
+    f.changes.push(.Select { start: f.at, end: f.at, text: "" })
+    changed(mut f)
+    if delete { remove(mut f, slid.len()) }
+}
+
+/// The word that the cursor is in or beside: how much of it is on each side. Quotes around it aren't part of it.
+pub fn Field.word_here(f: Field) -> Option<(str, str)> {
+    if !f.known || f.selected > 0 { return .None }
+    let after = f.after ?? ""
+    let text = "${f.before}${f.word}"
+    let left: view str = text[without(text, { c => in_word(c) || is_mark(c) || is_quote(c) })..]
+    let end: u64 = 0
+    while end < after.len() {
+        let d = std.text.decode_char(after, end)
+        if !(in_word(d.c) || is_mark(d.c) || is_quote(d.c)) { break }
+        end += d.len
+    }
+    let run = "$left${after[..end]}"
+    let to = without(run, { c => is_quote(c) })
+    let from: u64 = 0
+    while from < to && !in_word(std.text.decode_char(run, from).c) { from += std.text.decode_char(run, from).len }
+    let here = left.len()
+    if from == to || here < from || here > to { .None } else { .Some((run[from..here].clone(), run[here..to].clone())) }
+}
+
+pub fn Field.select_word(mut f: Field) {
+    f.settle()
+    f.moved = .ByText
+    if f.selected > 0 { return }
+    let .Some((left, right)) = f.word_here() else { f.changes.push(.No("There is no word at the cursor")); return }
+    let n = utf16(left) + utf16(right)
+    let start = f.at.saturating_sub(utf16(left))
+    f.after = .Some((f.after ?? "")[right.len()..].clone())
+    cut(mut f, left.len())
+    f.changes.push(.Select { start, end: start + n, text: "$left$right" })
+    if f.watched { f.changes.push(.Did(.SelectedWord)) }
+    f.selected = n
+    forget_steps(mut f, false)
+    changed(mut f)
+}
+
+/// Letters, digits, apostrophes and emoji.
+priv fn is_word_cluster(s: str, from: u64) -> bool {
+    let end = std.text.next_grapheme(s, from)
+    let at = from
+    while at < end {
+        let d = std.text.decode_char(s, at)
+        if in_word(d.c) || is_quote(d.c) || d.c >= 0x2190 && !(d.c >= 0x3000 && d.c <= 0x303F) { return true }
+        at += d.len
+    }
+    false
+}
+
+/// Where the last `most` words of `s` start, nearest first. The spaces and marks after a word go with it.
+priv fn word_starts(s: str, most: u64) -> Vec<u64> {
+    let starts: Vec<u64> = []
+    let at = s.len()
+    while at > 0 && starts.len() < most {
+        while at > 0 && !is_word_cluster(s, std.text.prev_grapheme(s, at)) { at = std.text.prev_grapheme(s, at) }
+        while at > 0 && is_word_cluster(s, std.text.prev_grapheme(s, at)) { at = std.text.prev_grapheme(s, at) }
+        starts.push(at)
+    }
+    starts
+}

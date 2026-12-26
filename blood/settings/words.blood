@@ -1,0 +1,377 @@
+/// Your words: finding one, its rules, and replacing the whole list from a file. They live in a file that the keyboard also
+/// writes, so it is read again right before every change, and the keyboard reads it after.
+namespace settings
+
+/// A long list comes in parts: first a glance, for there is more on the page below it. Android makes a view for every row.
+const FEW: u64 = 6
+const STEP: u64 = 200
+const NO_GUIDE: str = "Editing guidance unavailable. Export uses personal vocabulary schema version 2. Import replaces all entries and rules after preview."
+
+/// A list a person is looking over before it replaces theirs.
+@derive(Eq, Show)
+pub struct Changes {
+    before: str = ""
+    after: str = ""
+    restore: bool = false
+    added: u64 = 0
+    removed: u64 = 0
+    changed: u64 = 0
+    lines: Vec<(str, str, str)> = []
+}
+
+/// What to do once the file is read.
+pub enum Want { Look, Act { act: str, word: str, form: str }, Compare { text: str, restore: bool }, Export(str) }
+
+/// Replacing keeps the old list first, and puts it back if the new one can't be written.
+@derive(Copy, Eq, Show)
+pub enum Swap { Rest, Checking, Keeping, Writing, PuttingBack }
+
+pub struct Words {
+    all: Vec<edit.Entry> = []
+    /// The file can't be read. Nothing but a whole new list is written over it.
+    broken: bool = false
+    /// One at a time, each with a file that has what the last one did.
+    wants: Vec<Want> = []
+    of: u64 = 0, sort: u64 = 0
+    /// How many are shown before "Show more".
+    most: u64 = FEW
+    /// The word whose rules are open.
+    open: str = ""
+    changes: Option<Changes> = .None
+    swap: Swap = .Rest
+}
+
+pub enum WordMsg { Of(u64), Sort(u64), Open(str), Act { act: str, word: str }, Prefer(str), Apply, Again, Add { save: bool }, More }
+
+const KINDS: [str; 6] = ["All", "Learned", "Saved", "Own spelling", "Never corrected", "Never suggested"]
+const SORTS: [str; 3] = ["A–Z", "Z–A", "Most used"]
+
+priv fn is(e: edit.Entry, kind: u64) -> bool {
+    match kind { 0 =>
+        true, 1 => e.familiar is .Seen | .Learned, 2 => e.familiar == .Saved, 3 => e.preferred != "", 4 => e.left, _ => e.hidden
+    }
+}
+
+priv fn says(e: edit.Entry) -> str {
+    let out: Vec<str> = []
+    match e.familiar {
+        .Saved => out.push("Saved")
+        .Learned => out.push("Learned · ${e.count} uses")
+        .Seen => out.push("Learning · ${e.count} ${if e.count == 1 { "use" } else { "uses" }}")
+        .No => {}
+    }
+    if e.preferred != "" { out.push("Preferred: ${e.preferred}") }
+    if e.left { out.push("Never autocorrect") }
+    if e.hidden { out.push("Suggestions blocked") }
+    std.text.join(out, " · ")
+}
+
+/// The words that match, by kind and in order, and how many match in each kind.
+pub fn Words.browse(w: Words, search: str) -> (Vec<u64>, Vec<u64>) {
+    let look = typing.plain(search.trim())
+    let counts = Vec.filled<u64>(KINDS.len(), 0)
+    let rows: Vec<u64> = []
+    for i in 0..w.all.len() {
+        if !typing.plain(w.all[i].form).contains(look) { continue }
+        for k in 0..KINDS.len() { if is(w.all[i], k) { counts[k] += 1 } }
+        if is(w.all[i], w.of) { rows.push(i) }
+    }
+    rows.sort_by { x, y =>
+        // They are kept from A to Z.
+        if w.sort == 1 { return y.cmp(x) }
+        let more = if w.sort == 2 { uses(w.all[y]).cmp(uses(w.all[x])) } else { Ordering.Equal }
+        if more == .Equal { x.cmp(y) } else { more }
+    }
+    (move rows, move counts)
+}
+
+/// Saving a word says nothing about how often it is typed.
+priv fn uses(e: edit.Entry) -> u64 { if e.familiar == .Saved { 0 } else { e.count } }
+
+pub fn Words.one(w: Words) -> edit.Entry {
+    let key = typing.plain(w.open)
+    for x in w.all { if typing.plain(x.form) == key { return x.clone() } }
+    edit.Entry { form: w.open.clone() }
+}
+
+pub fn Words.form(w: Words) -> str {
+    let x = w.one()
+    if x.preferred != "" { x.preferred.clone() } else { x.form.clone() }
+}
+/// Whether something is open that Back closes.
+fn Words.inside(w: Words) -> bool { w.open != "" || w.changes is .Some(_) }
+pub fn Words.title(w: Words) -> str {
+    if w.open != "" {
+        "Word rules"
+    } else if w.changes is .Some(c) {
+        if c.restore { "What comes back" } else { "What would change" }
+    } else {
+        ""
+    }
+}
+/// One word, or a list to look over before it replaces theirs, takes the whole page.
+fn App.looks_over(a: App) -> bool { a.page is .Words | .Files && a.words.inside() }
+
+fn App.looked_over(a: App, mut out: Vec<Row>) { if a.words.changes is .Some(c) && a.words.open == "" { a.word_changes(mut out, c) } else { a.word_rules(mut out) } }
+
+pub fn Words.shut(mut w: Words) {
+    if w.open != "" {
+        w.open = ""
+    } else {
+        w.changes = .None
+        w.swap = .Rest
+    }
+}
+
+fn App.word_did(mut a: App, m: WordMsg) {
+    match m {
+        .Of(k) => {
+            a.words.of = k
+            a.words.most = FEW
+        }
+        .Sort(k) => a.words.sort = k
+        .More => a.words.most = if a.words.most < STEP { STEP } else { a.words.most + STEP }
+        .Open(word) => {
+            a.words.open = word.clone()
+            a.drafts.clear()
+        }
+        .Add { save } => {
+            let word = a.draft("sheet")
+            a.shut()
+            if word == "" { return a.say("Not added: write a word first") }
+            if save { a.want(.Act { act: "accept", word: word.clone(), form: "" }) }
+            a.word_did(.Open(word))
+        }
+        .Act { act, word } => if act == "restore" {
+            a.orders.push(.Words { copy: true })
+        } else {
+            a.want(.Act { act: act.clone(), word: word.clone(), form: "" })
+        }
+        .Prefer(word) => a.want(.Act { act: "prefer", word: word.clone(), form: a.drafts.get_cloned_str("form") ?? a.words.form() })
+        .Again => if a.words.changes is .Some(c) { a.want(.Compare { text: c.after.clone(), restore: c.restore }) }
+        .Apply => if a.words.swap == .Rest && a.words.changes is .Some(c) {
+            a.words.swap = .Checking
+            a.want(.Compare { text: c.after.clone(), restore: c.restore })
+        }
+    }
+}
+
+fn App.want(mut a: App, move w: Want) {
+    a.words.wants.push(move w)
+    if a.words.wants.len() == 1 { a.orders.push(.Words { copy: false }) }
+}
+
+/// The file, as it is this moment.
+fn App.read_words(mut a: App, text: str) {
+    let want = a.words.wants.try_remove(0) ?? .Look
+    let clears = want is .Act { act: "clear", .. }
+    let (now, whole) = match try words(text) { .Ok(w) => (move w, true), .Err(_) => (edit.Words {}, false) }
+    match want {
+        .Compare { text: next, restore } => a.look_over(now, text, move next, restore)
+        .Act { act: "clear", .. } => {
+            now = edit.Words {}
+            // First, because the keyboard looks at both again once the words are written.
+            a.orders.push(.ForgetTouch)
+            a.orders.push(.Write { copy: false, text: now.to_json() })
+        }
+        // The page says so.
+        .Look => {}
+        _ if !whole => a.say("Your saved words can’t be read. Restore, import or clear them.")
+        .Act { act, word, form } => {
+            if now.act(act, word, form) {
+                a.orders.push(.Write { copy: false, text: now.to_json() })
+            } else {
+                a.say(if act == "prefer" { "Not saved: only the capitals may differ" } else { "Not saved: this can’t be a word" })
+            }
+        }
+        .Export(to) => a.orders.push(.Give { to: to.clone(), text: now.written() })
+    }
+    a.words.all = now.all()
+    a.words.broken = !whole && !clears
+    if !a.words.wants.is_empty() { a.orders.push(.Words { copy: false }) }
+}
+
+/// What `next` would change, unless it isn't a list of words or has something that would be lost.
+priv fn App.look_over(mut a: App, now: edit.Words, before: str, move next: str, restore: bool) {
+    let new = words(next) catch {
+        edit.NotWords {} => {
+            a.words.swap = .Rest
+            return a.say("Preview rejected: this isn’t a whole Hyvel vocabulary file. Your words are unchanged.")
+        }
+    }
+    if new.loses(next) is .Some(why) {
+        a.words.swap = .Rest
+        return a.say("Preview rejected: $why. Your words are unchanged.")
+    }
+    // A file from elsewhere doesn't say which corrections were taken back here.
+    if new.undone.is_empty() && !now.undone.is_empty() {
+        new.undone = now.undone.clone()
+        next = new.to_json()
+    }
+    a.compared(differ(now, new, before, next, restore))
+}
+
+/// No file is no words yet.
+priv fn words(text: str) -> edit.Words fails { edit.NotWords } { if text == "" { edit.Words {} } else { edit.Words.from_json(text)? } }
+
+priv fn differ(old: edit.Words, new: edit.Words, before: str, after: str, restore: bool) -> Changes {
+    let c = Changes { before: before.clone(), after: after.clone(), restore }
+    for e in old.all() {
+        let now = new.about(e.form)
+        if now is .Some(n) && n == e { continue }
+        if now is .Some(_) { c.changed += 1 } else { c.removed += 1 }
+        c.lines.push((e.form.clone(), if now is .Some(_) { "modified" } else { "removed" }, "Now: ${says(e)}\n\nAfter: ${if now is .Some(n) { "${n.form} · ${says(n)}" } else { "gone" }}"))
+    }
+    for e in new.all() {
+        if old.about(e.form) is .None {
+            c.added += 1
+            c.lines.push((e.form.clone(), "added", "After: ${says(e)}"))
+        }
+    }
+    c
+}
+
+/// What would change. While applying, it must still be what the person looked over.
+fn App.compared(mut a: App, move now: Changes) {
+    if a.words.swap != .Checking {
+        // They may have asked for it from the search.
+        if !(a.page is .Words | .Files) { a.go(.Files) }
+        a.words.changes = .Some(move now)
+        return
+    }
+    let same = a.words.changes is .Some(c) && c.before == now.before
+    a.words.swap = if same { .Keeping } else { .Rest }
+    if same {
+        a.orders.push(.Write { copy: true, text: now.before.clone() })
+    } else {
+        a.say("Your words have changed meanwhile. Look at what would change now.")
+        a.words.changes = .Some(move now)
+    }
+}
+
+fn App.wrote(mut a: App, ok: bool) {
+    if a.words.swap == .Rest && !ok { return a.say("Not saved: writing to app storage failed") }
+    let .Some(c) = a.words.changes else { return }
+    match a.words.swap {
+        .Keeping => if ok {
+            a.words.swap = .Writing
+            a.orders.push(.Write { copy: false, text: c.after.clone() })
+        } else {
+            a.words.swap = .Rest
+            a.say("Backup could not be saved. Import was not applied.")
+        }
+        .Writing => if ok {
+            a.say(if c.restore { "Your words are back" } else { "Your words were replaced" })
+            a.words = Words { wants: std.mem.take(mut a.words.wants) }
+            a.want(.Look)
+        } else { a.words.swap = .PuttingBack; a.orders.push(.Write { copy: false, text: c.before.clone() }) }
+        .PuttingBack => {
+            a.words.swap = .Rest
+            a.say(if ok { "Import could not be saved. Previous vocabulary restored; backup retained." } else { "Import was not applied in memory. Storage recovery failed; restore the retained previous-import backup before restarting." })
+        }
+        _ => {}
+    }
+}
+
+fn App.word_list(a: App, mut out: Vec<Row>) {
+    let all = a.words.all
+    let (rows, counts) = a.words.browse(a.draft("search"))
+    let many = all.len() > FEW
+    if many {
+        out.push(Row {
+            id: "search"
+            kind: .Field
+            icon: "search"
+            about: "Search your words"
+            value: a.drafts.get_cloned_str("search") ?? ""
+            does: .Write
+        })
+    }
+    out.push(Row { id: "open words", kind: .Open })
+    out.push(Row { news: true, ..note("count", if rows.len() == all.len() { counted(all.len(), "word", "words") } else { "${rows.len()} of ${all.len()}" }) })
+    // Large text has them on a line of their own.
+    let beside = a.phone.text <= 130
+    if many {
+        let kinds: Vec<(str, Msg)> = [("${KINDS[k]} (${counts[k]})", .Words(.Of(k))) for k in 0..KINDS.len()]
+        out.push(Row { beside, wide: false, say: "Show: ${kinds[a.words.of].0}", ..action("of", "", KINDS[a.words.of], .Ask(.List { title: "Show", choices: kinds.clone(), now: a.words.of })) })
+        out.push(Row {
+            beside: true
+            wide: false
+            say: "Order: ${SORTS[a.words.sort]}"
+            ..action("sort", "", SORTS[a.words.sort], .Ask(.List {
+                title: "Order"
+                choices: [(SORTS[k].clone(), .Words(.Sort(k))) for k in 0..SORTS.len()]
+                now: a.words.sort
+            }))
+        })
+    }
+    out.push(Row { beside: many || beside, wide: !many && !beside, ..action("add word", "plus", "Add", .Ask(.Word)) })
+    card(mut out, "", "words")
+    if a.words.broken {
+        out.push(Row {
+            ink: a.theme.danger
+            news: true
+            ..note("broken", "Your saved words can’t be read. The file was left as it is: import or restore a copy, or forget them below.")
+        })
+    }
+    else if rows.is_empty() {
+        out.push(note("words", if all.is_empty() { "None yet. Hold a suggestion on the keyboard to save it, or add one here." } else { "No word fits." }))
+    }
+    // Whoever looks for one sees them all.
+    let most = if a.draft("search") != "" || a.words.of > 0 { std.num.max<u64>(a.words.most, STEP) } else { a.words.most }
+    for i in 0..std.num.min(rows.len(), most) {
+        out.push(link("word ${typing.plain(all[rows[i]].form)}", all[rows[i]].form, says(all[rows[i]]), .Words(.Open(all[rows[i]].form.clone()))))
+    }
+    if rows.len() > most { out.push(action("more", "", if rows.len() - most > STEP { "Show $STEP more" } else { "Show all ${rows.len()}" }, .Words(.More))) }
+}
+
+fn App.word_rules(a: App, mut out: Vec<Row>) {
+    let w = a.words.one()
+    let says = says(w)
+    out.push(heading("word", w.form, 20))
+    out.push(Row { news: true, ..note("says", if says == "" { "No saved word or personal rules." } else { says.clone() }) })
+    let acts: Vec<(str, str)> = [if w.familiar == .Saved { ("Remove saved word", "forget") } else { ("Save in Hyvel", "accept") }]
+    if w.familiar is .Seen | .Learned { acts.push(("Forget learned usage", "forget_learning")) }
+    if w.preferred != "" { acts.push(("Clear preferred spelling", "clear_preferred")) }
+    card(mut out)
+    for act in acts { out.push(action(act.1, "", act.0, .Words(.Act { act: act.1.clone(), word: w.form.clone() }))) }
+    out.push(switch("never", "Never autocorrect", "Stays the way you type it", w.left, .Words(.Act {
+        act: if w.left { "allow_correction" } else { "never_correct" }
+        word: w.form.clone()
+    })))
+    out.push(switch("hide", "Don’t suggest", "Never offered above the keys", w.hidden, .Words(.Act {
+        act: if w.hidden { "unsuppress" } else { "suppress" }
+        word: w.form.clone()
+    })))
+    card(mut out, "Spelling")
+    out.push(Row {
+        id: "form"
+        kind: .Field
+        title: "Preferred spelling"
+        value: a.drafts.get_cloned_str("form") ?? a.words.form()
+        does: .Write
+    })
+    out.push(Row { under: true, ..note("how", "Only the capitals can differ, as in GitHub.") })
+    out.push(action("prefer", "check", "Save preferred spelling", .Words(.Prefer(w.form.clone()))))
+}
+
+fn App.word_changes(a: App, mut out: Vec<Row>, c: Changes) {
+    out.push(heading("sum", "${c.added} added · ${c.removed} removed · ${c.changed} modified", 20))
+    out.push(note("what", "This replaces all your words and their rules. Tap one to see what it is now and what it would be."))
+    card(mut out)
+    if c.lines.is_empty() { out.push(note("none", "Nothing would change.")) }
+    for one in c.lines {
+        out.push(link("change ${one.0}", one.0, one.1, .Ask(.Ask {
+            title: one.0.clone()
+            words: one.2.clone()
+            buttons: [("Close", .Shut)]
+        })))
+    }
+    aside(mut out, "keep", "Your words as they are now are kept on this phone, and “Undo the last import” brings them back.")
+    out.push(Row {
+        live: a.words.swap == .Rest
+        ..button("apply", if c.restore { "Bring them back" } else { "Replace my words" }, true, .Words(.Apply))
+    })
+    out.push(button("again", "Look again", false, .Words(.Again)))
+    out.push(button("cancel", "Cancel", false, .Back))
+}
