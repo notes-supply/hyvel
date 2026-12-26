@@ -10,7 +10,7 @@ locked = true
 [tools]
 python = "3.14.7"
 java = "temurin-21.0.12+8.0.LTS"
-"github:anomalyco/blood" = "0.0.23"
+"github:anomalyco/blood" = "0.0.24"
 
 # Linux/x64 is the supported build host; system prerequisites are explicit.
 [bootstrap.packages]

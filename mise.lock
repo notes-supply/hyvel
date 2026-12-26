@@ -25,14 +25,14 @@ url_api = "https://api.github.com/repos/cli/cli/releases/assets/599854672"
 provenance = "github-attestations"
 
 [[tools."github:anomalyco/blood"]]
-version = "0.0.23"
+version = "0.0.24"
 backend = "github:anomalyco/blood"
-specifiers = ["0.0.23"]
+specifiers = ["0.0.24"]
 
 [tools."github:anomalyco/blood"."platforms.linux-x64"]
-checksum = "sha256:22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
-url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/anomalyco/blood/releases/assets/939563426"
+checksum = "sha256:e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94"
+url = "https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/blood/releases/assets/948176090"
 provenance = "github-attestations"
 
 [[tools.gitleaks]]

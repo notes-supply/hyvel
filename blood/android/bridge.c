@@ -50,7 +50,7 @@ uint64_t hyvel_names(uint64_t app, uint8_t *out, size_t cap);
 uint64_t hyvel_place(uint64_t app, uint8_t *out, size_t cap);
 uint64_t hyvel_imported(const uint8_t *file, size_t size, const uint8_t *digest, size_t length, uint8_t *out, size_t cap);
 
-// Blood 0.0.23 picks kernel layouts by uname, which an emulator's ARM translation answers with x86_64 (blood#3381).
+// Blood picks kernel layouts by uname, which an emulator's ARM translation answers with x86_64 (blood#3381).
 #ifdef __aarch64__
 int uname(struct utsname *out) {
     int bad = (int)syscall(__NR_uname, out);

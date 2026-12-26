@@ -1,6 +1,6 @@
 # Hyvel
 
-The whole keyboard, in [Blood](https://blood-lang.org) 0.0.23, with Java only where Android offers no other way in. What it
+The whole keyboard, in [Blood](https://blood-lang.org), with Java only where Android offers no other way in. What it
 has besides code, such as typing models and dictionaries, is in `../data`. Hyvel up to 0.7 is at the tag `v0.7.71-alpha`.
 
 ## Shape
@@ -92,7 +92,7 @@ blood run --release trial.worst.main -- en,sv 20000 1          # looks for the w
 A change to what is corrected, offered or read from a tap shows in the typing gate. Look at the words behind each number in
 `tools/out/gate/words.tsv`. When they are better, or as good, copy `summary.tsv` over `trial/gate/baseline.tsv` in the same commit.
 
-Fix what `blood lint` finds, or allow it in `blood-lint.json` and say why there.
+Fix what `blood lint` finds. What `blood-lint.json` allows says why where it is.
 
 ## Before your first edit
 

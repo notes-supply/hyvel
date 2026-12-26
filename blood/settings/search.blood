@@ -20,7 +20,8 @@ priv fn starts(text: str, find: str) -> bool {
     }
 }
 
-/// How well a row fits, 0 being best: by its title, by what people call it, by what it says.
+/// How well a row fits, 0 being best: by its title, by what people call it, by what it says. Its texts come in the order they
+/// are read; a struct for them would be `Row` again (`swappable_str_params`).
 priv fn rank(find: Vec<str>, page: str, title: str, words: str, about: str) -> Option<u64> {
     let worst: u64 = 0
     let any = false
