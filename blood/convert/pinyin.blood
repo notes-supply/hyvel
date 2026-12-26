@@ -32,13 +32,10 @@ struct Reading {
 /// Nothing if this can't be Pinyin.
 priv fn parse(text: str) -> Option<Reading> {
     let r = Reading {}
-    for i in 0..text.len() {
-        if !text.is_char_boundary(i) { continue }
-        let c = std.text.scalar_at(text, i)
-        let small = c | 32
-        if small >= 'a' && small <= 'z' && c < 128 || c == 0xFC || c == 0xDC {
+    for (i, c) in text.char_indices() {
+        if c == 0xFC || c == 0xDC || c < 128 && std.text.is_ascii_alpha(c.to_u8()) {
             r.places.push(i)
-            r.key.push(if c < 128 { small.to_u8() } else { 'v' })
+            r.key.push(if c < 128 { std.text.ascii_lower(c.to_u8()) } else { 'v' })
         } else if is_mark(c) && r.key.len() > 0 && r.marks >> r.key.len() == 0 { r.marks |= 1u64 << r.key.len() }
         else { return .None }
     }
@@ -62,18 +59,16 @@ fn Pinyin.words(p: Pinyin, key: [u8], marks: u64) -> Option<Vec<Word>> {
 }
 
 /// Words for all of `text`, then ones it may abbreviate, then words for its first part. `before` is the character it follows.
-fn Pinyin.read(p: Pinyin, text: str, before: str, most: u64) -> Vec<Choice> {
+fn Pinyin.read(p: Pinyin, text: str, before: str, most: u64) -> Vec<typing.Choice> {
     // A long text is converted from its start, and a mark that ends the part goes with it.
     let end = text.floor_char_boundary(std.num.min<u64>(INPUT, text.len()))
     let used = end
     if end < text.len() && is_mark(std.text.scalar_at(text, end)) { used += std.text.decode_char(text, end).len }
-    let part = text[..end].clone()
-    if part != "" && is_mark(std.text.scalar_at(part, std.text.char_start_before(part, end))) {
-        part = part[..std.text.char_start_before(part, end)].clone()
-    }
+    let last = if end > 0 { std.text.char_start_before(text, end) } else { 0 }
+    let part: view str = text[..if end > 0 && is_mark(std.text.scalar_at(text, last)) { last } else { end }]
     let .Some(r) = parse(part) else { return [] }
     let whole: u64 = if used == text.len() { 0 } else { used }
-    let out: Vec<Choice> = []
+    let out: Vec<typing.Choice> = []
     // A lone n or m is a word that hardly anyone means.
     if r.key != b"n" && r.key != b"m" { for word in p.complete(r, before, most) { offer(mut out, word, whole, most) } }
     if part.len() <= 4 && part.len() == r.key.len() { for w in p.initials.find(r.key) { offer(mut out, p.initials.text(w), whole, most) } }
@@ -93,7 +88,7 @@ fn Pinyin.complete(p: Pinyin, r: Reading, before: str, most: u64) -> Vec<str> {
     let exact = p.words(r.key, r.marks) ?? []
     if exact.is_empty() { return p.sentence(r) }
     // A character that makes a common word with the one before goes first: 界 after 世, not 接.
-    let pairs = p.firsts.find(std.bytes.of_str(before))
+    let pairs = p.firsts.find(before)
     exact.sort_by_key { w =>
         let text = p.readings.spelled(w)
         let at = pairs.view_of().partition_point { x => std.bytes.cmp(p.firsts.spelled(x), text) == .Less }
@@ -110,10 +105,10 @@ fn Pinyin.complete(p: Pinyin, r: Reading, before: str, most: u64) -> Vec<str> {
 /// The cheapest words that together read like this; none if some part can't be read.
 fn Pinyin.sentence(p: Pinyin, r: Reading) -> Vec<str> {
     let n = r.key.len()
-    let best: Vec<Option<(u64, str)>> = Vec.from_fn<Option<(u64, str)>>(n + 1) { _ => Option<(u64, str)>.None }
+    let best = Vec.filled<Option<(u64, str)>>(n + 1, .None)
     best[0] = .Some((0, ""))
     for start in 0..n {
-        let .Some(so_far) = best[start].clone() else { continue }
+        let .Some(so_far) = std.mem.take(mut best[start]) else { continue }
         for end in start + 1..=std.num.min<u64>(n, start + KEY) {
             let key = r.key.view_range(start, end)
             if is_sound(key) { continue }
