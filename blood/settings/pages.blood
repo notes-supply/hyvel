@@ -118,7 +118,8 @@ fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
 priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
     match name {
         "languages" => a.languages(mut out)
-        "portrait" => out.push(a.portrait())
+        // Not above the real one.
+        "portrait" => if !a.trying { out.push(a.portrait()) }
         "themes" => a.themes(mut out)
         "all themes" => a.all_themes(mut out)
         "edit theme" => a.edit_theme(mut out)

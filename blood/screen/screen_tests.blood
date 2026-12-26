@@ -285,7 +285,7 @@ test "whatever is touched, told or said, it stays whole" (seed: u64) {
             4 => { h.finger(.Down, x, y); for _ in 0..rng.below(6) { h.ms += rng.below(20); h.finger(.Move, x + rng.below(200).to_f32() - 100.0, y + rng.below(400).to_f32() - 200.0) }; if rng.below(3) > 0 { h.finger(if rng.below(2) == 0 { .Up } else { .Cancel }, x, y) } }
             5 => h.wait(rng.below(400))
             6 => { let _ = h.s.fit(Room { w: rng.below(1000).to_f32(), h: rng.below(1000).to_f32(), top: rng.below(60).to_f32(), bottom: rng.below(400).to_f32(), text: 0.8 + rng.below(14).to_f32() / 10.0, still: rng.below(4) == 0 }) }
-            7 => { let _ = h.s.told(60 + rng.below(8).to_u32(), rng.below(1 << 40), std.bytes.of_str("\0\0\0\0ÿÿÿÿabc defg"), h.ms) }
+            7 => { let _ = h.s.told(60 + rng.below(9).to_u32(), rng.below(1 << 40), std.bytes.of_str("\0\0\0\0ÿÿÿÿabc defg"), h.ms) }
             8 => { let n = h.s.nodes(); if !n.is_empty() { h.s.act(n[rng.below(n.len())].id, match rng.below(4) { 0 => .On, 1 => .Back, 2 => .Look, _ => .Press }) } }
             9 => { let _ = h.s.key(match rng.below(5) { 0 => .Before, 1 => .Left, 2 => .Right, 3 => .Press, _ => .Next }) }
             10 => { h.a.go(PAGES[rng.below(PAGES.len())]) }
@@ -299,5 +299,18 @@ test "whatever is touched, told or said, it stays whole" (seed: u64) {
         let _ = h.s.reader()
         h.a.orders.clear()
         for w in [Which.Menu, .Main, .Front] { let p: view Pane = h.s.pane(w); assert p.scroll.at >= 0.0 && p.scroll.at <= p.scroll.reach }
+    }
+}
+
+test "a frame of a long page takes next to nothing" {
+    // Pictures in a page, such as a keyboard and its themes, are most of it. Raise a number only with a reason beside it.
+    for (page, most) in [(config.Page.Home, 20u64), (.Clips, 70), (.EditTheme, 20), (.Look, 450), (.Themes, 520)] {
+        let h = hands(FULL)
+        h.a.go(page)
+        h.settle()
+        h.wait(600)
+        let before = std.perf.heap_allocs()
+        for i in 0u64..100 { h.ms += 8; h.s.main.scroll.move_to(i.to_f32()); h.s.draw(mut h.pen, h.ms) }
+        assert (std.perf.heap_allocs() - before) / 100 <= most
     }
 }

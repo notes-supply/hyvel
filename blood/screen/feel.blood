@@ -270,7 +270,8 @@ pub fn Screen.nodes(s: Screen) -> Vec<Node> {
                     role
                     name: move name
                     state: match role { .Slider => i.row.value.clone(), .Field if !secret => i.row.value.clone(), _ => "" }
-                    on: i.row.on
+                    // A button that is filled isn't on.
+                    on: i.row.on && i.row.kind != .Button
                     live: usable(i.row) || role is .Heading | .Words | .Progress
                     seen
                     news: i.row.news
@@ -300,6 +301,13 @@ pub fn Screen.act(mut s: Screen, id: u32, how: Act) {
             }
         }
     }
+}
+
+/// What is under this point scrolls on by so much.
+pub fn Screen.wheel(mut s: Screen, x: f32, y: f32, down: f32) {
+    let (_, over) = s.at(x, y)
+    let .Some(w) = over else { return }
+    match w { .Menu => s.menu.scroll.move_to(s.menu.scroll.at + down), .Main => s.main.scroll.move_to(s.main.scroll.at + down), .Front => s.front.scroll.move_to(s.front.scroll.at + down) }
 }
 
 /// Goes on by a screenful, or back. False if that was all.

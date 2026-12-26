@@ -21,6 +21,8 @@ abstract class Drawn {
     abstract boolean touch(int finger, int phase, float x, float y, long ms);
     /** A finger did something of its own, and before it does. */
     void touches() {}
+    /** A wheel turned here: so far down, in dp. False if that means nothing. */
+    boolean wheel(float x, float y, float down) { return false; }
     /** How it touches, if anyone wants to know. */
     boolean feels() { return false; }
     /** A frame that began at `ms` is about to be drawn. */

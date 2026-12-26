@@ -13,6 +13,7 @@ import android.view.Choreographer;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -289,6 +290,12 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         for (int a = 0; a < AXES.length; a++) how[3 + a] = d == null || d.getMotionRange(AXES[a], e.getSource()) == null ? Float.NaN : h < 0 ? e.getAxisValue(AXES[a], i) : e.getHistoricalAxisValue(AXES[a], i, h);
         Core.feel(keys.core, how);
         Times.busy(was);
+    }
+
+    @Override public boolean onGenericMotionEvent(MotionEvent e) {
+        if (e.getAction() != MotionEvent.ACTION_SCROLL) return super.onGenericMotionEvent(e);
+        float down = -e.getAxisValue(MotionEvent.AXIS_VSCROLL) * ViewConfiguration.get(getContext()).getScaledVerticalScrollFactor();
+        return keys.wheel((e.getX() - bars.left) / density, e.getY() / density, down / density) || super.onGenericMotionEvent(e);
     }
 
     /** A picture that moves has its next frame. */

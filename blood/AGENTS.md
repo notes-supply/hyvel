@@ -19,7 +19,8 @@ there is one copy.
 | `edit` | The text field: what is in it, the word being written, undo, and the person's own words. |
 | `shelf` | The toolbar with what each tool can do now (`tools.blood`), the strip, and the clipboard, emoji, GIF and conversion panels. |
 | `dictate` | Dictation, from the first tap to text in the field, with its bar. |
-| `settings` | The settings app: pages as values, made of rows, and a search that shows those same rows. |
+| `settings` | The settings app: pages as values, made of rows, and a search that shows those same rows. Says nothing of how they look. |
+| `screen` | Those pages on the screen: where each kind of row goes, how it is drawn, moves and is touched, and what a screen reader hears. Knows kinds of rows and nothing about settings. |
 | `keyboard` | Joins them. The only package that knows them all. |
 | `android` | C, Java and exports. Reports what happens, does what it is told, paints. Decides nothing. |
 | `shot`, `trial` | Pictures of screens, and what a key and a frame cost for the profiler. Never shipped. |
@@ -83,7 +84,7 @@ tools/shot.sh taps-light dictate-voices-light    # what a tap does to each tool,
 tools/shot.sh SCENE...        # look at a screen: shot/shot.blood, or the whole keyboard: all-typing, all-emoji-light-open
 android/build.sh [--dev]      # an app to have beside the real one, in seconds; `private` and `public` are the real one: android/README.md
 android/test.sh [CLASS]       # the settings app, and the real service in Android's own text field, on the computer
-android/test.sh look SCENE    # pictures of settings pages
+android/test.sh look SCENE    # pictures of settings pages, as Android draws them: `Look.java` says how to name them. Look at every page after a change to `screen`
 tools/speed/run.sh            # how fast `typing` answers, beside the same engine in Rust (six minutes); `arm64.sh` counts the phone's instructions
 tools/loc.sh                  # code and test lines per package
 tools/font.py                 # makes android/inter.ttf, and checks every character of it against the whole font
@@ -195,5 +196,10 @@ for someone else goes in `tools/lint-waits.txt`.
   already, unless a test says that it is `bare`.
 - While a language in use has no words yet, nothing is corrected: Swedish would become English. `Keyboard.think` sees to that.
 - `JobScheduler.schedule` with the number of a job that runs ends that one. `Fetch` looks for more to do before it ends instead.
+- A new kind of row is a case in `screen/laid.blood` (where it goes) and one in `screen/draw.blood` (how it looks). `screen/screen_tests.blood` lays
+  out every page at five sizes and says what overlaps, is cut off or is too small to hit.
+- Blood has no fonts. `screen` lays text out by widths that Android measures word by word (`Letters`), and by Inter's until it has them.
+- What a person writes in is Android's own `EditText`, laid over the field that Blood drew: one at a time, `Pages.write`.
+- Whatever moves in `screen` goes through `Moves.to`: say where it should be, get where it is. Nothing else keeps a time.
 - A settings page that answers for the whole keyboard is tried on the real one when Hyvel is chosen; one with sliders on the keyboard below it
   (`Try`), which shows a slider while it is still held.

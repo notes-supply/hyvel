@@ -37,7 +37,7 @@ fn App.portrait(a: App) -> Row {
     Row {
         id: "try it"
         kind: .Picture
-        say: "Your keyboard. ${if a.trying { "Tap to hide the keys" } else { "Tap to try it" }}"
+        say: "Your keyboard. Tap to try it"
         picture: move all
         across: width.to_i64()
         high: high.to_i64()

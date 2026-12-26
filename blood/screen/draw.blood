@@ -28,14 +28,14 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     let turned: f32 = if s.turn is .Some(k) { part(ms, k.since, TURNS) } else { 1.0 }
     if turned == 1.0 { s.turn = .None }
     let back = s.turn is .Some(k) && k.back
-    // A new page comes from the side one went to, while the old one gives way.
-    let come = settled(turned)
+    // A new page comes from the side one went to, once the old one has mostly gone: two texts over each other are none.
+    let come = settled(std.f32.max(0.0, (turned - 0.2) / 0.8))
     let away = 40.0 * (1.0 - come) * if back { -1.0 } else { 1.0 }
     let fast = s.turn is .Some(_) || s.moves.moving(ms)
     let two = s.menu.on && s.main.on
     let lit = if s.lit is .Some(l) && ms < l.1 + GLOWS { s.lit.clone() } else { Option<(str, u64)>.None }
     if s.turn is .Some(k) {
-        k.old.draw(mut pen, mut s.moves, t, How { ms, tag: "o", by: -24.0 * come * if back { -1.0 } else { 1.0 }, much: std.f32.max(0.0, 1.0 - 2.5 * turned), fast: true, ground: t.page })
+        k.old.draw(mut pen, mut s.moves, t, How { ms, tag: "o", by: -24.0 * settled(turned) * if back { -1.0 } else { 1.0 }, much: std.f32.max(0.0, 1.0 - 3.6 * turned), fast: true, ground: t.page })
     } else { for _ in 0u64..3 { pen.layer() } }
     // Beside another pane only the page turns; the first page stays.
     for w in [Which.Menu, .Main] {

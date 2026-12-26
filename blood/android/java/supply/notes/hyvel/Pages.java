@@ -24,7 +24,7 @@ import java.util.List;
 /** The settings app as Blood draws it (`screen`), and the one field that a person writes in, which is Android's own. */
 final class Pages extends Drawn {
     /** What `screen/wire.blood` calls these. */
-    private static final int FIT = 60, MEASURED = 61, WROTE = 62, DONE = 63, KEY = 64, PRESS = 65, LEAF = 66, ANOTHER = 67;
+    private static final int FIT = 60, MEASURED = 61, WROTE = 62, DONE = 63, KEY = 64, PRESS = 65, LEAF = 66, ANOTHER = 67, WHEEL = 68;
 
     /** What Blood says of the page besides what it draws: `Screen.stage`. */
     record Stage(int due, int page, boolean dark, boolean back, boolean keys, boolean real, int words, int quiet, int control, int card, String sample, String title, Field field) {
@@ -148,10 +148,20 @@ final class Pages extends Drawn {
     }
     private final Runnable again = () -> surface.ask();
 
+    @Override boolean wheel(float x, float y, float down) {
+        ByteBuffer all = Surface.room(12).putFloat(x).putFloat(y).putFloat(down);
+        byte[] bytes = new byte[12];
+        all.position(0);
+        all.get(bytes);
+        tell(WHEEL, 0, bytes);
+        return true;
+    }
+
     // A real keyboard.
 
     boolean key(KeyEvent e) {
         if (editor != null || e.getAction() != KeyEvent.ACTION_DOWN) return false;
+        if (e.getKeyCode() == KeyEvent.KEYCODE_PAGE_DOWN || e.getKeyCode() == KeyEvent.KEYCODE_PAGE_UP) { leaf(-1, e.getKeyCode() == KeyEvent.KEYCODE_PAGE_DOWN); return true; }
         int way = switch (e.getKeyCode()) {
             case KeyEvent.KEYCODE_TAB -> e.isShiftPressed() ? 1 : 0;
             case KeyEvent.KEYCODE_DPAD_DOWN -> 0;
