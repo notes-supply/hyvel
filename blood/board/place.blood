@@ -62,35 +62,31 @@ priv fn units(row: [Key]) -> f32 {
     sum
 }
 
-/// Where the row ends that starts at `from`.
-priv fn end_of(keys: [Key], from: u64) -> u64 {
-    let end = from
-    while end < keys.len() && keys[end].row == keys[from].row { end += 1 }
-    end
+/// Where each row starts, and where it ends.
+priv fn rows(keys: [Key]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in 0..keys.len() {
+        if keys[i].row == out.len() { out.push((i, i)) }
+        out[keys[i].row].1 = i + 1
+    }
+    out
 }
 
 /// Rows share one key width and are centred; halves go to the edges. Rows stretch to the height there is.
 priv fn place(page: Page, mut keys: Vec<Key>, s: Steps, at: Screen, split: bool, numbers: bool) {
+    let rows = rows(keys)
     let most: f32 = 1.0
-    let from: u64 = 0
-    while from < keys.len() {
-        let end = end_of(keys, from)
-        most = most.max(units(keys[from..end]))
-        from = end
-    }
+    for (from, end) in rows { most = most.max(units(keys[from..end])) }
     let width = at.width - 2.0 * SIDE
     let unit = if split { s.thumb.min((width - MIDDLE) / most) } else { width / most }
     let stretch = (at.height - TOP - s.bottom).max(1.0) / (s.natural(numbers) - TOP - s.bottom)
-    let last = keys[keys.len() - 1].row
     let y = TOP
-    from = 0
-    while from < keys.len() {
-        let end = end_of(keys, from)
-        let r = keys[from].row
+    for r in 0..rows.len() {
+        let (from, end) = rows[r]
         let h = stretch * (if r == 0 && numbers { s.digits } else { s.letters })
         let total = units(keys[from..end])
         // A sits half a key in from Q, as on the whole keyboard.
-        let inset = if split && r + 2 == last && page is .Letters | .Latin { unit / 2.0 } else { 0.0 }
+        let inset = if split && r + 3 == rows.len() && page is .Letters | .Latin { unit / 2.0 } else { 0.0 }
         let left = SIDE + inset + (if split { 0.0 } else { (most - total) / 2.0 * unit })
         let right = at.width - SIDE - inset - total * unit
         let half = if split { from + middle(keys[from..end], total) } else { end }
@@ -101,7 +97,6 @@ priv fn place(page: Page, mut keys: Vec<Key>, s: Steps, at: Screen, split: bool,
             before += w
         }
         y += h
-        from = end
     }
 }
 

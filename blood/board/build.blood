@@ -37,17 +37,15 @@ pub struct Layer { page: Page, keys: Vec<Key> }
 
 priv fn key(spec: str) -> Key {
     let words = spec.split(" ")
-    let units: f32 = 1.0
-    if words[0].len() > 1 && words[0].contains(".") {
-        units = (std.num.parse_f64(words[0]) ?? 1.0).to_f32()
-        words.reverse()
-        words.truncate(words.len() - 1)
-        words.reverse()
-    }
-    Key { word: words[0].clone(), menu: words.slice(1, words.len()), units }
+    let wide = words[0].len() > 1 && words[0].contains(".")
+    let at: u64 = if wide { 1 } else { 0 }
+    Key { word: words[at].clone(), menu: words.slice(at + 1, words.len()), units: if wide { (std.num.parse_f64(words[0]) ?? 1.0).to_f32() } else { 1.0 } }
 }
 
 priv fn row(text: str) -> Vec<Key> { [key(spec) for spec in text.split("  ")] }
+
+/// Japanese on a kana grid.
+fn Setup.flicked(s: Setup) -> bool { s.kana && s.language == "ja" }
 
 /// Every page's rows, in the order of `Page`.
 priv fn build(s: Setup, split: bool) -> Vec<(Page, Vec<Vec<Key>>)> {
@@ -57,22 +55,20 @@ priv fn build(s: Setup, split: bool) -> Vec<(Page, Vec<Vec<Key>>)> {
         out.push((p.0, [row(line) for line in text.trim().split("\n")]))
     }
     letters(mut out[0].1, s, split)
-    if split { for p in mut out { halve(mut p.1) } }
-    if s.kana && s.language == "ja" { out.push((.Kana, kana(split))) }
-    for p in mut out { digits(p.0, mut p.1, s.numbers) }
-    if s.language == "ar" { for p in mut out { for r in mut p.1 { for k in mut r { arabic(mut k) } } } }
-    for p in mut out { bind(p.0, mut p.1, s.shortcuts) }
-    if s.kana && s.language == "ja" {
+    if s.flicked() { out.push((.Kana, kana(split))) }
+    for p in mut out {
+        if split { halve(mut p.1) }
+        digits(p.0, mut p.1, s.numbers)
+        if s.language == "ar" { for r in mut p.1 { for k in mut r { arabic(mut k) } } }
+        bind(p.0, mut p.1, s.shortcuts)
+    }
+    if s.flicked() {
         // The letters again, for names.
         let latin = out[0].1.clone()
         for r in mut latin {
             for k in mut r {
-                if k.word == "emoji" {
-                    k.word = "to-kana"
-                    k.menu = ["emoji"]
-                } else if k.word == "space" {
-                    k.word = "latin-space"
-                }
+                if k.word == "emoji" { k.word = "to-kana"; k.menu = ["emoji"] }
+                if k.word == "space" { k.word = "latin-space" }
             }
         }
         out.push((.Latin, move latin))
@@ -92,13 +88,9 @@ priv fn letters(mut rows: Vec<Vec<Key>>, s: Setup, split: bool) {
         for r in rows { for k in r { have.push(k.clone()) } }
         let lines = LETTERS[i].1.split(" ")
         for r in 0..lines.len() {
-            let keys: Vec<Key> = []
-            for c in lines[r].chars() {
-                let word = std.text.from_scalar(c)
-                let known = have.find_index { k => k.word == word }
-                keys.push(if known is .Some(at) { have[at].clone() } else { Key { word: move word, menu: [] } })
-            }
-            if r == 2 { keys = framed(rows[2], move keys) }
+            let keys = [have.find({ k => k.word == word }) ?? Key { word: word.clone(), menu: [] } for word in [std.text.from_scalar(c) for c in lines[r].chars()]]
+            // Between Shift and Backspace.
+            if r == 2 { keys.insert(0, rows[2][0].clone()) ?? (); keys.push(rows[2][rows[2].len() - 1].clone()) }
             rows[r] = move keys
         }
     }
@@ -117,13 +109,6 @@ priv fn letters(mut rows: Vec<Vec<Key>>, s: Setup, split: bool) {
     }
 }
 
-priv fn framed(old: Vec<Key>, move middle: Vec<Key>) -> Vec<Key> {
-    let out = [old[0].clone()]
-    out.append_move(move middle)
-    out.push(old[old.len() - 1].clone())
-    out
-}
-
 priv fn put(mut list: Vec<str>, at: u64, word: str) { list.insert(at, word.clone()) ?? () }
 
 priv fn double(mut keys: Vec<Key>, at: u64) { keys.insert(at, keys[at].clone()) ?? () }
@@ -132,9 +117,8 @@ priv fn double(mut keys: Vec<Key>, at: u64) { keys.insert(at, keys[at].clone()) 
 priv fn accent(mut k: Key, own: str) {
     if k.word == "ل" && own.starts_with("ا") { k.menu.push("لا") }
     for group in own.split(" ") {
-        let first = std.text.from_scalar(std.text.decode_char(group, 0).c)
-        if first != k.word { continue }
-        let more = [std.text.from_scalar(c) for c in group.chars()].slice(1, std.text.char_count(group))
+        if !group.starts_with(k.word) { continue }
+        let more = [std.text.from_scalar(c) for c in group[k.word.len()..].chars()]
         let at = std.num.min(k.menu.len(), 1)
         k.menu.retain { m => !more.contains(m) }
         for i in 0..more.len() { put(mut k.menu, std.num.min(at + i, k.menu.len()), more[i]) }
@@ -180,13 +164,10 @@ fn Key.ends(mut k: Key, language: str, address: bool) {
     if k.word != "." || k.menu.is_empty() { return }
     k.menu.retain { m => !(m.len() > 2 && m.starts_with(".")) }
     if !address { return }
-    let at: u64 = 0
-    for end in ENDS {
-        if end != "" {
-            put(mut k.menu, at, end)
-        } else if COUNTRIES.find_index({ c => c.0 == language }) is .Some(i) { put(mut k.menu, at, COUNTRIES[i].1) } else { continue }
-        at += 1
-    }
+    let country = COUNTRIES.find_index { c => c.0 == language }
+    let ends = [if end != "" { end.clone() } else { COUNTRIES[country ?? 0].1.clone() } for end in ENDS if end != "" || country.is_some()]
+    ends.append_move(std.mem.take(mut k.menu))
+    k.menu = move ends
 }
 
 /// Eastern Arabic digits and punctuation. A hold still has the Latin one.
@@ -211,8 +192,7 @@ pub fn shortcut(page: Page, word: str) -> Option<str> {
         .Symbols | .More => is_sign(word.byte(0)) || "•√π÷×¶∆£¢€¥°©®™℅".contains(word)
         _ => false
     }
-    if !ok { return .None }
-    .Some("${if page == .Letters { "base" } else if page == .Symbols { "sym" } else { "sym2" }}:$word")
+    if ok { .Some("${name_of(page)}:$word") } else { .None }
 }
 
 /// One to three signs: never prose, never the name of something a key does.

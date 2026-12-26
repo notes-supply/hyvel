@@ -9,29 +9,26 @@ struct Face { label: str, icon: str, tone: Tone, state: paint.State = .Rest, spa
 
 fn Board.face(b: Board, k: Key) -> Face {
     let w = meaning(k.word)
-    let kana = b.shown() == .Kana
     let ja = b.setup.language == "ja"
-    let f = Face { label: w.label.clone(), icon: w.icon.clone(), tone: match w.does {
-        .Type(_) => if w.word == "" { .Text } else { .Special }
-        .Space => if kana { .Special } else { .Text }
-        .Enter => .Enter
-        _ => .Special
-    } }
+    let f = Face { label: w.label.clone(), icon: w.icon.clone(), tone: .Special }
     match w.does {
-        .Type(_) => if w.word == "" && b.does(k) is .Type(t) {
-            f.label = if b.capitals() { upper(b.setup.language, t) } else { t.clone() }
+        .Type(_) => if w.word == "" {
+            f.tone = .Text
+            if b.does(k) is .Type(t) { f.label = if b.capitals() { upper(b.setup.language, t) } else { t.clone() } }
         }
         .Space => {
-            f.space = !kana
+            f.space = b.shown() != .Kana
+            if f.space { f.tone = .Text }
             if k.word == "space" { f.label = b.field.space.clone() }
             if b.field.converting { f.label = if ja { "変換" } else { "转换" } }
         }
         .Enter => {
+            f.tone = .Enter
             if b.field.converting { f.label = if ja { "確定" } else { "原文" }; f.icon = "" }
             else if b.field.searches && b.mods() == (Mods {}) { f.icon = "search" }
         }
         // On a kana keyboard the letters are kana.
-        .Turn(.Letters) => if b.setup.kana && ja && b.field.converts && !b.latin { f.label = "かな" }
+        .Turn(.Letters) => if b.setup.flicked() && b.field.converts && !b.latin { f.label = "かな" }
         .Hold(m) => {
             if b.locked(m) {
                 f.tone = .Locked
@@ -107,7 +104,7 @@ priv fn Board.draw_fingers(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut
     }
     if b.focus is .Some(id) && b.key_of(id) is .Some(i) { ring(mut pen, theme, keycap(keys[i], cap), theme.radius) }
     if b.menu.is_some() {
-        pen.fill(paint.Rect { x: 0.0, y: 0.0, w: b.screen.width, h: b.screen.height }, see_through(theme.background, 0.5), 0.0)
+        pen.fill(paint.Rect { x: 0.0, y: 0.0, w: b.screen.width, h: b.screen.height }, paint.faint(theme.background, 0.5), 0.0)
     } else if flick.is_none() {
         for i in 0..keys.len() {
             if b.pressed(i) { b.draw_preview(mut pen, theme, keys[i], keycap(keys[i], cap)) }
@@ -144,9 +141,10 @@ priv fn keycap(k: Key, gap: (f32, f32)) -> paint.Rect {
     paint.Rect { x: k.at.x + gap.0 / 2.0, y: k.at.y + gap.1 / 2.0, w: k.at.w - gap.0, h: k.at.h - gap.1 }
 }
 
-fn see_through(argb: u32, by: f32) -> u32 { (argb & 0xFFFFFF) | (((argb >> 24).to_f32() * by + 0.5).to_u32() << 24) }
-
 priv fn Face.letter(f: Face) -> bool { f.tone == .Text && std.text.char_count(f.label) <= 2 }
+
+/// What stands small in the corner of a key: the first that holding it gives.
+priv fn Board.hint(b: Board, k: Key, theme: paint.Theme) -> str { if k.menu.is_empty() || theme.hints == 0.0 || b.flicks(k) { "" } else { meaning(k.menu[0]).label } }
 
 /// How much smaller than usual this keycap's writing is.
 priv fn scale(at: paint.Rect) -> f32 { (at.w / CAP_W).min(1.0).min(STRETCH * at.h / CAP_H) }
@@ -156,11 +154,11 @@ priv fn Board.label_ink(b: Board, f: Face, k: Key, at: paint.Rect, theme: paint.
     let s = scale(at)
     let size = s * theme.size * (if f.letter() { LETTER } else if f.space { SPACE } else { LABEL })
     let ink = paint.Ink { argb: 0, size, weight: if f.letter() { 400 } else { 500 }, room: at.w - 6.0 * s, least: 1.0, label: true }
-    if k.menu.is_empty() || theme.hints == 0.0 || b.flicks(k) { return ink }
     let hint = HINT * s * theme.hints
     let under = (at.h / 2.0 - (HINT_TOP + 1.0) * s - ASCENT * hint) / RISE
-    if size <= under { return ink }
-    let beside = at.w - 2.0 * ((HINT_END + 1.0) * s + paint.width(meaning(k.menu[0]).label) * hint)
+    let label = b.hint(k, theme)
+    if label == "" || size <= under { return ink }
+    let beside = at.w - 2.0 * ((HINT_END + 1.0) * s + paint.width(label) * hint)
     paint.Ink { room: ink.room.min(beside.max(1.0)), least: under.max(1.0), ..ink }
 }
 
@@ -185,11 +183,11 @@ priv fn Board.draw_key(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut fac
     } else {
         pen.words(paint.Ink { argb: pose.ink(theme, argb, fill), ..b.label_ink(f, k, at, theme) }, at.mid_x() + pose.aside, at.mid_y(), f.label)
     }
-    if k.menu.is_empty() || theme.hints == 0.0 || b.flicks(k) { return }
+    let hint = b.hint(k, theme)
+    if hint == "" { return }
     let s = scale(at)
     let size = HINT * s * theme.hints
-    let ink = paint.Ink { argb: theme.hint, size, weight: 500, align: .Right }
-    pen.words(ink, at.right() - HINT_END * s, at.y + HINT_TOP * s + HALF_LINE * size, meaning(k.menu[0]).label)
+    pen.words(paint.Ink { argb: theme.hint, size, weight: 500, align: .Right }, at.right() - HINT_END * s, at.y + HINT_TOP * s + HALF_LINE * size, hint)
 }
 
 /// A letter under a finger, larger, over the finger but never over the strip above the keys.

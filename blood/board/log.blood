@@ -98,12 +98,8 @@ pub fn Board.geometry(b: Board, density: f32) -> dataset.Geometry {
         let does = meaning(k.word).does
         let digit = b.setup.numbers && k.row == 0 && page != .Numbers
         // Where the layout as it was written has it: the row of digits is put in, or left out of the number pad.
-        let from: Option<u64> = if digit || page == .Symbols && !b.setup.numbers && k.row == 0 { .None }
-            else if page == .Numbers {
-                .Some(if b.setup.numbers { k.row } else { k.row + 1 })
-            } else {
-                .Some(if b.setup.numbers { k.row - 1 } else { k.row })
-            }
+        let less: u64 = if b.setup.numbers { 1 } else { 0 }
+        let from: Option<u64> = if digit || page == .Symbols && k.row == 0 { .None } else { .Some(k.row + (if page == .Numbers { 1 } else { 0 }) - less) }
         let alone = does is .Type(_) || meaning(k.word).icon != "" || does == .Space
         all.push(dataset.Key {
             id

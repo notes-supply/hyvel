@@ -179,7 +179,7 @@ pub fn Board.is_split(b: Board) -> bool { b.halves }
 
 /// The page in view: on a kana keyboard, the letters are kana or Latin.
 pub fn Board.shown(b: Board) -> Page {
-    if b.page != .Letters || !b.setup.kana || b.setup.language != "ja" { return b.page }
+    if b.page != .Letters || !b.setup.flicked() { return b.page }
     if b.latin { .Latin } else if b.field.converts { .Kana } else { .Letters }
 }
 
@@ -238,9 +238,9 @@ fn Board.tap_mod(mut b: Board, m: Mod, ms: u64) {
     let quick = b.tapped[i] > 0 && ms <= b.tapped[i] + 300
     let due = m == .Shift && b.due()
     b.latches[i] = match b.latches[i] {
-        .Locked => .Off
-        .Once => if quick { .Locked } else { .Off }
-        .Off => if due { .Off } else if quick { .Locked } else { .Once }
+        .Once if quick => .Locked
+        .Off if !due => if quick { .Locked } else { .Once }
+        _ => .Off
     }
     if due && b.latches[i] == .Off { b.field.capital = false; b.did.push(.Lower) }
     b.tapped[i] = ms

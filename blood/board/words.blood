@@ -68,7 +68,8 @@ const WORDS: [Word; 41] = [
 ]
 
 pub fn meaning(word: str) -> Word {
-    if word.len() > 1 { for w in WORDS { if w.word == word { return w.clone() } } }
+    // Asked for every key of every frame, and most of them are one character.
+    if word.len() > 1 && std.text.is_ascii_alpha(word.byte(0)) { for w in WORDS { if w.word == word { return w.clone() } } }
     Word { word: "", does: .Type(word.clone()), label: word.clone(), say: word.clone() }
 }
 
