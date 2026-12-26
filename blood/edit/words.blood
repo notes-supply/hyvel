@@ -225,6 +225,13 @@ pub fn Words.spellings(w: Words) -> Vec<str> {
     out
 }
 
+/// The same but for hidden ones, the most used first.
+pub fn Words.saved(w: Words) -> Vec<str> {
+    let own = [e.clone() for e in w.all() if !e.hidden && e.spelling() != ""]
+    own.sort_by { a, b => b.count.cmp(a.count) }
+    [e.spelling() for e in own]
+}
+
 /// Empty if the engine needn't read it as the person's own.
 pub fn Entry.spelling(e: Entry) -> str { if e.preferred != "" { e.preferred.clone() } else if e.familiar == .Saved { e.form.clone() } else { "" } }
 

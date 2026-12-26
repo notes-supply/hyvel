@@ -19,16 +19,16 @@ pub struct Options {
     prompt: str = ""
     capitals: bool = true
     period: bool = true
-    /// Words the models on the phone should know, as `hints` allows them.
+    /// What to spell right, as `Config.names` allows it.
     hints: str = ""
 }
 
-/// `hints` are kept apart from the settings, sealed.
-pub fn Options.of(c: config.Config, hints: str) -> Options {
+/// `names` are kept apart from the settings, sealed. `saved` are the person's own words.
+pub fn Options.of(c: config.Config, names: str, saved: Vec<str>) -> Options {
     Options {
         engine: c.word(.VoiceEngine), endpoint: c.word(.Endpoint), model: c.word(.VoiceModel), languages: c.expects()
         clean: c.on(.CleanUp), cleanup_model: c.word(.CleanupModel), fast: c.on(.FastCleanup), prompt: c.word(.CleanupPrompt)
-        capitals: c.on(.SentenceCapitals), period: c.on(.FinalPeriod), hints: std.text.join(config.hints(hints) ?? [], ", ")
+        capitals: c.on(.SentenceCapitals), period: c.on(.FinalPeriod), hints: std.text.join(c.names(names, saved), ", ")
     }
 }
 

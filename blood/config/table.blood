@@ -10,7 +10,7 @@ pub enum Key {
     Arrangement, Shortcuts, Theme, ThemeCustom, KeyboardHeight, NumberRow, SplitWide, Tools, CompactToolbar
     Vibration, Haptics, ReleaseTick, GestureTicks, KeySound, HoldMs, CursorSpeed, DeleteRate, WordDeleteMs, WordPauseMs, WordDeleteRate
     Voice, VoiceEngine, VoiceConsent, VoiceLanguage, SentenceCapitals, FinalPeriod
-    Endpoint, VoiceModel, CleanUp, CleanupModel, FastCleanup, CleanupPrompt
+    Endpoint, VoiceModel, SendNames, CleanUp, CleanupModel, FastCleanup, CleanupPrompt
     GifSearch, ClipboardHistory, ClipRetention, ClipClearOnLock, ClipLockScreen, ClipPasswords, ClipPrivate, ClipSensitive
     Discard
 }
@@ -61,8 +61,8 @@ pub enum When {
     Several
     Writes(str)
     Predicts
-    /// Dictation wants to know what language to expect, runs on the phone, or sends sound to a provider.
-    Asks, Offline, Cloud
+    /// Dictation wants to know what language to expect, sends sound to a provider, or can be told names.
+    Asks, Cloud, Named
 }
 
 pub struct Row {
@@ -114,7 +114,7 @@ pub fn Page.up(p: Page) -> Page {
 }
 
 /// A setting without a title is on its page all the same: among the rows of an `Own` beside it.
-pub const ROWS: [Row; 131] = [
+pub const ROWS: [Row; 132] = [
     Row { page: .Home, kind: .Go { to: .Languages, icon: "globe" }, words: "language keyboards locale" }
     Row { page: .Home, kind: .Go { to: .Look, icon: "palette" }, words: "appearance layout theme size design" }
     Row { page: .Home, kind: .Go { to: .Typing, icon: "keyboard" }, words: "writing" }
@@ -215,7 +215,7 @@ pub const ROWS: [Row; 131] = [
     Row { key: .VoiceConsent, path: "voice.consent_version", was: "voice.consent_version", kind: .Number { is: 0, least: 0, most: 1, unit: "" } }
     Row { page: .Voice, kind: .Own("voice.engine"), title: "What hears you", words: "voice speech engine model whisper parakeet pianissimo whistle offline online cloud openai provider microphone download" }
     Row { page: .Voice, key: .VoiceLanguage, path: "voice.languages", was: "voice.languages", kind: .Choice { is: "auto" }, when: .Asks, title: "Spoken language", words: "voice speech" }
-    Row { page: .Voice, kind: .Do("hints"), when: .Offline, title: "Names and words", about: "Help it spell what you often say", words: "voice vocabulary hints spelling" }
+    Row { page: .Voice, kind: .Do("hints"), when: .Named, title: "Names and words", about: "Dictation spells these your way, and the words you saved", words: "voice vocabulary hints spelling dictionary keywords" }
     Row { page: .Voice, kind: .Own("aside") }
     Row { page: .Voice, kind: .Card, title: "Message style" }
     Row { page: .Voice, kind: .Own("example") }
@@ -224,6 +224,7 @@ pub const ROWS: [Row; 131] = [
     Row { page: .Voice, kind: .Card, when: .Cloud, title: "Online provider" }
     Row { page: .Voice, key: .Endpoint, path: "voice.endpoint", was: "voice.endpoint", kind: .Text { is: "https://api.openai.com/v1" }, title: "Provider", words: "voice online cloud openai address url endpoint" }
     Row { page: .Voice, key: .VoiceModel, path: "voice.model", was: "voice.model", kind: .Text { is: "gpt-transcribe" }, title: "Model", words: "voice online cloud openai gpt" }
+    Row { page: .Voice, key: .SendNames, path: "voice.send_names", kind: .Switch(false), title: "Send your names and words", about: "With each recording, to get them spelled right. The words you saved too", words: "voice online cloud openai vocabulary dictionary keywords spelling" }
     Row { page: .Voice, kind: .Own("key"), title: "API key", words: "voice online cloud openai provider secret token" }
     Row { page: .Voice, key: .CleanUp, path: "voice.mode", was: "voice.mode", kind: .Either { off: "literal", on: "clean", is: false }, title: "Clean up", about: "A second request fixes punctuation and filler words", words: "voice cleanup polish um" }
     Row { page: .Voice, key: .CleanupModel, path: "voice.cleanup_model", was: "voice.cleanup_model", kind: .Text { is: "gpt-6-luna" }, when: .On(.CleanUp), title: "Cleanup model", words: "voice clean up gpt" }

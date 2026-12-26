@@ -129,7 +129,7 @@ test "an API key goes to the Keystore for one address, and stays in its field if
     assert a.find("API key (saved for another provider)") is .Some(_)
 }
 
-test "the offline vocabulary is checked as it is written" {
+test "the names for dictation are checked as they are written" {
     let a = phone(r#"{"voice": {"engine": "tiny", "enabled": true}}"#)
     a.press("Dictation")
     a.press("Names and words")
@@ -137,11 +137,15 @@ test "the offline vocabulary is checked as it is written" {
     a.enter("Names and phrases", "Hyvel, …")
     assert a.find("Save") is .Some(no) && !no.live
     a.enter("Names and phrases", "Hyvel, New  York\nhyvel")
-    assert a.show().sheet is .Some(f) && f.rows[2].title == "2 hints · Only on this device"
+    assert a.show().sheet is .Some(f) && f.rows[2].title == "2 names · Only on this device"
+    // Whisper has less room than Parakeet.
+    a.enter("Names and phrases", std.text.join(["Quite a long name for number $i" for i in 0u64..9], "\n"))
+    assert a.show().sheet is .Some(g) && g.rows[2].title == "9 names, of which this model takes the first 6 · Only on this device"
+    a.enter("Names and phrases", "Hyvel, New  York\nhyvel")
     a.press("Save")
     assert a.orders.contains(Order.Seal { name: "hints", with: "", text: "Hyvel\nNew York" })
     a.hear(.Sealed { name: "hints", ok: true })
-    assert a.said("Offline vocabulary saved") && a.sheet is .None
+    assert a.said("Names saved") && a.sheet is .None
 }
 
 test "a sign on a key, and taking it off again" {

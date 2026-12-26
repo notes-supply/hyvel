@@ -149,9 +149,9 @@ fn App.front(a: App, sheet: Sheet) -> Front {
             buttons = [("Done", .Shut)]
         }
         .Hints => {
-            f.title = "Offline vocabulary"
+            f.title = "Names and words"
             f.rows.push(write("Names and phrases", "Hyvel, Sigrid, Côte d’Azur", a, .Lines))
-            f.rows.push(note("how", "Separate names and phrases with commas or new lines."))
+            f.rows.push(note("how", "Separate them with commas or new lines. The words you saved under Words are used too."))
             f.rows.push(Row { news: true, ..note("count", a.hints_say()) })
             buttons = [cancel, ("Save", .Hints)]
         }

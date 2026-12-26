@@ -61,10 +61,9 @@ priv fn letters(s: str) -> u64 {
 
 priv fn model_name(s: str) -> bool { s != "" && s.len() <= 64 && only(std.text.lower(s), "abcdefghijklmnopqrstuvwxyz0123456789-_.:/") }
 
-/// Words the models on the phone should know, one per line or comma: each once, in the order written.
+/// The names a person wrote for dictation, one per line or comma: each once, in the order written.
 pub fn hints(text: str) -> Vec<str> fails { Refused } {
     let out: Vec<str> = []
-    let size: u64 = 0
     for raw in text.replace("\n", ",").split(",") {
         let term = std.text.join(std.text.split_whitespace(raw), " ")
         if term == "" || out.any({ o => std.text.eq_fold(o, term) }) { continue }
@@ -74,9 +73,32 @@ pub fn hints(text: str) -> Vec<str> fails { Refused } {
             if std.text.is_alphanumeric(c) { named = true }
         }
         if !named { fail Refused { why: "Add a letter or digit" } }
-        size += term.len() + 2
-        if size > 200 { fail Refused { why: "Over the 200-byte limit" } }
+        if term.len() > 200 { fail Refused { why: "A name is too long" } }
+        if out.len() == NAMES { fail Refused { why: "At most $NAMES names" } }
         out.push(term)
+    }
+    out
+}
+
+/// Parakeet takes no more, and more names make any model hear them where nobody said them.
+const NAMES: u64 = 64
+/// Whisper reads the names before each recording, and has room for this many bytes of them.
+const ROOM: u64 = 200
+
+/// What the one who hears a person is told to spell right: the names written for dictation, then `saved` as far as there is room.
+/// A provider gets none unless the person said so.
+pub fn Config.names(c: Config, written: str, saved: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    if !c.shows(.Named) { return out }
+    let engine = c.word(.VoiceEngine)
+    let room = if engine == "cloud" || runs(engine) == "parakeet" { std.u64.MAX } else { ROOM }
+    let all = hints(written) ?? []
+    for word in saved { all.append_move(hints(word) ?? []) }
+    for name in all {
+        if out.len() == NAMES || name.len() + 2 > room { break }
+        if out.any({ o => std.text.eq_fold(o, name) }) { continue }
+        room -= name.len() + 2
+        out.push(name.clone())
     }
     out
 }

@@ -206,6 +206,21 @@ test "a new phone starts in its own language" {
 test "hints keep the first spelling and the order" {
     assert hints("  Hyvel, New  York\n   \r\n   HYVEL , Яндекс,José, JOSÉ, C++")? == ["Hyvel", "New York", "Яндекс", "José", "C++"]
     assert hints(" \n,,\r\n")?.is_empty()
-    for bad in ["word\0", "…", "hi 🙂", "話".repeat(67)] { assert (try hints(bad)).is_err() }
+    for bad in ["word\0", "…", "hi 🙂", "話".repeat(67), std.text.join(["n$i" for i in 0u64..65], ",")] { assert (try hints(bad)).is_err() }
     assert hints("話".repeat(66))?.len() == 1
+}
+
+priv fn named(json: str) -> Vec<str> {
+    let saved: Vec<str> = ["hyvel", "🙂", "Sigrid"]
+    for i in 0u64..99 { saved.push("word$i") }
+    read(json).names("Hyvel, Quivora", saved)
+}
+
+test "a model gets the names it has room for, and a provider only if it may" {
+    let parakeet = named(r#"{"voice": {"enabled": true, "engine": "parakeet"}}"#)
+    assert parakeet.len() == 64 && parakeet[..4] == ["Hyvel", "Quivora", "Sigrid", "word0"]
+    let whisper = named(r#"{"voice": {"enabled": true, "engine": "kb"}}"#)
+    assert whisper.len() < 40 && whisper[..4] == parakeet[..4] && std.text.join(whisper, ", ").len() <= 200
+    assert named(r#"{"voice": {"enabled": true, "engine": "cloud", "consent_version": 1}}"#).is_empty()
+    assert named(r#"{"voice": {"enabled": true, "engine": "cloud", "consent_version": 1, "send_names": true}}"#) == parakeet
 }

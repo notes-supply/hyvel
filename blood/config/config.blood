@@ -138,8 +138,8 @@ pub fn Config.lacks(c: Config, w: When) -> Option<(Key, str)> {
         .Writes(code) => (c.list(.Languages).contains(code), .Languages, if language(code) is .Some(l) { LANGUAGES[l].name.clone() } else { "" })
         .Predicts => (any_model(c.list(.Languages)), .Languages, "a language with word suggestions")
         .Asks => (if model(engine) is .Some(m) { m.asks } else { true }, .VoiceEngine, "a model that can’t tell by itself")
-        .Offline => (engine != "cloud", .VoiceEngine, "a model on this phone")
         .Cloud => (engine == "cloud", .VoiceEngine, "an online provider")
+        .Named => (engine != "cloud" || c.on(.SendNames), .SendNames, "")
     }
     if there { .None } else { .Some((key, why)) }
 }

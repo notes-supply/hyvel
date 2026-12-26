@@ -230,10 +230,14 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
         }
         s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
         s.k.told(33, 0, 0, s.ms, [])
+        s.k.told(22, 0, 0, s.ms, b"Hyvel")
+        let _ = s.k.field.words.save("Quivora")
         s.reopen()
         s.k.told(34, 0, 0, s.ms, [])
         s.obey()
         assert s.k.shelf.covered && s.work.len() == 1
+        // It is told what to spell right: what they wrote for it, and the words they saved.
+        assert s.k.dictation.options.hints == "Hyvel, Quivora"
         let job = s.work[0].0
         s.k.dictated(1, job, 0, [], s.ms)
         for _ in 0u64..50 { s.pass(40); s.k.dictated(12, job, 0, sound(true), s.ms); s.obey() }

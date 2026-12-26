@@ -43,12 +43,17 @@ priv fn part(name: str, value: str) -> str { "--$BOUNDARY\r\nContent-Disposition
 pub fn listen(o: Options) -> Post {
     let head = part("model", o.model)
     let languages: Vec<str> = if o.languages == "auto" { [] } else { o.languages.split("_") }
+    // The API refuses a recording whose keywords have one of these.
+    let names = [n.clone() for n in o.hints.split(", ") if n != "" && !n.contains("<") && !n.contains(">")]
     if o.model == "gpt-transcribe" {
         for l in languages { head.push(part("languages[]", l)) }
-    } else if languages.len() == 1 {
-        head.push(part("language", languages[0]))
-    } else if languages.len() > 1 {
-        head.push(part("prompt", "Expected speech languages: ${std.text.join([config.tongue_name(l) for l in languages], " and ")}. Preserve code-switching; do not translate."))
+        for n in names { head.push(part("keywords[]", n)) }
+    } else {
+        if languages.len() == 1 { head.push(part("language", languages[0])) }
+        let ask: Vec<str> = []
+        if languages.len() > 1 { ask.push("Expected speech languages: ${std.text.join([config.tongue_name(l) for l in languages], " and ")}. Preserve code-switching; do not translate.") }
+        if !names.is_empty() { ask.push("Names: ${std.text.join(names, ", ")}.") }
+        if !ask.is_empty() { head.push(part("prompt", std.text.join(ask, " "))) }
     }
     head.push("--$BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"recording.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
     Post { tail: "\r\n--$BOUNDARY--\r\n", sound: true, ..post(o, "audio/transcriptions", "multipart/form-data; boundary=$BOUNDARY", head) }
