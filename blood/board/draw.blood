@@ -243,7 +243,7 @@ priv fn Board.compass(b: Board, key: paint.Rect) -> Vec<paint.Rect> {
 priv fn Board.draw_trail(b: Board, mut pen: paint.Pen, theme: paint.Theme, ms: u64) {
     pen.layer(.None, paint.Shift {}, paint.FAST)
     if b.path.len() < 2 { return }
-    let bright = if b.swiping() { 0.9 } else { 0.9 * (1.0 - past(b.swiped, ms).to_f32() / FADE.to_f32()) }
+    let bright = if b.swiping() { 0.9 } else { 0.9 * (1.0 - ms.saturating_sub(b.swiped).to_f32() / FADE.to_f32()) }
     if bright <= 0.0 { return }
     let ribbon = paint.Ribbon {}
     let from = b.tip
@@ -251,7 +251,7 @@ priv fn Board.draw_trail(b: Board, mut pen: paint.Pen, theme: paint.Theme, ms: u
     // From the finger back, so that what doesn't fit is what is gone soonest.
     for back in 0..b.path.len() {
         let bend = b.path[b.path.len() - 1 - back]
-        if past(bend.at, b.tip.at) > TRAIL { break }
+        if b.tip.at.saturating_sub(bend.at) > TRAIL { break }
         let next = if back + 1 < b.path.len() { b.path[b.path.len() - 2 - back] } else { bend }
         let to = Spot { x: (bend.x + next.x) / 2.0, y: (bend.y + next.y) / 2.0, at: (bend.at + next.at) / 2 }
         let steps = std.num.clamp(((to.x - from.x).hypot(to.y - from.y) / 3.0).to_u64(), 1, 8)

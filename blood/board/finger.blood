@@ -87,12 +87,12 @@ pub fn Board.tick(mut b: Board, ms: u64) -> Vec<Event> {
             .Tap(.Some(at)) if ms >= at => b.unfold(i)
             .Repeat(at) if ms >= at => {
                 b.fingers[i].doing = .Repeat(next(at, REPEAT_EVERY, ms))
-                b.act(b.does(b.key(f)), .None, past(f.since, ms))
+                b.act(b.does(b.key(f)), .None, ms.saturating_sub(f.since))
                 b.stale = true
             }
             .Erase { next: .Some(at), far, words, .. } if ms >= at => {
                 b.fingers[i].doing = .Erase { next: .Some(next(at, 1000 / std.num.max(b.setup.delete_rate, 1), ms)), far, again: true, words }
-                b.act(.Backspace, .None, past(f.since, ms))
+                b.act(.Backspace, .None, ms.saturating_sub(f.since))
                 b.stale = true
             }
             _ => {}
@@ -123,9 +123,6 @@ pub fn Board.pace(mut b: Board, ms: u64) {
 }
 
 priv fn Board.whose(mut b: Board, finger: u32) { if b.watched { b.did.push(.By(finger)) } }
-
-/// Time gone by. Phones have been known to send events out of order, and a clock that runs back is no reason to stop.
-fn past(from: u64, to: u64) -> u64 { std.num.max(from, to) - from }
 
 /// Whether this finger went down on a key, and is still there.
 pub fn Board.has(b: Board, finger: u32) -> bool { b.fingers.any { f => f.id == finger } }
@@ -244,7 +241,7 @@ priv fn Board.lift(mut b: Board, i: u64, x: f32, y: f32, ms: u64) {
         _ => b.finish(f)
     }
     if types && !(f.doing is .Choose) { b.typed = ms }
-    if types && past(f.since, ms) >= LONG { b.did.push(.Felt(.Lift)) }
+    if types && ms.saturating_sub(f.since) >= LONG { b.did.push(.Felt(.Lift)) }
 }
 
 /// What a finger was going to type, it types.

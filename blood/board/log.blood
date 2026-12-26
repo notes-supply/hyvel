@@ -2,20 +2,10 @@
 /// unless there is a log.
 namespace board
 
-const PAGE_NAMES: [(Page, str); 7] = [(.Letters, "base"), (.Symbols, "sym"), (.More, "sym2"), (.Editing, "nav"), (.Numbers, "num"), (.Kana, "kana"), (.Latin, "latin")]
-
-priv fn name_of(page: Page) -> str {
-    for p in PAGE_NAMES { if p.0 == page { return p.1.clone() } }
-    ""
-}
-
 pub fn Does.name(d: Does) -> str {
     match d {
         .Type(t) => "text:$t", .Turn(page) => "layer:${name_of(page)}", .Kana => "kana-toggle", .OtherKeyboard => "switch-ime"
-        _ => {
-            for w in WORDS { if w.does == d { return w.word.clone() } }
-            ""
-        }
+        _ => if WORDS.find_index({ w => w.does == d }) is .Some(i) { WORDS[i].word.clone() } else { "" }
     }
 }
 

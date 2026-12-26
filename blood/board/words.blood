@@ -4,6 +4,14 @@ namespace board
 @derive(Copy, Eq, Show)
 pub enum Page { Letters, Symbols, More, Editing, Numbers, Kana, Latin }
 
+/// Each with its name in the log and in shortcuts, and what a screen reader calls it.
+const NAMES: [(Page, str, str); 7] = [
+    (.Letters, "base", "Letters"), (.Symbols, "sym", "Symbols"), (.More, "sym2", "More symbols"), (.Editing, "nav", "Text editing"), (.Numbers, "num", "Number pad")
+    (.Kana, "kana", "Japanese kana"), (.Latin, "latin", "Latin letters")
+]
+priv fn name_of(page: Page) -> str { NAMES[NAMES.find_index({ n => n.0 == page }) ?? 0].1.clone() }
+pub fn Page.name(p: Page) -> str { NAMES[NAMES.find_index({ n => n.0 == p }) ?? 0].2.clone() }
+
 @derive(Copy, Eq, Show)
 pub enum Mod { Shift, Ctrl, Alt }
 
