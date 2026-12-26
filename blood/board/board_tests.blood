@@ -137,6 +137,16 @@ test "sliding from the page switch types one sign and comes back" {
     assert tap(mut b, "to-symbols", 500) == [] && b.shown() == .Symbols
 }
 
+test "a key types what it is, also when its page is gone before the finger is" {
+    let b = phone(Setup {})
+    let _ = tap(mut b, "shift", 0)
+    b.turn(.Numbers)
+    let at = mid(b, "(")
+    let _ = b.touch(1, .Down, at.0, at.1, 500)
+    b.turn(.Numbers)
+    assert b.shown() == .Letters && did(b.touch(1, .Up, at.0, at.1, 600)) == [Does.Type("(")]
+}
+
 test "the arrows act at once and again while held" {
     let b = phone(Setup { hold_ms: 300 })
     b.turn(.Editing)

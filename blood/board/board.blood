@@ -261,7 +261,8 @@ fn Board.spend(mut b: Board) {
 fn Board.does(b: Board, k: Key) -> Does {
     let page = b.shown()
     let m = b.mods()
-    let digit = page is .Letters | .Latin && b.setup.numbers && k.row == 0
+    // The key may be of a page that is gone, where the first row has other keys than digits.
+    let digit = page is .Letters | .Latin && b.setup.numbers && k.row == 0 && !k.menu.is_empty()
     if digit && m.shift && !b.locked(.Shift) && !m.ctrl && !m.alt { return .Type(k.menu[0].clone()) }
     if page == .Letters && b.field.comma != "" && k.menu.any({ w => w == "settings" }) { return .Type(b.field.comma.clone()) }
     if b.field.converts && !b.latin && page is .Letters | .Symbols | .More {
