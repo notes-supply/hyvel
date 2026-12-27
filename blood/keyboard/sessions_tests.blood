@@ -45,6 +45,7 @@ test "a copy is offered beside the words, and pasted from the panel" {
         // It is sealed, and a sensitive one is neither shown nor kept.
         assert s.sealed[1].contains("at the station")
         s.copy = "hunter2"
+        s.secret = true
         s.k.copying(.Secret, s.ms)
         s.obey()
         s.press("Clipboard")
@@ -261,6 +262,7 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
         s.press("Undo")
         assert s.text() == "I said to you"
         s.press("Clipboard")
+        s.press("Voice")
         s.press("Insert dictation hello there")
         assert s.text() == "I said hello there to you"
     }
@@ -423,6 +425,36 @@ test "a copied link that tracks is offered clean, in the address bar too, and on
         s.k.copying(.App, s.ms)
         s.obey()
         assert !s.k.nodes(s.ms).any { n => n.say.contains("Clean link") }
+    }
+}
+
+test "a link in the message becomes a sharing.sh link where it stands, wherever the cursor is in it, and undo puts it back" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        let (link, short) = ("https://youtu.be/dQw4w9WgXcQ?si=share", "https://sharing.sh/dQw4w9WgXcQ")
+        for (before, after, way) in [("see $link", "", ""), ("see $link  ", "then", "  "), ("see ${link[..12]}", "${link[12..]} then", ""), ("see (", "$link) then", "")] {
+            let s = Stage.new(move languages, "{}")
+            s.open(edit.Place {}, "")
+            s.app.edit(0, 0, "$before$after")
+            s.app.select(edit.utf16(before), edit.utf16(before))
+            s.app.report()
+            s.arrive()
+            let was = s.text()
+            s.press("Turn the link here into a sharing.sh link")
+            assert s.text() == was.replace(link, short) && s.refusals == 0
+            // What is typed next goes on behind it.
+            if after == "" { s.types(" ok"); assert s.text() == "see $short ok"; s.press("Undo"); s.press("Undo") } else { s.press("Undo") }
+            assert "$way${s.text()}" == "$way$was"
+            languages = s.close()
+        }
+        // Not where a link is an address to go to, and not in private.
+        for place in [edit.Place { kind: .Url }, edit.Place { private: true }] {
+            let s = Stage.new(move languages, "{}")
+            s.open(place, link)
+            s.frame()
+            assert !s.k.nodes(s.ms).any({ n => n.say.contains("sharing.sh") })
+            languages = s.close()
+        }
     }
 }
 

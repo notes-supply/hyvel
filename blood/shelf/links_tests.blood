@@ -21,9 +21,24 @@ test "shares keep where they lead and never use a proxy unasked" {
                 if !cols[0].contains(" ") { assert shortcut(cols[0]) == .Some(.Sharing(url.clone())) }
             }
         }
-        assert seen == 154
-        assert shortcut("notes https://x.com/u/status/123") == .None
+        assert seen == 161
     }
+}
+
+test "a link is found among words, in quotes, before a full stop and without its scheme" {
+    for (text, to) in [
+        ("Never Gonna Give You Up https://youtu.be/dQw4w9WgXcQ?si=a", "V"), ("look (https://youtu.be/dQw4w9WgXcQ), it's good", "V"), ("<https://youtu.be/dQw4w9WgXcQ>", "V")
+        ("[this](https://youtu.be/dQw4w9WgXcQ)", "V"), ("“https://youtu.be/dQw4w9WgXcQ.”", "V"), ("youtu.be/dQw4w9WgXcQ", "V"), ("www.youtube.com/watch?v=dQw4w9WgXcQ&si=a !", "V")
+        ("See https://en.wikipedia.org/wiki/Blood_(disambiguation).", "https://sharing.sh/wiki/Blood_%28disambiguation%29"), ("https://en.wikipedia.org/wiki/Apple_Inc.", "https://sharing.sh/wiki/Apple_Inc%2E")
+        // The same one twice is one, and of several all the text is meant.
+        ("https://youtu.be/dQw4w9WgXcQ\nhttps://youtu.be/dQw4w9WgXcQ", "V"), ("a https://youtu.be/dQw4w9WgXcQ, b https://x.com/jack/status/20?s=46!", "a V, b P!")
+        ("https://youtu.be/dQw4w9WgXcQ and https://example.org/a", "V and https://example.org/a")
+    ] { assert ("$text", shortcut(text)) == ("$text", .Some(.Sharing(to.replace("V", "https://sharing.sh/dQw4w9WgXcQ").replace("P", "https://sharing.sh/x/jack/20")))) }
+    for text in ["and/or 1/2 w/o a/b.c", "", "https://", "example.org/a", "https://example.org/a", "https://example.org/a https://example.org/b", ")))", "https://sharing.sh/dQw4w9WgXcQ"] { assert ("$text", shortcut(text)) == ("$text", .None) }
+    assert shortcut("read https://example.org/?utm_source=x today") == .Some(.Clean("https://example.org/"))
+    // The words around it stay, and so does what only looks like a part of it.
+    let f = find("(https://youtu.be/dQw4w9WgXcQ),  ")
+    assert f.text == "(https://sharing.sh/dQw4w9WgXcQ),  " && f.address == "https://youtu.be/dQw4w9WgXcQ"
 }
 
 test "the choices follow the page and keep what was selected" {

@@ -8,10 +8,11 @@ refuses the edit if we were wrong. That one rule replaces most of the old code.
 | Fact | Why it can't be derived |
 |---|---|
 | `place`, `rules`, `words`, `phrases` | What the app, the settings and the person say. |
-| `before`, `known`, `after`, `at`, `selected` | The text around the cursor, and whether the app tells us its text. |
+| `before`, `known`, `after`, `ends`, `at`, `selected`, `chosen` | The text around the cursor and what is selected, whether the app tells us its text, and whether we see its end. |
 | `word`, `draft` | The word being written: its taps, its keys, and the app's text it began as. |
 | `answer`, `asked`, `shown` | What the engine said, whether it was asked about this text yet, and the last strip. |
-| `done`, `undone` | Our own edits, for undo, redo and taking back a correction. |
+| `done`, `undone`, `fresh` | Edits, for undo, redo and taking back a correction, and whether the last one was right before this. |
+| `past` | What was known before the app did something of its own, until it reads out its text. |
 | `theirs`, `again` | Whether the app may have something to undo, or do again, where we have nothing. |
 | `trail`, `moved` | Where the app still has to say we are, and who moved the cursor. |
 | `kept`, `back`, `lower`, `spaced`, `refusals` | Choices made in this field, and what the app wouldn't do. |
@@ -27,6 +28,19 @@ language the text is in, what the strip shows, and which word the last space end
 
 All that change the text end in `changed`, the only place that lengthens the trail. It drops the engine's answer. Taps, choices,
 corrections and what ends a sentence are `typing`'s own types and rules.
+
+## Undo
+
+A step says what stands where something else was, and where that is. The last one is always undone first, so each finds the text as it was right after
+it was made, wherever the cursor went since: `go_to` puts the cursor back there, and the app refuses if the text isn't what we think.
+
+- A correction and a pick are steps on top of the typed word, which has its own.
+- What Backspace took is one step, also when it began inside a word. A selection that something went in over comes back with one tap.
+- What the app does itself, such as its own paste, is a step too: `explain` compares its text with what we knew. If it changed in more than one place,
+  or was sent, our steps mean nothing any more, and Control and Z go to the app.
+- A tap that would only move a space goes on to the next step.
+
+`rig/undo_tests.blood` undoes and redoes everything in random sessions. Change nothing here without it: `--release --seeds 5000`.
 
 ## What isn't here, on purpose
 

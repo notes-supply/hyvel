@@ -20,9 +20,9 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     static final String OWN = "supply.notes.devkeyboard.extra.OWN_COPY", SENSITIVE = "android.content.extra.IS_SENSITIVE";
     private static final String[] SLOTS = {"pins", "recents"};
     /** As in `WANTS` in `wire.blood`. */
-    private static final int SECRET = 1, OWNED = 2, PASTE = 5, LONGEST = 10_000;
-    /** `CHIP` in `clips.blood`: an older copy isn't offered. */
-    private static final long FRESH = 120_000;
+    private static final int SECRET = 1, OWNED = 2, SHARE = 3, NOW = 4, PASTE = 5, LONGEST = 10_000;
+    /** `HOUR` in `clips.blood`: not even a link that is older is offered. */
+    private static final long FRESH = 3_600_000;
 
     private final Context c;
     private final Keys keys;
@@ -107,17 +107,24 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     /** What is on the clipboard now, if it is still what `want` was allowed for. */
     void read(int want) {
         String text = "";
+        boolean secret = false;
         try {
             ClipData clip = board.getPrimaryClip();
             if (clip != null && clip.getItemCount() > 0) {
                 int source = source(clip.getDescription());
-                boolean mine = want < 3 ? source == want : want == PASTE || source == 0 && clip.getItemCount() == 1;
-                // Only a paste may turn something else, such as a file's address, into text.
-                CharSequence words = want == PASTE ? clip.getItemAt(0).coerceToText(c) : clip.getItemAt(0).getText();
+                // Someone who asks for a link or a paste means whatever is there.
+                boolean mine = want < SHARE ? source == want : want != NOW || source == 0;
+                secret = source == SECRET;
+                ClipData.Item item = clip.getItemAt(0);
+                CharSequence words = item.getText();
+                String scheme = item.getUri() == null ? null : item.getUri().getScheme();
+                // Some apps copy a link as an address and not as text. Only a paste may turn anything else, such as a file's address, into text.
+                if (words == null && ("https".equals(scheme) || "http".equals(scheme))) words = item.getUri().toString();
+                else if (want == PASTE) words = item.coerceToText(c);
                 if (mine && words != null && (want == PASTE || words.length() <= LONGEST)) text = words.toString();
             }
         } catch (SecurityException denied) { /* Then there is nothing. */ }
-        keys.tell(Core.CLIPBOARD, want, 0, text);
+        keys.tell(Core.CLIPBOARD, want, secret ? 1 : 0, text);
     }
 
     /** With one of the two marks above on it, or without. */

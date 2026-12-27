@@ -78,7 +78,7 @@ priv fn Shelf.bar(s: Shelf, mut out: Vec<board.Node>, b: Bar, n: u32) {
 
 /// What holding does.
 priv fn held(did: Did) -> str {
-    match did { .Hold(.Paste) => "Paste as a sharing.sh link", .Hold(_) => "Choose a language", .WordMenu(_) => "Word options", .PauseLog => "Pause", .Paste { .. } => "Preview options", _ => "" }
+    match did { .Hold(.Paste) => "Paste as a sharing.sh link", .Hold(_) => "Choose a language", .WordMenu(_) => "Word options", .PauseLog => "Pause", .Paste { .. } | .Preview(_) => "Preview options", _ => "" }
 }
 
 /// A button's name: what it says, or what its picture means.
@@ -103,8 +103,8 @@ priv fn Shelf.says(s: Shelf, k: Button) -> str {
         .Manager => "Open ${k.label}"
         .Erase => "Delete previous character in app"
         .Settings(_) => "Settings"
-        .Share(false) => "Paste as a sharing.sh link"
-        .Share(true) => "Preview options for a sharing.sh link"
+        .Relink => "Turn the link here into ${if k.label == "sharing.sh" { "a sharing.sh link" } else { "a clean link" }}"
+        .Paste { what: .Shortcut, .. } if k.label == "" => "Paste sharing.sh"
         .Paste { what: .Text, from: .Chip, .. } => "Paste what you copied: ${k.label}"
         .Paste { .. } => "Paste ${k.label}"
         .Here(inner) => match inner {
@@ -137,8 +137,10 @@ priv fn Shelf.cards(s: Shelf, mut out: Vec<board.Node>) {
         if p.opened == .Some(k.id) { s.bar(mut out, p.choices, 9); continue }
         let id = IN_PANEL + 10 * i.to_u32()
         let sides = k.sides()
+        let pill = k.pill(at)
         let words = "${if k.spoken.is_some() { "Insert dictation" } else { "Paste" }} ${std.text.join(k.lines, " ")}${if k.note == "" { "" } else { ". ${k.note}" }}"
-        out.push(board.Node { id, at: paint.Rect { w: (at.w - SIDE * sides.to_f32()).max(1.0), ..at }, say: words, menu: if k.spoken.is_none() { "Options" } else { "" } })
+        out.push(board.Node { id, at: paint.Rect { w: (if pill is .Some(b) { b.x - at.x } else { at.w - SIDE * sides.to_f32() }).max(1.0), ..at }, say: words, menu: if k.spoken.is_none() && sides > 0 { "Options" } else { "" } })
+        if pill is .Some(b) { out.push(board.Node { id: id + 9, at: b, say: "Paste ${k.link}" }) }
         for n in 0..sides {
             let say = match k.side(n) { "more" => "Options", "close" => "Dismiss", "copy" => "Copy", "undo" => "Use the original words", _ => "Use the cleaned-up text" }
             out.push(board.Node { id: id + 1 + n.to_u32(), at: paint.Rect { x: at.right() - SIDE * (n + 1).to_f32(), w: SIDE, ..at }, say })

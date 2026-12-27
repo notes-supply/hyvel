@@ -24,6 +24,7 @@ A passage is one stretch of one text field that the keyboard followed without a 
 
 - `typed`: the keys as pressed, in order, with spaces, punctuation and case.
   - `⌫` is one backspace.
+  - Letters that an undo brought back into a word still being typed are there again, although nobody pressed them. The step's `finger.actions` says undo.
   - `«…»` is text placed by picking a suggestion from the strip.
   - `￼` stands for text that was not recorded.
   - Mistakes erased before they reached the field are here too.

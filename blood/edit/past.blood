@@ -1,0 +1,121 @@
+/// What the app did by itself: whether that was only the cursor, and a step of its own if it changed the text.
+namespace edit
+
+/// All that was known before the app did something of its own.
+struct Past {
+    /// The text we knew: before the cursor, which was `at`, selected, and after that. `ends`: there is no more after it.
+    before: str
+    at: u64
+    chosen: str
+    after: str
+    ends: bool
+    /// The app had told us of all that we had done.
+    sure: bool
+    done: Vec<Step>
+    undone: Vec<Step>
+    theirs: Theirs
+    again: Theirs
+}
+
+/// Takes the steps along. None if we don't know what the text was.
+priv fn past(mut f: Field) -> Option<Past> {
+    if !f.known || f.selected > 0 && f.chosen.is_none() { return .None }
+    let (written, was) = (f.word != "" && !untouched(f), was(f))
+    let p = Past {
+        before: "${f.before}${f.word}", at: f.at + utf16(f.word), chosen: f.chosen.clone() ?? "", after: f.after.clone() ?? "", ends: f.ends && f.after.is_some()
+        sure: f.trail.is_empty() || f.trail[0] == f.trail[f.trail.len() - 1], done: std.mem.take(mut f.done), undone: std.mem.take(mut f.undone), theirs: f.theirs, again: f.again
+    }
+    // The word that was being written stays as it is.
+    if written {
+        p.done.push(Step { at: f.at + utf16(f.word), put: f.word.clone(), gone: was, why: .Typed, near: near(f, f.at) })
+        p.undone.clear()
+    }
+    .Some(p)
+}
+
+/// The text after `n` UTF-16 units, if there is so much.
+priv fn after16(s: str, n: u64) -> Option<str> {
+    let (at, left) = (0u64, n)
+    while left > 0 {
+        if at >= s.len() { return .None }
+        let d = std.text.decode_char(s, at)
+        left = left.saturating_sub(if d.c >= 0x10000 { 2 } else { 1 })
+        at += d.len
+    }
+    .Some(s[at..].clone())
+}
+
+/// The last `n` UTF-16 units of a text, if there are so many.
+priv fn last16(s: str, n: u64) -> Option<str> {
+    let (at, left) = (s.len(), n)
+    while left > 0 {
+        if at == 0 { return .None }
+        let from = std.text.char_start_before(s, at)
+        left = left.saturating_sub(utf16(s[from..at]))
+        at = from
+    }
+    .Some(s[at..].clone())
+}
+
+/// If only the cursor moved, our steps are still good. If the app changed the text in one place, that is a step like ours: something it
+/// pasted, cut or completed. Anything else ends them.
+priv fn explain(mut f: Field, move p: Past, now: Report) {
+    let .Some(before) = now.before.clone() else { return }
+    let at = std.num.min<u64>(now.start, now.end)
+    if now.start != now.end && now.chosen.is_none() { return }
+    let (from, old) = (at.saturating_sub(utf16(before)), p.at.saturating_sub(utf16(p.before)))
+    let start = std.num.max<u64>(from, old)
+    let ends = p.ends && now.ends
+    let is = after16("$before${now.chosen ?? ""}${now.after ?? ""}", start - from)
+    let was = after16("${p.before}${p.chosen}${p.after}", start - old)
+    // Far from there we see nothing of it, and the app will say whether a step still stands.
+    let same = if is is .Some(b) && was is .Some(a) { if ends { a == b } else { a.starts_with(b) && !now.ends || b.starts_with(a) && !p.ends } } else { true }
+    if same {
+        f.done = move p.done
+        f.undone = move p.undone
+        f.theirs = p.theirs
+        f.again = p.again
+        return
+    }
+    f.theirs = .Likely
+    let (.Some(b), .Some(a)) = (is, was) else { return }
+    if !p.sure { return }
+    if !ends {
+        // Of a long text we only see a part. But we know what was selected, and what stands there now.
+        let .Some(put) = last16(before, at.saturating_sub(p.at)) else { return }
+        let (left, right) = (before[..before.len() - put.len()].clone(), now.after.clone() ?? "")
+        let stays = left != "" || p.before == ""
+        if at < p.at || !stays || !(left.ends_with(p.before) || p.before.ends_with(left)) || !(right.starts_with(p.after) || p.after.starts_with(right)) { return }
+        f.done = move p.done
+        record(mut f, Step { at, put, gone: p.chosen, why: .Theirs, near: left[left.floor_char_boundary(left.len().saturating_sub(NEAR))..].clone() })
+        f.fresh = false
+        return
+    }
+    // A field that the app empties by itself was sent.
+    if b == "" { return }
+    let same_start = common(a, b)
+    if same_start == 0 && start > 0 { return }
+    let (rest, new) = (a[same_start..].clone(), b[same_start..].clone())
+    let same_end = common_end(rest, new)
+    let put = new[..new.len() - same_end].clone()
+    f.done = move p.done
+    record(mut f, Step {
+        at: start + utf16(b[..same_start]) + utf16(put), put, gone: rest[..rest.len() - same_end].clone(), why: .Theirs
+        near: b[b.floor_char_boundary(same_start.saturating_sub(NEAR))..same_start].clone()
+    })
+    f.fresh = false
+}
+
+/// How much both start or end with, in whole characters.
+priv fn common(a: str, b: str) -> u64 {
+    let n: u64 = 0
+    while n < a.len() && n < b.len() && a.byte(n) == b.byte(n) { n += 1 }
+    while !a.is_char_boundary(n) || !b.is_char_boundary(n) { n -= 1 }
+    n
+}
+priv fn common_end(a: str, b: str) -> u64 {
+    let n: u64 = 0
+    while n < a.len() && n < b.len() && a.byte(a.len() - 1 - n) == b.byte(b.len() - 1 - n) { n += 1 }
+    while !a.is_char_boundary(a.len() - n) || !b.is_char_boundary(b.len() - n) { n -= 1 }
+    n
+}

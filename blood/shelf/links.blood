@@ -3,7 +3,7 @@
 namespace shelf
 
 const SERVICE: str = "https://sharing.sh"
-const TRACKERS: str = "fbclid gclid dclid msclkid mc_cid mc_eid igshid twclid ttclid gbraid wbraid srsltid gclsrc yclid _gl"
+const TRACKERS: str = "fbclid gclid dclid msclkid mc_cid mc_eid igshid twclid ttclid gbraid wbraid srsltid gclsrc yclid _gl wprov"
 const SIGNATURES: str = "sig signature x-amz-signature x-goog-signature access_token secret_token"
 
 @derive(Eq, Show)
@@ -13,18 +13,103 @@ pub struct Link {
     embed: Option<str>
 }
 
-/// What pasting a link offers besides the link itself.
+/// What a link can become: its sharing.sh address, or itself without what tracks people.
 @derive(Eq, Show)
 pub enum Shortcut { Sharing(str), Clean(str) }
 
 pub fn Shortcut.name(s: Shortcut) -> str { if s is .Sharing(_) { "sharing.sh" } else { "Clean link" } }
 pub fn Shortcut.url(s: Shortcut) -> str { match s { .Sharing(url) | .Clean(url) => url.clone() } }
 
-pub fn shortcut(text: str) -> Option<Shortcut> {
-    let link = clean_link(text, false)?
-    if move link.embed is .Some(url) { return .Some(.Sharing(move url)) }
-    if link.clean == text.trim_view() { .None } else { .Some(.Clean(link.clean)) }
+/// The link at the cursor. The text there is known to become `to`, with `text` as all of the word.
+@derive(Eq, Show)
+pub struct Linked { id: u64, word: str, found: Found }
+
+/// The links in a text.
+@derive(Eq, Show)
+pub struct Found {
+    /// The only address there, with its scheme.
+    address: str = ""
+    /// What it can become. Of several, all of the text is, with each of them exchanged.
+    to: Option<Shortcut> = .None
+    /// All of the text, with that in it.
+    text: str = ""
 }
+
+pub fn shortcut(text: str) -> Option<Shortcut> { let f = find(text); f.to }
+
+/// Words may stand around the links.
+pub fn find(text: str) -> Found {
+    let all = text.trim()
+    // Such an address can have spaces in it, where a file has some in its name.
+    if clean_link(all, false) is .Some(link) && become(all, link) is .Some(to) && (to is .Sharing(_) || !all.contains(" ")) && places(all).len() < 2 {
+        return Found { text: text.replace(all, to.url()), address: all, to: .Some(to) }
+    }
+    let out = Found {}
+    let (at, shares, seen) = (0u64, false, 0u64)
+    let last: Option<Shortcut> = .None
+    for (from, to) in places(text) {
+        let address = with_scheme(text[from..to].clone())
+        let link = clean_link(address, false) ?? continue
+        if address != out.address { seen += 1 }
+        out.address = address.clone()
+        last = become(address, link)
+        let short = last ?? continue
+        shares = shares || short is .Sharing(_)
+        out.text.push(text[at..from])
+        out.text.push(short.url())
+        at = to
+    }
+    out.text.push(text[at..])
+    if seen < 2 { out.to = last; return out }
+    out.address = ""
+    if at > 0 { out.to = .Some(if shares { .Sharing(out.text.clone()) } else { .Clean(out.text.clone()) }) }
+    out
+}
+
+priv fn become(address: str, link: Link) -> Option<Shortcut> {
+    if link.embed is .Some(url) { .Some(.Sharing(url.clone())) } else if link.clean == address { .None } else { .Some(.Clean(link.clean.clone())) }
+}
+
+/// Where the addresses in a text are, without the quotes, brackets and marks of a sentence around them.
+priv fn places(text: str) -> Vec<(u64, u64)> {
+    let all: Vec<(u64, u64)> = []
+    let start: Option<u64> = .None
+    for (i, c) in std.text.char_indices("$text ") {
+        if !std.text.is_whitespace(c) { if start is .None { start = .Some(i) }; continue }
+        if start.take() is .Some(from) && place_in(text[from..i]) is .Some(at) { all.push((from + at.0, from + at.1)) }
+    }
+    all
+}
+
+/// In a word. An address without its scheme counts only if sharing.sh knows it, or "and/or" would be one.
+priv fn place_in(word: str) -> Option<(u64, u64)> {
+    if !word.contains("/") || word.len() > 2048 { return .None }
+    let low = std.text.ascii_lower_str(word)
+    let scheme = (try low.find(if low.contains("https://") { "https://" } else { "http://" })).ok()
+    let from = scheme ?? opening(word)
+    let address = word[from..].clone()
+    while address != "" {
+        let last = std.text.char_start_before(address, address.len())
+        let c = address[last..].clone()
+        // A bracket belongs to the address if it was opened in there.
+        let opens = match c { ")" => "(", "]" => "[", "}" => "{", _ => "" }
+        if opens == "" && !AROUND.contains(c) || opens != "" && address.split_views(opens).len() >= address.split_views(c).len() { break }
+        address = address[..last].clone()
+    }
+    let known = scheme.is_some() || address.contains(".") && preview(with_scheme(address)).is_some()
+    if address == "" || !known { .None } else { .Some((from, from + address.len())) }
+}
+
+/// How much stands before the address in a word.
+priv fn opening(word: str) -> u64 {
+    for (i, c) in std.text.char_indices(word) { if !AROUND.contains(std.text.from_scalar(c)) { return i } }
+    word.len()
+}
+
+/// What can stand right before or after an address.
+const AROUND: str = "<>\"'“”‘’«»*,.;:!?…([{"
+
+priv fn with_scheme(address: str) -> str { if address.contains("://") { address.clone() } else { "https://$address" } }
 
 /// `shared` text may have a title around the address. Any other must be just one address.
 pub fn clean_link(text: str, shared: bool) -> Option<Link> {
@@ -44,10 +129,11 @@ pub fn is_sharing_link(text: str) -> bool { text.trim_view().starts_with("$SERVI
 /// The one address in a shared text. A line anchor can end a file name with spaces in it, but can't prove the words
 /// before it belong to the name, so the bare address comes too and the person chooses.
 priv fn incoming(text: str) -> Option<(str, Option<str>)> {
-    let words = text.split_whitespace()
-    words.retain { word => word.contains("://") }
-    if words.len() != 1 { return .None }
-    let one = words.pop() ?? ""
+    let all = places(text)
+    // One with its scheme is meant before one without.
+    if all.any({ p => text[p.0..p.1].contains("://") }) { all.retain { p => text[p.0..p.1].contains("://") } }
+    if all.len() != 1 { return .None }
+    let one = with_scheme(text[all[0].0..all[0].1].clone())
     if !one.contains("#") && !one.contains("?") {
         let line = std.text.lines(text[text.find(one) ?? 0..])[0].clone()
         if cut(line, "#") is .Some(at) {

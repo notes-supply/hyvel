@@ -312,11 +312,11 @@ public final class SettingsActivity extends Activity {
             keys = new Keys(TRIAL) {
                 @Override InputConnection field() { return field[0]; }
                 /** Whatever was tried goes, and there is a new line to write in. */
-                @Override void act() { if (sample != null) { sample.setText(""); tell(Core.FIELD, 1 << 8 | 1 << 18, 0, "\0"); } }
+                @Override void act() { if (sample != null) { sample.setText(""); tell(Core.FIELD, 1 << 8 | 7 << 18, 0, "\0"); } }
                 @Override void host(int what, int amount, String text) { if (what == 20) Haptics.play(surface, amount, text); }
             };
             root.addView(new Surface(this, keys, false, null), new LinearLayout.LayoutParams(-1, -2));
-            keys.tell(Core.FIELD, 1 << 8 | 1 << 18, Keys.pair(text.length(), text.length()), text + "\0");
+            keys.tell(Core.FIELD, 1 << 8 | 7 << 18, Keys.pair(text.length(), text.length()), text + "\0");
         }
         if (next.sample() == null) return;
         sample = new EditText(this);

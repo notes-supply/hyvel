@@ -1,0 +1,70 @@
+/// A correction that was only a guess, which the words after it settle.
+namespace edit
+
+/// "I" or "it's" as a guess: the text before it, what was typed, and the words that have come since, without their marks. `ended`: a
+/// mark or a new line says that nothing more belongs to it.
+@derive(Eq, Show)
+pub struct Guess { before: str, typed: str, since: Vec<str>, ended: bool }
+
+/// The step that is still a guess, and the text that has come since: only where every edit after it just went on, and the text before
+/// the cursor is what they left.
+priv fn guessed(f: Field) -> Option<(u64, str)> {
+    if f.word != "" || !f.known || f.selected > 0 || !f.fresh { return .None }
+    let n = f.done.len()
+    // Three words take up to nine steps: a space before a swiped one, what was typed, and its correction.
+    for back in 1..std.num.min<u64>(n, 10) {
+        let at = n - 1 - back
+        if !f.done[at].guess { continue }
+        let since = ""
+        for i in at + 1..n {
+            let next: view Step = f.done[i]
+            let left = f.done[i - 1].at + utf16(next.put)
+            if !(next.why is .Typed | .Picked | .Fixed) || !since.ends_with(next.gone) || left != next.at + utf16(next.gone) { return .None }
+            since = "${since[..since.len() - next.gone.len()]}${next.put}"
+        }
+        return if f.done[n - 1].at == f.at && f.before.ends_with("${f.done[at].put}$since") { .Some((at, since)) } else { .None }
+    }
+    .None
+}
+
+pub fn Field.guess(f: Field) -> Option<Guess> {
+    let (at, come) = guessed(f)?
+    let step: view Step = f.done[at]
+    let g = Guess { before: f.before[..f.before.len() - come.len() - step.put.len()].clone(), typed: step.gone.trim(), since: [], ended: false }
+    // What follows on another line is no part of it.
+    let line = come[..come.find("\n") ?? come.len()].clone()
+    for word in std.text.split_whitespace(line) {
+        if g.ended { break }
+        let bare = word.trim_matches(",;:.!?…\"“”»›()")
+        if ends_in(bare, { c => std.text.is_alphanumeric(c) || is_quote(c) || c == '%' }) { g.since.push(bare) }
+        g.ended = ends_in(word, { c => is_in(c, ",;:.!?…)") })
+    }
+    g.ended = g.ended || line.len() < come.len()
+    .Some(g)
+}
+
+/// The word that came since says whether the guess was right. If it wasn't, everything is as if nobody had made it.
+pub fn Field.settle_guess(mut f: Field, right: bool) {
+    let (at, since) = guessed(f) ?? return
+    f.done[at].guess = false
+    if !right { retract(mut f, at, since) }
+}
+
+/// Puts what was typed where step `at` corrected it, before what came `since`. The step before it, which typed that, and those after
+/// it stay, and it is as if there had been no correction.
+priv fn retract(mut f: Field, at: u64, since: str) {
+    let step = f.done.try_remove(at) ?? return
+    let stood = f.at
+    if f.watched { f.changes.push(.Did(.Settled { guess: step.put.clone(), typed: step.gone.clone(), since: since.clone() })) }
+    f.changes.push(.Replace { gone: "${step.put}$since", put: "${step.gone}$since" })
+    cut(mut f, step.put.len() + since.len())
+    append(mut f, "${step.gone}$since")
+    for i in at..f.done.len() {
+        f.done[i].at = f.done[i].at + utf16(step.gone) - utf16(step.put)
+        f.done[i].near = near(f, f.done[i].start())
+    }
+    // What could be done again stood where the text is another one now. A second space still makes a period.
+    f.undone.clear()
+    if f.spaced is .Some(s) && s.1 == stood { f.spaced = .Some((s.0, f.at)) }
+    changed(mut f)
+}

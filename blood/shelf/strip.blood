@@ -34,15 +34,16 @@ pub fn Strip.converts(s: Strip) -> bool { s.words.any { w => w.kind is .Reading(
 
 /// Which chips stand before the words. Their labels are only made again when this changes.
 @derive(Copy, Eq, Show)
-priv struct Chips { copy: u64 = 0, brief: bool = false, open: bool = false, private: bool = false, fills: bool = false }
+priv struct Chips { link: u64 = 0, copy: u64 = 0, brief: bool = false, small: bool = false, open: bool = false, private: bool = false, fills: bool = false }
 
-pub fn Strip.lay(mut s: Strip, room: paint.Rect, clips: Clips, now: Now) {
+pub fn Strip.lay(mut s: Strip, room: paint.Rect, clips: Clips, linked: Option<Linked>, now: Now) {
     let private = clips.here.private
     // Copies may be offered here.
     let open = clips.barred().is_none()
-    let chips = if clips.offer is .Some(o) && !now.fills { Chips { copy: o.clip.id, brief: o.brief, open, private } } else { Chips { open, private, fills: now.fills } }
+    let chips = Chips { open, private, fills: now.fills }
+    if linked is .Some(l) && !private { chips.link = l.id } else if clips.offer is .Some(o) { chips.copy = o.clip.id; chips.brief = o.brief || now.fills; chips.small = o.small }
     let other = chips != s.chips
-    if other { s.chips = chips; s.offer(clips.offer) }
+    if other { s.chips = chips; s.offer(clips.offer, linked) }
 
     let last = s.end(room, now)
     let first = s.before.buttons.fold(0.0f32) { sum, b => sum + b.w }
@@ -62,22 +63,32 @@ fn Strip.end(mut s: Strip, room: paint.Rect, now: Now) -> f32 {
     last
 }
 
-priv fn Strip.offer(mut s: Strip, offer: Option<Offer>) {
+priv fn Strip.offer(mut s: Strip, offer: Option<Offer>, linked: Option<Linked>) {
     s.before.forget()
-    if s.chips.fills { return }
+    // The link in the text comes first: one tap, and it is another one.
+    if s.chips.link != 0 {
+        if linked is .Some(l) && l.found.to is .Some(to) {
+            let label = to.name()
+            s.before.add(Button { does: .Relink, held: if to is .Sharing(_) { .Preview(l.found.address.replace(" ", "%20")) } else { .Nothing }, w: worded(label, 14.0, false, 120.0), label, tone: .Lit })
+        }
+        return
+    }
+    if s.chips.fills && s.chips.copy == 0 { return }
     if s.chips.copy == 0 || !s.chips.open {
         if s.manager != "" { s.before.add(Button { does: .Manager, icon: "key", label: s.manager.clone(), tone: .Chip, w: worded(s.manager, 14.0, true, 208.0) }) }
     } else if offer is .Some(o) {
         let id = o.clip.id
-        if !o.brief {
+        if !s.chips.brief {
             let label = if o.clip.secret { "Sensitive copy" } else { upto(preview_of(o.clip.text), "\n") }
             let w = worded(label, 14.0, true, if o.clip.shortcut.is_some() { 116.0 } else { 208.0 })
             s.before.add(Button { does: .Paste { from: .Chip, id, what: .Text }, icon: "paste", label, tone: .Chip, w })
         }
         if !s.chips.private && o.clip.shortcut is .Some(link) {
             let label = link.name()
-            let held: Did = if link is .Sharing(_) { .Paste { from: .Chip, id, what: .Preview } } else { .Nothing }
-            s.before.add(Button { does: .Paste { from: .Chip, id, what: .Shortcut }, held, w: worded(label, 14.0, false, 120.0), label, tone: .Lit })
+            let held: Did = if link is .Sharing(_) && o.clip.editable { .Paste { from: .Chip, id, what: .Preview } } else { .Nothing }
+            let does: Did = .Paste { from: .Chip, id, what: .Shortcut }
+            // It has been there for a while, and the words need the room.
+            s.before.add(if o.small { Button { does, held, icon: "share", w: 44.0, tone: .Lit } } else { Button { does, held, w: worded(label, 14.0, false, 120.0), label, tone: .Lit } })
         }
     }
 }

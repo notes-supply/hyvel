@@ -12,8 +12,7 @@ pub fn Field.backspace(mut f: Field, meta: u32 = 0) {
     if f.selected > 0 {
         f.changes.push(.Commit(""))
         if f.watched { f.changes.push(.Did(.TookSelection)) }
-        f.selected = 0
-        forget_steps(mut f)
+        cover(mut f, false)
         changed(mut f)
         pick_up(mut f)
     } else if f.known && f.before != "" {
@@ -28,6 +27,9 @@ pub fn Field.backspace(mut f: Field, meta: u32 = 0) {
 
 /// Takes the last letter off the word being written, or all of a word that was swiped.
 priv fn shorten(mut f: Field) {
+    part(mut f)
+    f.undone.clear()
+    let was = was(f)
     let swiped = f.draft.swiped
     let keyed = renders(f) && f.draft.keys != ""
     let old = if keyed { std.mem.take(mut f.draft.keys) } else { std.mem.take(mut f.word) }
@@ -42,19 +44,41 @@ priv fn shorten(mut f: Field) {
         if f.draft.taps.get_view(n) is .Some(tap) && is_open(f) { teach(mut f, .Touch(.Erased { at: n, tap: tap.to_owned() })) }
         f.draft.taps.truncate(n)
     }
-    if f.watched {
-        let left = if keyed { f.draft.keys.len() } else { f.word.len() }
-        f.changes.push(.Did(.Cut { gone: old[left..].clone(), word: f.word.clone() }))
+    let gone = old[if keyed { f.draft.keys.len() } else { f.word.len() }..].clone()
+    f.draft.cut = "$gone${f.draft.cut}"
+    if f.word != "" {
+        if f.watched { f.changes.push(.Did(.Cut { gone, word: f.word.clone() })) }
+        f.changes.push(.Compose(f.word.clone()))
+        changed(mut f)
+        return
     }
-    if f.word != "" { f.changes.push(.Compose(f.word.clone())); changed(mut f); return }
-    let was = std.mem.replace(mut f.draft, Draft {}).was ?? ""
+    let draft = std.mem.replace(mut f.draft, Draft {})
+    let all = if keyed { f.rules.script.render(draft.cut) } else { draft.cut.clone() }
+    // A letter that was a slip isn't worth a step.
+    let whole = if was != "" || std.text.char_count(all) > 1 { all } else { "" }
+    if f.watched { f.changes.push(.Did(.Cut { gone, word: "", whole: whole.clone() })) }
     f.changes.push(.Commit(""))
     changed(mut f)
-    if was != "" { record(mut f, Step { at: f.at, put: "", gone: was, why: .Deleted }) }
+    if whole != "" {
+        let end = f.at + utf16(whole)
+        // A reading is open again once it is back.
+        if whole != was && !(keyed && f.converts()) { record(mut f, Step { at: end, put: whole.clone(), gone: was, why: .Typed, near: near(f, f.at) }) }
+        deleted(mut f, Step { at: f.at, put: "", gone: whole, why: .Deleted, keys: if keyed && f.converts() { draft.cut } else { "" } }, end)
+    }
     if swiped == .SpaceAndWord && f.before.ends_with(" ") { f.backspace() } else { pick_up(mut f) }
 }
 
-/// Removes the last `n` bytes of `before`. Deletes in a row are one step to undo.
+/// Text went, up to where the cursor was, at `end`. Deletes in a row are one step to undo.
+priv fn deleted(mut f: Field, move step: Step, end: u64) {
+    if last_step(f) is .Some(s) && s.why == .Deleted && s.put == "" && s.at == end {
+        step.gone.push(s.gone)
+        step.keys = s.keys.clone()
+        f.done.truncate(f.done.len() - 1)
+    }
+    record(mut f, move step)
+}
+
+/// Removes the last `n` bytes of `before`.
 priv fn remove(mut f: Field, n: u64) {
     let gone = f.before[f.before.len() - n..].clone()
     let from = f.at
@@ -62,12 +86,7 @@ priv fn remove(mut f: Field, n: u64) {
     if f.watched { f.changes.push(.Did(.Took(gone.clone()))) }
     cut(mut f, n)
     changed(mut f)
-    let step = Step { at: f.at, put: "", gone, why: .Deleted }
-    if last_step(f) is .Some(s) && s.why == .Deleted && s.at == from {
-        step.gone.push(s.gone)
-        f.done.truncate(f.done.len() - 1)
-    }
-    record(mut f, move step)
+    deleted(mut f, Step { at: f.at, put: "", gone, why: .Deleted }, from)
     // The app gave us only the end of a long text, and that is nearly used up.
     if !is_whole(f) && f.before.len() < 32 { f.changes.push(.Read) } else { pick_up(mut f) }
     f.moved = .ByDelete
@@ -113,6 +132,7 @@ pub fn Field.slide(mut f: Field, words: u64) -> u64 {
     f.slid = text[from..].clone()
     f.before = text[..from].clone()
     f.selected = utf16(f.slid)
+    f.chosen = .Some(f.slid.clone())
     f.at = end.saturating_sub(f.selected)
     f.moved = .ByText
     f.changes.push(.Select { start: f.at, end, text: f.slid.clone() })
@@ -125,6 +145,7 @@ pub fn Field.end_slide(mut f: Field) {
     let slid = std.mem.take(mut f.slid)
     if slid == "" { return }
     f.selected = 0
+    f.chosen = .None
     append(mut f, slid)
     f.changes.push(.Select { start: f.at, end: f.at, text: "" })
     changed(mut f)
@@ -163,7 +184,8 @@ pub fn Field.select_word(mut f: Field) {
     f.changes.push(.Select { start, end: start + n, text: "$left$right" })
     if f.watched { f.changes.push(.Did(.SelectedWord)) }
     f.selected = n
-    forget_steps(mut f, false)
+    f.chosen = .Some("$left$right")
+    f.fresh = false
     changed(mut f)
 }
 

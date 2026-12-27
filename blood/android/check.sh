@@ -23,7 +23,7 @@ while read -r most part; do
     now=$(unzip -v "$apk" | awk -v part="$part" '$8 ~ "^" part { n += $3 } END { print n + 0 }')
     [ "$now" -le "$most" ] || stop "$part takes $now bytes, and may take $most"
 done <<END
-$([ "$own" ] && [ -z "${people:-}" ] && echo 4600000 || echo 3600000) lib/arm64-v8a/libhyvel.so
+$([ "$own" ] && [ -z "${people:-}" ] && echo 4600000 || echo 3640000) lib/arm64-v8a/libhyvel.so
 2050000 lib/arm64-v8a/libspeech.so
 650000 lib/arm64-v8a/libwhistle.so
 850000 assets/typing/

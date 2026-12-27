@@ -56,6 +56,8 @@ priv fn slide(mut s: Shelf, from: (f32, f32), by: f32, ms: u64) -> Did {
 
 priv fn card(s: Shelf, i: u64) -> (f32, f32) { let at = s.clip_panel.deck.at(i); (at.x + 60.0, at.mid_y()) }
 
+priv fn pill(s: Shelf, i: u64) -> (f32, f32) { let at = s.clip_panel.cards[i].pill(s.clip_panel.deck.at(i).inset(3.0)) ?? paint.NOWHERE; (at.mid_x(), at.mid_y()) }
+
 test "three words share the room without cutting any, or keep their widths and scroll" {
     let least: Vec<f32> = [56.0, 72.0, 80.0]
     for step in 0u64..=420 {
@@ -132,7 +134,9 @@ test "a copy is pasted by a tap, kept by a slide right, deleted by a slide left,
     assert texts(s.clips.recent) == [POST]
     let id = s.clips.recent[0].id
     assert hold_at(mut s, card(s, 0), 1000) == .Felt(.Hold) && s.clip_panel.opened == .Some(id)
-    assert tap(mut s, .Paste { from: .List, id, what: .Shortcut }, 2000) == typed(SHORT) && !s.covers_keys()
+    tap(mut s, .Here(.Choices(id)), 1900)
+    // Its link has a button of its own, where the thumb is.
+    assert tap_at(mut s, pill(s, 0), 2000) == typed(SHORT) && !s.covers_keys()
     tap(mut s, .Tool(.Clipboard), 3000)
     tap(mut s, .Here(.Clips(.Pinned)), 3100)
     assert tap_at(mut s, card(s, 0), 3200) == typed("first") && s.open == .Keys
@@ -141,6 +145,76 @@ test "a copy is pasted by a tap, kept by a slide right, deleted by a slide left,
     assert s.open == .Keys
     tap(mut s, .Tool(.Clipboard), 4100)
     assert s.clip_panel.cards.len() == 0 && s.clip_panel.message != ""
+}
+
+test "the panel shows what is on the clipboard now, with history or without, and dictations only on their own page" {
+    for history in [false, true] {
+        let s = shelf_with("")
+        s.clips.choose(Policy { history })
+        s.spoken = [Spoken { id: 900, text: "dictated words", at: .Some(1) }]
+        tap(mut s, .Tool(.Clipboard), 10)
+        assert s.take_orders().contains(.Look) && s.clip_panel.cards.is_empty()
+        s.clips.holds("see $POST", 20)
+        s.stale = true
+        show(mut s, 20)
+        let k: view Card = s.clip_panel.cards[0]
+        assert s.clip_panel.cards.len() == 1 && k.note == "On the clipboard" && k.link == "sharing.sh"
+        // It is Android's, so it can't be pinned or deleted here.
+        slide(mut s, card(s, 0), -100.0, 100)
+        slide(mut s, card(s, 0), 100.0, 300)
+        assert s.clip_panel.cards.len() == 1 && s.clips.pinned.is_empty()
+        tap(mut s, .Here(.Clips(.Voice)), 500)
+        assert s.clip_panel.cards.len() == 1 && s.clip_panel.cards[0].id == 900
+        tap(mut s, .Here(.Clips(.Recent)), 600)
+        assert tap_at(mut s, pill(s, 0), 700) == typed(SHORT) && s.open == .Keys && s.clips.now.is_none()
+    }
+    // What the history has is there once.
+    let s = shelf_with("")
+    s.clips.choose(Policy { history: true })
+    s.copied(POST, .App, 1)
+    tap(mut s, .Tool(.Clipboard), 10)
+    s.clips.holds(POST, 20)
+    assert s.clips.now.is_none()
+}
+
+test "a link that nobody used stays beside the words for an hour, and only as a sign while someone types" {
+    let s = shelf_with("a b c")
+    s.copied("look $POST", .App, 0)
+    show(mut s, 0)
+    assert s.strip.before.buttons.len() == 2
+    s.typed(10)
+    show(mut s, 10)
+    assert [b.label.clone() for b in s.strip.before.buttons] == ["sharing.sh"]
+    s.step(CHIP)
+    s.typed(CHIP + 1)
+    show(mut s, CHIP + 1)
+    let k: view Button = s.strip.before.buttons[0]
+    assert k.label == "" && k.icon == "share" && s.nodes(CHIP + 1).any({ n => n.say == "Paste sharing.sh" })
+    // In the next field nothing has been typed yet.
+    s.enter(.Some(Place {}))
+    show(mut s, CHIP + 2)
+    assert s.strip.before.buttons[0].label == "sharing.sh"
+    assert tap(mut s, .Paste { from: .Chip, id: chip(s.clips), what: .Shortcut }, HOUR - 100) == typed(SHORT) && s.strip.before.buttons.is_empty()
+    s.copied(POST, .App, 0)
+    s.step(HOUR)
+    assert s.clips.offer.is_none()
+}
+
+test "a link in the text can become its sharing.sh one there, which comes before any copy" {
+    let s = shelf_with("a b c")
+    s.copied("https://youtu.be/dQw4w9WgXcQ", .App, 0)
+    assert s.reads("($POST),") && !s.reads("($POST),")
+    show(mut s, 1)
+    assert s.strip.before.buttons.len() == 1 && s.strip.before.buttons[0].does == .Relink && s.linked is .Some(l) && l.found.text == "($SHORT),"
+    assert hold_at(mut s, button(s, .Relink), 3000) == .Preview(POST)
+    s.enter(.Some(Place { private: true }))
+    show(mut s, 800)
+    assert !s.strip.before.buttons.any({ b => b.does == .Relink })
+    s.enter(.Some(Place {}))
+    // There is nothing more to do to it, so the copy is offered again. That goes once it is in the text itself.
+    assert s.reads(SHORT) && s.linked.is_none() && s.clips.offer.is_some()
+    s.reads("https://youtu.be/dQw4w9WgXcQ")
+    assert s.clips.offer.is_none()
 }
 
 test "a copy leaves the open panel and the chip at its minute, without a touch" {

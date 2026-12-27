@@ -7,10 +7,12 @@ pub enum Did {
     /// `added` went on the word being written, which reads `word` now. `first`: it began with this. `at`: where the letter
     /// was touched.
     Wrote { added: str, word: str, first: bool, at: Option<(f32, f32)> = .None, read: Option<Decoded> = .None }
-    /// `gone` went off its end.
-    Cut { gone: str, word: str }
+    /// `gone` went off its end. Once nothing is left of it, `whole` is what it was before that, if undo can bring it back.
+    Cut { gone: str, word: str, whole: str = "" }
     /// A word that was there already is being written on.
     TookUp(str)
+    /// Undo put `text` back on its end, which Backspace had taken off. Unlike what is `Wrote`, it may be the app's.
+    Back { text: str, word: str }
     /// The word ended, with `after` behind it, as it was `typed` or as what a `fix` put in. A fix can change the words before
     /// it too: `earlier` is what they were. `code`: nothing would ever correct it.
     Ended { typed: str, earlier: str = "", put: str, after: str, fix: Fix, code: bool, read: Option<Decoded> = .None }
@@ -125,7 +127,11 @@ pub fn Log.edit(mut g: Log, did: Did) {
                 decoded: if w.seen { read.clone() } else { .None }
             })
         }
-        .Cut { gone, word } => {
+        .Back { text, word } => {
+            let w = g.writes()
+            g.note(.Some(w.id), .Compose { appended: kept(w.seen, text), composing: kept(w.seen, word), len: std.text.char_count(word), engine_touch: .None, decoded: .None })
+        }
+        .Cut { gone, word, whole } => {
             let w = g.writes()
             g.note(.Some(w.id), .ComposeDelete {
                 removed: kept(w.seen, gone)
@@ -133,7 +139,10 @@ pub fn Log.edit(mut g: Log, did: Did) {
                 len: std.text.char_count(word)
             })
             if word != "" { return }
-            if w.was != "" { g.edited(Edit { gone: w.was.clone(), kept: w.seen, from: "delete" }) }
+            if whole != "" {
+                if whole != w.was { g.edited(Edit { put: whole.clone(), gone: w.was.clone(), kept: w.seen, word: .Some(w.id), typed: whole.clone(), from: "typing" }) }
+                g.edited(Edit { gone: whole.clone(), kept: w.seen, from: "delete" })
+            }
             g.word = .None
         }
         .TookUp(word) => g.took_up(word)
@@ -149,6 +158,8 @@ pub fn Log.edit(mut g: Log, did: Did) {
                 inserted: back.clone()
             })
             g.gain(back)
+            // Only a redo brings it.
+            g.edited(Edit { put: w.was.clone(), gone: word.clone(), kept: w.seen, word: .Some(w.id), typed: word.clone(), from: "typing", undone: true })
             g.word = .None
         }
         .Put { text, from } => {
@@ -234,6 +245,7 @@ priv fn Log.commit(mut g: Log, did: Did) {
         revised
         decoded: if keep { read.clone() } else { .None }
     })
+    if fix != .None { g.edited(Edit { put: "$typed$after", gone: w.was.clone(), kept: w.seen, word: .Some(w.id), typed: typed.clone(), from: "typing" }) }
     if earlier != "" { g.lose(earlier) }
     g.ended(w, keep, put, if fix == .None { w.was.clone() } else { "$earlier$typed$after" }, ours, typed, last, match fix { .None => "typing", .Word => "correction", .Phrase => "shortcut" })
 }
@@ -257,6 +269,7 @@ priv fn Log.picked(mut g: Log, i: u64, typed: str, text: str, kind: str, put: st
         strip
         text: kept(keep, put)
     })
+    if !(kind is "typed" | "conversion" | "segment") && typed != w.was { g.edited(Edit { put: typed.clone(), gone: w.was.clone(), kept: w.seen, word: .Some(w.id), typed: typed.clone(), from: "typing" }) }
     g.ended(w, keep, "$put$more", if kind == "typed" { w.was.clone() } else { typed.clone() }, w.seen, typed, text, "candidate")
     if more == "" { return }
     g.lose(more)
@@ -292,7 +305,6 @@ priv fn Log.settled(mut g: Log, guess: str, typed: str, since: str) {
     g.note(.None, .Undo { origin: "guess", target_word: e.word, removed, inserted: inserted.clone() })
     g.lose("$guess$since")
     g.gain(inserted)
-    g.edited(Edit { put: typed.clone(), gone: "", kept: true, ..e })
 }
 
 priv fn Log.turned(mut g: Log, gone: str, put: str, back: bool, again: bool, of: str) {

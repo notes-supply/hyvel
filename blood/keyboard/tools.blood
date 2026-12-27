@@ -14,7 +14,7 @@ pub fn Keyboard.back(mut k: Keyboard, ms: u64) { if !k.board.close() { k.shelf.c
 fn Keyboard.did(mut k: Keyboard, did: shelf.Did, ms: u64) {
     match did {
         .Tool(tool) => k.tool(tool, ms)
-        .Hold(.Paste) => if !k.shelf.refuses(.Paste, ms) { k.order(.Clipboard(.Share { choices: false })) }
+        .Hold(.Paste) => if !k.shelf.refuses(.Paste, ms) { k.order(.Clipboard(.Share)) }
         .Hold(_) => k.menu(shelf.Did.Tool(.Language), "", k.languages())
         .Pick(i) => { k.field.pick(i); k.shelf.typed(ms) }
         .WordMenu(i) if !k.field.is_private() => if k.shelf.strip.words.get_cloned(i) is .Some(w) {
@@ -28,7 +28,7 @@ fn Keyboard.did(mut k: Keyboard, did: shelf.Did, ms: u64) {
         .Erase => k.field.backspace()
         .Felt(feel) => k.feel(feel)
         .Preview(url) => k.order(.Preview(url.clone()))
-        .Share(choices) => k.order(.Clipboard(.Share { choices }))
+        .Relink => if k.field.address() is .Some(a) && k.shelf.linked is .Some(l) && l.word == "${a.0}${a.1}" { k.field.exchange(a.0, a.1, l.found.text) }
         .Spoken { id, what } => { if what == .Copy { k.asks(.Copy, ms) }; k.dictation.pick(id, match what { .Insert => .Insert, .Copy => .Copy, .Dismiss => .Dismiss, .Switch => .Version }, k.around(ms)) }
         .Gif { source, share } => { k.field.settle(); k.order(.Gif { source: source.clone(), share }) }
         .Settings(page) => k.order(.Settings(page.clone()))
@@ -157,12 +157,13 @@ pub fn Keyboard.copying(mut k: Keyboard, source: shelf.Source, ms: u64, ago: u64
     k.finish(ms)
 }
 
-/// What the clipboard has, for whoever wanted it.
-pub fn Keyboard.clipboard(mut k: Keyboard, want: Want, text: str, ms: u64) {
+/// What the clipboard has, for whoever wanted it, and whether an app calls it `secret`.
+pub fn Keyboard.clipboard(mut k: Keyboard, want: Want, text: str, ms: u64, secret: bool = false) {
     match want {
         .Copied(source) => k.shelf.copied(text, source, ms)
         .Paste => if text == "" { k.shelf.answer("paste", .No, "There is no text on the clipboard", ms) } else if k.field.place.kind == .Terminal { k.field.insert(text) }
-        .Share { choices } => { let did = k.shelf.share(text, choices, ms); k.did(did, ms) }
+        .Share => { let did = k.shelf.share(text, secret, ms); k.did(did, ms) }
+        .Now => { if k.shelf.open == .Clips && !secret { k.shelf.clips.holds(text, ms); k.shelf.stale = true } }
     }
     k.stale = true
     k.finish(ms)

@@ -16,8 +16,9 @@ pub enum Change {
     /// Write on in `text`, which the app already has from `start` to the cursor, with `next` as the character after it.
     /// Refused like `Replace`.
     Adopt { start: u64, end: u64, text: str, next: str }
-    /// Refused like `Replace`, unless `text` is what stands there. Nothing is named where only the cursor goes.
-    Select { start: u64, end: u64, text: str }
+    /// Refused like `Replace`, unless `text` is what stands there and `before` right before it. Nothing is named where the cursor
+    /// goes to a place that we just left.
+    Select { start: u64, end: u64, text: str, before: str = "" }
     Press { key: Key, meta: u32 }
     /// The field's own action, such as sending.
     Act
@@ -55,7 +56,14 @@ pub struct Place { kind: Kind = .Text, enter: Enter = .Line, private: bool = fal
 
 /// The cursor and the text around it, as the app tells it. Offsets are in UTF-16.
 @derive(Eq, Show)
-pub struct Report { start: u64, end: u64, before: Option<str> = .None, after: Option<str> = .None }
+pub struct Report {
+    start: u64, end: u64
+    before: Option<str> = .None, after: Option<str> = .None
+    /// What is selected, unless that is too much to tell.
+    chosen: Option<str> = .None
+    /// `after` goes on to the end of the field.
+    ends: bool = false
+}
 
 @derive(Copy, Eq, Show)
 pub enum Style { Standard, Casual, Sentences }
@@ -98,6 +106,8 @@ pub struct Draft {
     keys: str = ""
     /// The text the app had here when we picked the word up. Undo goes back to it.
     was: Option<str> = .None
+    /// What Backspace took off its end, or off the keys, since the last letter.
+    cut: str = ""
     swiped: Swiped = .No
 }
 
@@ -105,9 +115,9 @@ pub struct Draft {
 @derive(Copy, Eq, Show)
 pub struct Seen { start: u64, end: u64, word: Option<(u64, u64)> }
 
-/// Why the cursor is where it is. `ByWords`: a held Backspace now takes whole words.
+/// Why the cursor is where it is. `ByWords`: a held Backspace now takes whole words. `ByApp`: it was asked to undo or redo.
 @derive(Copy, Eq, Show)
-pub enum Moved { ByText, ByDelete, ByWords, ByKey, ByPerson }
+pub enum Moved { ByText, ByDelete, ByWords, ByKey, ByApp, ByPerson }
 
 pub struct Field {
     place: Place = Place {}
@@ -123,11 +133,15 @@ pub struct Field {
     /// The app tells us its text, so it can also check what we delete. If not, `before` is only what we typed.
     known: bool = false
     after: Option<str> = .None
+    /// `after` goes on to the end of the field.
+    ends: bool = false
     /// Where `before` ends, as the app says. One that forgets to say it gives more text than would fit there, so whatever
     /// goes back from here stops at 0.
     at: u64 = 0
     /// How much is selected from there.
     selected: u64 = 0
+    /// What that is, if we know.
+    chosen: Option<str> = .None
     word: str = ""
     draft: Draft = Draft {}
     /// What the engine says of the word, and whether it was asked with the next word starting with a capital; not yet at
@@ -138,6 +152,10 @@ pub struct Field {
     shown: Vec<typing.Choice> = []
     done: Vec<Step> = []
     undone: Vec<Step> = []
+    /// Nothing but typing has happened since the last step.
+    fresh: bool = false
+    /// The text and the steps from before the app did something of its own. What it reads out next says what that was.
+    past: Option<Past> = .None
     theirs: Theirs = .Maybe
     again: Theirs = .Maybe
     trail: Vec<Seen> = []
@@ -164,13 +182,14 @@ pub struct Field {
 pub fn Field.open(kind: Kind, before: str) -> Field {
     let f = Field {}
     let at = utf16(before)
-    f.enter_field(Place { kind }, Report { start: at, end: at, before: .Some(before.clone()), after: .Some("") }, false)
+    f.enter_field(Place { kind }, Report { start: at, end: at, before: .Some(before.clone()), after: .Some(""), ends: true }, false)
     f
 }
 
 /// The person went to a field. `again` is true if the app only restarted the one we were in.
 pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool) {
-    // A restarted field has the same text, so what we did there can still be undone.
+    // A field that restarts mostly has the same text, so what we did there can still be undone.
+    let past = if again { past(mut f) } else { Option<Past>.None }
     if !again {
         f.hidden = false
         f.kept.clear()
@@ -186,6 +205,7 @@ pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool
     f.trail.clear()
     if f.watched && f.word != "" { f.changes.push(.Did(.Lost("field_changed"))) }
     drop_word(mut f)
+    if move past is .Some(p) { explain(mut f, p, report) }
     look(mut f, report)
 }
 
@@ -203,6 +223,7 @@ priv fn forget(mut f: Field) {
     f.known = false
     f.before = ""
     f.after = .None
+    f.chosen = .None
 }
 
 /// The person changed a setting or the language.
@@ -211,7 +232,7 @@ pub fn Field.follow(mut f: Field, move rules: Rules) {
     // The new language can neither finish the old one's word nor give it another meaning.
     if rules.languages != f.rules.languages || rules.script != f.rules.script {
         f.settle()
-        for s in mut f.done { s.typed = ""; s.guess = false }
+        close_readings(mut f)
     }
     f.rules = move rules
     f.spaced = .None
@@ -227,7 +248,11 @@ pub fn Field.saw(mut f: Field, start: u64, end: u64, word: Option<(u64, u64)>) -
     }
     let sent = f.moved == .ByKey
     if f.watched { f.changes.push(.Did(.Lost("external_change"))) }
+    // What it undid by itself is no step of ours, or the next undo would bring it back.
+    let past = if f.moved == .ByApp { Option<Past>.None } else if f.known { past(mut f) } else { std.mem.replace(mut f.past, .None) }
     forget_steps(mut f, false)
+    if past.is_some() { f.theirs = .Likely }
+    f.past = move past
     // It did something of its own, which it may be able to undo.
     if f.theirs == .No { f.theirs = .Maybe }
     drop_word(mut f)
@@ -243,34 +268,41 @@ pub fn Field.saw(mut f: Field, start: u64, end: u64, word: Option<(u64, u64)>) -
 
 /// The app read out the text around the cursor. That is always newer than anything it `saw`.
 pub fn Field.read(mut f: Field, report: Report) {
+    let past = std.mem.replace(mut f.past, .None)
     // What we are writing is ours, but the app may have changed what comes after it.
-    if f.word != "" { f.after = report.after.clone(); return }
+    if f.word != "" { f.after = report.after.clone(); f.ends = report.ends; return }
     let moved = f.moved
     f.trail.clear()
+    if move past is .Some(p) { explain(mut f, p, report) }
     look(mut f, report)
     if f.word == "" { f.moved = moved }
 }
 
-/// The app didn't have the text that a change named. `adopting` tells which change that was.
-pub fn Field.refused(mut f: Field, adopting: bool) {
+/// The app didn't have the text that a change named. `adopting` tells which change that was, and `turning` that it was an undo,
+/// or one done `again`. True if that is up to the app now.
+pub fn Field.refused(mut f: Field, adopting: bool, turning: Option<bool> = .None) -> bool {
     if f.watched { f.changes.push(.Did(.Lost("guarded_rejection"))) }
     if adopting {
         // The word isn't ours to write after all, but nothing has changed either.
         f.refusals += 1
+        let (typed, word) = (reopened(f), std.mem.take(mut f.word))
         f.draft = Draft {}
-        append(mut f, std.mem.take(mut f.word))
+        append(mut f, word)
+        if typed { close_reading(mut f, word) }
         changed(mut f)
         f.changes.push(.Read)
-        return
+        return false
     }
     let deleting = f.moved is .ByDelete | .ByWords
     drop_word(mut f)
     forget_steps(mut f)
     f.trail.clear()
     look(mut f, Report { start: f.at, end: f.at })
+    f.changes.push(.Read)
+    if turning is .Some(again) { return chord(mut f, again) }
     // The app can still delete whatever is there itself.
     if deleting { f.press(.Backspace, 0) } else { f.changes.push(.No("The text has changed, so it was left as it is")) }
-    f.changes.push(.Read)
+    false
 }
 
 /// Whatever was being written isn't any more.
@@ -287,6 +319,8 @@ priv fn look(mut f: Field, report: Report) {
     f.known = readable && report.before is .Some(_)
     f.before = if readable { report.before.clone() ?? "" } else { "" }
     f.after = if readable { report.after.clone() } else { .None }
+    f.chosen = if readable && f.selected > 0 { report.chosen.clone() } else { .None }
+    f.ends = report.ends
     // A message was sent, and the next one goes in the same field.
     if f.at == 0 && f.selected == 0 && f.known && f.before == "" && f.after == Option<str>.Some("") { f.kept.clear() }
     changed(mut f)

@@ -1,4 +1,4 @@
-/// What was copied: a chip for two minutes, and for those who want it a history with pins. Copies are private, so
+/// What was copied: a chip for two minutes, for a link that sharing.sh can show as long as Android keeps it, and for those who want it a history with pins. Copies are private, so
 /// every rule about what may be kept or shown is in this file, and `tidy` applies them after everything that happens.
 namespace shelf
 
@@ -46,12 +46,15 @@ pub struct Clip {
     from: Place
     secret: bool
     shortcut: Option<Shortcut> = .None
-    /// sharing.sh can show a preview of it with choices.
+    /// The only link in it.
+    link: str = ""
+    /// sharing.sh can show a preview of that with choices.
     editable: bool = false
 }
 
-/// The chip beside the suggestions. `brief` once typing has gone on: then only its link shortcut shows.
-pub struct Offer { clip: Clip, brief: bool = false }
+/// The chip beside the suggestions. `brief` once typing has gone on or two minutes have passed: then only its link shortcut shows. That
+/// is `small` once both have.
+pub struct Offer { clip: Clip, brief: bool = false, small: bool = false }
 
 @derive(Copy, Eq, Show)
 pub enum Slot { Pins, Recents }
@@ -79,6 +82,8 @@ pub struct Clips {
     recent: Vec<Clip> = []
     pinned: Vec<Clip> = []
     offer: Option<Offer> = .None
+    /// What Android's clipboard has now, while the panel is open, if it may be shown and isn't in the history.
+    now: Option<Clip> = .None
     /// How long ago the copy was made that is read next.
     ago: u64 = 0
     /// The last copy, until it is pasted or the panel shows it.
@@ -118,6 +123,9 @@ fn Clip.ends(c: Clip, keep: Keep) -> u64 {
     if lasts == std.u64.MAX { lasts } else { std.num.max<i64>(c.at + lasts.to_i64(), 0).to_u64() }
 }
 
+/// How long the chip offers it. A link is often sent later than two minutes after it was copied, and Android itself forgets a copy after an hour.
+priv fn Clip.offered(c: Clip) -> u64 { if c.shortcut is .Some(.Sharing(url)) && url != c.link { HOUR } else { CHIP } }
+
 priv fn keepable(text: str) -> bool { text.trim_view() != "" && std.text.char_count(text) <= LONGEST }
 
 /// With history off no permission counts, however it was set.
@@ -138,19 +146,21 @@ pub fn Clips.may_read(c: Clips, source: Source) -> bool { source != .Own && (sou
 
 fn Clips.clip(mut c: Clips, text: str, at: i64, from: Place, secret: bool) -> Clip {
     c.ids += 1
-    let link: Option<Shortcut> = if secret { .None } else { shortcut(text) }
-    let editable = !secret && (link is .Some(.Sharing(_)) || is_sharing_link(text))
-    Clip { id: c.ids, text: text.clone(), at, from, secret, shortcut: link, editable }
+    let f = if secret { Found {} } else { find(text) }
+    let editable = f.address != "" && (f.to is .Some(.Sharing(_)) || is_sharing_link(f.address))
+    Clip { id: c.ids, text: text.clone(), at, from, secret, shortcut: f.to, link: f.address, editable }
 }
 
 pub fn Clips.copied(mut c: Clips, text: str, source: Source, ms: u64) {
     c.offer = .None
     if c.may_read(source) && keepable(text) {
         let secret = source == .Secret
-        let clip = c.clip(text, ms.to_i64() - std.num.min<u64>(c.ago, CHIP).to_i64(), c.here, secret)
+        let ago = std.num.min<u64>(c.ago, HOUR)
+        let clip = c.clip(text, ms.to_i64() - ago.to_i64(), c.here, secret)
         // What an app now calls secret must not stay readable in an older pin.
         if secret { c.pinned.retain { p => p.text != text } }
-        if c.policy.history && !c.pinned.any({ p => p.text == text }) {
+        // An older one was heard of before the keyboard started again, and may have been deleted since.
+        if c.policy.history && ago < CHIP && !c.pinned.any({ p => p.text == text }) {
             c.recent.retain { r => r.text != text }
             put_first<Clip>(mut c.recent, clip.clone(), MOST)
         }
@@ -171,7 +181,11 @@ pub fn Clips.tidy(mut c: Clips, ms: u64) {
     let rules = c.rules()
     c.recent.retain { r => rules.history && rules.allows(r) && r.ends(rules.keep) > ms }
     c.pinned.retain { p => rules.history && rules.allows(p) }
-    if c.offer is .Some(o) { if !rules.allows(o.clip) || o.clip.age(ms) >= CHIP { c.offer = .None } }
+    if c.offer.take() is .Some(o) {
+        if o.clip.age(ms) >= CHIP { o.brief = true }
+        if rules.allows(o.clip) && o.clip.age(ms) < o.clip.offered() { c.offer = .Some(move o) }
+    }
+    if c.now is .Some(n) { if !rules.allows(n) || rules.bars(c.here).is_some() { c.now = .None } }
     if !c.recent.any({ r => r.id == c.unseen && r.age(ms) < CHIP }) { c.unseen = 0 }
     c.pins_stored.save(.Pins, c.pinned, c.clock, mut c.orders)
     c.recents_stored.save(.Recents, if rules.saves() { c.recent.view_of() } else { c.recent[..0] }, c.clock, mut c.orders)
@@ -183,7 +197,7 @@ pub fn Clips.seen(mut c: Clips) { c.unseen = 0 }
 
 /// The next time something here ends.
 pub fn Clips.wake(c: Clips) -> Option<u64> {
-    let first = if c.offer is .Some(o) { (o.clip.at + CHIP.to_i64()).to_u64() } else { std.u64.MAX }
+    let first = if c.offer is .Some(o) { (o.clip.at + if o.brief { o.clip.offered() } else { CHIP }.to_i64()).to_u64() } else { std.u64.MAX }
     for r in c.recent { first = std.num.min<u64>(first, if r.id == c.unseen { (r.at + CHIP.to_i64()).to_u64() } else { r.ends(c.policy.keep) }) }
     if first == std.u64.MAX { .None } else { .Some(first) }
 }
@@ -214,6 +228,9 @@ pub fn Clips.look(mut c: Clips, clock: Clock, locked: bool) {
 pub fn Clips.enter(mut c: Clips, at: Option<Place>) {
     c.field = at.is_some()
     c.here = Place { locked: c.here.locked, ..at ?? Place {} }
+    let .Some(o) = c.offer.take() else { return }
+    o.small = false
+    c.offer = .Some(move o)
 }
 
 pub fn Clips.choose(mut c: Clips, policy: Policy) {
@@ -226,6 +243,7 @@ pub fn Clips.choose(mut c: Clips, policy: Policy) {
 /// Everything but the pins.
 pub fn Clips.clear(mut c: Clips, ms: u64) {
     c.offer = .None
+    c.now = .None
     c.recent.clear()
     c.recents_stored.forget(.Recents, mut c.orders)
     c.tidy(ms)
@@ -237,15 +255,26 @@ fn Clips.list(c: Clips, slot: Slot) -> [Clip] { if slot == .Pins { c.pinned } el
 /// The app pasted by itself, so there is no need to offer it any more.
 pub fn Clips.passed(mut c: Clips) { c.offer = .None; c.seen() }
 
-/// Typing went on. A link often follows a message, so its shortcut stays, on the same two minutes.
+/// This link is in the text now, so there is no need to offer it any more either.
+pub fn Clips.written(mut c: Clips, link: str) { if c.offer is .Some(o) && o.clip.link == link { c.passed() } }
+
+/// Android's clipboard has this now. The panel shows it on top, unless the history has it anyway.
+pub fn Clips.holds(mut c: Clips, text: str, ms: u64) {
+    c.now = .None
+    if !c.may_read(.App) || !keepable(text) || c.pinned.any({ p => p.text == text }) || c.recent.any({ r => r.text == text }) { return }
+    c.now = .Some(c.clip(text, ms.to_i64(), c.here, false))
+}
+
+/// Typing went on. A link often follows a message, so its shortcut stays.
 pub fn Clips.typed(mut c: Clips, ms: u64) {
     if c.offer.is_none() { return }
     c.tidy(ms)
     let .Some(o) = c.offer.take() else { return }
     if o.clip.shortcut.is_none() {
         if !o.clip.editable { return }
-        o.clip.shortcut = .Some(.Sharing(o.clip.text.trim()))
+        o.clip.shortcut = .Some(.Sharing(o.clip.link.clone()))
     }
+    o.small = o.clip.age(ms) >= CHIP
     o.brief = true
     c.offer = .Some(move o)
 }
@@ -258,29 +287,32 @@ pub fn Clips.paste(mut c: Clips, from: From, id: u64, what: What, ms: u64) -> Di
         .Text => .Type { text: clip.text.clone(), secret: clip.secret || c.here.private }
         .Shortcut => if clip.shortcut is .Some(s) { .Type { text: s.url(), secret: clip.secret } } else { .Nothing }
         .Preview => if clip.editable && (from == .List || clip.shortcut is .Some(.Sharing(_))) {
-            .Preview(clip.text.trim().replace(" ", "%20"))
+            .Preview(clip.link.replace(" ", "%20"))
         } else { .Nothing }
     }
     if id == c.unseen { c.seen() }
-    if what == .Text { c.offer = .None }
+    if what != .Preview { c.offer = .None }
     did
 }
 
 priv fn Clips.find(c: Clips, from: From, id: u64, what: What) -> Option<view Clip> {
     if from == .Chip {
-        if c.offer is .Some(o) && o.clip.id == id { return .Some(o.clip) }
+        if c.offer is .Some(o) && o.clip.id == id && (what != .Text || !o.brief) { return .Some(o.clip) }
         if what != .Text { return .None }
     }
     for clip in c.pinned { if clip.id == id { return .Some(clip) } }
     for clip in c.recent { if clip.id == id { return .Some(clip) } }
+    if c.now is .Some(n) && n.id == id { return .Some(n) }
     .None
 }
 
-/// Pastes what Android just read as a sharing.sh link, or opens its choices. Nothing is kept.
-pub fn Clips.share(c: Clips, text: str, choices: bool) -> Result<Did, str> {
+/// Pastes what Android just read as a sharing.sh link. Nothing is kept.
+pub fn Clips.share(c: Clips, text: str, secret: bool) -> Result<Did, str> {
     if c.barred().is_some() || c.here.private { return .Err("Links are not shared from here") }
-    let .Some(url) = sharing_link(text) else { return .Err("Copy one public link supported by sharing.sh first") }
-    .Ok(if choices { .Preview(text.trim().replace(" ", "%20")) } else { .Type { text: url, secret: false } })
+    let f = find(text)
+    if f.to is .Some(.Sharing(url)) { return .Ok(.Type { text: url, secret }) }
+    if is_sharing_link(f.address) { return .Ok(.Type { text: f.address, secret }) }
+    .Err("Copy one public link supported by sharing.sh first")
 }
 
 pub fn Clips.full(c: Clips) -> bool { c.pinned.len() == MOST }

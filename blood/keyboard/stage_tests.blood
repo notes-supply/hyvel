@@ -24,6 +24,8 @@ struct Stage {
     late: bool = false
     /// What is on the clipboard, and what Android keeps sealed: pins and recent copies.
     copy: str = ""
+    /// An app calls that a secret.
+    secret: bool = false
     sealed: [str; 2] = ["[]", "[]"]
     words: str = ""
     /// Where the person lands on the keys, as it was last stored.
@@ -131,7 +133,7 @@ fn Stage.obey(mut s: Stage) {
                 .Ponder => s.ponders = true
                 .Emoji => { s.k.stock(shelf.Catalogue.on("1111", EMOJI), "", s.ms) }
                 .Convert(code) => s.convert(code)
-                .Clipboard(want) => s.k.clipboard(want, s.copy, s.ms)
+                .Clipboard(want) => s.k.clipboard(want, s.copy, s.ms, s.secret)
                 .Dictate(d) => s.dictate(d, went && refused is .None)
                 .Keep => s.keep()
                 other => s.asked.push("$other")

@@ -12,12 +12,11 @@ pub struct App {
     word: Option<(u64, u64)> = .None
     /// Gives no text around the cursor.
     mute: bool = false
+    /// How much text around the cursor the keyboard asks for. Small, so that few letters are a long text.
+    context: u64 = 64
     reports: Vec<Told> = []
     told: Told = Told { a: 0, b: 0, word: .None }
 }
-
-/// How much text around the cursor the keyboard asks for.
-const CONTEXT: u64 = 64
 
 pub fn App.open(before: str, after: str, mute: bool) -> App {
     let text = std.utf16.utf8_to_utf16(before)
@@ -29,6 +28,9 @@ pub fn App.open(before: str, after: str, mute: bool) -> App {
 pub fn App.string(app: App) -> str { std.utf16.utf16_to_utf8_lossy(app.text) }
 
 pub fn App.part(app: App, from: u64, to: u64) -> str { std.utf16.utf16_to_utf8_lossy(app.text.view_of()[from..to]) }
+
+/// The keyboard has heard, or will, where the cursor is now.
+pub fn App.has_told(app: App) -> bool { app.told == Told { a: app.a, b: app.b, word: app.word } }
 
 /// The end of a batch. Android reports only a cursor or a composing word that changed.
 pub fn App.report(mut app: App) {
@@ -77,8 +79,9 @@ pub fn App.apply(mut app: App, c: edit.Change) -> bool {
             if !after.starts_with(next) || next == "" && after != "" { return false }
             app.word = .Some((start, end))
         }
-        .Select { start, end, text } => {
-            if text != "" && (app.mute || end > app.text.len() || app.part(start, end) != text) { return false }
+        .Select { start, end, text, before } => {
+            let from = start.saturating_sub(edit.utf16(before))
+            if "$before$text" != "" && (app.mute || end > app.text.len() || app.part(from, end) != "$before$text") { return false }
             app.select(start, end)
         }
         .Press { key, meta } => if meta == 0 { app.key(key) }
@@ -88,6 +91,9 @@ pub fn App.apply(mut app: App, c: edit.Change) -> bool {
     }
     true
 }
+
+/// Something that didn't come from the keyboard goes in at the cursor.
+pub fn App.types(mut app: App, t: str) { app.word = .None; app.put(t, false) }
 
 pub fn App.select(mut app: App, a: u64, b: u64) {
     app.a = std.num.min<u64>(a, app.text.len())
@@ -138,9 +144,9 @@ priv fn moved(at: u64, from: u64, to: u64, n: u64) -> u64 {
 pub fn App.around(app: App) -> edit.Report {
     let (from, to) = (std.num.min<u64>(app.a, app.b), std.num.max<u64>(app.a, app.b))
     if app.mute { return edit.Report { start: from, end: to } }
-    let start = from.saturating_sub(CONTEXT)
-    let end = std.num.min<u64>(to + CONTEXT, app.text.len())
+    let start = from.saturating_sub(app.context)
+    let end = std.num.min<u64>(to + app.context, app.text.len())
     if start > 0 && std.utf16.is_low_surrogate(app.text[start]) { start += 1 }
     if end < app.text.len() && std.utf16.is_low_surrogate(app.text[end]) { end -= 1 }
-    edit.Report { start: from, end: to, before: .Some(app.part(start, from)), after: .Some(app.part(to, end)) }
+    edit.Report { start: from, end: to, before: .Some(app.part(start, from)), after: .Some(app.part(to, end)), chosen: .Some(app.part(from, to)), ends: end == app.text.len() }
 }

@@ -20,11 +20,16 @@ priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool
         "long" => s.suggest(words(["internationl", "international", "internationalisation"]))
         "copied" => { s.copied("Meet at the station at nine", .App, NOW - 9000); s.suggest(words(["the", "I", "and"])) }
         "link" => { s.copied("https://x.com/demo/status/42?s=20", .App, NOW - 9000); s.suggest(words(["the", "I", "and"])) }
+        // An hour later, and in the text itself.
+        "link-old" => { s.copied("https://x.com/demo/status/42?s=20", .App, NOW - 900_000); s.typed(NOW); s.suggest(words(["the", "I", "and"])) }
+        "link-here" => { s.reads("https://x.com/demo/status/42?s=20"); s.suggest(words(["the", "I", "and"])) }
         "private" => { s.enter(.Some(shelf.Place { private: true })); s.now.secrecy = .Chosen; s.now.takes = false; s.now.editing = true; s.strip.log = .Recording }
         "tools" => { s.suggest(words(["tesr", "test", "tester"])); s.revealed = true; s.revealed_at = 1 }
-        "clips" | "clip-choices" | "clip-slide" | "pins" | "clip-options" | "clip-empty" => {
-            if name != "clip-empty" { fill(mut s) }
+        "clips" | "clip-choices" | "clip-slide" | "pins" | "clip-options" | "clip-empty" | "clip-now" | "voice" => {
+            if name == "clip-now" { s.clips.choose(shelf.Policy {}) } else if name != "clip-empty" { fill(mut s) }
             s.show(.Clips)
+            if name == "clip-now" { s.clips.holds("Never Gonna Give You Up https://youtu.be/dQw4w9WgXcQ?si=share", NOW) }
+            if name == "voice" { s.clip_panel.show(.Voice) }
             if name == "pins" { s.clip_panel.show(.Pinned) }
             if name == "clip-options" { s.clip_panel.options = true }
         }

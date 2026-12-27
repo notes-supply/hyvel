@@ -55,6 +55,13 @@ fn Host.settle(mut h: Host, flush: bool = false) {
 /// The same answers every time, subject to the same personal rules as the real engine.
 priv fn Host.answer(h: Host, q: typing.Moment) -> typing.Answer {
     if q.typed == "" { return typing.Answer { strip: [] } }
+    if h.field.converts() {
+        let keys: view str = h.field.draft.keys
+        let all: Vec<typing.Choice> = [typing.Choice { text: "字", kind: .Reading(0) }, typing.Choice { text: q.typed.clone(), kind: .Reading(0) }]
+        let first = if keys == "" { 0 } else { std.text.decode_char(keys, 0).len }
+        if keys.len() > first { all.push(typing.Choice { text: "分", kind: .Reading(first) }) }
+        return typing.Answer { strip: all }
+    }
     let a = typing.Answer { strip: [typing.Choice { text: q.typed.clone(), kind: .Typed }], known: q.typed is "its" | "fine" | "etc" }
     let fix: typing.Fix = match q.typed {
         "teh" => typing.Fix { gone: "teh", put: "the" }
