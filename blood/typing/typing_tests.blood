@@ -140,8 +140,16 @@ test "slips, missing apostrophes, missed spaces and names" {
     assert typed([english()], "matte zzyzx")? == "matte zzyzx "
 }
 
+test "whoever wants their i small can keep it so" {
+    let t = Typist.new([english()])?
+    t.languages.keep([], [], ["i"])
+    t.types("i dont knwo", centre(' '))
+    assert t.text == "i don't know "
+}
+
 test "the next word shows what the one before was" {
-    assert typed([english()], "i think its")? == "I think its "
+    // Before anyone knows the next word the likelier one goes in, and what comes then can take it back.
+    assert typed([english()], "i think its")? == "I think it's "
     assert typed([english()], "i think its fine")? == "I think it's fine "
     // The space between them was tapped on the edge of the row above.
     let t = Typist.new([english()])?

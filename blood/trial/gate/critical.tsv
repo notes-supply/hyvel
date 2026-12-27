@@ -8,9 +8,20 @@ keep past tense after a subject	we were ready	we were ready
 dont	i dont know	I don't know
 im	im here	I'm here
 lone i	yes i can	yes I can
+i like, at the start	i like this	I like this
+lone i after a comma	well i just left	well I just left
+its at the start	its crappy	it's crappy
+its after ok	ok its done	ok it's done
+its after a number	qwen 4 its stupidity at the speed of thought	qwen 4 it's stupidity at the speed of thought
+its after an adjective	qwen is fast its just stupid	qwen is fast it's just stupid
+its own	its own thing	its own thing
+its taken back in the middle	i think its colour is nice	I think its colour is nice
+its at the start, owning	its colour is nice	its colour is nice
 keep its as a possessive	the dog wagged its tail	the dog wagged its tail
 swapped letters	waht time is it	what time is it
 keep jag har	jag har	jag har
+Swedish i at the start	i morgon kommer jag	i morgon kommer jag
+Swedish i in a second message	jag kommer i morgon	jag kommer i morgon
 i stays Swedish	jag bor i en liten stad	jag bor i en liten stad
 swapped jag	jga har inte tid	jag har inte tid
 restore så	tack sa mycket	tack så mycket

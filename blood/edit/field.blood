@@ -211,7 +211,7 @@ pub fn Field.follow(mut f: Field, move rules: Rules) {
     // The new language can neither finish the old one's word nor give it another meaning.
     if rules.languages != f.rules.languages || rules.script != f.rules.script {
         f.settle()
-        for s in mut f.done { s.typed = "" }
+        for s in mut f.done { s.typed = ""; s.guess = false }
     }
     f.rules = move rules
     f.spaced = .None
@@ -287,6 +287,8 @@ priv fn look(mut f: Field, report: Report) {
     f.known = readable && report.before is .Some(_)
     f.before = if readable { report.before.clone() ?? "" } else { "" }
     f.after = if readable { report.after.clone() } else { .None }
+    // A message was sent, and the next one goes in the same field.
+    if f.at == 0 && f.selected == 0 && f.known && f.before == "" && f.after == Option<str>.Some("") { f.kept.clear() }
     changed(mut f)
     pick_up(mut f, true)
 }
@@ -351,7 +353,7 @@ pub fn Field.is_private(f: Field) -> bool { f.hidden || f.place.private || f.pla
 pub fn Field.hide(mut f: Field, on: bool) {
     f.hidden = true
     if !f.converts() { f.settle() }
-    for s in mut f.done { s.typed = "" }
+    for s in mut f.done { s.typed = ""; s.guess = false }
     f.back = .None
     f.hidden = on
     ask(mut f)

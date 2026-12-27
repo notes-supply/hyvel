@@ -64,7 +64,8 @@ fn Typist.slips(mut t: Typist, each: u64, mut wrong: Vec<str>) -> Slips needs { 
             let meant: view str = common[i]
             let w = t.word(meant, STRAY, mut n)
             if !w.has_letters(meant) { continue }
-            if w.typed == meant { s.hit[l].count(w, meant) } else { s.missed[l].count(w, meant) }
+            // "its" alone is likelier "it's".
+            if w.typed != meant { s.missed[l].count(w, meant) } else if meant != "its" { s.hit[l].count(w, meant) }
             if w.became != meant { wrong.push("$language\tcommon\t\t$meant\t${w.typed}\t${w.became}") }
             let all = letters(meant)
             let at = 1 + i % std.num.max(all.len() - 1, 1)

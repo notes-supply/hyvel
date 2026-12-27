@@ -39,6 +39,11 @@ sv	missed_space_no_tap_split_percent	67.86
 sv	missed_space_letter_tap_split_percent	88.37
 sv	missed_space_alone_words	1102
 sv	missed_space_alone_changed_percent	0.82
+en	chat_i	146
+en	chat_i_right_percent	100.00
+en	chat_apostrophes_restored_percent	94.59
+sv	chat_i	33
+sv	chat_i_right_percent	96.97
 en_mode	missed_space_runs	166
 en_mode	missed_space_runs_split	125
 en_mode	missed_space_split_percent	75.30
@@ -46,14 +51,14 @@ en_mode	missed_space_no_tap_split_percent	62.16
 en_mode	missed_space_letter_tap_split_percent	79.07
 en_mode	missed_space_alone_words	1221
 en_mode	missed_space_alone_changed_percent	0.16
-en	learning_error_reduction_percent	75.36 -> 78.26
-en	learning_final_word_accuracy_percent	85.24 -> 86.98
+en	learning_error_reduction_percent	75.36 -> 78.02
+en	learning_final_word_accuracy_percent	85.24 -> 86.83
 en	learning_correct_changed_percent	0.29 -> 0.29
 sv	learning_error_reduction_percent	83.61 -> 84.28
 sv	learning_final_word_accuracy_percent	90.36 -> 90.74
 sv	learning_correct_changed_percent	0.76 -> 0.76
 all	learning_active_after_sentences	16
-all	critical_passed	23/23
+all	critical_passed	34/34
 all	critical	pass	correct article typo
 all	critical	pass	keep noun well
 all	critical	pass	its before an adjective
@@ -63,9 +68,20 @@ all	critical	pass	keep past tense after a subject
 all	critical	pass	dont
 all	critical	pass	im
 all	critical	pass	lone i
+all	critical	pass	i like, at the start
+all	critical	pass	lone i after a comma
+all	critical	pass	its at the start
+all	critical	pass	its after ok
+all	critical	pass	its after a number
+all	critical	pass	its after an adjective
+all	critical	pass	its own
+all	critical	pass	its taken back in the middle
+all	critical	pass	its at the start, owning
 all	critical	pass	keep its as a possessive
 all	critical	pass	swapped letters
 all	critical	pass	keep jag har
+all	critical	pass	Swedish i at the start
+all	critical	pass	Swedish i in a second message
 all	critical	pass	i stays Swedish
 all	critical	pass	swapped jag
 all	critical	pass	restore så

@@ -55,6 +55,43 @@ test "a correction taken back twice is refused everywhere, once only here" {
     assert refused == [false, false, true]
 }
 
+test "a guess that a long paste pushed out of sight is left alone" {
+    let f = Field.open(.Text, "")
+    f.letter("i")
+    f.reply(typing.Answer { strip: [], fix: .Some(typing.Fix { gone: "i", put: "I" }) })
+    f.space(1)
+    assert f.before == "I " && f.guess().is_none()
+    // Another language can't say what the old one's word meant.
+    let other = Field.open(.Text, "")
+    other.letter("i")
+    other.reply(typing.Answer { strip: [], fix: .Some(typing.Fix { gone: "i", put: "I" }) })
+    other.space(1)
+    other.follow(Rules { languages: ["sv"] })
+    other.insert("bor ")
+    assert other.before == "I bor " && other.guess().is_none()
+    f.insert("1".repeat(5000))
+    assert f.guess().map({ move g => g.typed }) == .Some("i")
+    f.insert("2".repeat(3200))
+    assert f.guess().is_none()
+}
+
+priv fn asks_of(mut f: Field, word: str) -> bool {
+    f.letter("t")
+    (f.question(false) ?? typing.Moment {}).refused.contains(word)
+}
+
+test "an i or an its taken back is left alone in that message, and no longer" {
+    for word in ["i", "its"] {
+        let f = Field.open(.Text, "")
+        for _ in 0u64..3 { f.words.learn(.Touch(.Undone { from: word.clone(), to: if word == "i" { "I " } else { "it's " }, taps: [] })) }
+        f.kept.push(word.clone())
+        assert asks_of(mut f, word)
+        // The app sends the message and empties its field.
+        f.enter_field(Place {}, Report { start: 0, end: 0, before: .Some(""), after: .Some("") }, true)
+        assert !asks_of(mut f, word)
+    }
+}
+
 test "a phrase needs its abbreviation and all of its words" {
     let f = Field.open(.Text, "")
     f.phrases = Phrases.from_rows([("on my way", "omw", "")])

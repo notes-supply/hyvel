@@ -5,6 +5,8 @@
 ///   how many end right? And how many of all words?
 /// - Clean: on the middle of every key. How many words end wrong?
 /// - Accents: Swedish without them. How many come back?
+/// - Chats: a message typed small and without apostrophes, and sent with the app's own button, which the keyboard hears of too late. How many "i" are "I" by then, and
+///   how many contractions have their apostrophe? In Swedish "i" is a word and stays. The other numbers don't look at capitals.
 /// - Missed spaces: one in five isn't hit. How many of those words end apart, and how many beside them change?
 /// - Learning: a hand that always lands off its keys, before and after Hyvel learned where.
 /// - Cases that must come out right, whatever else changes.
@@ -204,6 +206,34 @@ fn Typist.score(mut t: Typist, language: str, all: [Sentence], seed: u64, hand: 
 }
 
 @derive(Copy)
+pub struct Chats { me: Part = Part {}, marks: Part = Part {} }
+
+/// Types these sentences, and the first three words of each, as messages of their own.
+fn Typist.chat(mut t: Typist, language: str, all: [Sentence], mut wrong: Vec<str>) -> Chats {
+    let c = Chats {}
+    for sentence in all {
+        for most in [3u64, 99] {
+            let meant = sentence.words.view_of()[..std.num.min(most, sentence.words.len())]
+            let plan = [Planned { word: plain(w).replace("'", "") } for w in meant]
+            let end = plan.len() - 1
+            plan[end].gap = .Nothing
+            let _ = t.types(plan)
+            let got = [w.to_owned() for w in std.text.words_views(t.text())]
+            // Nothing can be done any more for the last word.
+            for i in 0..end {
+                let (me, marked) = (plain(meant[i]) == "i", meant[i].contains("'"))
+                // A Swedish sentence may start with either.
+                if !me && !marked || me && language == "sv" && i == 0 { continue }
+                let right = got.len() == meant.len() && (if me { got[i] == meant[i] } else { plain(got[i]) == plain(meant[i]) })
+                if me { c.me.count(right) } else { c.marks.count(right) }
+                if !right { wrong.push("$language\tchat\t${sentence.id}\t${meant[i]}\t\t${std.text.join(got, " ")}") }
+            }
+        }
+    }
+    c
+}
+
+@derive(Copy)
 pub struct Spaces {
     /// Words with a missed space between them that all ended right, when their letters were typed right: where it wasn't
     /// tapped, and where a letter was.
@@ -309,6 +339,13 @@ priv fn Report.sentences(mut r: Report, who: str, s: Score) {
     r.holds("$who: more words that were typed right end wrong", s.changed.percent() <= 0.5)
 }
 
+priv fn Report.chats(mut r: Report, who: str, c: Chats) {
+    r.put(who, "chat_i", "${c.me.of}")
+    r.put(who, "chat_i_right_percent", shown(c.me.percent()))
+    if c.marks.of > 0 { r.put(who, "chat_apostrophes_restored_percent", shown(c.marks.percent())) }
+    r.holds("$who: i or I comes out wrong in chats", c.me.percent() >= 95.0)
+}
+
 priv fn Report.spaces(mut r: Report, who: str, s: Spaces) {
     r.put(who, "missed_space_runs", "${s.both().of}")
     r.put(who, "missed_space_runs_split", "${s.both().n}")
@@ -386,6 +423,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     r.sentences("sv", t.score("sv", sv, 2, .Steady, true, mut r.wrong))
     r.spaces("en", t.miss("en", en, 21, mut r.wrong))
     r.spaces("sv", t.miss("sv", sv, 22, mut r.wrong))
+    r.chats("en", t.chat("en", en, mut r.wrong))
+    r.chats("sv", t.chat("sv", sv, mut r.wrong))
     let cases = t.cases()?
     // One of the two languages is chosen.
     let alone = Typist.new(t.close(), "{\"learn_touch\":false,\"learn_words\":false,\"language\":\"en\"}")

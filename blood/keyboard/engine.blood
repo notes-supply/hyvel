@@ -81,6 +81,13 @@ fn Keyboard.aimed(mut k: Keyboard, what: typing.Lesson) {
     k.touch.learn(what, k.keys, k.learns(), if k.field.is_private() { .InPrivate } else { .Openly })
 }
 
+/// Weighs "I" or "it's", which went in before anyone knew the next word, now that it is there: typed, picked or swiped.
+fn Keyboard.settle_guess(mut k: Keyboard) {
+    let .Some(g) = k.field.guess() else { return }
+    if k.languages.holds(k.keys, k.in_use(), g.before, g.typed, g.since, g.ended) is .Some(right) { k.field.settle_guess(right) }
+    k.pass_edits()
+}
+
 /// Puts the field's question, if it has a new one. True if what it offers may have changed.
 fn Keyboard.think(mut k: Keyboard) -> bool {
     let capital = k.board.capitals()
@@ -92,6 +99,8 @@ fn Keyboard.think(mut k: Keyboard) -> bool {
     else if move question is .Some(m) {
         m.english = if languages.len() > 1 { .None } else { typing.English.of(languages[0]) }
         m.in_use = k.in_use()
+        k.note_language(m.in_use)
+        m.lately = k.lately.clone()
         m.caps = k.field.caps
         // Its words can take days to arrive, and nobody wants theirs turned into another language's until then.
         if m.in_use.any({ u => !k.has_words(u.language) }) { m.corrects = false }
@@ -112,10 +121,18 @@ pub fn Keyboard.convert(mut k: Keyboard, dictionary: [u8], ms: u64) {
 }
 
 /// The languages being typed, and how sure the last words make us of each.
-priv fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> {
+fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> {
     let all = [typing.InUse { language: m.clone() } for m in k.models]
     if all.len() > 1 { for word in k.field.evidence() { k.languages.hear(mut all, word) } }
     all
+}
+
+/// Remembers which language the text so far is in, if that is clear and the text is nobody's secret.
+fn Keyboard.note_language(mut k: Keyboard, all: Vec<typing.InUse>) {
+    if all.len() < 2 || k.field.is_private() { return }
+    for a in all {
+        if a.language != k.lately && all.all({ b => b.language == a.language || a.sure >= b.sure + 0.2 }) { k.lately = a.language.clone() }
+    }
 }
 
 /// Whether the engine has a model for one of the languages being typed.

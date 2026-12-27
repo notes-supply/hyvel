@@ -114,6 +114,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     record(mut f, Step {
         at: f.at, put, gone: if fixed { "$from$after" } else { draft.was ?? "" }, typed: if code || untouched { "" } else { from }, taps: draft.taps, seen: new
         why: if phrase { .Phrase } else if fixed { .Fixed } else { .Typed }
+        guess: fixed && earlier == 0 && after == " " && typing.is_guess(typed, put.trim())
         teaches: said && fixed && earlier == 0 && !answer.known && is_wordlike(typed) && utf16(typed) > 1
             && ends_in(typed, { c => std.text.is_alphabetic(c) })
     })
@@ -131,11 +132,15 @@ priv fn fix_for(f: Field, after: str, code: bool) -> Option<typing.Fix> {
     let .Some(fix) = f.answer.fix else { return .None }
     let phrase = is_phrase(f.answer)
     if !may_correct(f) || !phrase && (code || !f.rules.corrects) { return .None }
+    // "its." has nothing after it that could make it "it's".
+    if fix.gone == f.word && plain_its(fix) && !ends_in(after, { c => is_space(c) }) { return .None }
     // A period may belong to the word ("etc.").
     if untouched(f) || !phrase && f.rules.english && after.starts_with(".") && typing.is_abbreviation(f.word) { return .None }
     if !fix.gone.ends_with(f.word) || !f.before.ends_with(fix.gone[..fix.gone.len() - f.word.len()]) { return .None }
     .Some(fix.clone())
 }
+
+priv fn plain_its(fix: typing.Fix) -> bool { typing.plain(fix.gone) == "its" && typing.is_guess(fix.gone, fix.put) }
 
 /// `text` goes in at the cursor as it is: pasted, spoken, an emoji, or a key that isn't part of a word. No copy of a
 /// `secret` stays here, not even for undo. A log keeps it only where `from` says that a person typed it.
