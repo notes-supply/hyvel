@@ -3,5 +3,7 @@ Package {
     name: "shelf"
     caps: []
     test_caps: [.Fs, .Stdio]
-    deps: [Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "typing", caps: [] }]
+    deps: [Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "typing", caps: [] }
+        // What sharing.sh itself reads links with.
+        Dep { name: "links", source: .Git { url: "https://github.com/notes-supply/sharing-is-caring.git", branch: "main", path: "links" }, caps: [] }]
 }

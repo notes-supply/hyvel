@@ -970,6 +970,23 @@ public final class KeyboardTest {
         settle();
     }
 
+    @Test public void aLinkCopiedWhileTheKeyboardWasGoneIsOfferedOnceItIsBack() throws Exception {
+        var board = RuntimeEnvironment.getApplication().getSystemService(android.content.ClipboardManager.class);
+        board.setPrimaryClip(android.content.ClipData.newPlainText("", "https://youtu.be/lYBUbBu4W08?si=share"));
+        open("{}", TEXT, "");
+        press("sharing.sh");
+        assertEquals("https://sharing.sh/lYBUbBu4W08", text());
+        // Not again in the next field, and not one from long ago.
+        leave();
+        start();
+        assertFalse(names().contains("sharing.sh"));
+        board.setPrimaryClip(android.content.ClipData.newPlainText("", "https://youtu.be/lYBUbBu4W08?si=share"));
+        board.getPrimaryClipDescription();
+        SystemClock.sleep(130_000);
+        open("{}", TEXT, "");
+        assertFalse(names().contains("sharing.sh"));
+    }
+
     private String copied() { return service.getSystemService(android.content.ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString(); }
 
     /** Android's own field, asked to copy with nothing selected, copies nothing over what was there. */

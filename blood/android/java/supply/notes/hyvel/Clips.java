@@ -21,12 +21,16 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     private static final String[] SLOTS = {"pins", "recents"};
     /** As in `WANTS` in `wire.blood`. */
     private static final int SECRET = 1, OWNED = 2, PASTE = 5, LONGEST = 10_000;
+    /** `CHIP` in `clips.blood`: an older copy isn't offered. */
+    private static final long FRESH = 120_000;
 
     private final Context c;
     private final Keys keys;
     private final Vault vault;
     private final ClipboardManager board;
     private final KeyguardManager guard;
+    /** When the copy was made that Blood heard of last. */
+    private long heard;
 
     Clips(Context c, Keys keys) {
         this.c = c;
@@ -80,7 +84,17 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
 
     @Override public void onPrimaryClipChanged() {
         look(false);
-        keys.tell(Core.COPYING, source(board.getPrimaryClipDescription()), 0, "");
+        ClipDescription d = board.getPrimaryClipDescription();
+        heard = d == null ? 0 : d.getTimestamp();
+        keys.tell(Core.COPYING, source(d), 0, "");
+    }
+
+    /** Android tells of a copy only while the keyboard runs, which it doesn't right after an update or when a video needs its memory. */
+    void missed() {
+        ClipDescription d = board.getPrimaryClipDescription();
+        if (d == null || d.getTimestamp() == heard) return;
+        heard = d.getTimestamp();
+        if (System.currentTimeMillis() - heard < FRESH) keys.tell(Core.COPYING, source(d), 0, "");
     }
 
     /** What is on the clipboard now, if it is still what `want` was allowed for. */

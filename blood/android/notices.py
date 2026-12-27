@@ -186,7 +186,7 @@ Emoji catalogue and search metadata (assets/emoji.tsv)
 """
 links = f"""SHARING.SH LINKS
 
-Cleaning links and making previews follows sharing-links
+Links are read by the packages links and words of sharing.sh
 (https://github.com/notes-supply/sharing-is-caring).
 
 {read("sharing-links.txt")}
