@@ -1,9 +1,10 @@
 # Build Hyvel
 
-On Linux x86-64 with a CPU from 2013 or later, install [Mise](https://mise.jdx.dev).
-Set `ANDROID_HOME` if you already have an SDK. Setup installs
-[Blood](https://blood-lang.org), Java and system packages, and the Android step
-accepts Google’s SDK licences.
+On Linux x86-64 with a CPU from 2013 or later, install [Mise](https://mise.jdx.dev)
+and the newest [Blood](https://blood-lang.org) with its own installer. If you
+have Blood, run `blood update`. Set `ANDROID_HOME` if you already have an SDK.
+Setup installs Java and system packages, and the Android step accepts Google’s
+SDK licences.
 
 ```sh
 mise trust

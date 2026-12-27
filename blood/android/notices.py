@@ -3,16 +3,12 @@
 The words are here, the licences in `licenses/`. Blood's runtime and library are in the app too, with whatever they came from:
 the toolchain that builds the app brings those texts."""
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 version = subprocess.check_output(["blood", "--version"], text=True).split()[1]
-# Installed by Blood itself, it is here. mise has it in a folder of its own.
 blood = Path.home() / f".blood/toolchains/v{version}"
-if not blood.is_dir():
-    blood = Path(shutil.which("blood")).resolve().parent
 
 
 def read(name):

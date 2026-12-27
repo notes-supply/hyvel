@@ -61,7 +61,7 @@ have the other end.
 
 ## Working
 
-[Set up](../CONTRIBUTING.md) first. `blood` must be on the PATH: activate mise, or put `mise exec --` before a command.
+[Set up](../CONTRIBUTING.md) first. CI builds with the newest Blood, and no file names a version. After `blood update`, run `blood pkg update` and commit `package.lock`: each Blood refuses the lock of another.
 
 ```sh
 blood test PACKAGE            # the loop: under two seconds
