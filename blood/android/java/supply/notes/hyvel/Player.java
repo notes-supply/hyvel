@@ -17,7 +17,8 @@ import java.util.Locale;
 /** Plays back what Blood drew (`paint.Pen`), in dp. Once it has seen what it draws, it makes no objects. */
 final class Player {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), strip = new Paint();
-    private final TextPaint words = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    /** The canvas makes everything larger. Without the last two, letters would stand where they do in the small size, on whole pixels. */
+    private final TextPaint words = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
     private final Path path = new Path();
     private final float[] corners = new float[8];
     private float[] points = new float[2048];
