@@ -5,12 +5,12 @@ import re
 import subprocess
 
 UPSTREAM = "notes-supply/sharing-is-caring"
-# Our copy of the parser names the revision it follows.
-PARSER = "blood/shelf/links.blood"
+# Its package `links` reads our links, at the commit in this file. `blood pkg update` takes the newest.
+LOCK = "blood/package.lock"
 
 
 def pin(source):
-    revision, = re.findall(rf"^/// https://github\.com/{UPSTREAM}/tree/([a-f0-9]{{40}})$", source, re.M)
+    revision, = re.findall(rf'name: "links"\s+url: "https://github\.com/{UPSTREAM}\.git"[^}}]*?commit: "([a-f0-9]{{40}})"', source)
     return revision
 
 
@@ -22,7 +22,7 @@ def changed(result):
     if result["status"] != "ahead" or not 0 < len(files) < 300:
         return True
     return any(
-        name.startswith("links/") or name in {"assets/languages.txt", "assets/openapi.json", "src/providers/translation.rs"}
+        name.startswith(("links/", "words/")) or name in {"assets/languages.txt", "assets/openapi.json", "src/providers/translation.rs"}
         for file in files for name in (file["filename"], file.get("previous_filename", ""))
     )
 
@@ -30,8 +30,8 @@ def changed(result):
 def report(commit=None):
     compare = UPSTREAM
     try:
-        source = (Path(PARSER).read_text() if commit is None else subprocess.check_output(
-            ["git", "show", f"{commit}:{PARSER}"], text=True, timeout=15, stderr=subprocess.DEVNULL
+        source = (Path(LOCK).read_text() if commit is None else subprocess.check_output(
+            ["git", "show", f"{commit}:{LOCK}"], text=True, timeout=15, stderr=subprocess.DEVNULL
         ))
         revision = pin(source)
         compare = f"{UPSTREAM}/compare/{revision}...main"
@@ -45,7 +45,7 @@ def report(commit=None):
         if not changed(result):
             print(f"sharing.sh parser and language list current at {revision[:10]}")
             return
-        message = "Review upstream sharing.sh changes before the next parser update."
+        message = "sharing.sh reads links in a new way. Take it with blood pkg update, in blood/."
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, AttributeError):
         message = "Could not check the sharing.sh parser. Retry with mise run sharing:check."
     print(f"::warning::{message} https://github.com/{compare}")

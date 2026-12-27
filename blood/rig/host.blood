@@ -59,6 +59,7 @@ priv fn Host.answer(h: Host, q: typing.Moment) -> typing.Answer {
     let fix: typing.Fix = match q.typed {
         "teh" => typing.Fix { gone: "teh", put: "the" }
         "frie" => typing.Fix { gone: "frie", put: "friend" }
+        "https" => typing.Fix { gone: "https", put: "HTTPS" }
         "fine" if q.last is .Some(l) && l.typed == "its" => typing.Fix { gone: "its fine", put: "it's fine" }
         _ => return a
     }

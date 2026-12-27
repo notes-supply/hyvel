@@ -115,7 +115,7 @@ run = [
 ]
 
 [tasks."sharing:check"]
-description = "Check upstream sharing.sh changes without updating the pinned parser"
+description = "Say whether sharing.sh reads links in a newer way than blood/package.lock has"
 tools.gh = "2.102.0"
 run = "python tools/ci/sharing_check.py"
 

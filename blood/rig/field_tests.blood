@@ -23,6 +23,13 @@ priv fn type_in(before: str, keys: str) -> str {
     h.app.string()
 }
 
+test "an address stays as it was typed, and Backspace and undo know nothing of the correction it had" {
+    for (keys, text) in [
+        ("https://teh.dev ", "https://teh.dev "), ("https ", "HTTPS "), ("teh.dev/a ", "teh.dev/a "), ("see teh.dev ", "see teh.dev "), ("teh:8080", "teh:8080")
+        ("teh. d", "the. d"), ("teh: d", "the: d"), ("teh.", "the."), ("teh.d<<", "teh"), ("teh.d<<<", "te")
+    ] { assert ("$keys", type_in("", keys)) == ("$keys", text.clone()) }
+}
+
 test "a correction goes in with a space or a mark, never with enter, and one backspace takes it back" {
     assert type_in("", "teh ") == "the " && type_in("", "teh,") == "the," && type_in("", "teh\n") == "teh\n"
     assert type_in("", "teh <") == "teh "

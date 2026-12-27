@@ -147,7 +147,7 @@ priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
 
 const CLEAN: [str; 2] = [
     "Copy a link that tracks you, and Clean link beside the suggestions pastes it without the tracking. In other apps, choose Share → Clean link."
-    "For Reddit, YouTube, GitHub and many other sites, sharing.sh pastes a link with a preview. Hold it to choose lines or a translation. Hyvel makes these links on the phone; opening one, or an app that shows its preview, contacts sharing.sh."
+    "For Reddit, YouTube, TikTok, Google Maps, GitHub and many other sites, sharing.sh pastes a link with a preview. Hold it to choose lines or a translation. Hyvel makes these links on the phone; opening one, or an app that shows its preview, contacts sharing.sh."
 ]
 
 /// Something to do, by its name in the table.

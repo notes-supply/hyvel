@@ -1,5 +1,5 @@
-/// Cleaning a shared link offline. What stays keeps its own spelling. This follows the parser that `tools/ci/sharing_check.py` watches:
-/// https://github.com/notes-supply/sharing-is-caring/tree/ec5845ec343b212f533d8d4c62b4517cab35c170
+/// Cleaning a shared link offline. What stays keeps its own spelling. Which links sharing.sh can preview, and their short paths, is
+/// for its own package `links` to say.
 namespace shelf
 
 const SERVICE: str = "https://sharing.sh"
@@ -58,6 +58,55 @@ priv fn incoming(text: str) -> Option<(str, Option<str>)> {
     .Some((one, .None))
 }
 
+/// What someone can still choose about a preview.
+@derive(Eq, Show)
+pub enum Edit { Nothing, Languages(Vec<str>), Lines(Option<links.Lines>) }
+
+priv struct Preview {
+    /// The page itself, spelled the one way.
+    original: str
+    path: str
+    edit: Edit = .Nothing
+    /// A file or folder in a repository: the only names that may hold raw brackets and spaces.
+    stored: bool = false
+    file: bool = false
+    /// Its address as copied says nothing that `original` doesn't.
+    plain: bool = false
+}
+
+/// Reads a full address, one without its scheme, or a sharing.sh path.
+priv fn preview(input: str) -> Option<Preview> {
+    let link = (try links.Link.parse(input)).ok()?
+    let p = Preview { original: link.original.clone(), path: link.share_path.clone(), plain: link.post is .Google(_, _) | .TikTok(_) }
+    if link.post.can_translate() { p.edit = .Languages([l.code.clone() for l in link.languages]) }
+    match link.post {
+        .GitHub(.File, _) => { p.stored = true; p.file = true; p.edit = .Lines(link.lines) }
+        .GitHub(.Directory, _) => p.stored = true
+        .HuggingFace(hub, _) => {
+            p.stored = true
+            // https://huggingface.co/datasets/owner/name/blob/..
+            let page = p.original.split("/")
+            let what = page.get_cloned(if hub is .Dataset | .Space { 6 } else { 5 }) ?? ""
+            p.file = hub.repository() && among(what, "blob raw resolve")
+            if p.file && what == "blob" { p.edit = .Lines(link.lines) }
+        }
+        _ => {}
+    }
+    .Some(p)
+}
+
+/// An app's own link that only the service can follow, such as Reddit's `/s/`. Google's `goto` and `share.google` may lead to a site
+/// that it has no preview of, and then opening it there is an error.
+priv fn app_link(input: str) -> Option<Preview> {
+    let short = (try links.Short.parse(input)).ok()?
+    if short.url.starts_with("https://www.google.com/") { return .None }
+    let codes = [l.code.clone() for l in short.languages]
+    let original = "${short.url}${if short.start_seconds is .Some(t) { "?t=$t" } else { "" }}"
+    .Some(Preview { path: "${if codes.is_empty() { "" } else { "/${std.text.join(codes, ",")}" }}/${past(original, "://")}", original, edit: .Languages(codes) })
+}
+
+priv fn read_lines(anchor: str) -> Option<links.Lines> { (try links.Lines.parse(anchor)).ok() }
+
 priv fn picks_lines(url: str) -> bool {
     cut(url, "#").map_or(false) { move at => at.before == at.before.trim_end() && read_lines(at.after).is_some() }
 }
@@ -65,7 +114,8 @@ priv fn picks_lines(url: str) -> bool {
 /// The preview, unless the short path would lead somewhere else than the link did.
 priv fn faithful(source: str) -> Option<Preview> {
     let .Some(p) = preview(source) else { return app_link(source) }
-    if preview(p.path)?.original != p.original || p.original.starts_with("https://www.youtube.com/") && !keeps_place(source, p.path) {
+    let video = p.original.starts_with("https://www.youtube.com/") || p.original.starts_with("https://music.youtube.com/")
+    if preview(p.path)?.original != p.original || video && !keeps_place(source, p.path) {
         return .None
     }
     .Some(p)
@@ -74,7 +124,7 @@ priv fn faithful(source: str) -> Option<Preview> {
 /// A video link may choose a time, a place in a playlist or a comment. Each must be in the short path, once.
 priv fn keeps_place(source: str, path: str) -> bool {
     let (page, ask) = opened(source)
-    let kept = "&${past(path, "?")}"
+    let kept = if path.contains("/ytm/list=") { "&list=" } else { "&${past(path, "?")}" }
     let left: Vec<str> = [key.clone() for key in ["list", "index", "lc"] if kept.contains("&$key=")]
     if "/${page.trim_matches("/")}".ends_with("/watch") { left.push("v") }
     if !(ask.fragment ?? "").starts_with("t=") { left.push("t") }
@@ -103,6 +153,8 @@ priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
     let full = upto(place, ":")
     if scheme != "http" && scheme != "https" || full == "" || place.contains("@") || hides_direction(url) { return .None }
     let host = after(full, "www.") ?? full
+    // Google's own links to other sites carry the real address.
+    if (try links.unwrapped(url)) is .Ok(target) { return resolve(target, false) }
     let found: Option<Preview> = if place.contains(":") {
         .None
     } else if existing && url.starts_with("$SERVICE/") {
@@ -115,19 +167,20 @@ priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
     let clean = page.replace(" ", "%20")
     let sep = "?"
     let pairs: Vec<str> = if upto(url, "#").contains("?") { ask.params.split("&") } else { [] }
+    // The signature may cover the whole query.
+    if pairs.any({ p => among(parameter(p), SIGNATURES) || parameter(p) == "token" && among(host, "github.com raw.githubusercontent.com gist.github.com") }) {
+        return .Some((url.clone(), .None))
+    }
+    if found is .Some(p) && p.plain { return .Some((p.original.clone(), found)) }
     // A short is the same video as on the normal player, which also keeps a playlist and a time.
     if among(place, "youtube.com www.youtube.com m.youtube.com") && fits(past(clean, "://").split("/"), "*/shorts/*") is .Some(m)
-        && video_id(m[1]) && !pairs.any({ p => parameter(p) == "v" }) {
+        && m[1].len() == 11 && handle(m[1], 11, "-_") && !pairs.any({ p => parameter(p) == "v" }) {
         clean = "https://www.youtube.com/watch?v=${m[1]}"
         sep = "&"
     }
     let video = among(host, "youtube.com m.youtube.com music.youtube.com youtu.be youtube-nocookie.com")
     for pair in pairs {
         let key = parameter(pair)
-        // The signature may cover the whole query.
-        if among(key, SIGNATURES) || key == "token" && among(host, "github.com raw.githubusercontent.com gist.github.com") {
-            return .Some((url.clone(), .None))
-        }
         if key.starts_with("utm_") || among(key, TRACKERS) || video && among(key, "si feature pp ab_channel") || share_tag(host, key, found.is_some()) {
             continue
         }
@@ -139,9 +192,10 @@ priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
 }
 
 /// Parameters that only say who shared it. The loose ones go only from a link the parser knows.
-const SHARE_TAGS: [(str, str, str); 5] = [
+const SHARE_TAGS: [(str, str, str); 7] = [
     ("x.com twitter.com mobile.twitter.com mobile.x.com", "ref_src ref_url", "s t"), ("instagram.com", "igsh", ""), ("open.spotify.com", "si", "")
     ("soundcloud.com m.soundcloud.com on.soundcloud.com", "", "si"), ("reddit.com old.reddit.com np.reddit.com m.reddit.com redd.it", "", "share_id")
+    ("maps.app.goo.gl goo.gl", "g_st", ""), ("tiktok.com m.tiktok.com vm.tiktok.com vt.tiktok.com", "_r _t", "")
 ]
 
 priv fn share_tag(host: str, key: str, known: bool) -> bool {

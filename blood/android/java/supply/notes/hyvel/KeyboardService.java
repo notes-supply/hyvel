@@ -241,6 +241,7 @@ public class KeyboardService extends InputMethodService {
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         clips.look(false);
+        clips.missed();
         if (kind(info) == 7) keys.tell(Core.MANAGER, 0, 0, managerName());
         keys.tell(Core.SHOWN, 0, 0, "");
     }

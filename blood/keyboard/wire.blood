@@ -45,7 +45,7 @@ pub fn Keyboard.told(mut k: Keyboard, what: u32, a: i64, b: i64, ms: u64, bytes:
             k.log.ahead = slept
             k.look(shelf.Clock { ms, slept, wall: std.num.min(n, LATEST), boot: (b >> 2) - 1 }, b & 1 == 1, if b & 2 == 2 { .Empty } else { .Full })
         }
-        11 => k.copying(match a { 0 => .App, 1 => .Secret, _ => .Own }, ms)
+        11 => k.copying(match a { 0 => .App, 1 => .Secret, _ => .Own }, ms, std.num.max<i64>(b, 0).to_u64())
         12 => k.clipboard(WANTS[std.num.min<u64>(n, WANTS.len() - 1)], text, ms)
         13 => { k.shelf.clips.opened(if a == 1 { .Some(part[0].clone()) } else { .None }, part[1]); k.finish(ms) }
         15 => { k.shelf.strip.offer_manager(text); k.stale = true; k.finish(ms) }

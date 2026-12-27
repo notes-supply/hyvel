@@ -24,7 +24,7 @@ https://example.org/s?a=b#question?utm_content=b	https://example.org/s?a=b#quest
 https://x.com/i/status/123?t=key&s=19	https://x.com/i/status/123	https://sharing.sh/x/123
 https://www.instagram.com/reel/demo/?igsh=abc	https://www.instagram.com/reel/demo/	https://sharing.sh/r/demo
 https://x.com:8123/demo/status/42?t=1	https://x.com:8123/demo/status/42?t=1
-https://www.youtube.com/playlist?list=PLx&si=1	https://www.youtube.com/playlist?list=PLx
+https://www.youtube.com/playlist?list=PLx&si=1	https://www.youtube.com/playlist?list=PLx	https://sharing.sh/playlist?list=PLx
 https://m.youtube.com/shorts/ABC_d3FZ-01?v=def&si=abc	https://m.youtube.com/shorts/ABC_d3FZ-01?v=def
 https://www.youtube.com/watch?v=abc&lc=comment&si=share#t=15	https://www.youtube.com/watch?v=abc&lc=comment#t=15
 https://x.com/demo/status/42?sig=test&t=secret	https://x.com/demo/status/42?sig=test&t=secret
@@ -47,7 +47,7 @@ https://youtube.com/shorts/ABC_d3FZ-01?si=drop&lc=comment	https://www.youtube.co
 https://youtube.com/watch?v=ABC_d3FZ-01&lc=Ugj-xyz.1&list=PLabc&index=03#t=65	https://youtube.com/watch?v=ABC_d3FZ-01&lc=Ugj-xyz.1&list=PLabc&index=03#t=65	https://sharing.sh/ABC_d3FZ-01?t=65&list=PLabc&index=3&lc=Ugj-xyz.1
 # Protect destinations that would be lost in a preview.
 https://youtu.be/ABC_d3FZ-01?index=2	https://youtu.be/ABC_d3FZ-01?index=2
-https://youtu.be/ABC_d3FZ-01?list=PLabc&index=0	https://youtu.be/ABC_d3FZ-01?list=PLabc&index=0
+https://youtu.be/ABC_d3FZ-01?list=PLabc&index=0	https://youtu.be/ABC_d3FZ-01?list=PLabc&index=0	https://sharing.sh/ABC_d3FZ-01?list=PLabc&index=0
 https://youtu.be/ABC_d3FZ-01?list=PLabc&%6cist=PLdef	https://youtu.be/ABC_d3FZ-01?list=PLabc&%6cist=PLdef
 https://youtu.be/ABC_d3FZ-01?lc=abc%26si%3Ddemo	https://youtu.be/ABC_d3FZ-01?lc=abc%26si%3Ddemo
 https://youtube.com/watch?v=ABC_d3FZ-01&v=XYZ_d3FZ-01	https://youtube.com/watch?v=ABC_d3FZ-01&v=XYZ_d3FZ-01
@@ -59,7 +59,7 @@ https://youtu.be/ABC_d3FZ-01?start=10#t=20	https://youtu.be/ABC_d3FZ-01?start=10
 https://youtube.com/embed/ABC_d3FZ-01?start=10&list=PLdemo	https://youtube.com/embed/ABC_d3FZ-01?start=10&list=PLdemo	https://sharing.sh/ABC_d3FZ-01?t=10&list=PLdemo
 https://youtu.be/ABC_d3FZ-01?si=keep&signature=demo	https://youtu.be/ABC_d3FZ-01?si=keep&signature=demo
 https://instagram.com/stories/example/42/?igsh=drop	https://instagram.com/stories/example/42/
-https://instagram.com/p/ABC_123-xy/?img_index=21	https://instagram.com/p/ABC_123-xy/?img_index=21
+https://instagram.com/p/ABC_123-xy/?img_index=21	https://instagram.com/p/ABC_123-xy/?img_index=21	https://sharing.sh/p/ABC_123-xy
 https://bsky.app/profile/demo.example	https://bsky.app/profile/demo.example
 https://bsky.app.example/profile/demo.example/post/3kexampleabcd	https://bsky.app.example/profile/demo.example/post/3kexampleabcd
 https://youtube.com:443/watch?v=ABC_d3FZ-01&si=drop	https://youtube.com:443/watch?v=ABC_d3FZ-01
@@ -132,3 +132,31 @@ https://openreview.net/forum?id=abc123&noteId=def456	https://openreview.net/foru
 https://archive.org/details/Book_ID/page/n3/mode/2up	https://archive.org/details/Book_ID/page/n3/mode/2up	https://sharing.sh/archive/Book_ID/page/n3/mode/2up
 https://openreview.net/profile?id=abc	https://openreview.net/profile?id=abc
 https://arxiv.org.example/abs/1706.03762	https://arxiv.org.example/abs/1706.03762
+# Google, YouTube Music, playlists and TikTok. A forward gives way to the address it carries; what only Google can open stays.
+https://www.google.com/search?q=blood+programming%20language&sca_esv=1&ei=a&gs_lp=x&sclient=gws-wiz	https://www.google.com/search?q=blood+programming+language	https://sharing.sh/google/blood+programming+language
+https://www.google.se/search?q=malm%C3%B6&udm=2&hl=sv	https://www.google.com/search?q=malm%C3%B6&udm=2	https://sharing.sh/google/malm%C3%B6?udm=2
+https://www.google.com/maps/place/Turning+Torso/@55.6133,12.9764,17z/data=!3m1!4b1!4m6!3m5!1s0x4653a3f1:0x1!8m2!3d55.6133!4d12.9764!16s?entry=ttu&g_ep=x	https://www.google.com/maps/place/Turning+Torso/@55.6133,12.9764,17z/data=!4m2!3m1!1s0x4653a3f1:0x1	https://sharing.sh/maps/place/Turning+Torso/@55.6133,12.9764,17z/data=!4m2!3m1!1s0x4653a3f1:0x1
+https://maps.google.com/?q=Turning+Torso,Malm%C3%B6	https://www.google.com/maps/search/Turning+Torso,Malm%C3%B6	https://sharing.sh/maps/search/Turning+Torso,Malm%C3%B6
+https://www.google.com/maps/dir/Malm%C3%B6/Lund+C/@55.6,13.1,12z/data=!3m1!4b1!4m13!4m12!1m5!1m1!1s0x1:0x2!3e2?entry=ttu	https://www.google.com/maps/dir/Malm%C3%B6/Lund+C/data=!4m2!4m1!3e2	https://sharing.sh/maps/dir/Malm%C3%B6/Lund+C/data=!4m2!4m1!3e2
+https://www.google.com/maps/dir/?api=1&origin=A&destination=B&travelmode=transit	https://www.google.com/maps/dir/?api=1&origin=A&destination=B&travelmode=transit	https://sharing.sh/maps/dir/?api=1&origin=A&destination=B&travelmode=transit
+https://maps.app.goo.gl/2nWdWPR2gTpXpxqx6?g_st=ic	https://maps.app.goo.gl/2nWdWPR2gTpXpxqx6	https://sharing.sh/maps.app.goo.gl/2nWdWPR2gTpXpxqx6
+https://goo.gl/maps/1D9XfGXQ4YA2	https://goo.gl/maps/1D9XfGXQ4YA2	https://sharing.sh/goo.gl/maps/1D9XfGXQ4YA2
+https://share.google/25BJB34CoH9QKFUaE	https://share.google/25BJB34CoH9QKFUaE
+https://www.google.com/goto?url=CAESVwHEIk-_s3m09=	https://www.google.com/goto?url=CAESVwHEIk-_s3m09=
+https://www.google.com/url?sa=t&q=https://x.com/jack/status/20&ust=1	https://x.com/jack/status/20	https://sharing.sh/x/jack/20
+https://www.google.com/url?sa=t&q=&url=https%3A%2F%2Fblood-lang.org%2Fdocs%3Fa%3D1%26utm_source%3Dx&usg=x	https://blood-lang.org/docs?a=1
+https://www.google.com/amp/s/github.com/a/b	https://github.com/a/b	https://sharing.sh/gh/a/b
+https://www.google.com/url?q=https://maps.app.goo.gl/2nWdWPR2gTpXpxqx6&sa=D	https://maps.app.goo.gl/2nWdWPR2gTpXpxqx6	https://sharing.sh/maps.app.goo.gl/2nWdWPR2gTpXpxqx6
+https://www.google.com/url?q=javascript:alert(1)	https://www.google.com/url?q=javascript:alert(1)
+https://www.google.com/accounts	https://www.google.com/accounts
+https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI&si=x	https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI	https://sharing.sh/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI
+https://music.youtube.com/watch?v=lYBUbBu4W08&si=abc&t=43	https://music.youtube.com/watch?v=lYBUbBu4W08&t=43	https://sharing.sh/ytm/lYBUbBu4W08?t=43
+https://music.youtube.com/playlist?list=OLAK5uy_k7w3N1K60Mn1cRzZz3t-4Z9zBSzmT-amc&si=x	https://music.youtube.com/playlist?list=OLAK5uy_k7w3N1K60Mn1cRzZz3t-4Z9zBSzmT-amc	https://sharing.sh/ytm/list=OLAK5uy_k7w3N1K60Mn1cRzZz3t-4Z9zBSzmT-amc
+https://www.youtube.com/watch?v=lYBUbBu4W08&index=0&list=PLx	https://www.youtube.com/watch?v=lYBUbBu4W08&index=0&list=PLx	https://sharing.sh/lYBUbBu4W08?list=PLx&index=0
+https://www.tiktok.com/@user.name/video/7234567890123456789?_r=1&_t=8abc	https://www.tiktok.com/@user.name/video/7234567890123456789	https://sharing.sh/tt/user.name/7234567890123456789
+https://www.tiktok.com/@user.name/video/7234567890123456789?is_from_webapp=1&sender_device=pc	https://www.tiktok.com/@user.name/video/7234567890123456789	https://sharing.sh/tt/user.name/7234567890123456789
+https://vm.tiktok.com/ZMabc123/	https://vm.tiktok.com/ZMabc123/	https://sharing.sh/vm.tiktok.com/ZMabc123
+https://www.tiktok.com/t/ZTabc123/	https://www.tiktok.com/t/ZTabc123/	https://sharing.sh/www.tiktok.com/t/ZTabc123
+Look at this https://youtu.be/lYBUbBu4W08?si=abc	https://youtu.be/lYBUbBu4W08	https://sharing.sh/lYBUbBu4W08
+https://www.google.com/search?q=test&signature=value&ei=x	https://www.google.com/search?q=test&signature=value&ei=x
+https://www.tiktok.com/@user.name/video/7234567890123456789?sig=x	https://www.tiktok.com/@user.name/video/7234567890123456789?sig=x

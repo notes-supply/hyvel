@@ -1142,7 +1142,7 @@ http://on.soundcloud.com/AbC?secret_token=test	http://on.soundcloud.com/AbC?secr
 http://openreview.net/profile?id=abc&secret_token=1	http://openreview.net/profile?id=abc&secret_token=1	-	http://openreview.net/profile?id=abc&secret_token=1	-	-	-
 http://openreview/hjYmsV6nXZ?noteId=7gJrNDYNSs	http://openreview/hjYmsV6nXZ?noteId=7gJrNDYNSs	-	http://openreview/hjYmsV6nXZ?noteId=7gJrNDYNSs	-	-	-
 http://p/abc/?img_index=2&igsh=abc	http://p/abc/?img_index=2&igsh=abc	-	http://p/abc/?img_index=2&igsh=abc	-	-	-
-http://reddit.com/comments/1/..	http://reddit.com/comments/1/..	-	http://reddit.com/comments/1/..	-	-	-
+http://reddit.com/comments/1/..	http://reddit.com/comments/1/..	https://sharing.sh/rd/1	http://reddit.com/comments/1/..	https://sharing.sh/rd/1	https://sharing.sh/rd/1	sharing.sh https://sharing.sh/rd/1
 http://reddit.com/comments/12345678901234567 Title	http://reddit.com/comments/12345678901234567	-	-	-	-	-
 http://redit.com:80/r/rust/s/a	http://redit.com:80/r/rust/s/a	-	http://redit.com:80/r/rust/s/a	-	-	-
 http://refs/heads/	http://refs/heads/	-	http://refs/heads/	-	-	-
@@ -1256,7 +1256,7 @@ https://example.org:8080/a?utm_source=x&flag&empty=&tag=one&tag=two	https://exam
 https://example.org:8080/a?utm_source=x&flag&empty=&tag=one&tag=two&v=ABC_d3FZ-01#L8-L3	https://example.org:8080/a?flag&empty=&tag=one&tag=two&v=ABC_d3FZ-01#L8-L3	-	https://example.org:8080/a?flag&empty=&tag=one&tag=two&v=ABC_d3FZ-01#L8-L3	-	-	Clean link https://example.org:8080/a?flag&empty=&tag=one&tag=two&v=ABC_d3FZ-01#L8-L3
 https://gh/o/r#L03	https://gh/o/r#L03	-	https://gh/o/r#L03	-	-	-
 https://gist.github.COM*/deo/123abc#file-main-c-L4-L8	https://gist.github.COM*/deo/123abc#file-main-c-L4-L8	-	https://gist.github.COM*/deo/123abc#file-main-c-L4-L8	-	-	-
-https://gist.github.com/demo/123abc#file-main-c-L4-L8v0	https://gist.github.com/demo/123abc#file-main-c-L4-L8v0	-	https://gist.github.com/demo/123abc#file-main-c-L4-L8v0	-	-	-
+https://gist.github.com/demo/123abc#file-main-c-L4-L8v0	https://gist.github.com/demo/123abc#file-main-c-L4-L8v0	https://sharing.sh/gist/demo/123abc?file-main-c-L4-L8v0	https://gist.github.com/demo/123abc#file-main-c-L4-L8v0	https://sharing.sh/gist/demo/123abc?file-main-c-L4-L8v0	https://sharing.sh/gist/demo/123abc?file-main-c-L4-L8v0	sharing.sh https://sharing.sh/gist/demo/123abc?file-main-c-L4-L8v0
 https://github.COM/o/r/blob/v1/src/[id]/index.ts	https://github.COM/o/r/blob/v1/src/[id]/index.ts	https://sharing.sh/gh/o/r/b/v1/src/%5Bid%5D/index.ts	https://github.COM/o/r/blob/v1/src/[id]/index.ts	https://sharing.sh/gh/o/r/b/v1/src/%5Bid%5D/index.ts	https://sharing.sh/gh/o/r/b/v1/src/%5Bid%5D/index.ts	sharing.sh https://sharing.sh/gh/o/r/b/v1/src/%5Bid%5D/index.ts
 https://github.COM/o/r/commit/abc1234#t=1:2v0	https://github.COM/o/r/commit/abc1234#t=1:2v0	https://sharing.sh/gh/o/r/c/abc1234	https://github.COM/o/r/commit/abc1234#t=1:2v0	https://sharing.sh/gh/o/r/c/abc1234	https://sharing.sh/gh/o/r/c/abc1234	sharing.sh https://sharing.sh/gh/o/r/c/abc1234
 https://github.com.evil.exampl%2Fe/o/r Title?si=abc	https://github.com.evil.exampl%2Fe/o/r	-	-	-	-	-
@@ -1497,7 +1497,7 @@ https://sharing.sh/sv/on.soundcloud.COM/AbC?t=85	https://sharing.sh/sv/on.soundc
 https://sharing.sh/sv/on.soundcloud.com/AbC?t=85	https://sharing.sh/sv/on.soundcloud.com/AbC?t=85	-	https://sharing.sh/sv/on.soundcloud.com/AbC?t=85	-	https://sharing.sh/sv/on.soundcloud.com/AbC?t=85	-
 https://sharing.sh/sv/on.soundcloud.com/AbC?t=85 Title	https://sharing.sh/sv/on.soundcloud.com/AbC?t=85	-	-	-	-	-
 https://sharing.sh/sv?igsh=q #L5	https://sharing.sh/sv?igsh=q	-	-	-	-	-
-https://sharing.sh/www.redd.it/123	https://sharing.sh/www.redd.it/123	-	https://sharing.sh/www.redd.it/123	-	-	-
+https://sharing.sh/www.redd.it/123	https://sharing.sh/www.redd.it/123	-	https://sharing.sh/www.redd.it/123	-	https://sharing.sh/rd/123	-
 https://sharing.sh/www.reddit.com/comments/ab12	https://sharing.sh/www.reddit.com/comments/ab12	-	https://sharing.sh/www.reddit.com/comments/ab12	-	https://sharing.sh/rd/ab12	-
 https://sharing.sh/www.reddit.com/coémments/ab12?s=20	https://sharing.sh/www.reddit.com/coémments/ab12?s=20	-	https://sharing.sh/www.reddit.com/coémments/ab12?s=20	-	-	-
 https://sharing.sh/www.youtube.com/live/ABC_d3FZ-01?si=drop	https://sharing.sh/www.youtube.com/live/ABC_d3FZ-01?si=drop	-	https://sharing.sh/www.youtube.com/live/ABC_d3FZ-01?si=drop	-	https://sharing.sh/ABC_d3FZ-01	-
@@ -1559,11 +1559,11 @@ https://www.reddit.com/r/Comics/s/TjDGhcl22d.md?igsh=q	https://www.reddit.com/r/
 https://www.reddit.com/r/rust/comments/173399/comment/AbC1234/?utm_source=app	https://www.reddit.com/r/rust/comments/173399/comment/AbC1234/	https://sharing.sh/rd/173399/comment/abc1234	https://www.reddit.com/r/rust/comments/173399/comment/AbC1234/	https://sharing.sh/rd/173399/comment/abc1234	https://sharing.sh/rd/173399/comment/abc1234	sharing.sh https://sharing.sh/rd/173399/comment/abc1234
 https://www.reddit.com/r/rust/comments/173399/comment/AbC1234/?utm_soure=app&issuecomment-5	https://www.reddit.com/r/rust/comments/173399/comment/AbC1234/?issuecomment-5	https://sharing.sh/rd/173399/comment/abc1234	https://www.reddit.com/r/rust/comments/173399/comment/AbC1234/?issuecomment-5	https://sharing.sh/rd/173399/comment/abc1234	https://sharing.sh/rd/173399/comment/abc1234	sharing.sh https://sharing.sh/rd/173399/comment/abc1234
 https://www.redditcom/comments/173399/comment/abc1234?img_index=2#readme	https://www.redditcom/comments/173399/comment/abc1234?img_index=2#readme	-	https://www.redditcom/comments/173399/comment/abc1234?img_index=2#readme	-	-	-
-https://www.youtube.COM/playlist?list=PLx&si=1	https://www.youtube.COM/playlist?list=PLx	-	https://www.youtube.COM/playlist?list=PLx	-	-	Clean link https://www.youtube.COM/playlist?list=PLx
+https://www.youtube.COM/playlist?list=PLx&si=1	https://www.youtube.COM/playlist?list=PLx	https://sharing.sh/playlist?list=PLx	https://www.youtube.COM/playlist?list=PLx	https://sharing.sh/playlist?list=PLx	https://sharing.sh/playlist?list=PLx	sharing.sh https://sharing.sh/playlist?list=PLx
 https://www.youtube.com/?UTM_X=1	https://www.youtube.com/	-	https://www.youtube.com/	-	-	Clean link https://www.youtube.com/
 https://www.youtube.com/live/ABC_d3FZ-01?si=drop&s=20	https://www.youtube.com/live/ABC_d3FZ-01?s=20	https://sharing.sh/ABC_d3FZ-01	https://www.youtube.com/live/ABC_d3FZ-01?s=20	https://sharing.sh/ABC_d3FZ-01	https://sharing.sh/ABC_d3FZ-01	sharing.sh https://sharing.sh/ABC_d3FZ-01
 https://www.youtube.com/live/ABC_d3FZ-01?si=drop&t=1m5s	https://www.youtube.com/live/ABC_d3FZ-01?t=1m5s	https://sharing.sh/ABC_d3FZ-01?t=65	https://www.youtube.com/live/ABC_d3FZ-01?t=1m5s	https://sharing.sh/ABC_d3FZ-01?t=65	https://sharing.sh/ABC_d3FZ-01?t=65	sharing.sh https://sharing.sh/ABC_d3FZ-01?t=65
-https://www.youtube.com/playlist?list=PLx&si=1&start=9	https://www.youtube.com/playlist?list=PLx&start=9	-	https://www.youtube.com/playlist?list=PLx&start=9	-	-	Clean link https://www.youtube.com/playlist?list=PLx&start=9
+https://www.youtube.com/playlist?list=PLx&si=1&start=9	https://www.youtube.com/playlist?list=PLx&start=9	https://sharing.sh/playlist?list=PLx	https://www.youtube.com/playlist?list=PLx&start=9	https://sharing.sh/playlist?list=PLx	https://sharing.sh/playlist?list=PLx	sharing.sh https://sharing.sh/playlist?list=PLx
 https://www.youtube.com/wach?v=ABC_d3FZ-01&t=10&t=20#t=5	https://www.youtube.com/wach?v=ABC_d3FZ-01&t=10&t=20#t=5	-	https://www.youtube.com/wach?v=ABC_d3FZ-01&t=10&t=20#t=5	-	-	-
 https://www.youtube.com/watch?v=ABC_d3FZ-01&feature=shared#t=15	https://www.youtube.com/watch?v=ABC_d3FZ-01#t=15	https://sharing.sh/ABC_d3FZ-01?t=15	https://www.youtube.com/watch?v=ABC_d3FZ-01#t=15	https://sharing.sh/ABC_d3FZ-01?t=15	https://sharing.sh/ABC_d3FZ-01?t=15	sharing.sh https://sharing.sh/ABC_d3FZ-01?t=15
 https://www.youtube.com/watch?v=ABC_d3FZ-01&feature=shared#t~=15	https://www.youtube.com/watch?v=ABC_d3FZ-01#t~=15	https://sharing.sh/ABC_d3FZ-01	https://www.youtube.com/watch?v=ABC_d3FZ-01#t~=15	https://sharing.sh/ABC_d3FZ-01	https://sharing.sh/ABC_d3FZ-01	sharing.sh https://sharing.sh/ABC_d3FZ-01

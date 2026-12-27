@@ -79,6 +79,8 @@ pub struct Clips {
     recent: Vec<Clip> = []
     pinned: Vec<Clip> = []
     offer: Option<Offer> = .None
+    /// How long ago the copy was made that is read next.
+    ago: u64 = 0
     /// The last copy, until it is pasted or the panel shows it.
     unseen: u64 = 0
     /// Android's clipboard has nothing on it.
@@ -145,7 +147,7 @@ pub fn Clips.copied(mut c: Clips, text: str, source: Source, ms: u64) {
     c.offer = .None
     if c.may_read(source) && keepable(text) {
         let secret = source == .Secret
-        let clip = c.clip(text, ms.to_i64(), c.here, secret)
+        let clip = c.clip(text, ms.to_i64() - std.num.min<u64>(c.ago, CHIP).to_i64(), c.here, secret)
         // What an app now calls secret must not stay readable in an older pin.
         if secret { c.pinned.retain { p => p.text != text } }
         if c.policy.history && !c.pinned.any({ p => p.text == text }) {

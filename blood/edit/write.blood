@@ -6,6 +6,7 @@ const DOUBLE_SPACE_MS: u64 = 950
 
 /// A key that types, touched at `tap` if it was touched at all.
 pub fn Field.letter(mut f: Field, t: str, tap: Option<typing.Tap> = .None) {
+    if opens_address(f, t) { let last = f.done.len() - 1; retract(mut f, last) }
     if f.place.kind.composes() && goes_on(f, t) { write(mut f, t, tap); return }
     if f.word != "" { end_word(mut f, t, true, tap); return }
     if takes_space(f, t) { swap(mut f, " ", t) } else { insert_as(mut f, t, .Typed, .Typing) }
@@ -132,6 +133,8 @@ priv fn fix_for(f: Field, after: str, code: bool) -> Option<typing.Fix> {
     let .Some(fix) = f.answer.fix else { return .None }
     let phrase = is_phrase(f.answer)
     if !may_correct(f) || !phrase && (code || !f.rules.corrects) { return .None }
+    // An address begins so.
+    if after == ":" && std.text.lower(f.word) is "http" | "https" { return .None }
     // "its." has nothing after it that could make it "it's".
     if fix.gone == f.word && plain_its(fix) && !ends_in(after, { c => is_space(c) }) { return .None }
     // A period may belong to the word ("etc.").
