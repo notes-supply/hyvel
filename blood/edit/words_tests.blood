@@ -63,7 +63,7 @@ priv fn asks_of(mut f: Field, word: str) -> bool {
 test "an i or an its taken back is left alone in that message, and no longer" {
     for word in ["i", "its"] {
         let f = Field.open(.Text, "")
-        for _ in 0u64..3 { f.words.learn(.Touch(.Undone { from: word.clone(), to: "$word ", taps: [] })) }
+        for _ in 0u64..3 { f.words.learn(.Touch(.Undone { from: word.clone(), to: if word == "i" { "I " } else { "it's " }, taps: [] })) }
         f.kept.push(word.clone())
         assert asks_of(mut f, word)
         // The app sends the message and empties its field.

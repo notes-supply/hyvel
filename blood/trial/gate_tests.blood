@@ -35,6 +35,29 @@ test "common words come through their slips, and real words that we lack stay" {
     }
 }
 
+/// `<` is Backspace, `^` undo, `!` Enter, `+` nothing instead of the space, and `~word` a pick from the strip.
+priv fn Typist.does(mut t: Typist, all: str) -> str {
+    t.field()
+    for part in all.split(" ") {
+        if part.starts_with("~") { pick(mut t, part[1..]); continue }
+        for c in letters(part) { match c { "<" => t.tap("backspace"), "^" => undo(mut t), "+" => {}, "!" => t.tap("enter"), _ => t.letter(c, Aim {}) } }
+        if !(part.ends_with("<") || part.ends_with("^") || part.ends_with("!") || part.ends_with("+")) { t.tap("space") }
+    }
+    t.text()
+}
+
+test "a guess is settled by the next word, however that comes, and leaves no trace" {
+    provide { std.sys.Host } {
+        let t = Typist.new(rig.models(["en", "sv"])?, STILL)
+        for (does, becomes) in [
+            ("i left! i", "I left\nI "), ("i", "I "), ("i morgon", "i morgon "), ("its own", "its own "), ("i morgon <", "i morgon"), ("its own <", "its own")
+            ("i morgon ^", "i "), ("i morgon ^^", ""), ("its own ^^", ""), ("its fine ^", "it's "), ("its <", "its "), ("i <", "i ")
+            ("i morgon! i", "i morgon\ni "), ("its own!", "its own\n"), ("i USA bor han", "i USA bor han "), ("i 10 minuter", "i 10 minuter ")
+            ("i mor+ ~morgon", "i morgon "), ("its ow+ ~own", "its own "), ("i blush now", "I blush now "), ("jag bor i stan och i", "jag bor i stan och i ")
+        ] { assert ("$does", t.does(does)) == ("$does", becomes.clone()) }
+    }
+}
+
 test "a word that was split or joined is counted once, and its neighbours still find theirs" {
     let (edits, pairs) = align(words("see you later"), words("see you lat er"))
     assert edits == 2 && pairs == ["see", "you", "er"]

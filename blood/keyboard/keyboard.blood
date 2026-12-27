@@ -104,6 +104,8 @@ pub struct Keyboard {
     guess: Guess = Guess {}
     /// The models for the languages being typed, in their order.
     models: Vec<str> = []
+    /// The language of the last text that was clearly in one of them.
+    lately: str = ""
     /// The models that Android was last asked for.
     asked: Vec<str> = []
     shelf: shelf.Shelf = shelf.Shelf {}
@@ -390,7 +392,11 @@ priv fn Keyboard.press(mut k: Keyboard, p: board.Press, ms: u64) {
         .Backspace if p.held > 0 => k.hold_backspace(p.held, ms)
         .Backspace => k.field.backspace(meta)
         .Delete => k.field.press(.Delete, meta)
-        .Enter => k.field.enter(meta)
+        .Enter => {
+            // The last word before a message goes may still settle the one before it.
+            if !k.field.converts() { k.field.settle(); k.pass_edits(); k.settle_guess() }
+            k.field.enter(meta)
+        }
         .Tab => k.field.press(.Tab, meta)
         .Escape => k.field.press(.Escape, meta)
         .Go(way) => match way {
@@ -474,6 +480,7 @@ fn Keyboard.finish(mut k: Keyboard, ms: u64) {
     let bar = k.dictation.look(k.around(ms))
     // The log hears what was done before it hears what is offered for it.
     k.pass_edits()
+    k.settle_guess()
     if k.think() && k.shelf.suggest(k.field.offers()) { k.stale = true; k.log_strip() }
     k.log_rest(ms)
     let now = k.now()

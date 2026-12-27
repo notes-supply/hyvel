@@ -55,9 +55,9 @@ const GROUPS: str = """
      , there their they're , then than
     """
 
-/// Whether the words around decide how this one is written: "i" is "I" in English alone, "its" is one of two words. Whoever
-/// takes that back in one text has said nothing about the next.
-pub fn hangs_on_others(word: str) -> bool { word == "i" || listed(GROUPS, word) }
+/// Whether `put` went in for `typed` only as the likelier of two: the next word can take it back (`Languages.holds`), and a person
+/// who does so in one text has said nothing about the next.
+pub fn is_guess(typed: str, put: str) -> bool { typed == "i" && plain(put) == "i" || plain(typed) == "its" && plain(put) == "it's" }
 
 /// The books split "I'd" into "I" and "'d", so a contraction is priced as the words it stands for.
 const EXPANDED: str = """
@@ -146,11 +146,12 @@ fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<s
     let clause = starts
     let its = lower == "its" && !inner_capital(word)
     if its && !starts {
-        if around.starts_anew() { clause = true } else if next != "" {
+        let anew = around.starts_anew()
+        if next == "" { clause = anew } else {
             match around.its() {
                 .Possessive => return .None
                 .Clause => clause = true
-                .Unclear => {}
+                .Unclear => clause = anew && !around.after("its")
             }
         }
     }
@@ -179,6 +180,17 @@ fn with_capital(word: str, best: str) -> str {
     if starts_upper(word) && !is_i { capital(best) } else { best.clone() }
 }
 
+/// After a noun these show that it has a verb.
+const VERBS: str = """
+     is was are were has had does did will would can could should isn't wasn't doesn't didn't won't can't isnt wasnt doesnt
+     didnt wont cant looks feels sounds seems works needs
+    """
+
+fn digits(word: str) -> bool {
+    for c in word.chars() { if c < '0' || c > '9' { return false } }
+    word != ""
+}
+
 /// A model and the words on either side.
 @derive(Copy)
 struct Around { m: view Model, before: view str, next: view str }
@@ -193,7 +205,7 @@ fn Around.starts_anew(a: Around) -> bool {
     a.before == "" || listed(SHORTHAND, a.before) || (a.m.follows("very", a.before) && !a.ahead("its his their"))
 }
 
-@derive(Copy)
+@derive(Copy, Eq)
 enum Its { Possessive, Clause, Unclear }
 
 /// Whether "its" owns the next word or starts a clause. The books can lack both "its chaotic" and "is chaotic", so other

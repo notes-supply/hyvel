@@ -31,13 +31,12 @@ fn Word.claimed(w: Word, word: str, before: str, next: str) -> Option<u64> {
             cost = m.outright(before)
             count += 1.0
         }
-        cost += if before == "" && m.starts_with(word) { STARTER } else { m.cost(m.before(before), id) }
+        cost += m.cost(m.before(before), id)
         if next != "" {
             cost += if m.word(next) is .Some(n) { m.cost(id, n) } else { m.outright(next) }
             count += 1.0
         }
-        // Not by the languages' weights: those say what words count for beside taps, and would make English dearer than Swedish.
-        let all = cost + w.readers[i].penalty * count
+        let all = w.readers[i].weigh(cost, count)
         if all < least {
             least = all
             best = .Some(i)
@@ -46,11 +45,52 @@ fn Word.claimed(w: Word, word: str, before: str, next: str) -> Option<u64> {
     if best.is_some() { best } else { w.readers.find_index { r => r.model.listed(word) } }
 }
 
-/// What one of the commonest words to start with costs there: "I" starts one English sentence in seven, and "i" one Swedish
-/// one in two hundred.
-const STARTER: f64 = 2.0
+/// What "I" costs at the start of an English sentence, where one in seven has it: before the next word is known, and after.
+const ME_FIRST: f64 = 2.0
+const ME_BEFORE: f64 = 4.0
+/// What a pair of words costs more that the books don't have.
+const STRANGE: f64 = 3.0
 
-fn Model.starts_with(m: Model, word: str) -> bool { m.tongue.starters.split_views(" ").any { s => std.text.eq_fold(s, word) } }
+/// Whether "i" is English here, and so "I". Not by the languages' weights, which say what words count for beside taps: they make
+/// English dearer than the others. "Never autocorrect" on it keeps it small.
+fn Word.is_me(w: Word, before: str, next: str, starts: bool) -> bool {
+    let en = w.readers.find_index { r => r.model.tongue.code == "en" } ?? return false
+    if w.words.kept.contains("i") { return false }
+    // Where the words so far, or the last message, were in another language, the next word has to say it.
+    let guesses = next != "" || w.readers[en].penalty == 0.0 && (w.at.in_use.any({ u => u.sure > 0.0 }) || w.at.lately is "" | "en")
+    let (mine, other) = (std.f64.INFINITY, std.f64.INFINITY)
+    for i in 0..w.readers.len() {
+        let m: view Model = w.readers[i].model
+        let .Some(id) = m.word("i") else { continue }
+        let cost = m.alone(id)
+        let count: f64 = 1.0
+        if before != "" {
+            cost = m.outright(before) + m.cost(m.before(before), id)
+            count += 1.0
+        } else if starts && i == en && guesses { cost = if next == "" { ME_FIRST } else { ME_BEFORE } }
+        if next != "" {
+            cost += if m.word(next) is .Some(n) { m.cost(id, n) + if m.follows("i", next) { 0.0 } else { STRANGE } } else { m.outright(next) }
+            count += 1.0
+        }
+        cost += w.readers[i].penalty * count
+        if i == en { mine = cost } else { other = less(other, cost) }
+    }
+    mine < other
+}
+
+/// Whether "its" was "it's", by the words after it.
+fn Word.is_it(w: Word, since: Vec<str>) -> Option<bool> {
+    let en = w.readers[w.english("its", w.previous, "") ?? return .Some(false)].model
+    let next = plain(since.get_cloned(0) ?? return .None)
+    if digits(next) { return .Some(true) }
+    // "its API", "its 2nd version".
+    if !is_ordinary(since[0]) { return .Some(false) }
+    if choose(en, w.at.typed, w.previous, next, starts_sentence(w.at.before)).is_none() { return .Some(false) }
+    if (Around { m: en, before: w.previous, next }).its() == .Clause { return .Some(true) }
+    // "its battery is dead", "its memory usage is low": what owns has a verb of its own.
+    for word in since.view_of()[1..] { if listed(VERBS, plain(word)) { return .Some(false) } }
+    if since.len() < 3 { .None } else { .Some(true) }
+}
 
 /// What a word costs with nothing said about the one before it.
 fn Model.outright(m: Model, word: str) -> f64 {
@@ -59,8 +99,6 @@ fn Model.outright(m: Model, word: str) -> f64 {
 
 /// English, when it is in use and `word` is its own or nobody's.
 fn Word.english(w: Word, word: str, before: str, next: str) -> Option<u64> {
-    // "Never autocorrect" on "i" keeps it small.
-    if word == "i" && w.words.kept.contains("i") { return .None }
     let en = w.readers.find_index { r => r.model.tongue.code == "en" }
     if w.readers.len() == 1 { return en }
     if en.is_some() && w.claimed(word, before, next) is .Some(i) && en != .Some(i) { .None } else { en }
@@ -102,7 +140,8 @@ fn Word.written(w: Word, word: str) -> Option<str> {
 }
 
 fn Word.displayed(w: Word, word: str) -> str {
-    if (word == "i" || word.starts_with("i'")) && w.english(word, w.previous, "").is_some() { return capital(word) }
+    if word == "i" && w.is_me(w.previous, "", starts_sentence(w.at.before)) { return "I" }
+    if word.starts_with("i'") && w.english(word, w.previous, "").is_some() { return capital(word) }
     w.written(word) ?? word.clone()
 }
 
@@ -129,6 +168,7 @@ fn Word.meant(w: Word, barred: bool) -> Option<str> {
     }
     let shouted = is_shouted(w.at.typed)
     if !w.tapped || (inner_capital(w.at.typed) && !shouted) { return .None }
+    if w.plain == "i" { return if w.is_me(w.previous, "", starts_sentence(w.at.before)) { .Some("I") } else { .None } }
     if w.english(w.plain, w.previous, "") is .Some(en) {
         if listed(SHORTHAND, w.plain) { return .None }
         if !shouted && !w.plain.contains("'") {
@@ -145,7 +185,10 @@ fn Word.meant(w: Word, barred: bool) -> Option<str> {
     let fix = if w.words.has(meant) { w.yours(meant) } else { cased_as(w.at.typed, meant) }
     if !fix.contains(" ") { return .Some(w.written(fix) ?? fix) }
     let parts = fix.split(" ")
-    for p in mut parts { if p == "i" && w.english("i", w.previous, "").is_some() { p = "I" } }
+    if parts.find_index({ p => p == "i" }) is .Some(i) {
+        let before = if i == 0 { w.previous.clone() } else { parts[i - 1].clone() }
+        if w.is_me(before, parts.get_cloned(i + 1) ?? "", i == 0 && starts_sentence(w.at.before)) { parts[i] = "I" }
+    }
     .Some(std.text.join(parts, " "))
 }
 
@@ -159,7 +202,7 @@ fn Word.fix(w: Word, fix: Option<str>, keys: Keys) -> Option<Fix> {
         if w.joined(keys, p) is .Some(word) { return .Some(Fix { gone: "${p.text} ${w.at.typed}", put: cased_as(p.typed, word) }) }
         let now: view str = if fix is .Some(put) { put } else { w.at.typed }
         // A word with an apostrophe of its own is left as it is.
-        if !p.typed.contains("'") && !p.typed.contains("’") && w.revised(p, now) is .Some(r) {
+        if !p.typed.contains("'") && !p.typed.contains("’") && !p.is_guess() && w.revised(p, now) is .Some(r) {
             return .Some(Fix { gone: "${p.text} ${w.at.typed}", put: "$r $now" })
         }
     }
@@ -170,21 +213,18 @@ fn Word.fix(w: Word, fix: Option<str>, keys: Keys) -> Option<Fix> {
 fn Word.revised(w: Word, p: Previous, now: str) -> Option<str> {
     let before = word_before(p.before)
     let next = std.text.lower(now[..now.find(" ") ?? now.len()])
-    // Also back again: "I" went in before anyone could know that "morgon" follows.
-    if p.typed == "i" {
-        let right = if w.english("i", before, plain(next)).is_some() { "I" } else { "i" }
-        return if right == p.text { .None } else { .Some(right) }
-    }
+    if p.text == "i" { return if w.is_me(before, plain(next), starts_sentence(p.before)) { .Some("I") } else { .None } }
     if std.text.char_count(p.text) < 2 || w.words.has(p.text) { return .None }
-    // What went in for "its" before this word was known is weighed again as it was typed.
-    let its = plain(p.typed) == "its"
-    let word = if its { p.typed.to_owned() } else { p.text.replace("’", "'") }
+    let word = p.text.replace("’", "'")
     if word == upper(word) && word != std.text.lower(word) && !word.starts_with("I'") { return .None }
     let en = w.english(std.text.lower(word), before, "")?
     let m: view Model = w.readers[en].model
-    let choice = choose(m, word, before, next, starts_sentence(p.before)) ?? if its { word } else { return .None }
-    if choice == p.text || m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
+    let choice = choose(m, word, before, next, starts_sentence(p.before))?
+    if m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
 }
+
+/// `Guess` went in for it, and is weighed by itself.
+fn Previous.is_guess(p: Previous) -> bool { p.text != p.typed && is_guess(p.typed, p.text) }
 
 /// Both words read as one, with the space as a letter, where it was tapped near enough the row above.
 fn Word.joined(w: Word, keys: Keys, p: Previous) -> Option<str> {

@@ -19,6 +19,8 @@ pub struct Step {
     seen: bool = false
     /// If the correction is taken back and the word stays, it is one of the person's own.
     teaches: bool = false
+    /// What went in was only likelier. The word after it can take it back.
+    guess: bool = false
     /// The keys of a reading that ends `gone`, and of the part that is still open in `put`.
     keys: str = ""
     rest: str = ""
@@ -50,6 +52,57 @@ priv fn last_step(f: Field) -> Option<view Step> { f.done.get_view(f.done.len().
 /// `step` is what the text before the cursor ends with.
 priv fn stands(f: Field, step: Step) -> bool {
     f.word == "" && f.selected == 0 && f.at == step.at && (step.put == "" || f.known && f.before.ends_with(step.put))
+}
+
+/// "I" or "it's" as a guess: the text before it, what was typed, and the words that have come since.
+@derive(Eq, Show)
+pub struct Guess { before: str, typed: str, since: Vec<str> }
+
+/// How far a guess is behind the last edit, if every edit since only went on from there.
+priv fn guessed(f: Field) -> Option<u64> {
+    if f.word != "" || !f.known || f.done.len() < 2 { return .None }
+    let end = f.at
+    for back in 1..std.num.min<u64>(f.done.len(), 4) {
+        let step: view Step = f.done[f.done.len() - back]
+        let put = utf16(step.put)
+        if step.at != end || !(step.why is .Typed | .Picked | .Fixed) || put > end { return .None }
+        end -= put
+        let first: view Step = f.done[f.done.len() - 1 - back]
+        if first.guess && first.at == end { return .Some(back) }
+    }
+    .None
+}
+
+pub fn Field.guess(f: Field) -> Option<Guess> {
+    let back = guessed(f)?
+    let last: view Step = f.done[f.done.len() - 1]
+    if !stands(f, last) { return .None }
+    let since: u64 = 0
+    for i in 0..back { since += f.done[f.done.len() - 1 - i].put.len() }
+    let step: view Step = f.done[f.done.len() - 1 - back]
+    if !f.before[..f.before.len() - since].ends_with(step.put) { return .None }
+    let from = f.before.len() - since
+    .Some(Guess { before: f.before[..from - step.put.len()].clone(), typed: step.gone.trim(), since: std.text.split_whitespace(f.before[from..]) })
+}
+
+/// The word that came since says whether the guess was right. If it wasn't, everything is as if nobody had made it.
+pub fn Field.settle_guess(mut f: Field, right: bool) {
+    let back = guessed(f) ?? return
+    let at = f.done.len() - 1 - back
+    f.done[at].guess = false
+    if right { return }
+    let (put, gone) = (f.done[at].put.clone(), f.done[at].gone.clone())
+    let since = ""
+    for i in at + 1..f.done.len() { since.push(f.done[i].put) }
+    if f.watched { f.changes.push(.Did(.Turned { gone: "$put$since", put: "$gone$since", back: false, again: false, of: f.done[at].why.name() })) }
+    f.changes.push(.Replace { gone: "$put$since", put: "$gone$since" })
+    cut(mut f, put.len() + since.len())
+    append(mut f, "$gone$since")
+    for i in at..f.done.len() { f.done[i].at = f.done[i].at + utf16(gone) - utf16(put) }
+    f.done[at].put = gone
+    f.done[at].gone = ""
+    f.done[at].why = .Typed
+    changed(mut f)
 }
 
 // Control and Z stop a program in a terminal, so nothing is promised there.

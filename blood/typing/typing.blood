@@ -105,6 +105,8 @@ pub struct Moment {
     before: str = ""
     last: Option<Ended> = .None
     in_use: Vec<InUse> = []
+    /// The language of the text before this one, such as the last message, where that was clear.
+    lately: str = ""
     /// Which English to spell, when no other language is in use beside it.
     english: Option<English> = .None
     /// Whether a space may change the text here.
@@ -140,6 +142,8 @@ pub struct Read { readings: Vec<Reading>, typed: f64, known: bool, known_in: Vec
 pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
     let typed = plain(m.typed)
     let previous = if typed == "" { "" } else { word_before(m.before) }
+    // The books know what follows "its", and "it's" may only be a guess.
+    if previous == "it's" && m.last is .Some(e) && plain(e.typed) == "its" { previous = "its" }
     let tapped = is_tapped(keys, typed, m.taps)
     let taps: [Option<Tap>] = if tapped { m.taps.view_of() } else { [] }
     let (tongues, missing) = l.tongues(m.in_use, previous)
@@ -182,6 +186,25 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
     if !hits.all.is_empty() { w.name(move hits, mut a) }
     if m.typed != "" { w.rank(mut a) }
     a
+}
+
+/// Whether "I" or "it's", which went in for `typed` after `before`, stands now that the words in `since` follow. `None` while they
+/// don't tell: "I 100%" may be followed by "agree", and "it's battery" by "is".
+pub fn Languages.holds(l: Languages, keys: Keys, in_use: Vec<InUse>, before: str, typed: str, since: Vec<str>) -> Option<bool> {
+    let m = Moment { typed: typed.clone(), before: before.clone(), in_use: in_use.clone() }
+    let previous = word_before(before)
+    let readers = l.readers(keys, l.tongues(in_use, previous).0, "", [])
+    let w = Word { at: m, plain: plain(typed), previous: previous.clone(), readers, words: l.words, named: .No, tapped: false, decision: Decision {} }
+    if typed != "i" { return w.is_it(since) }
+    for next in since { if is_ordinary(next) { return .Some(w.is_me(previous, plain(next), starts_sentence(before))) } }
+    .None
+}
+
+/// Letters and no capitals but the first: neither a number nor "API".
+fn is_ordinary(word: str) -> bool {
+    if word == "" || is_shouted(word) || inner_capital(word) { return false }
+    for c in word.chars() { if !is_word(c) { return false } }
+    true
 }
 
 /// The languages in use, likeliest first, for both taps and swipes. A language still loading may be surer

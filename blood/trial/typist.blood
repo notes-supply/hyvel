@@ -85,6 +85,21 @@ fn Typist.tap(mut t: Typist, word: str, aim: Aim = Aim {}) {
     t.touch(at.x + at.w * (0.5 + aim.x), at.y + at.h * (0.5 + aim.y))
 }
 
+/// The toolbar's undo.
+priv fn undo(mut t: Typist) {
+    let _ = t.k.field.undo()
+    t.k.finish(t.ms)
+    t.obey()
+}
+
+/// Takes `word` from the strip, if it is there.
+priv fn pick(mut t: Typist, word: str) {
+    let .Some(i) = t.k.field.offers().find_index({ c => c.text == word }) else { return }
+    t.k.field.pick(i)
+    t.k.finish(t.ms)
+    t.obey()
+}
+
 /// Holds a key and slides to `item` in its menu.
 fn Typist.hold(mut t: Typist, word: str, item: str) {
     let .Some(at) = t.key(word) else { return }
@@ -100,7 +115,7 @@ fn Typist.hold(mut t: Typist, word: str, item: str) {
 
 /// One letter: with Shift for a capital, held for one that has no key, and with a finger that lands `aim` off its key, but
 /// always on a letter. Like a person, they leave a sentence its own capital.
-priv fn Typist.letter(mut t: Typist, own: str, aim: Aim) {
+fn Typist.letter(mut t: Typist, own: str, aim: Aim) {
     let small = std.text.lower(own)
     if small != own && !t.k.board.capitals() {
         // Two quick taps on Shift are Caps Lock, also with a letter between them.

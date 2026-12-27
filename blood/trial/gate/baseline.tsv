@@ -41,7 +41,7 @@ sv	missed_space_alone_words	1102
 sv	missed_space_alone_changed_percent	0.82
 en	chat_i	146
 en	chat_i_right_percent	100.00
-en	chat_apostrophes_restored_percent	95.68
+en	chat_apostrophes_restored_percent	94.59
 sv	chat_i	33
 sv	chat_i_right_percent	96.97
 en_mode	missed_space_runs	166
@@ -51,8 +51,8 @@ en_mode	missed_space_no_tap_split_percent	62.16
 en_mode	missed_space_letter_tap_split_percent	79.07
 en_mode	missed_space_alone_words	1221
 en_mode	missed_space_alone_changed_percent	0.16
-en	learning_error_reduction_percent	75.36 -> 78.26
-en	learning_final_word_accuracy_percent	85.24 -> 86.98
+en	learning_error_reduction_percent	75.36 -> 78.02
+en	learning_final_word_accuracy_percent	85.24 -> 86.83
 en	learning_correct_changed_percent	0.29 -> 0.29
 sv	learning_error_reduction_percent	83.61 -> 84.28
 sv	learning_final_word_accuracy_percent	90.36 -> 90.74
