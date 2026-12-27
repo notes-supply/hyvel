@@ -14,7 +14,7 @@ pub fn Field.backspace(mut f: Field, meta: u32 = 0) {
         if f.watched { f.changes.push(.Did(.TookSelection)) }
         cover(mut f, false)
         changed(mut f)
-        pick_up(mut f)
+        look_back(mut f)
     } else if f.known && f.before != "" {
         remove(mut f, f.before.len() - std.text.prev_grapheme(f.before, f.before.len()))
     } else {
@@ -87,10 +87,12 @@ priv fn remove(mut f: Field, n: u64) {
     cut(mut f, n)
     changed(mut f)
     deleted(mut f, Step { at: f.at, put: "", gone, why: .Deleted }, from)
-    // The app gave us only the end of a long text, and that is nearly used up.
-    if !is_whole(f) && f.before.len() < 32 { f.changes.push(.Read) } else { pick_up(mut f) }
+    look_back(mut f)
     f.moved = .ByDelete
 }
+
+/// After a delete. The app gave us only the end of a long text, which may be nearly used up.
+priv fn look_back(mut f: Field) { if f.known && !is_whole(f) && f.before.len() < 32 { f.changes.push(.Read) } else { pick_up(mut f) } }
 
 /// Removes the word before the cursor and what follows it, or one character where words can't be seen.
 pub fn Field.delete_word(mut f: Field) {

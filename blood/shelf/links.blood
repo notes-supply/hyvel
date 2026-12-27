@@ -43,9 +43,10 @@ pub fn find(text: str, whole: bool = true) -> Found {
     let all = text.trim()
     let spots = places(all)
     // Such an address can have spaces in it, where a file has some in its name.
-    if whole && spots.len() < 2 && clean_link(all, false) is .Some(link) && link.embed is .Some(url) {
+    if whole && spots.len() < 2 && clean_link(all, false) is .Some(link) {
         let part = if spots.get_view(0) is .Some(p) { clean_link(with_scheme(all[p.0..p.1].clone()), false).and_then({ move l => l.embed }) } else { Option<str>.None }
-        if part != link.embed { return Found { text: text.replace(all, url), address: all, to: .Some(.Sharing(url.clone())) } }
+        // Unless only a part of it has a preview.
+        if (link.embed is .Some(_) || part is .None) && become(all, link) is .Some(short) { return Found { text: text.replace(all, short.url()), address: all, to: .Some(short) } }
     }
     let out = Found {}
     let (at, shares, seen) = (0u64, false, 0u64)
@@ -172,7 +173,7 @@ priv fn incoming(text: str) -> Option<(str, Option<str>)> {
     let one = with_scheme(text[all[0].0..all[0].1].clone())
     // Apps put it last and nothing behind it, so what it ends in belongs to it if it is still an address with that.
     let rest = text[all[0].0..].trim()
-    if one.contains("://") && !rest.contains(" ") && !rest.contains("\n") && (rest == text.trim() || preview(rest).is_some()) { one = with_scheme(rest) }
+    if one.contains("://") && std.text.split_whitespace(rest).len() == 1 && (rest == text.trim() || preview(rest).is_some()) { one = with_scheme(rest) }
     if !one.contains("#") && !one.contains("?") {
         let line = std.text.lines(text[text.find(one) ?? 0..])[0].clone()
         if cut(line, "#") is .Some(at) {

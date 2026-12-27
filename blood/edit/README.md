@@ -44,6 +44,12 @@ it was made, wherever the cursor went since: `go_to` puts the cursor back there,
 `rig/undo_tests.blood` has two random tests: one undoes and redoes everything in six languages, tap for tap, and one plays with apps that show little.
 Change nothing here without them: `--release --seeds 5000`.
 
+## What a correction taken back means
+
+Backspace right after a correction puts back what was typed. That is only a word the person wants once they write on after it (`Back`, `keep_word`):
+most are just on their way through it. Then it stays in this message, and after two messages everywhere. A word nobody knows is one of their own from
+then on, but never a slip such as "im" (`typing.is_slip`), which only "Never autocorrect" leaves alone for good.
+
 ## What isn't here, on purpose
 
 The keyboard before this one kept two copies of the text. With one, there are no request ids or late answers, no guard to roll a risky

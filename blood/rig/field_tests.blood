@@ -154,8 +154,8 @@ test "words are learned by use, forgotten when undone and kept after their corre
     h.field.undo()
     types(mut h, "quxz Quxz ")
     assert h.field.words.entries.get("quxz")?.familiar == .Learned
-    types(mut h, "teh <cat ")
-    assert h.field.words.spellings() == ["teh"]
+    types(mut h, "frie <cat ")
+    assert h.field.words.spellings() == ["frie"]
     let _ = h.field.words.hide("friend", true)
     types(mut h, "frie")
     assert [o.text.clone() for o in h.field.offers()] == ["frie", "fries"]
@@ -190,6 +190,11 @@ test "sentences start with a capital unless the person turned it off" {
 }
 
 test "a new language leaves the old one's words alone" {
+    let ja = host("")
+    types(mut ja, "teh.")
+    ja.field.follow(edit.Rules { languages: ["ja"], script: .Kana })
+    types(mut ja, "k")
+    assert ja.app.string() == "the.k"
     let h = host("")
     types(mut h, "its fin")
     h.field.follow(edit.Rules { languages: ["sv"] })

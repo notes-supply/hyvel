@@ -149,10 +149,10 @@ abstract class Keys extends Drawn {
         return t.getText().subSequence(0, a) + "\0" + t.getText().subSequence(b, t.getText().length()) + "\0" + (b - a > LONGEST ? "" : t.getText().subSequence(a, b));
     }
 
-    /** Its bits: nothing follows, and the selection is all there. */
+    /** Its bits: nothing follows, and the selection is all there. An emoji that would be cut in two is left out, so there may be more after one less. */
     static int bits(SurroundingText t) {
         int a = Math.min(t.getSelectionStart(), t.getSelectionEnd()), b = Math.max(t.getSelectionStart(), t.getSelectionEnd());
-        return (t.getText().length() - b < CONTEXT ? 1 : 0) | (b - a > LONGEST ? 0 : 2);
+        return (t.getText().length() - b < CONTEXT - 1 ? 1 : 0) | (b - a > LONGEST ? 0 : 2);
     }
 
     private boolean busy;

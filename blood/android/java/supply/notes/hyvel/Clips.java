@@ -31,6 +31,8 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     private final KeyguardManager guard;
     /** When the copy was made that Blood heard of last. */
     private volatile long heard;
+    /** Whatever was copied before that isn't to be shown, which the locked phone doesn't tell of yet. */
+    private boolean hides;
     /** And when those were that it said not to offer again, or not to show. The keyboard may start anew while they are on the clipboard. */
     private static final String[] MARKS = {"used", "hidden"};
     private final android.content.SharedPreferences marks;
@@ -90,11 +92,12 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
         look(false);
         ClipDescription d = board.getPrimaryClipDescription();
         heard = d == null ? 0 : d.getTimestamp();
+        hides = false;
         keys.tell(Core.COPYING, source(d), 0, "");
     }
 
     /** As `Mark` in `clips.blood`. */
-    void mark(int what) { marks.edit().putLong(MARKS[what], heard).apply(); }
+    void mark(int what) { if (heard == 0) hides |= what == 1; else marks.edit().putLong(MARKS[what], heard).apply(); }
 
     private boolean is(int what, long made) { return made != 0 && marks.getLong(MARKS[what], 0) == made; }
 
@@ -102,12 +105,16 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     void missed() {
         // Nobody waits for the clipboard, and what was kept is read before.
         KeyboardService.DISK.execute(() -> {
+            long last = heard;
             ClipDescription d = board.getPrimaryClipDescription();
-            if (d == null || d.getTimestamp() == heard) return;
+            if (d == null || d.getTimestamp() == last) return;
             long made = d.getTimestamp(), age = System.currentTimeMillis() - made;
             keys.later(() -> {
-                if (made == heard) return;
+                // Something newer was copied in the meantime.
+                if (heard != last) return;
                 heard = made;
+                if (hides) mark(1);
+                hides = false;
                 if (age >= 0 && age < FRESH && !is(0, made) && !is(1, made)) keys.tell(Core.COPYING, source(d), age, "");
             });
         });

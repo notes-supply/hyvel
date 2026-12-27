@@ -177,6 +177,9 @@ pub fn Clips.copied(mut c: Clips, text: str, source: Source, ms: u64) {
         }
         c.unseen = clip.id
         c.last = clip.id
+        // What was kept of it before is the same copy.
+        for kept in c.pinned { if kept.text == text { c.last = kept.id } }
+        for kept in c.recent { if kept.text == text { c.last = kept.id } }
         c.offer = .Some(Offer { clip })
     }
     c.tidy(ms)
@@ -358,10 +361,9 @@ pub fn Clips.pin(mut c: Clips, id: u64, ms: u64) -> bool {
 
 pub fn Clips.delete(mut c: Clips, id: u64, ms: u64) {
     if c.barred().is_none() {
+        if id == c.last { c.marks.push(.Hidden); c.offer = .None }
         c.recent.retain { r => r.id != id }
         c.pinned.retain { p => p.id != id }
-        if id == c.last { c.marks.push(.Hidden) }
-        if c.offer is .Some(o) { if o.clip.id == id { c.offer = .None } }
     }
     c.tidy(ms)
 }

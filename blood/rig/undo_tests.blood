@@ -167,6 +167,8 @@ test "a correction is turned down once, right after it was made, and nothing of 
     let h = host("")
     types(mut h, "teh ")
     for again in [false, true, false, true, false] { let _ = once(mut h, again) }
+    assert h.field.words.undone.is_empty()
+    types(mut h, "x ")
     assert h.field.words.undone.len() == 1 && h.field.words.undone[0].times == 1
     // Who takes back all of it says nothing about the correction.
     let all = host("")
@@ -267,9 +269,6 @@ const SCRIPTS: [(str, edit.Script); 6] = [("en", .None), ("ja", .Kana), ("zh", .
 /// Fails with the whole story, which is too long for an `assert`.
 priv fn tells(what: str, past: Vec<str>) { let _ = dbg("$what:\n${std.text.join(past, "\n")}"); assert what == "" }
 
-/// Not in the middle of an emoji.
-priv fn App.whole(app: App, at: u64) -> u64 { if at < app.text.len() && std.utf16.is_low_surrogate(app.text[at]) { at - 1 } else { at } }
-
 /// Does one thing at random, as a person or the app would, and says what. `mark` is another letter each time: what goes in over the same again
 /// leaves nothing to see.
 priv fn act(mut h: Host, mut rng: std.rand.Rng, mark: str) -> str {
@@ -328,6 +327,9 @@ priv fn tap(mut h: Host, mut past: Vec<str>, again: bool) -> bool {
     true
 }
 
+/// What there is to see of a text.
+priv fn words(text: str) -> str { std.text.join(std.text.split_whitespace(text), " ") }
+
 test "undoing everything brings back what was there, and doing it all again what came of it" (seed: u64) {
     let rng = std.rand.seeded(seed)
     for _ in 0u64..20 {
@@ -336,7 +338,16 @@ test "undoing everything brings back what was there, and doing it all again what
         h.app.context = 2000
         let past: Vec<str> = [before.clone()]
         for _ in 0..1 + rng.below(24) {
+            let (was, idle) = (h.app.string(), h.field.word == "")
             past.push(act(mut h, mut rng, std.text.from_scalar(0x100 + past.len().to_u32())))
+            // What went in at once goes with one tap, and nothing else that can be seen.
+            if idle && ["a swipe", "an insert", "the app writes"].any({ w => past[past.len() - 1].starts_with(w) }) && h.app.string() != was {
+                let is = h.app.string()
+                let _ = tap(mut h, mut past, false)
+                if words(h.app.string()) != words(was) { tells("took back more than that, or less", past) }
+                let _ = tap(mut h, mut past, true)
+                if h.app.string() != is { tells("not the same again", past) }
+            }
             // Some of it goes and comes back in between.
             if rng.below(6) == 0 { for _ in 0..rng.below(4) { let _ = tap(mut h, mut past, false) }; for _ in 0..rng.below(3) { let _ = tap(mut h, mut past, true) } }
         }
@@ -357,21 +368,53 @@ test "undoing everything brings back what was there, and doing it all again what
     }
 }
 
+/// The app puts in or takes out what looks like the text around it, with or without being asked by us.
+priv fn rewrite(mut h: Host, mut rng: std.rand.Rng) -> str {
+    let (from, to, len) = (std.num.min<u64>(h.app.a, h.app.b), std.num.max<u64>(h.app.a, h.app.b), h.app.text.len())
+    let asks = rng.below(2) == 0
+    let what = match rng.below(4) {
+        0 => {
+            if asks { h.field.menu(.Cut); h.obey() }
+            h.app.types("")
+            "cuts"
+        }
+        1 if from > 0 && from == to => {
+            // One that is as long leaves the cursor where it was, and then no app tells of it.
+            let one = h.app.whole(from - 1)
+            h.app.edit(one, from, if from - one == 1 { "🙂" } else { "x" })
+            "turns a letter into something else"
+        }
+        _ => {
+            if asks { if rng.below(2) == 0 { h.field.menu(.Paste) } else { h.field.press(.Letter('v'), edit.CTRL) }; h.obey() }
+            let start = h.app.whole(rng.below(len + 1))
+            let end = h.app.whole(std.num.min<u64>(start + 1 + rng.below([4u64, 40, 500][rng.below(3)]), len))
+            h.app.types(h.app.part(start, end))
+            "pastes"
+        }
+    }
+    h.app.report()
+    h.settle()
+    "the app $what${if asks { ", as asked" } else { "" }} => ${h.app.string()} (${h.app.a})"
+}
+
 /// Where the keyboard knows little of the text it may give up, and leave undo to the app. But it never makes a text that wasn't there before.
 test "undo never makes a text of its own, however little an app shows and whatever it does" (seed: u64) {
     let rng = std.rand.seeded(seed)
     let ours: u64 = 0
     for _ in 0u64..20 {
         // Words, the same letter all along, or the same word: a part of those looks like another.
-        let before = [std.text.join(["word$i " for i in 100u64..130], ""), "a".repeat(150), "ab ".repeat(60)][rng.below(3)].clone()
+        let before = [std.text.join(["word$i " for i in 100u64..130], ""), "a".repeat(150), "ab ".repeat(60), "a🙂".repeat(60)][rng.below(4)].clone()
         let h = host(before)
         h.app.context = [20u64, 64, 200][rng.below(3)]
         h.app.curt = rng.below(2) == 0
+        if rng.below(2) == 0 { h.app.remembers() }
         let past: Vec<str> = [before.clone()]
         h.texts = .Some([before])
         for _ in 0..1 + rng.below(24) {
             let mark = std.text.from_scalar(0x100 + past.len().to_u32())
-            match rng.below(6) {
+            match rng.below(8) {
+                1 => past.push(rewrite(mut h, mut rng))
+                2 => { h.field.press(.Letter('z'), if rng.below(3) == 0 { edit.CTRL | edit.SHIFT } else { edit.CTRL }); h.settle(); past.push("Control and Z => ${h.app.string()}") }
                 0 => { h.field.press([edit.Key.Delete, .Letter('c'), .Left][rng.below(3)], edit.CTRL); h.settle(); past.push("a key") }
                 _ => past.push(act(mut h, mut rng, mark))
             }
@@ -381,8 +424,9 @@ test "undo never makes a text of its own, however little an app shows and whatev
                 let app = if again { h.field.redo() } else { h.field.undo() }
                 h.settle()
                 past.push("${if again { "redo" } else { "undo" }} => ${h.app.string()}${if app { " +app" } else { "" }}")
+                // What the app makes of it is its own affair.
+                if app { texts.push(h.app.string()) } else { ours += 1 }
                 if !texts.contains(h.app.string()) { tells("a text that never was", past) }
-                if !app { ours += 1 }
                 h.texts = .Some(texts)
             }
         }

@@ -1010,6 +1010,48 @@ public final class KeyboardTest {
         }
     }
 
+    /** Whoever has the clipboard cleared on lock doesn't find in the panel what they copied before, even if the keyboard only started after that. */
+    @Test public void whatWasCopiedBeforeTheLockStaysHiddenAlsoIfTheKeyboardStartsLocked() throws Exception {
+        var guard = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.app.KeyguardManager.class));
+        guard.setIsDeviceSecure(true);
+        for (boolean locked : new boolean[] {false, true}) {
+            copiedAgo("meet at nine", 200_000);
+            guard.setIsDeviceLocked(locked);
+            open("{\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":true}}", TEXT, "");
+            guard.setIsDeviceLocked(false);
+            service.onStartInputView(service.getCurrentInputEditorInfo(), true);
+            settle();
+            press("Clipboard");
+            assertEquals(!locked, names().stream().anyMatch(n -> n.contains("On the clipboard")));
+            service.onFinishInput();
+            service.onDestroy();
+        }
+    }
+
+    /** The keyboard hears late of a copy from before it started, when there is another one already. */
+    @Test public void aCopyHeardOfLateIsNeverTakenForTheNewestOne() throws Exception {
+        var guard = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.app.KeyguardManager.class));
+        guard.setIsDeviceSecure(true);
+        open("{\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":true}}", TEXT, "");
+        copiedAgo("the older one", 4000);
+        service.onStartInputView(service.getCurrentInputEditorInfo(), true);
+        // It was read, but word of it still waits here.
+        var read = new java.util.concurrent.CountDownLatch(1);
+        KeyboardService.DISK.execute(read::countDown);
+        read.await();
+        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 1);
+        copies("the newest one");
+        assertTrue(names().contains("Paste what you copied: the newest one"));
+        guard.setIsDeviceLocked(true);
+        service.sendBroadcast(new android.content.Intent(android.content.Intent.ACTION_SCREEN_OFF));
+        settle();
+        guard.setIsDeviceLocked(false);
+        service.onStartInputView(service.getCurrentInputEditorInfo(), true);
+        settle();
+        press("Clipboard");
+        assertFalse(names().toString(), names().stream().anyMatch(n -> n.contains("the newest one")));
+    }
+
     @Test public void aLinkIsOfferedAsLongAsAndroidKeepsItAndWordsForTwoMinutes() throws Exception {
         for (String text : new String[] {"https://youtu.be/lYBUbBu4W08?si=share", "meet at nine"}) for (long ago : new long[] {60_000, 130_000, 3_500_000, 3_700_000}) {
             copiedAgo(text, ago);
@@ -1091,7 +1133,7 @@ public final class KeyboardTest {
 
     /** Also far from where it happened, and of what the app did itself. */
     @Test public void undoTakesBackWhatWasDoneWhereverTheCursorIs() throws Exception {
-        String far = "word ".repeat(1500);
+        String far = java.util.stream.IntStream.range(1000, 2500).mapToObj(i -> "w" + i + " ").collect(java.util.stream.Collectors.joining());
         open("{}", TEXT, far);
         type("teh cat ");
         assertEquals(far + "the cat ", text());
@@ -1103,16 +1145,16 @@ public final class KeyboardTest {
         }
         press("Redo");
         press("Redo");
-        field.setSelection(0, 5);
+        field.setSelection(0, 6);
         settle();
         press("Backspace");
-        field.setSelection(10, 15);
+        field.setSelection(12, 18);
         settle();
         // The app's own menu.
         copies("pasted ");
         field.onTextContextMenuItem(android.R.id.paste);
         settle();
-        assertEquals("word word pasted ", text().substring(0, 17));
+        assertEquals("w1001 w1002 pasted w1004 ", text().substring(0, 25));
         press("Undo");
         press("Undo");
         assertEquals(far + "the ", text());

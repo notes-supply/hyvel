@@ -29,6 +29,46 @@ test "a sentence is typed with its corrections, and they can be taken back" {
     }
 }
 
+test "a correction counts as turned down once the person writes on after what they typed, and im is I'm again in the next message" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        // On its way through a word Backspace says nothing about it, not even in the same message.
+        for _ in 0..3 {
+            s.open(edit.Place {})
+            s.types("so knwo <<<<<<")
+            assert s.text() == "so "
+            s.types("knwo ")
+            assert s.text() == "so know "
+        }
+        for (word, right) in [("im", "I'm"), ("dont", "don't")] {
+            for _ in 0..3 {
+                s.open(edit.Place {})
+                s.types("so $word ")
+                assert s.text() == "so $right "
+                s.types("<now $word ok ")
+                assert s.text() == "so $word now $word ok "
+            }
+        }
+        assert s.k.field.words.saved().is_empty()
+        // Those saved like that before are corrected again. Whoever never wants it says so.
+        let _ = s.k.field.words.save("dont") && s.k.field.words.act("accept", "im")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("im dont ")
+        assert s.text() == "im don't "
+        // Any other is left alone after two messages, also if it was sent right away.
+        for _ in 0..2 {
+            s.open(edit.Place { enter: .Act })
+            s.types("abotu ")
+            assert s.text() == "about "
+            s.types("<\n")
+        }
+        s.open(edit.Place {})
+        s.types("abotu ")
+        assert s.text() == "abotu "
+    }
+}
+
 test "a copy is offered beside the words, and pasted from the panel" {
     provide { std.sys.Host } {
         let s = Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"}}")

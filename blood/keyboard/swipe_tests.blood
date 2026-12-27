@@ -175,7 +175,7 @@ test "a pick after fast taps forgives more, and a correction taken back less, bu
             let picked = s.hurry()
             assert s.text() == "the " && (picked > first) == learns
             s.open(edit.Place { private })
-            s.types("tge <")
+            s.types("tge <so ")
             assert (s.hurry() < picked) == (learns || wait > 0)
             all = s.close()
         }

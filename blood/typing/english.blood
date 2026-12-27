@@ -59,6 +59,15 @@ const GROUPS: str = """
 /// who does so in one text has said nothing about the next.
 pub fn is_guess(typed: str, put: str) -> bool { typed == "i" && plain(put) == "i" || plain(typed) == "its" && plain(put) == "it's" }
 
+/// Whether English has only one thing that `word` can mean, and it isn't that: "im", "teh". Nobody has such a word of their own, but for those who
+/// say that it is never to be corrected.
+pub fn is_slip(word: str) -> bool { beside(SLIPS, plain(word)).is_some() }
+
+/// Whether this correction is made again in the next message, however often it was taken back. Next to nobody who types "im" wants it to stay.
+pub fn comes_back(typed: str, put: str) -> bool {
+    is_guess(typed, put) || beside(SLIPS, plain(typed)) is .Some(s) && s.contains("'") && plain(s) == plain(put)
+}
+
 /// The books split "I'd" into "I" and "'d", so a contraction is priced as the words it stands for.
 const EXPANDED: str = """
      i'd:i+would,i+had i'll:i+will he'll:he+will she'll:she+will we'd:we+would,we+had we'll:we+will

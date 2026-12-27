@@ -123,7 +123,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
         at: f.at, put, gone: if fixed { "$from$after" } else { was }, typed: if code || untouched { "" } else { from }, taps: draft.taps, seen: new
         why: if phrase { .Phrase } else if fixed { .Fixed } else { .Typed }
         guess: fixed && earlier == 0 && after == " " && typing.is_guess(typed, put.trim())
-        teaches: said && fixed && earlier == 0 && !answer.known && is_wordlike(typed) && utf16(typed) > 1
+        teaches: said && fixed && earlier == 0 && !answer.known && !typing.is_slip(typed) && is_wordlike(typed) && utf16(typed) > 1
             && ends_in(typed, { c => std.text.is_alphabetic(c) })
     })
 }
@@ -159,7 +159,7 @@ pub fn Field.insert(mut f: Field, text: str, from: dataset.From = .Clipboard, se
     if secret { forget(mut f) }
 }
 
-priv fn insert_as(mut f: Field, text: str, why: Why, from: dataset.From) {
+priv fn insert_as(mut f: Field, text: str, why: Why, from: dataset.From, over: bool = false) {
     f.settle()
     f.changes.push(.Commit(text.clone()))
     // A terminal takes text as it comes and has no place in it.
@@ -168,7 +168,7 @@ priv fn insert_as(mut f: Field, text: str, why: Why, from: dataset.From) {
     cover(mut f, true)
     append(mut f, text)
     changed(mut f)
-    record(mut f, Step { at: f.at, put: text.clone(), gone: "", why })
+    record(mut f, Step { at: f.at, put: text.clone(), gone: "", why, over })
 }
 
 /// `put` takes the place of `gone`, right before the cursor.
@@ -239,11 +239,7 @@ pub fn Field.swipe(mut f: Field, read: [typing.Reading], capital: bool = false) 
     let words = [f.as_swiped(r.text, capital) for r in read]
     f.settle()
     let spaced = ends_in(f.before, { c => std.text.is_alphanumeric(c) || is_in(c, ".,;:!?)]}\"”’»›…") })
-    if spaced {
-        insert_as(mut f, " ", .Typed, .Typing)
-        let n = f.done.len()
-        if n > 0 { f.done[n - 1].over = true }
-    }
+    if spaced { insert_as(mut f, " ", .Typed, .Typing, true) }
     cover(mut f, true)
     f.no_redo()
     f.past = .None
@@ -298,6 +294,7 @@ pub fn Field.enter(mut f: Field, meta: u32 = 0) {
     let reading = f.word != "" && f.converts()
     f.settle()
     if reading && meta == 0 { return }
+    keep_word(mut f)
     if meta == 0 && f.place.enter == .Act {
         f.changes.push(.Act)
         if f.watched { f.changes.push(.Did(.Acted)) }
@@ -325,6 +322,7 @@ pub fn Field.press(mut f: Field, key: Key, meta: u32, gone: str = "") {
     if key is .Backspace | .Delete && !idle { forget_steps(mut f) } else if key is .Enter | .Tab { f.theirs = .Likely; f.again = .No }
     if key is .Delete { let rest = without_first(f, meta); if rest is .None { f.unsee() } else { f.after = rest } } else if key is .Letter(_) && f.after.is_some() { f.held = f.after.take() }
     if key is .Left | .Right | .Up | .Down | .Home | .End | .PageUp | .PageDown { f.moved = .ByText }
+    if key == .Letter('z') && (meta == CTRL || meta == CTRL | SHIFT) { hand_over(mut f, meta != CTRL) }
 }
 
 /// What follows the cursor when the character there is deleted, if we can tell.

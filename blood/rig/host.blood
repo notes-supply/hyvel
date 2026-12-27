@@ -23,7 +23,7 @@ priv fn host(before: str, place: edit.Place = edit.Place {}, mute: bool = false)
 }
 
 /// Does what the field ordered: one batch, then a refusal or a read, until nothing is left.
-priv fn Host.obey(mut h: Host) {
+fn Host.obey(mut h: Host) {
     while !h.field.changes.is_empty() {
         let changes = std.mem.take(mut h.field.changes)
         let refused: Option<bool> = .None
@@ -46,14 +46,21 @@ fn Host.settle(mut h: Host, flush: bool = false) {
     h.obey()
     if h.texts.take() is .Some(all) {
         all.push(h.app.string())
-        // The word being written goes as one.
-        if h.app.word is .Some(w) { all.push("${h.app.part(0, w.0)}${h.app.part(w.1, h.app.text.len())}") }
-        // What a correction or a pick took the place of was there with its space for a moment.
+        // The word being written goes as one, and what the app had there comes back. A reading that was typed goes altogether.
+        if h.app.word is .Some(w) {
+            let (before, after) = (h.app.part(0, w.0), h.app.part(w.1, h.app.text.len()))
+            all.push("$before${h.field.draft.was ?? ""}$after")
+            if h.field.converts() { all.push("$before$after") }
+        }
+        // What a correction or a pick took the place of was there for a moment, with what was typed last.
         let n = h.field.done.len()
         if n > 0 {
             let s: view edit.Step = h.field.done[n - 1]
             let (from, len) = (s.at.saturating_sub(edit.utf16(s.put)), h.app.text.len())
-            if s.why is .Fixed | .Phrase | .Picked && s.at <= len { all.push("${h.app.part(0, from)}${s.gone}${h.app.part(s.at, len)}") }
+            if s.why is .Fixed | .Phrase | .Picked && s.at <= len && s.gone != "" {
+                let (before, after) = (h.app.part(0, from), h.app.part(s.at, len))
+                if all.contains("$before${s.gone[..std.text.char_start_before(s.gone, s.gone.len())]}$after") { all.push("$before${s.gone}$after") }
+            }
         }
         h.texts = .Some(all)
     }

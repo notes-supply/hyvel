@@ -185,7 +185,9 @@ test "what the app before Blood stored of touch is taken whatever numbers it has
     old.push_u64_le(std.hash.fnv1a(old))
     let t = Touch.read(old)
     let keys = Typist.new([])?.keys
-    assert t.known.refused.len() == 1 && t.keys(keys, BOTH).centres.len() == keys.centres.len()
+    t.known.refused.append_move([std.hash.fnv1a(pair) for pair in ["im\0i'm", "teh\0the"]])
+    assert [t.refuses(Fix { gone: word.clone(), put: put.clone() }) for (word, put) in [("im", "I'm"), ("Teh", "The")]] == [false, true]
+    assert t.known.refused.len() == 3 && t.keys(keys, BOTH).centres.len() == keys.centres.len()
     // The names it has for keys mean nothing here, so it is told that these are the last ones it knew.
     if !t.known.boards.is_empty() { t.known.boards[t.known.boards.len() - 1].keys = keys.old_name(2.5, 0.0) }
     t.meet(keys, 2.5)

@@ -117,6 +117,17 @@ test "a copy that is heard of late ends when it would have ended" {
     c.ago = CHIP
     c.copied(POST, .App, 5000)
     assert c.offer.is_some() && c.recent.is_empty()
+    // What was kept of it is the same copy. Deleted, it's gone from everywhere.
+    for pinned in [false, true] {
+        let k = started(Policy { history: true, keep: .Day })
+        k.copied(POST, .App, 0)
+        if pinned { k.pin(k.recent[0].id, 1) }
+        k.ago = CHIP
+        k.copied(POST, .App, CHIP + 2)
+        k.marks.clear()
+        k.delete(if pinned { k.pinned[0].id } else { k.recent[0].id }, CHIP + 3)
+        assert ("$pinned", k.marks.clone(), k.offer.is_none()) == ("$pinned", [Mark.Hidden], true)
+    }
     // That was about this copy alone.
     c.ago = 0
     c.copied("next", .App, 7000)

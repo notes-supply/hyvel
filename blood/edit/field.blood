@@ -119,6 +119,10 @@ pub struct Seen { start: u64, end: u64, word: Option<(u64, u64)> }
 @derive(Copy, Eq, Show)
 pub enum Moved { ByText, ByDelete, ByWords, ByKey, ByApp, ByPerson }
 
+/// A word that a correction taken back put back, in small letters, and the text up to there. `lesson` is what that teaches of the correction,
+/// and `own` the word as one of the person's own, if it is that.
+struct Back { typed: str, near: str, lesson: Option<Lesson>, own: Option<str> }
+
 pub struct Field {
     place: Place = Place {}
     /// The person turned private mode on here.
@@ -164,10 +168,10 @@ pub struct Field {
     moved: Moved = .ByText
     /// How often the app wouldn't let us pick up a word.
     refusals: u64 = 0
-    /// Lowercase. Corrections of these were taken back here.
+    /// Lowercase. Corrections of these were taken back here, and the person went on.
     kept: Vec<str> = []
-    /// The word that a correction taken back put back, and the text up to there.
-    back: Option<(str, str)> = .None
+    /// The last one, until it is clear whether they do.
+    back: Option<Back> = .None
     /// Where the person chose to start a sentence without a capital.
     lower: Option<u64> = .None
     /// When and where the last space was typed.
@@ -192,8 +196,8 @@ pub fn Field.open(kind: Kind, before: str) -> Field {
 pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool) {
     // A field that restarts mostly has the same text, so what we did there can still be undone.
     if place.private { scrub(mut f); f.back = .None }
+    let past = if again && place.kind.is_readable() { all_known(mut f) } else { Option<Past>.None }
     if !place.kind.is_readable() { forget_steps(mut f) }
-    let past = if again { past(mut f) } else { Option<Past>.None }
     if !again {
         f.hidden = false
         f.kept.clear()
@@ -263,7 +267,7 @@ pub fn Field.saw(mut f: Field, start: u64, end: u64, word: Option<(u64, u64)>) -
     let sent = f.moved == .ByKey
     if f.watched { f.changes.push(.Did(.Lost("external_change"))) }
     // What it undid by itself is no step of ours, or the next undo would bring it back.
-    let past = if f.moved == .ByApp { Option<Past>.None } else if f.known { past(mut f) } else { std.mem.replace(mut f.past, .None) }
+    let past = if f.moved == .ByApp { Option<Past>.None } else { all_known(mut f) }
     forget_steps(mut f, false)
     if past.is_some() { f.theirs = .Likely }
     f.past = move past
