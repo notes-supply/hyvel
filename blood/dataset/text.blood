@@ -24,6 +24,8 @@ pub enum Did {
     TookSelection
     /// `put` is back where `gone` was. `back`: Backspace took back a correction. `again`: that was undone before.
     Turned { gone: str, put: str, back: bool, again: bool, of: str }
+    /// `guess` went in for `typed`, and what came `since` showed that `typed` was right.
+    Settled { guess: str, typed: str, since: str }
     /// A key for the app, which may take `gone` from the text.
     Pressed { key: str, meta: u32, gone: str = "" }
     Menu(str)
@@ -162,6 +164,7 @@ pub fn Log.edit(mut g: Log, did: Did) {
             g.edited(Edit { gone: text.clone(), kept: ours, from: "delete" })
         }
         .Turned { gone, put, back, again, of } => g.turned(gone, put, back, again, of)
+        .Settled { guess, typed, since } => g.settled(guess, typed, since)
         .Pressed { key, meta, gone } => {
             g.note(.None, .Key { key: key.clone(), meta, removed: kept(g.owns(gone), gone) })
             g.lose(gone)
@@ -281,6 +284,17 @@ priv fn Log.ended(mut g: Log, w: Word, keep: bool, put: str, gone: str, tells: b
 }
 
 /// Undo, redo and a correction taken back. What comes back may be told only if it was seen since the last `allow`.
+/// All of it stays known if all of it was seen typed.
+priv fn Log.settled(mut g: Log, guess: str, typed: str, since: str) {
+    let ours = g.owns("$guess$since")
+    let e = g.take_edit(guess, typed, false) ?? Edit { kept: false, from: "correction" }
+    let (removed, inserted) = (kept(ours, "$guess$since"), kept(ours && e.kept, "$typed$since"))
+    g.note(.None, .Undo { origin: "guess", target_word: e.word, removed, inserted: inserted.clone() })
+    g.lose("$guess$since")
+    g.gain(inserted)
+    g.edited(Edit { put: typed.clone(), gone: "", kept: true, ..e })
+}
+
 priv fn Log.turned(mut g: Log, gone: str, put: str, back: bool, again: bool, of: str) {
     let e = g.take_edit(gone, put, again) ?? Edit { kept: false, from: of.clone() }
     let removed = kept(gone == "" || g.owns(gone), gone)

@@ -51,7 +51,7 @@ test "a guess is settled by the next word, however that comes, and leaves no tra
         let t = Typist.new(rig.models(["en", "sv"])?, STILL)
         for (does, becomes) in [
             ("its fine.+", "it's fine."), ("its own.+", "its own."), ("its raining, is it", "it's raining, is it "), ("its fire.+", "it's fire.")
-            ("its OK to leave", "it's OK to leave "), ("i think its just what is needed", "I think it's just what is needed ")
+            ("its OK to leave", "it's OK to leave "), ("its 2 batteries are dead", "its 2 batteries are dead "), ("its 10 am now", "it's 10 am now "), ("i think its just what is needed", "I think it's just what is needed ")
             ("i know its late he should go", "I know it's late he should go "), ("i think its colour is nice", "I think its colour is nice ")
             ("the phone is old its battery died", "the phone is old its battery died "), ("qwen is fast its just stupid", "qwen is fast it's just stupid ")
             ("its fine,+", "it's fine,"), ("its you.+", "it's you."), ("i left! i", "I left\nI "), ("i morgon.+", "i morgon."), ("ok its done!", "ok it's done\n"), ("i", "I "), ("i morgon", "i morgon "), ("its own", "its own "), ("i morgon <", "i morgon"), ("its own <", "its own")

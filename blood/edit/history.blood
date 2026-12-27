@@ -98,7 +98,7 @@ pub fn Field.settle_guess(mut f: Field, right: bool) {
     f.done[at].guess = false
     if right { return }
     let (put, gone) = (f.done[at].put.clone(), f.done[at].gone.clone())
-    if f.watched { f.changes.push(.Did(.Turned { gone: "$put$since", put: "$gone$since", back: false, again: false, of: f.done[at].why.name() })) }
+    if f.watched { f.changes.push(.Did(.Settled { guess: put.clone(), typed: gone.clone(), since: since.clone() })) }
     f.changes.push(.Replace { gone: "$put$since", put: "$gone$since" })
     cut(mut f, put.len() + since.len())
     append(mut f, "$gone$since")

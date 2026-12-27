@@ -104,6 +104,26 @@ test "a pause ends by itself or by a tap, and nothing written in it or taken ove
     }
 }
 
+test "a guess that gives way is told with its words, but not with ones that were pasted" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        s.keep_log(1, "r")
+        s.open(edit.Place {}, "")
+        s.types("its own ")
+        assert s.text() == "its own " && s.stored().contains("\"origin\":\"guess\"")
+        assert s.stored().lines().any({ l => l.contains("\"guess\"") && l.contains("it's own ") && l.contains("\"its own ") })
+        // Backspace and undo go on as if it had been typed so.
+        s.press("Undo")
+        s.press("Undo")
+        assert s.text() == ""
+        s.types("its ")
+        s.k.field.insert("hunter2 ")
+        s.k.finish(s.ms)
+        s.obey()
+        assert s.text() == "its hunter2 " && !s.stored().contains("hunter2")
+    }
+}
+
 test "undo tells its text again only within the stretch it was recorded in" {
     provide { std.sys.Host } {
         let languages = shipped()?
