@@ -94,10 +94,15 @@ pub fn Field.guess(f: Field) -> Option<Guess> {
 
 /// The word that came since says whether the guess was right. If it wasn't, everything is as if nobody had made it.
 pub fn Field.settle_guess(mut f: Field, right: bool) {
-    let (at, since) = guessed(f) ?? return
+    let (at, _) = guessed(f) ?? return
     f.done[at].guess = false
-    if right { return }
-    let (put, gone) = (f.done[at].put.clone(), f.done[at].gone.clone())
+    if !right { retract(mut f, at) }
+}
+
+/// Puts what was typed where step `at` corrected it. The steps since stay, and it is as if there had been no correction.
+priv fn retract(mut f: Field, at: u64) {
+    let (put, gone, since) = (f.done[at].put.clone(), f.done[at].gone.clone(), "")
+    for s in f.done.view_of()[at + 1..] { since.push(s.put) }
     let stood = f.at
     if f.watched { f.changes.push(.Did(.Settled { guess: put.clone(), typed: gone.clone(), since: since.clone() })) }
     f.changes.push(.Replace { gone: "$put$since", put: "$gone$since" })
@@ -107,10 +112,20 @@ pub fn Field.settle_guess(mut f: Field, right: bool) {
     f.done[at].put = gone
     f.done[at].gone = ""
     f.done[at].why = .Typed
+    f.done[at].teaches = false
     // What could be done again stood where the text is another one now. A second space still makes a period.
     f.undone.clear()
     if f.spaced is .Some(s) && s.1 == stood { f.spaced = .Some((s.0, f.at)) }
     changed(mut f)
+}
+
+/// "GitHub." with a letter right after it was the start of an address, and "HTTPS:" with a slash. A missing space is likelier where
+/// an apostrophe went in: "dont.but".
+priv fn opens_address(f: Field, t: str) -> bool {
+    let .Some(s) = last_step(f) else { return false }
+    let mark = ends_in(s.put, { c => c == '.' || c == ':' })
+    mark && s.why == .Fixed && stands(f, s) && !s.gone.contains(" ") && !s.put.contains("'") && !s.put.contains("’")
+        && first(t) is .Some(c) && (in_word(c) || c == '/')
 }
 
 // Control and Z stop a program in a terminal, so nothing is promised there.
