@@ -98,6 +98,7 @@ pub fn Field.settle_guess(mut f: Field, right: bool) {
     f.done[at].guess = false
     if right { return }
     let (put, gone) = (f.done[at].put.clone(), f.done[at].gone.clone())
+    let stood = f.at
     if f.watched { f.changes.push(.Did(.Settled { guess: put.clone(), typed: gone.clone(), since: since.clone() })) }
     f.changes.push(.Replace { gone: "$put$since", put: "$gone$since" })
     cut(mut f, put.len() + since.len())
@@ -106,8 +107,9 @@ pub fn Field.settle_guess(mut f: Field, right: bool) {
     f.done[at].put = gone
     f.done[at].gone = ""
     f.done[at].why = .Typed
-    // What could be done again stood where the text is another one now.
+    // What could be done again stood where the text is another one now. A second space still makes a period.
     f.undone.clear()
+    if f.spaced is .Some(s) && s.1 == stood { f.spaced = .Some((s.0, f.at)) }
     changed(mut f)
 }
 

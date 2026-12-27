@@ -274,6 +274,11 @@ priv fn turned(mut p: Passage, mut s: Step, again: bool, origin: str, target: Op
         p.committed = if inserted == .Some("") { p.asides[p.at(w)].before } else if inserted.is_some() { target } else { .None }
     }
     let at = p.at(w)
+    if origin == "guess" {
+        p.line.words[at].how = "as_typed"
+        p.line.words[at].result = if inserted is .Some(t) { std.text.split_whitespace(t).get_cloned(0) } else { .None }
+        return
+    }
     if again {
         p.line.words[at].redone = .Some(true)
     } else {

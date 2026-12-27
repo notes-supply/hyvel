@@ -187,6 +187,8 @@ const VERBS: str = """
      didnt wont cant looks feels sounds seems works needs
     """
 
+const SUBJECTS: str = " i you he she it we they there who that "
+
 fn digits(word: str) -> bool {
     for c in word.chars() { if c < '0' || c > '9' { return false } }
     word != ""

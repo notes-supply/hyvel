@@ -89,7 +89,11 @@ fn Word.is_it(w: Word, since: Vec<str>, ended: bool) -> Option<bool> {
     // "just", "not" and "funny" are no nouns, whatever comes before.
     for before in [w.previous.clone(), ""] { if (Around { m: en, before, next }).its() == .Clause { return .Some(true) } }
     // "its battery is dead", "its memory usage is low": what owns has a verb of its own.
-    for word in since.view_of()[1..] { if listed(VERBS, plain(word)) { return .Some(false) } }
+    // "its time she was told" has another one's.
+    for word in since.view_of()[1..] {
+        if listed(SUBJECTS, plain(word)) { return .Some(true) }
+        if listed(VERBS, plain(word)) { return .Some(false) }
+    }
     if since.len() < 3 && !ended { .None } else { .Some(true) }
 }
 

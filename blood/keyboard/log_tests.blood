@@ -20,15 +20,20 @@ fn Stage.stored(mut s: Stage) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-/// What a reader gets: each passage's keys and text.
-fn passages(lines: str) -> Vec<(str, str)> {
+/// What a reader gets.
+priv fn view_of(lines: str) -> str {
     let r = dataset.Reading.new()
     let all = dataset.Lines.new()
     all.feed(std.bytes.of_str(lines)) { line => r.read(line) }
     let out = std.bytes.Bytes.new()
     r.write(mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Each passage's keys and text.
+fn passages(lines: str) -> Vec<(str, str)> {
     let found: Vec<(str, str)> = []
-    for line in std.text.from_utf8_lossy(out.view_of()).lines() {
+    for line in view_of(lines).lines() {
         let v = std.json.Cursor.new(std.bytes.of_str(line))
         if (v.str_or("type", "") ?? "") == "passage" { found.push((v.str_or("typed", "") ?? "", v.str_or("text", "") ?? "")) }
     }
@@ -112,6 +117,9 @@ test "a guess that gives way is told with its words, but not with ones that were
         s.types("its own ")
         assert s.text() == "its own " && s.stored().contains("\"origin\":\"guess\"")
         assert s.stored().lines().any({ l => l.contains("\"guess\"") && l.contains("it's own ") && l.contains("\"its own ") })
+        let told = std.text.join([l for l in view_of(s.stored()).lines() if l.contains("\"words\":[")], "")
+        assert told.contains("\"result\":\"its\"") && !told.contains("autocorrected") && !told.contains("\"undone\"")
+        assert passages(s.stored())[0].1 == "its own "
         // Backspace and undo go on as if it had been typed so.
         s.press("Undo")
         s.press("Undo")
