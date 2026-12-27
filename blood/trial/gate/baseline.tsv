@@ -58,7 +58,7 @@ sv	learning_error_reduction_percent	83.61 -> 84.28
 sv	learning_final_word_accuracy_percent	90.36 -> 90.74
 sv	learning_correct_changed_percent	0.76 -> 0.76
 all	learning_active_after_sentences	16
-all	critical_passed	39/39
+all	critical_passed	45/45
 all	critical	pass	correct article typo
 all	critical	pass	keep noun well
 all	critical	pass	its before an adjective
@@ -69,6 +69,12 @@ all	critical	pass	we are in a question
 all	critical	pass	keep an inverted question
 all	critical	pass	keep a question about others
 all	critical	pass	keep a past tense after a noun
+all	critical	pass	keep what several things did
+all	critical	pass	we are after that
+all	critical	pass	keep when with a noun
+all	critical	pass	we are after when
+all	critical	pass	we are after a rare link
+all	critical	pass	keep once were at the end
 all	critical	pass	keep past tense after a subject
 all	critical	pass	dont
 all	critical	pass	im
