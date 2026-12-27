@@ -242,7 +242,7 @@ fn App.update(a: App, mut out: Vec<Row>) {
 
 fn App.watch(a: App, mut out: Vec<Row>) {
     let u = a.updates
-    out.push(switch("watch", "Notify about updates", "Looks on GitHub about once a day. You choose when to download.", u.watch, .Send(.Watch(!u.watch))))
+    out.push(switch("watch", "Notify about updates", "Looks on GitHub every few hours. You choose when to download.", u.watch, .Send(.Watch(!u.watch))))
     if u.blocked {
         out.push(link("blocked", "Notification settings", "Android blocks these notifications", .Send(settings_page("android.settings.APP_NOTIFICATION_SETTINGS"))))
     }

@@ -16,7 +16,7 @@ arm64 chip. Open Hyvel, tap **Turn on Hyvel**, enable **Hyvel (dev)** in
 Android settings, then return and tap **Switch to Hyvel**.
 
 Open **About** for the build number, diagnostics and **Check for updates**.
-**Notify about updates** checks GitHub about once a day, including prereleases.
+**Notify about updates** checks GitHub every few hours, including prereleases.
 You choose when to download and install. Keep your existing installation to
 preserve your data. Android requires the same signing key for upgrades.
 

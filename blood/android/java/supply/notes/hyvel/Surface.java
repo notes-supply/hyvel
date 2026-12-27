@@ -43,6 +43,8 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
     private final ByteBuffer list = room(1 << 14);
     private ByteBuffer marks = room(1 << 16);
     private Insets bars = Insets.NONE;
+    /** The height that the window didn't have when it was last asked for. */
+    private int missed;
     private boolean asked, moving;
     /** What the last frame was for (`Doing`), and at what rate something in it wants to move. */
     private int doing;
@@ -189,6 +191,11 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         pulse.layout(0, 0, 1, 1);
         frame(SystemClock.uptimeMillis());
         invalidate();
+        // The room for the phone's buttons can change while Android opens the window. Then it measures again, but leaves the
+        // window as it was, and the buttons lie on the keys. It has to be asked again, and once is enough.
+        int high = b - t;
+        if (!whole || getRootView().getHeight() == high) missed = 0;
+        else if (missed != high) { missed = high; post(this::requestLayout); }
     }
 
     private void frame(long ms) {

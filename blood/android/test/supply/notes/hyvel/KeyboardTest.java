@@ -335,6 +335,20 @@ public final class KeyboardTest {
         assertEquals("and ", text());
     }
 
+    @Test public void aWindowThatIsTooLowForTheKeysIsAskedToGrow() throws Exception {
+        open("{}", TEXT, "");
+        View root = surface.getRootView();
+        int high = root.getHeight(), low = high - 126;
+        // What Android does when its buttons get more room while it opens the window: it measures again, in the height it had.
+        for (View v = surface; ; v = (View) v.getParent()) { v.forceLayout(); if (v == root) break; }
+        root.measure(View.MeasureSpec.makeMeasureSpec(root.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(low, View.MeasureSpec.AT_MOST));
+        root.layout(0, 0, root.getWidth(), low);
+        assertEquals(high, surface.getHeight());
+        assertEquals(low, root.getHeight());
+        Hand.settle();
+        assertEquals(high, root.getHeight());
+    }
+
     @Test public void aLearnedWordIsRuledInSettingsAndTheKeyboardFollows() throws Exception {
         open("{}", TEXT, "");
         type("zorblequa zorblequa zorble");
