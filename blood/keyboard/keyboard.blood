@@ -287,9 +287,10 @@ priv fn Keyboard.finger(mut k: Keyboard, id: u32, phase: board.Phase, x: f32, y:
     k.finish(ms)
 }
 
-/// A key of a real keyboard, while `Hold` has them for a panel's search. The other panels let the app have them.
+/// A key of a real keyboard, while `Hold` has them for a panel's search. The other panels let the app have them, and so does one that
+/// leaves its row to a dictation.
 pub fn Keyboard.typed(mut k: Keyboard, key: board.Does, ms: u64) {
-    if k.shelf.takes_typing() || k.shelf.search() { k.press(board.Press { does: key.clone(), mods: board.Mods {} }, ms); k.stale = true }
+    if k.shelf.takes_typing() || !k.shelf.covered && k.shelf.search() { k.press(board.Press { does: key.clone(), mods: board.Mods {} }, ms); k.stale = true }
     k.finish(ms)
 }
 
@@ -486,7 +487,7 @@ fn Keyboard.finish(mut k: Keyboard, ms: u64) {
     }
     k.pass_shelf()
     if k.here { for text in move std.mem.take(mut k.warnings) { k.orders.push(.Warn(text)) } }
-    let held = (k.shelf.open != .Keys, bar.awake(), k.shelf.takes_typing() || k.shelf.open == .Gifs)
+    let held = (k.shelf.open != .Keys, bar.awake(), k.shelf.takes_typing() || k.shelf.open == .Gifs && !k.shelf.covered)
     if held != k.held { k.held = held; k.orders.push(.Hold { back: held.0, awake: held.1, keys: held.2 }) }
     let said = k.situation(bar)
     if said != k.said { k.said = said.clone(); if said != "" { k.orders.push(.Say(said)) } }

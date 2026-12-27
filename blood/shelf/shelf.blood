@@ -139,7 +139,7 @@ pub fn Shelf.offers(s: Shelf) -> bool { s.open == .Emoji && s.emoji.held.is_some
 fn Shelf.marked(s: Shelf) -> bool { s.open == .Emoji && !s.typing && !s.covered }
 
 /// How much of the row a search has while its results are beside it.
-priv fn Shelf.asking(s: Shelf, width: f32) -> f32 { if s.open == .Emoji { std.f32.max(160.0, std.f32.floor(width * 0.36)) } else { std.f32.floor(width * 0.5) } }
+priv fn Shelf.asking(s: Shelf, width: f32) -> f32 { if s.open == .Emoji { std.f32.min(std.f32.max(160.0, std.f32.floor(width * 0.36)), width * 0.6) } else { std.f32.floor(width * 0.5) } }
 
 /// What the field offers now. False if that is what the strip has already.
 pub fn Shelf.suggest(mut s: Shelf, move words: Vec<typing.Choice>) -> bool {
@@ -532,6 +532,7 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
             return .Emoji(text)
         }
         .Favour(i) => {
+            // Unlike what is used there, this is kept from a private field too: someone asked for it.
             s.recents.favour(s.catalogue.all[i].text)
             s.orders.push(.Recents(s.recents.saved()))
             s.emoji.again(s.catalogue, s.recents, i)

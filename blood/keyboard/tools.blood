@@ -223,6 +223,8 @@ fn Keyboard.read_emoji(mut k: Keyboard) { if !k.reads_emoji { k.reads_emoji = tr
 
 /// The emoji there are, which take too long to read for this thread, and the ones used last.
 pub fn Keyboard.stock(mut k: Keyboard, move all: shelf.Catalogue, recents: str, ms: u64) {
+    // Nothing at all is no answer: whoever opens them next asks again.
+    if all.all.is_empty() { k.reads_emoji = false }
     k.shelf.stock(all, shelf.Recents.read(recents))
     k.stale = true
     k.finish(ms)

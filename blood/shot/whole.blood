@@ -18,13 +18,15 @@ priv fn Hands.types(mut h: Hands, text: str) {
     }
 }
 
-/// Presses what a screen reader calls this.
-priv fn Hands.press(mut h: Hands, name: str) {
+/// Where the thing is that a screen reader calls this.
+priv fn Hands.find(mut h: Hands, name: str) -> (f32, f32) {
     h.k.draw(mut paint.Pen.new(), h.ms)
     let nodes = h.k.shelf.nodes(h.ms)
     let at = nodes[nodes.find_index({ n => n.say.starts_with(name) }) ?? 0].at
-    h.tap(at.mid_x(), at.mid_y())
+    (at.mid_x(), at.mid_y())
 }
+priv fn Hands.press(mut h: Hands, name: str) { let (x, y) = h.find(name); h.tap(x, y) }
+priv fn Hands.hold(mut h: Hands, name: str) { let (x, y) = h.find(name); h.touch(.Down, x, y); h.wait(400) }
 
 priv fn Hands.wait(mut h: Hands, ms: u64) { for _ in 0..ms / 8 { h.ms += 8; h.k.tick(h.ms); h.k.draw(mut paint.Pen.new(), h.ms); h.k.orders.clear() } }
 
@@ -74,8 +76,8 @@ priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.s
             if name is "search" | "found" | "asked" { h.press("Search emoji") }
             if name is "search" | "found" { h.types("heart") }
             if name == "found" { h.k.shelf.submit() }
-            if name == "pairs" { h.press("Search emoji"); h.types("couple"); h.k.shelf.submit(); h.wait(8); h.touch(.Down, 180.0, 168.0); h.wait(400) }
-            if name == "tones" { h.wait(8); h.touch(.Down, 72.0, 200.0); h.wait(400) }
+            if name == "pairs" { h.press("Search emoji"); h.types("couple"); h.k.shelf.submit(); h.hold("kiss") }
+            if name == "tones" { h.hold("waving hand") }
         }
         "private" => { h.types("a secret"); h.press("Private mode"); h.wait(400) }
         "editing" => { h.types("a word"); h.press("Text editing"); h.wait(400) }

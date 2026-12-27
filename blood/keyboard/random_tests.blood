@@ -378,7 +378,7 @@ priv fn Monkey.use_tool(mut m: Monkey) -> May {
     // Unfolding tools can't be hit.
     if m.s.k.shelf.compact { m.s.pass(400) }
     m.s.frame()
-    if m.s.k.shelf.compact && (m.s.k.shelf.open != .Keys || m.s.k.shelf.covered) { return .Grow }
+    if m.s.k.shelf.offers() || m.s.k.shelf.compact && (m.s.k.shelf.open != .Keys || m.s.k.shelf.covered) { return .Grow }
     if m.s.k.shelf.compact && !m.s.k.shelf.revealed { m.s.press("Show tools"); return .Grow }
     let i = m.rng.below(m.s.k.shelf.tools.buttons.len())
     let .Tool(tool) = m.s.k.shelf.tools.buttons[i].does else { return .Grow }

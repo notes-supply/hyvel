@@ -1,5 +1,7 @@
 package supply.notes.hyvel;
 
+import static org.junit.Assert.assertTrue;
+
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -30,8 +32,7 @@ public final class Shots {
             Canvas c = new Canvas(b);
             c.scale(2, 2);
             new Player((on, number, x, y, w, h, r) -> on.drawRoundRect(x, y, x + w, y + h, r, r, ground)).play(c, marks);
-            try (var to = new FileOutputStream(new File(out, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, to); }
-            list.delete();
+            try (var to = new FileOutputStream(new File(out, name + ".png"))) { assertTrue(name, b.compress(Bitmap.CompressFormat.PNG, 100, to)); }
         }
     }
 }

@@ -324,6 +324,10 @@ test "the emoji leave a running dictation in sight, and what one can be instead 
         for _ in 0u64..20 { s.pass(40); s.k.dictated(12, job, 0, sound(true), s.ms); s.obey() }
         s.tap("emoji")
         assert s.k.shelf.open == .Emoji && s.k.shelf.covered && s.k.dictation.state is .Recording { .. }
+        // A real keyboard doesn't start a search over it.
+        s.k.typed(.Type("k"), s.ms)
+        s.obey()
+        assert s.k.shelf.covered && !s.k.shelf.typing
         s.press("waving hand", true)
         let pen = paint.Pen.new()
         s.k.draw(mut pen, s.ms)
