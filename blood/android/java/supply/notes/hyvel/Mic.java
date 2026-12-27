@@ -12,6 +12,7 @@ import android.media.AudioPlaybackConfiguration;
 import android.media.AudioRecord;
 import android.media.AudioRecordingConfiguration;
 import android.media.MediaRecorder.AudioSource;
+import android.os.Build;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -58,11 +59,12 @@ final class Mic extends Thread {
      */
     private boolean take() throws IOException {
         took = true;
-        // Whoever has the mode also says where the call is heard.
+        // Whoever has the mode also says where the call is heard. Android 12 keeps a call on its Bluetooth headset by itself, and could drop it there
+        // when this lets go of it.
         AudioDeviceInfo at = audio.getCommunicationDevice();
-        if (at != null) audio.setCommunicationDevice(at);
-        become(audio, AudioManager.MODE_RINGTONE);
-        if (audio.getMode() != AudioManager.MODE_RINGTONE) return false;
+        if (at != null && (Build.VERSION.SDK_INT >= 33 || at.getType() != AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+            try { audio.setCommunicationDevice(at); } catch (IllegalArgumentException e) { /* It was unplugged just now, or can't be chosen. */ }
+        if (!become(audio, AudioManager.MODE_RINGTONE) || audio.getMode() != AudioManager.MODE_RINGTONE) return false;
         to.vault.file("call").createNewFile();
         become(audio, AudioManager.MODE_IN_COMMUNICATION);
         return true;
@@ -70,22 +72,25 @@ final class Mic extends Thread {
 
     /** The call is its own app's again. Had this process ended first, Android would give back the microphone but not where the call is heard. */
     static void give(AudioManager audio, Vault vault) {
-        become(audio, AudioManager.MODE_RINGTONE);
+        if (audio.getMode() == AudioManager.MODE_IN_COMMUNICATION) become(audio, AudioManager.MODE_RINGTONE);
         become(audio, AudioManager.MODE_NORMAL);
         audio.clearCommunicationDevice();
         vault.file("call").delete();
     }
 
-    /** Asks for a mode and, if that changes the phone's, waits until it has. Of two requests at once Android sees only the last. */
-    private static void become(AudioManager audio, int mode) {
+    /**
+     * Asks for a mode and, if that changes the phone's, waits until it has. Of two requests at once Android sees only the last. False if it never came.
+     */
+    private static boolean become(AudioManager audio, int mode) {
         CountDownLatch changed = new CountDownLatch(1);
-        AudioManager.OnModeChangedListener see = m -> changed.countDown();
-        audio.addOnModeChangedListener(Runnable::run, see);
         int was = audio.getMode();
+        // Word of the change before this one may only come now.
+        AudioManager.OnModeChangedListener see = m -> { if (m != was) changed.countDown(); };
+        audio.addOnModeChangedListener(Runnable::run, see);
         audio.setMode(mode);
-        try { if (audio.getMode() != was) changed.await(500, TimeUnit.MILLISECONDS); }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        audio.removeOnModeChangedListener(see);
+        try { return audio.getMode() == was || changed.await(1500, TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+        finally { audio.removeOnModeChangedListener(see); }
     }
 
     /** Whether something plays, other than the clicks of buttons. */

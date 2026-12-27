@@ -79,19 +79,30 @@ public final class KeyboardTest {
     public static final class Voice {
         /** The keyboard waited for the microphone to stop, which takes a phone several frames. */
         static volatile boolean held, broken;
+        /** Those that are open, and how many there were at most. */
+        static final java.util.Set<Object> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        static volatile int most;
+        /** Until when a phone is slow to answer. */
+        static volatile long stuck;
         /** What was asked for, each time it was opened. */
         static final List<Integer> sources = java.util.Collections.synchronizedList(new ArrayList<>());
         @org.robolectric.annotation.RealObject private android.media.AudioRecord real;
         private long next = SystemClock.uptimeMillis();
 
         @org.robolectric.annotation.Implementation protected static int native_get_min_buff_size(int rate, int channels, int format) { return 4096; }
-        @org.robolectric.annotation.Implementation protected int native_start(int event, int session) { sources.add(real.getAudioSource()); return android.media.AudioRecord.SUCCESS; }
+        @org.robolectric.annotation.Implementation protected int native_start(int event, int session) {
+            sources.add(real.getAudioSource());
+            open.add(real);
+            most = Math.max(most, open.size());
+            return android.media.AudioRecord.SUCCESS;
+        }
+        @org.robolectric.annotation.Implementation protected void release() { open.remove(real); }
         @org.robolectric.annotation.Implementation protected void stop() { held |= Looper.getMainLooper().isCurrentThread(); }
         @org.robolectric.annotation.Implementation protected int native_read_in_byte_array(byte[] to, int from, int size, boolean blocks) {
             if (broken) return -1;
             next += 40;
             for (int i = 0; i < size / 2; i++) { short v = (short) (Math.sin(i / 5.0) * 9000); to[from + 2 * i] = (byte) v; to[from + 2 * i + 1] = (byte) (v >> 8); }
-            try { for (int i = 0; i < 500 && SystemClock.uptimeMillis() < next; i++) Thread.sleep(2); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            try { for (int i = 0; i < 500 && SystemClock.uptimeMillis() < next; i++) Thread.sleep(2); Thread.sleep(Math.max(0, stuck - System.currentTimeMillis())); } catch (InterruptedException e) { throw new IllegalStateException(e); }
             return size;
         }
     }
@@ -848,6 +859,7 @@ public final class KeyboardTest {
     /** Dictation with a provider, which nothing is ever sent to here. */
     private void openToDictate() throws Exception {
         framesWait();
+        Voice.open.clear();
         Phoney.keystore(true);
         Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
         open("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1}}", TEXT, "");
@@ -884,6 +896,29 @@ public final class KeyboardTest {
         until(() -> !kept(service).contains("call"));
         assertFalse(Call.heard);
         assertEquals(0, Call.ours);
+    }
+
+    @Config(shadows = {Call.class, OneIsHeard.class, Voice.class})
+    @Test public void theNextKeyboardWaitsForTheMicrophoneOfTheLast() throws Exception {
+        Call.begin(false);
+        openToDictate();
+        press("Dictate");
+        until(() -> Call.heard && Call.ours == AudioManager.MODE_IN_COMMUNICATION);
+        speak(20);
+        assertEquals(1, Voice.open.size());
+        Voice.most = 1;
+        // Another keyboard was chosen, and this one again, before the microphone has stopped.
+        Voice.stuck = System.currentTimeMillis() + 2800;
+        service.onDestroy();
+        open(null, TEXT, "");
+        until(() -> says("Paused. Continue recording"));
+        press("Paused. Continue recording");
+        until(() -> { pass(40); return says("Recording. Pause") && Call.heard && Call.ours == AudioManager.MODE_IN_COMMUNICATION; });
+        speak(20);
+        assertEquals("one microphone at a time", 1, Voice.most);
+        press("Discard recording");
+        until(() -> { pass(40); return Call.ours == 0 && !kept(service).contains("call"); });
+        assertFalse(Call.heard);
     }
 
     @Config(shadows = {Call.class, OneIsHeard.class, Voice.class})

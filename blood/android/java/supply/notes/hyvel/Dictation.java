@@ -27,21 +27,26 @@ final class Dictation {
 
     private final Context keyboard;
     final Keys keys;
-    /** Files, in the order they were asked for; and one model or request at a time. */
-    private final ExecutorService disk = Executors.newSingleThreadExecutor(), work = Executors.newSingleThreadExecutor();
+    /** Files, in the order they were asked for, also by the keyboard before this one, whose microphone may still be stopping. */
+    private static final ExecutorService disk = Executors.newSingleThreadExecutor();
+    /** One model or request at a time. */
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
     /** What stops each wanted job. One that isn't here was given up. */
     private final Map<Long, Runnable> wanted = new ConcurrentHashMap<>();
     final Vault vault;
     /** The job the microphone is open for. */
     volatile long recording;
-    private volatile Mic mic;
+    private static volatile Mic mic;
 
     Dictation(Context keyboard, Keys keys) {
         this.keyboard = keyboard;
         this.keys = keys;
         vault = new Vault(keyboard);
-        // Hyvel was ended while it had someone's call.
-        disk.execute(() -> { if (vault.file("call").exists()) Mic.give(keyboard.getSystemService(android.media.AudioManager.class), vault); });
+        // Hyvel was ended while it had someone's call. A microphone that is still stopping gives it back itself.
+        disk.execute(() -> {
+            try { quiet(); if (vault.file("call").exists()) Mic.give(keyboard.getSystemService(android.media.AudioManager.class), vault); }
+            catch (IOException stuck) { /* As above. */ }
+        });
         disk.execute(() -> tell(FILES, 0, Math.abs(System.currentTimeMillis() - vault.file("draft").lastModified()), found("transcripts") + '\0' + found("draft")));
     }
 

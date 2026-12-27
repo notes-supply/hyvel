@@ -46,6 +46,8 @@ public final class VoiceTest {
         told.clear();
         asked.clear();
         Phoney.server(a -> {
+            // Nobody else's business is counted here.
+            if (!a.url().equals(AT)) return "";
             asked.add(a.with().getOrDefault("Range", ""));
             return asked.size() <= answers.length ? answers[asked.size() - 1] : "";
         });
@@ -71,7 +73,7 @@ public final class VoiceTest {
     @Test public void whatIsHereStaysWhenTheConnectionIsLostForGood() throws Exception {
         String whole = "abcdefghij".repeat(100);
         assertEquals(1, get(whole, Phoney.broken(whole.substring(0, 400))));
-        assertEquals("model.part", here());
+        assertEquals("after " + asked + " and " + told, "model.part", here());
         // Another day.
         assertEquals(0, get(whole, whole.substring(400)));
         assertEquals("bytes=400-", asked.get(0));
