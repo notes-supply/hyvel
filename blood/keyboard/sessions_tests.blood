@@ -330,6 +330,8 @@ test "the emoji leave a running dictation in sight, and what one can be instead 
         let marks = pen.marks()
         let star = marks.find_index({ m => m is .Words { text, .. } && text == "☆" }) ?? marks.len()
         assert star < marks.len() && !marks.view_of()[star..].any({ m => m is .Dots { .. } })
+        // Nor does a screen reader find anything there but the choices.
+        assert std.text.join([n.say.clone() for n in s.k.nodes(s.ms)], "|") == "waving hand|waving hand: medium|Add to favourites"
         s.press("Add to favourites")
         assert s.k.shelf.recents.favourites == ["👋"] && s.k.dictation.state is .Recording { .. } && s.text() == "so "
     }

@@ -11,6 +11,8 @@ pub fn Keyboard.nodes(mut k: Keyboard, ms: u64) -> Vec<board.Node> {
     // It may be asked for before the next frame.
     k.shelf.lay(k.room.0, k.screen().height, ms)
     let out = [board.Node { id: SHELF + n.id, ..n.clone() } for n in k.shelf.nodes(ms)]
+    // Nothing else can be touched meanwhile.
+    if k.shelf.offers() { return out }
     if k.shelf.covered { for (n, at, say) in k.bar.nodes(k.shelf.row, k.dictation.look(k.around(ms))) { out.push(board.Node { id: BAR + n, at, say: say.clone() }) } }
     if !k.shelf.covers_keys() { for n in k.board.nodes() { out.push(board.Node { at: paint.Rect { y: n.at.y + k.shelf.height(), ..n.at }, ..n.clone() }) } }
     out
