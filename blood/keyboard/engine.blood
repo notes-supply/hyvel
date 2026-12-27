@@ -170,8 +170,11 @@ fn Keyboard.tell_word(mut k: Keyboard, word: str) {
 fn Keyboard.tell_words(mut k: Keyboard) {
     let (hidden, left) = k.field.words.barred()
     let lent = k.field.phrases.spellings(k.field.rules.languages)
+    let english = k.field.rules.languages.contains("en")
+    // Another app may have learned "im" as it was typed.
+    if english { lent.retain { w => !typing.is_slip(w) } }
     if k.reads() { lent.append_move(std.text.split_whitespace(typing.TECH)) }
-    k.languages.keep(k.field.words.spellings(), hidden, left, lent)
+    k.languages.keep(k.field.words.spellings(english), hidden, left, lent)
     // What was read so far was read in the words before.
     if k.guess.from.is_some() { k.start_reading() }
     k.field.review()

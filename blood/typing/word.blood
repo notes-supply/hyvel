@@ -165,9 +165,7 @@ fn Word.yours(w: Word, word: str) -> str {
 
 /// What a space puts in for this word alone.
 fn Word.meant(w: Word, barred: bool) -> Option<str> {
-    // An "im" may be among them because it was once put back, or since another app learned it as it was typed.
-    let slip = is_slip(w.plain) && w.english(w.plain, w.previous, "").is_some()
-    if w.words.find(w.at.typed) is .Some(i) && !slip { return .Some(w.yours(w.words.saved[i].text)) }
+    if w.words.find(w.at.typed) is .Some(i) { return .Some(w.yours(w.words.saved[i].text)) }
     if w.named == .Yes || barred { return .None }
     let straight = w.at.typed.replace("’", "'")
     if listed(" i'm i've i'll i'd i'd've i'll've ", straight) && w.english(straight, w.previous, "").is_some() {

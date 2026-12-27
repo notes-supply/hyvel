@@ -49,13 +49,43 @@ test "a correction counts as turned down once the person writes on after what th
                 assert s.text() == "so $word now $word ok "
             }
         }
-        assert s.k.field.words.saved().is_empty()
-        // Those saved like that before are corrected again. Whoever never wants it says so.
+        assert s.k.field.words.saved(false).is_empty()
+        // To write on is also a space, a mark, an emoji or a word from the strip, and then it holds for the rest of the message.
+        for (keys, text) in [("i knwo,< so knwo ", "I knwo, so knwo "), ("is jsut < jsut ", "is jsut  jsut ")] {
+            s.open(edit.Place {})
+            s.types(keys)
+            assert s.text() == text
+        }
+        s.open(edit.Place {})
+        s.types("so wiht <")
+        s.k.field.insert("👋", .Emoji)
+        s.obey()
+        s.types(" wiht ")
+        assert s.text() == "so wiht 👋 wiht "
+        // Those saved like that before are corrected again, and never go in for another word, nor do those of another app.
+        let _ = s.k.field.words.save("teh")
+        s.k.field.phrases = edit.Phrases.from_rows([("dont", "", "en")])
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("teh so tej ")
+        assert !s.text().contains("teh")
+        // Whoever never wants it says so.
         let _ = s.k.field.words.save("dont") && s.k.field.words.act("accept", "im")
         s.k.tell_words()
         s.open(edit.Place {})
         s.types("im dont ")
         assert s.text() == "im don't "
+        let _ = s.k.field.words.act("forget", "im")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("im ")
+        assert s.text() == "I'm "
+        // Swedish has some of them as words of its own.
+        let _ = s.k.field.words.save("hes") && s.k.field.words.save("hed")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("han var mycket hes en stor hed ")
+        assert s.text() == "han var mycket hes en stor hed "
         // Any other is left alone after two messages, also if it was sent right away.
         for _ in 0..2 {
             s.open(edit.Place { enter: .Act })

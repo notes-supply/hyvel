@@ -48,7 +48,7 @@ Change nothing here without them: `--release --seeds 5000`.
 
 Backspace right after a correction puts back what was typed. That is only a word the person wants once they write on after it (`Back`, `keep_word`):
 most are just on their way through it. Then it stays in this message, and after two messages everywhere. A word nobody knows is one of their own from
-then on, but never a slip such as "im" (`typing.is_slip`), which only "Never autocorrect" leaves alone for good.
+then on, but where English is typed never a slip such as "im" (`typing.is_slip`), which only "Never autocorrect" leaves alone for good.
 
 ## What isn't here, on purpose
 

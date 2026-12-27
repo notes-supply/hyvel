@@ -222,13 +222,6 @@ test "your words, and what you turned down" {
     t.types("zork github dont", centre(' '))
     assert t.text == "Zork GitHub dont "
     assert !t.shows("thin").contains("think")
-    // One that was put back once, or that another app has put in Android's dictionary, isn't one.
-    for lent in [false, true] {
-        let (words, none): (Vec<str>, Vec<str>) = (["dont", "apk"], [])
-        if lent { t.languages.keep(none, [], [], words) } else { t.languages.keep(words, [], []) }
-        t.types("dont apk", centre(' '))
-        assert t.text.ends_with("don't apk ")
-    }
     // A hidden word you typed yourself doesn't stand in the way of a fix beside it.
     t.languages.keep([], ["fine"], [])
     t.types("think its fine", centre(' '))

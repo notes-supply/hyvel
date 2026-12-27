@@ -129,7 +129,7 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
             if (clip != null && clip.getItemCount() > 0) {
                 int source = source(clip.getDescription());
                 // Someone who asks for a link or a paste means whatever is there.
-                boolean mine = want < SHARE ? source == want : want != NOW || source == 0 && !is(1, clip.getDescription().getTimestamp());
+                boolean mine = want < SHARE ? source == want : want != NOW || source == 0 && !hides && !is(1, clip.getDescription().getTimestamp());
                 secret = source == SECRET;
                 ClipData.Item item = clip.getItemAt(0);
                 CharSequence words = item.getText();

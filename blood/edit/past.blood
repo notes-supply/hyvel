@@ -85,7 +85,8 @@ priv fn explain(mut f: Field, move p: Past, now: Report) {
     // If the same follows the cursor as what was selected before, more or less may have taken the place of that.
     let alike = if p.after is .Some(behind) { goes_on_alike(behind, p.ends, after, ends) } else { true }
     let may = alike && at >= p.at && at != p.at + utf16(p.chosen)
-    if !may && is_same(p, known, old, "$before$after", from, ends, at) {
+    if is_same(p, known, old, "$before$after", from, ends, at) {
+        if may { return }
         f.done = move p.done
         f.undone = move p.undone
         f.theirs = p.theirs

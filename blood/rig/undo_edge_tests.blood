@@ -199,6 +199,22 @@ test "what the app took back it can do again, whoever asked it to" {
     assert h.app.string() == "one " && once(mut h, true) == "one two"
 }
 
+test "a field that starts anew with its cursor further on has nothing taken out of it" {
+    // Of a text of this length the app doesn't say at first where it ends.
+    let text = "${std.text.join(["word$i " for i in 100u64..225], "")}. See you tomorrow again."
+    for told in [false, true] {
+        let h = host(text)
+        h.app.context = 1024
+        moves(mut h, 1000, 1000)
+        h.app.select(1024, 1024)
+        if told { h.field.saw(1024, 1024, .None) }
+        h.app.reports.clear()
+        h.field.enter_field(edit.Place {}, edit.Report { ends: false, ..h.app.around() }, true)
+        h.settle()
+        assert once(mut h) == text
+    }
+}
+
 test "a swipe is taken back alone, also right after its space was deleted" {
     for pasted in [false, true] {
         let h = host("")
