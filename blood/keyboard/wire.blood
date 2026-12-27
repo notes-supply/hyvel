@@ -5,16 +5,17 @@ namespace keyboard
 const NEXT: str = "\0"
 const DICTATION: u32 = 100
 const KINDS: [edit.Kind; 9] = [.Text, .Search, .Address, .Email, .Url, .Number, .Plain, .Password, .Terminal]
-const WANTS: [Want; 6] = [.Copied(.App), .Copied(.Secret), .Copied(.Own), .Share { choices: false }, .Share { choices: true }, .Paste]
+const WANTS: [Want; 6] = [.Copied(.App), .Copied(.Secret), .Copied(.Own), .Share, .Now, .Paste]
 
 /// Two offsets in one number.
 priv fn pair(n: i64) -> (u64, u64) { (n.to_u64() >> 32, n.to_u64() & 0xFFFFFFFF) }
 
-/// The text before and after the cursor, if the app tells.
-priv fn report(at: i64, tells: bool, part: Vec<str>) -> edit.Report {
+/// The text before and after the cursor and what is selected, if the app tells. Bits: `after` goes on to the end of the field, and the
+/// selection isn't too long to be here.
+priv fn report(at: i64, tells: bool, part: Vec<str>, bits: u64) -> edit.Report {
     let (start, end) = pair(at)
     if !tells { return edit.Report { start, end } }
-    edit.Report { start, end, before: .Some(part[0].clone()), after: .Some(part[1].clone()) }
+    edit.Report { start, end, before: .Some(part[0].clone()), after: .Some(part[1].clone()), chosen: if bits & 2 == 2 { .Some(part[2].clone()) } else { .None }, ends: bits & 1 == 1 }
 }
 
 /// Everything Android says.
@@ -22,17 +23,17 @@ pub fn Keyboard.told(mut k: Keyboard, what: u32, a: i64, b: i64, ms: u64, bytes:
     if what >= DICTATION { return k.dictated(what - DICTATION, a.to_u64(), b.to_u64(), bytes, ms) }
     let text = std.text.from_utf8_lossy(bytes)
     let part = text.split(NEXT)
-    if part.len() < 4 { part.append_move(Vec.filled(4 - part.len(), "")) }
+    if part.len() < 5 { part.append_move(Vec.filled(5 - part.len(), "")) }
     let n = a.to_u64()
     match what {
         1 => {
-            // The kind, what Enter does, then bits: the app wants it private, it is the same field again, the app tells its text.
+            // The kind, what Enter does, then bits: the app wants it private, it is the same field again, the app tells its text, and `report`'s.
             let enter: edit.Enter = match n >> 8 & 255 { 1 => .Act, 2 => .Key, _ => .Line }
             let place = edit.Place { kind: KINDS[std.num.min<u64>(n & 255, KINDS.len() - 1)], enter, private: n >> 16 & 1 == 1 }
-            k.enter(place, report(b, n >> 18 & 1 == 1, part), n >> 17 & 1 == 1, part[2], part[3], ms)
+            k.enter(place, report(b, n >> 18 & 1 == 1, part, n >> 19), n >> 17 & 1 == 1, part[3], part[4], ms)
         }
         2 => { let at = pair(a); k.saw(at.0, at.1, if b < 0 { .None } else { .Some(pair(b)) }, ms) }
-        3 => k.read(report(a, true, part), ms)
+        3 => k.read(report(a, true, part, b.to_u64()), ms)
         4 => k.refused(a == 1, ms)
         5 => k.tick(ms)
         6 => k.leave(ms)
@@ -46,7 +47,7 @@ pub fn Keyboard.told(mut k: Keyboard, what: u32, a: i64, b: i64, ms: u64, bytes:
             k.look(shelf.Clock { ms, slept, wall: std.num.min(n, LATEST), boot: (b >> 2) - 1 }, b & 1 == 1, if b & 2 == 2 { .Empty } else { .Full })
         }
         11 => k.copying(match a { 0 => .App, 1 => .Secret, _ => .Own }, ms, std.num.max<i64>(b, 0).to_u64())
-        12 => k.clipboard(WANTS[std.num.min<u64>(n, WANTS.len() - 1)], text, ms)
+        12 => k.clipboard(WANTS[std.num.min<u64>(n, WANTS.len() - 1)], text, ms, b == 1)
         13 => { k.shelf.clips.opened(if a == 1 { .Some(part[0].clone()) } else { .None }, part[1]); k.finish(ms) }
         15 => { k.shelf.strip.offer_manager(text); k.stale = true; k.finish(ms) }
         17 => { k.shelf.gifs.answered(n, part[0], part[1]); k.stale = true; k.finish(ms) }
@@ -82,7 +83,7 @@ pub fn Order.sent(o: Order, now: u64) -> (u32, u64, str) {
             .Settle => (3, 0, "")
             .Replace { gone, put } => (4, 0, "$gone$NEXT$put")
             .Adopt { start, text, next, .. } => (5, start, "$text$NEXT$next")
-            .Select { start, end, text } => (6, start, "$end$NEXT$text")
+            .Select { start, end, text, before } => (6, start, "$end$NEXT$before$NEXT$text")
             .Press { key, meta } => (7, meta.to_u64() << 16 | code(key), "")
             .Act => (8, 0, "")
             .Menu(m) => (9, match m { .SelectAll => 0, .Cut => 1, .Copy => 2, .Paste => 3 }, "")
@@ -128,7 +129,9 @@ pub fn Order.sent(o: Order, now: u64) -> (u32, u64, str) {
             .Fetch(.Load { number, source, small }) => (43, number.to_u64() << 1 | (if small { 1 } else { 0 }), source.clone())
             .Fetch(.Drop(number)) => (44, number.to_u64(), "")
             .Recents(list) => (45, 0, list.clone())
-            .Told { .. } => (0, 0, "")
+            .Mark(m) => (52, if m == .Used { 0 } else { 1 }, "")
+            // The keyboard has done these.
+            .Told { .. } | .Look => (0, 0, "")
         }
         .Convert(language) => (47, 0, language.clone())
         .Dictate(d) => { let (what, n, text) = d.sent(); (DICTATION + what, n, text) }

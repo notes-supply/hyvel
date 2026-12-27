@@ -84,25 +84,50 @@ test "a plain paste or two minutes ends the chip, and typing leaves only a link'
     c.copied("second", .App, 3)
     c.typed(4)
     assert c.offer.is_none()
-    for (url, name, paste) in [(POST, "sharing.sh", SHORT), (SHORT, "sharing.sh", SHORT), ("https://example.org/a?utm_source=x", "Clean link", "https://example.org/a")] {
+    for (url, name, paste, lasts) in [(POST, "sharing.sh", SHORT, HOUR), (SHORT, "sharing.sh", SHORT, CHIP), ("https://example.org/a?utm_source=x", "Clean link", "https://example.org/a", CHIP)] {
         c.copied(url, .App, 20)
         c.typed(30)
         let .Some(o) = c.offer.clone() else { assert false; return }
         assert o.brief && o.clip.shortcut.map({ move s => s.name() }) == .Some(name.clone())
         let link = chip(c)
         if name == "sharing.sh" { assert c.paste(.Chip, link, .Preview, 40) == .Preview(url.clone()) }
-        assert c.wake() == .Some(CHIP + 20) && c.paste(.Chip, link, .Shortcut, CHIP + 19) == typed(paste)
-        assert c.paste(.Chip, link, .Shortcut, CHIP + 20) == .Nothing && c.offer.is_none()
+        assert c.wake() == .Some(lasts + 20)
+        c.tidy(lasts + 19)
+        // Its text is only offered as long as any other.
+        assert c.offer.is_some() && c.paste(.Chip, link, .Text, lasts + 19) == .Nothing
+        c.tidy(lasts + 20)
+        assert c.offer.is_none()
+        c.copied(url, .App, 20)
+        c.typed(30)
+        assert c.paste(.Chip, chip(c), .Shortcut, lasts + 19) == typed(paste) && c.offer.is_none()
     }
 }
 
 test "a copy that is heard of late ends when it would have ended" {
     let c = started(Policy {})
-    c.ago = CHIP - 1000
+    for (text, lasts) in [("words", CHIP), (POST, HOUR)] {
+        c.ago = lasts - 1000
+        c.copied(text, .App, 5000)
+        assert c.wake() == .Some(6000) && c.offer.is_some()
+        c.tidy(6000)
+        assert c.offer.is_none()
+    }
+    // One that old may have been deleted from the history.
+    c.choose(Policy { history: true })
+    c.ago = CHIP
     c.copied(POST, .App, 5000)
-    assert c.wake() == .Some(6000) && c.offer.is_some()
-    c.tidy(6000)
-    assert c.offer.is_none()
+    assert c.offer.is_some() && c.recent.is_empty()
+    // What was kept of it is the same copy. Deleted, it's gone from everywhere.
+    for pinned in [false, true] {
+        let k = started(Policy { history: true, keep: .Day })
+        k.copied(POST, .App, 0)
+        if pinned { k.pin(k.recent[0].id, 1) }
+        k.ago = CHIP
+        k.copied(POST, .App, CHIP + 2)
+        k.marks.clear()
+        k.delete(if pinned { k.pinned[0].id } else { k.recent[0].id }, CHIP + 3)
+        assert ("$pinned", k.marks.clone(), k.offer.is_none()) == ("$pinned", [Mark.Hidden], true)
+    }
     // That was about this copy alone.
     c.ago = 0
     c.copied("next", .App, 7000)
@@ -121,7 +146,7 @@ test "a link shortcut that ended doesn't find its copy in the history" {
     assert c.paste(.List, id, .Shortcut, 4) == .Nothing && c.share(POST, false).is_err()
     assert c.paste(.List, id, .Text, 5) == .Type { text: POST, secret: true }
     c.enter(.Some(Place {}))
-    assert c.share(POST, false) == .Ok(typed(SHORT)) && c.share(POST, true) == .Ok(.Preview(POST)) && c.share("words", false).is_err()
+    assert c.share("look: $POST", false) == .Ok(typed(SHORT)) && c.share(SHORT, true) == .Ok(.Type { text: SHORT, secret: true }) && c.share("words", false).is_err()
 }
 
 test "a copy is news until it is pasted, seen in the panel or two minutes old, and only where the panel would show it" {
@@ -271,6 +296,21 @@ test "a copy needs the permission it was made under for as long as it is kept" {
     assert again.barred() == .Some(.Private) && !again.may_read(.App)
 }
 
+test "what was copied in private is never on the clipboard page as an ordinary copy, and a deleted copy leaves that page at once" {
+    let c = started(Policy { history: true, private: true })
+    c.enter(.Some(Place { private: true }))
+    c.copied("in private", .App, 1)
+    assert texts(c.recent) == ["in private"] && c.marks == [Mark.Hidden]
+    let d = started(Policy { history: true })
+    d.copied(POST, .App, 0)
+    let id = d.recent[0].id
+    d.pin(id, 1)
+    d.holds(POST, 2)
+    assert d.now.is_some()
+    d.delete(id, 3)
+    assert d.now.is_none()
+}
+
 test "a secret is never pinned, stored or shortened, lasts an hour at most, and takes an older pin with it" {
     for keep in [Keep.Forever, .TenMinutes] {
         let c = keeping(keep)
@@ -281,6 +321,14 @@ test "a secret is never pinned, stored or shortened, lasts an hour at most, and 
         c.copied(POST, .Secret, 0)
         let id = chip(c)
         assert c.pinned.len() == 0 && stored(c, .Pins) == "[]" && stored(c, .Recents) == "[]"
+        // Nor does an older copy of it stay readable, also if Android tells of it late.
+        c.copied("both", .App, 0)
+        c.ago = CHIP
+        c.copied("both", .Secret, 0)
+        c.ago = 0
+        assert !texts(c.recent).contains("both")
+        c.copied(POST, .Secret, 0)
+        id = chip(c)
         c.pin(id, 1)
         assert c.pinned.len() == 0 && c.paste(.List, id, .Shortcut, 2) == .Nothing
         let end = std.num.min<u64>(keep.lasts(), HOUR)
@@ -434,7 +482,7 @@ test "whatever happens, nothing expired or barred is shown or kept, and pins sta
             assert age < lifetime(c.policy.keep, truths[i].secret) && r.secret == truths[i].secret
             assert c.policy.history && !barred_from(c.policy, truths[i].from) && (!r.secret || c.policy.secrets)
         }
-        if c.offer is .Some(o) { assert ms.to_i64() - o.clip.at < 120_000 }
+        if c.offer is .Some(o) { assert ms.to_i64() - o.clip.at < if o.brief && o.clip.text.starts_with("https://x.com/") { 3_600_000 } else { 120_000 } }
         let saved = kept(disk_recents)?
         assert saved.len() == 0 || c.policy.history && hours(c.policy.keep) > 1 && !c.policy.clear_on_lock
         for k in saved {

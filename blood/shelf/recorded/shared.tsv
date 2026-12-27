@@ -135,7 +135,7 @@ https://arxiv.org.example/abs/1706.03762	https://arxiv.org.example/abs/1706.0376
 # Google, YouTube Music, playlists and TikTok. A forward gives way to the address it carries; what only Google can open stays.
 https://www.google.com/search?q=blood+programming%20language&sca_esv=1&ei=a&gs_lp=x&sclient=gws-wiz	https://www.google.com/search?q=blood+programming+language	https://sharing.sh/google/blood+programming+language
 https://www.google.se/search?q=malm%C3%B6&udm=2&hl=sv	https://www.google.com/search?q=malm%C3%B6&udm=2	https://sharing.sh/google/malm%C3%B6?udm=2
-https://www.google.com/maps/place/Turning+Torso/@55.6133,12.9764,17z/data=!3m1!4b1!4m6!3m5!1s0x4653a3f1:0x1!8m2!3d55.6133!4d12.9764!16s?entry=ttu&g_ep=x	https://www.google.com/maps/place/Turning+Torso/@55.6133,12.9764,17z/data=!4m2!3m1!1s0x4653a3f1:0x1	https://sharing.sh/maps/place/Turning+Torso/@55.6133,12.9764,17z/data=!4m2!3m1!1s0x4653a3f1:0x1
+https://www.google.com/maps/place/Turning+Torso/@55.6133,12.9764,17z/data=!3m1!4b1!4m6!3m5!1s0x4653a3f1:0x1!8m2!3d55.6133!4d12.9764!16s?entry=ttu&g_ep=x	https://www.google.com/maps/place/Turning+Torso/data=!4m5!3m4!1s0x4653a3f1:0x1!8m2!3d55.6133!4d12.9764	https://sharing.sh/maps/place/Turning+Torso/data=!4m5!3m4!1s0x4653a3f1:0x1!8m2!3d55.6133!4d12.9764
 https://maps.google.com/?q=Turning+Torso,Malm%C3%B6	https://www.google.com/maps/search/Turning+Torso,Malm%C3%B6	https://sharing.sh/maps/search/Turning+Torso,Malm%C3%B6
 https://www.google.com/maps/dir/Malm%C3%B6/Lund+C/@55.6,13.1,12z/data=!3m1!4b1!4m13!4m12!1m5!1m1!1s0x1:0x2!3e2?entry=ttu	https://www.google.com/maps/dir/Malm%C3%B6/Lund+C/data=!4m2!4m1!3e2	https://sharing.sh/maps/dir/Malm%C3%B6/Lund+C/data=!4m2!4m1!3e2
 https://www.google.com/maps/dir/?api=1&origin=A&destination=B&travelmode=transit	https://www.google.com/maps/dir/?api=1&origin=A&destination=B&travelmode=transit	https://sharing.sh/maps/dir/?api=1&origin=A&destination=B&travelmode=transit
@@ -160,3 +160,11 @@ https://www.tiktok.com/t/ZTabc123/	https://www.tiktok.com/t/ZTabc123/	https://sh
 Look at this https://youtu.be/lYBUbBu4W08?si=abc	https://youtu.be/lYBUbBu4W08	https://sharing.sh/lYBUbBu4W08
 https://www.google.com/search?q=test&signature=value&ei=x	https://www.google.com/search?q=test&signature=value&ei=x
 https://www.tiktok.com/@user.name/video/7234567890123456789?sig=x	https://www.tiktok.com/@user.name/video/7234567890123456789?sig=x
+# Wikis: English Wikipedia needs no language, others keep theirs. Chat apps cut brackets and a full stop off the end.
+https://en.wikipedia.org/wiki/Eiffel_Tower?wprov=sfla1	https://en.wikipedia.org/wiki/Eiffel_Tower	https://sharing.sh/wiki/Eiffel_Tower
+https://en.m.wikipedia.org/wiki/Blood_(disambiguation)	https://en.m.wikipedia.org/wiki/Blood_(disambiguation)	https://sharing.sh/wiki/Blood_%28disambiguation%29
+https://sv.wikipedia.org/wiki/Malmö#Historia	https://sv.wikipedia.org/wiki/Malmö#Historia	https://sharing.sh/wiki/sv:Malm%C3%B6?section=Historia
+https://en.wiktionary.org/wiki/hund	https://en.wiktionary.org/wiki/hund	https://sharing.sh/en.wiktionary.org/wiki/hund
+https://minecraft.wiki/w/Creeper	https://minecraft.wiki/w/Creeper	https://sharing.sh/minecraft.wiki/w/Creeper
+https://en.wikipedia.org/wiki/Special:Random	https://en.wikipedia.org/wiki/Special:Random
+https://en.wikipedia.org/	https://en.wikipedia.org/

@@ -20,9 +20,9 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     static final String OWN = "supply.notes.devkeyboard.extra.OWN_COPY", SENSITIVE = "android.content.extra.IS_SENSITIVE";
     private static final String[] SLOTS = {"pins", "recents"};
     /** As in `WANTS` in `wire.blood`. */
-    private static final int SECRET = 1, OWNED = 2, PASTE = 5, LONGEST = 10_000;
-    /** `CHIP` in `clips.blood`: an older copy isn't offered. */
-    private static final long FRESH = 120_000;
+    private static final int SECRET = 1, OWNED = 2, SHARE = 3, NOW = 4, PASTE = 5, LONGEST = 10_000;
+    /** `HOUR` in `clips.blood`: not even a link that is older is offered. */
+    private static final long FRESH = 3_600_000;
 
     private final Context c;
     private final Keys keys;
@@ -31,12 +31,18 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     private final KeyguardManager guard;
     /** When the copy was made that Blood heard of last. */
     private volatile long heard;
+    /** Whatever was copied before that isn't to be shown, which the locked phone doesn't tell of yet. */
+    private boolean hides;
+    /** And when those were that it said not to offer again, or not to show. The keyboard may start anew while they are on the clipboard. */
+    private static final String[] MARKS = {"used", "hidden"};
+    private final android.content.SharedPreferences marks;
 
     Clips(Context c, Keys keys) {
         this.c = c;
         this.keys = keys;
         vault = new Vault(c);
         board = c.getSystemService(ClipboardManager.class);
+        marks = c.getSharedPreferences("clipboard", Context.MODE_PRIVATE);
         guard = c.getSystemService(KeyguardManager.class);
         IntentFilter events = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         for (String other : new String[] {Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT, Intent.ACTION_TIME_CHANGED}) events.addAction(other);
@@ -86,20 +92,30 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
         look(false);
         ClipDescription d = board.getPrimaryClipDescription();
         heard = d == null ? 0 : d.getTimestamp();
+        hides = false;
         keys.tell(Core.COPYING, source(d), 0, "");
     }
+
+    /** As `Mark` in `clips.blood`. */
+    void mark(int what) { if (heard == 0) hides |= what == 1; else marks.edit().putLong(MARKS[what], heard).apply(); }
+
+    private boolean is(int what, long made) { return made != 0 && marks.getLong(MARKS[what], 0) == made; }
 
     /** Android tells of a copy only while the keyboard runs, which it doesn't right after an update or when a video needs its memory. */
     void missed() {
         // Nobody waits for the clipboard, and what was kept is read before.
         KeyboardService.DISK.execute(() -> {
+            long last = heard;
             ClipDescription d = board.getPrimaryClipDescription();
-            if (d == null || d.getTimestamp() == heard) return;
+            if (d == null || d.getTimestamp() == last) return;
             long made = d.getTimestamp(), age = System.currentTimeMillis() - made;
             keys.later(() -> {
-                if (made == heard) return;
+                // Something newer was copied in the meantime.
+                if (heard != last) return;
                 heard = made;
-                if (age >= 0 && age < FRESH) keys.tell(Core.COPYING, source(d), age, "");
+                if (hides) mark(1);
+                hides = false;
+                if (age >= 0 && age < FRESH && !is(0, made) && !is(1, made)) keys.tell(Core.COPYING, source(d), age, "");
             });
         });
     }
@@ -107,17 +123,24 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     /** What is on the clipboard now, if it is still what `want` was allowed for. */
     void read(int want) {
         String text = "";
+        boolean secret = false;
         try {
             ClipData clip = board.getPrimaryClip();
             if (clip != null && clip.getItemCount() > 0) {
                 int source = source(clip.getDescription());
-                boolean mine = want < 3 ? source == want : want == PASTE || source == 0 && clip.getItemCount() == 1;
-                // Only a paste may turn something else, such as a file's address, into text.
-                CharSequence words = want == PASTE ? clip.getItemAt(0).coerceToText(c) : clip.getItemAt(0).getText();
+                // Someone who asks for a link or a paste means whatever is there.
+                boolean mine = want < SHARE ? source == want : want != NOW || source == 0 && !hides && !is(1, clip.getDescription().getTimestamp());
+                secret = source == SECRET;
+                ClipData.Item item = clip.getItemAt(0);
+                CharSequence words = item.getText();
+                String scheme = item.getUri() == null ? null : item.getUri().getScheme();
+                // Some apps copy a link as an address and not as text. Only a paste may turn anything else, such as a file's address, into text.
+                if (words == null && ("https".equals(scheme) || "http".equals(scheme))) words = item.getUri().toString();
+                else if (want == PASTE) words = item.coerceToText(c);
                 if (mine && words != null && (want == PASTE || words.length() <= LONGEST)) text = words.toString();
             }
         } catch (SecurityException denied) { /* Then there is nothing. */ }
-        keys.tell(Core.CLIPBOARD, want, 0, text);
+        keys.tell(Core.CLIPBOARD, want, secret ? 1 : 0, text);
     }
 
     /** With one of the two marks above on it, or without. */

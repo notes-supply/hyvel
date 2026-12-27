@@ -131,7 +131,7 @@ pub fn Touch.meet(mut t: Touch, keys: Keys, density: f64) {
 
 /// Whether this person undid this correction twice in the app before Blood. The words' own list has those since.
 pub fn Touch.refuses(t: Touch, f: Fix) -> bool {
-    !t.known.refused.is_empty() && !is_guess(plain(f.gone), plain(f.put)) && t.known.refused.contains(std.hash.fnv1a("${plain(f.gone)}\0${plain(f.put)}"))
+    !t.known.refused.is_empty() && !comes_back(plain(f.gone), plain(f.put)) && t.known.refused.contains(std.hash.fnv1a("${plain(f.gone)}\0${plain(f.put)}"))
 }
 
 priv const MARK: [u8; 4] = b"HYVT"
@@ -220,7 +220,8 @@ pub fn Touch.learn(mut t: Touch, what: Lesson, keys: Keys, learns: Learns, place
         .Undone { from, to, taps } => {
             // Several words say nothing about how one was tapped.
             if learns.haste && !from.contains(" ") { t.hurried(from, to, taps, -1.0) }
-            let word = std.mem.replace(mut t.hand, Hand {}).word
+            // The letters deleted since belong to the next word.
+            let word = t.hand.word.take()
             if word is .Some(w) && w.end == .Fixed { t.hand.word = .Some(Finished { end: .Kept, stands: w.typed.clone(), ..w }) }
         }
     }

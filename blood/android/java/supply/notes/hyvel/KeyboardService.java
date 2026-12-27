@@ -191,23 +191,27 @@ public class KeyboardService extends InputMethodService {
         boolean same = restarting && info == this.info;
         this.info = info;
         InputConnection ic = getCurrentInputConnection();
-        if (same && ic != null) {
-            // Android says again what a field was like when it was opened, for example after a fold.
+        CharSequence before = info.getInitialTextBeforeCursor(Keys.CONTEXT, 0), after = info.getInitialTextAfterCursor(Keys.CONTEXT, 0);
+        // Android says again what a field was like when it was opened, for example after a fold. And an app that starts its field again may leave out its text.
+        if (restarting && ic != null && (same || before == null)) {
             ic.finishComposingText();
             SurroundingText now = Keys.around(ic);
-            if (now != null) { enter(true, Keys.at(now), Keys.text(now)); return; }
+            if (now != null) { enter(true, Keys.at(now), Keys.text(now), Keys.bits(now)); return; }
         }
-        CharSequence before = info.getInitialTextBeforeCursor(Keys.CONTEXT, 0), after = info.getInitialTextAfterCursor(Keys.CONTEXT, 0);
-        enter(restarting, Keys.pair(Math.max(0, info.initialSelStart), Math.max(0, info.initialSelEnd)), before == null ? null : before + "\0" + (after == null ? "" : after));
+        int start = Math.max(0, info.initialSelStart), end = Math.max(0, info.initialSelEnd);
+        CharSequence chosen = start == end ? "" : info.getInitialSelectedText(0);
+        // Of a long text Android passes on only a part here, and doesn't say so.
+        boolean all = before != null && after != null && chosen != null && before.length() + chosen.length() + after.length() < Keys.CONTEXT;
+        enter(restarting, Keys.pair(start, end), before == null ? null : before + "\0" + (after == null ? "" : after) + "\0" + (chosen == null ? "" : chosen), (all ? 1 : 0) | (chosen == null ? 0 : 2));
     }
 
-    /** `text` is null when the app doesn't tell. */
-    private void enter(boolean again, long at, String text) {
+    /** `text` is null when the app doesn't tell; `bits` are those of `Keys.bits`. */
+    private void enter(boolean again, long at, String text, int bits) {
         int enter = action(info) != 0 ? 1 : (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0 ? 0 : 2;
         boolean hidden = (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
         String takes = info.contentMimeTypes == null ? "" : String.join(",", info.contentMimeTypes), app = info.packageName == null ? "" : info.packageName;
-        keys.tell(Core.FIELD, kind(info) | enter << 8 | (hidden ? 1 << 16 : 0) | (again ? 1 << 17 : 0) | (text != null ? 1 << 18 : 0), at,
-                (text == null ? "\0" : text) + '\0' + takes + '\0' + app);
+        keys.tell(Core.FIELD, kind(info) | enter << 8 | (hidden ? 1 << 16 : 0) | (again ? 1 << 17 : 0) | (text != null ? 1 << 18 : 0) | bits << 19, at,
+                (text == null ? "\0\0" : text) + '\0' + takes + '\0' + app);
     }
 
     /** What Enter does for the app, or 0 for a return key. */
@@ -248,7 +252,7 @@ public class KeyboardService extends InputMethodService {
 
     @Override public void onUpdateSelection(int oldStart, int oldEnd, int start, int end, int wordStart, int wordEnd) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, wordStart, wordEnd);
-        keys.tell(Core.SAW, Keys.pair(start, end), wordStart < 0 || wordEnd <= wordStart ? -1 : Keys.pair(wordStart, wordEnd), "");
+        keys.tell(Core.SAW, Keys.pair(Math.max(0, start), Math.max(0, end)), wordStart < 0 || wordEnd <= wordStart ? -1 : Keys.pair(wordStart, wordEnd), "");
     }
 
     @Override public void onFinishInputView(boolean finishing) {
@@ -302,6 +306,7 @@ public class KeyboardService extends InputMethodService {
             case 49 -> android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
             case 50 -> log.keep(keys, false);
             case 51 -> keys.feels = n == 1;
+            case 52 -> clips.mark(n);
             default -> throw new IllegalStateException("order " + what);
         }
     }

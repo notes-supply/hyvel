@@ -32,8 +32,12 @@ preserve your data. Android requires the same signing key for upgrades.
   `omw`, `tbf`, `tbh` and `wth`. Move your favourite packs up.
   To expand `omw` to `on my way` instead, add the shortcut under
   **Words → Manage Android’s dictionary**.
-- Copy a link and tap **Clean link** or **sharing.sh**. Hold **sharing.sh**
-  to choose code lines or preview languages.
+- Copy a link and tap **Clean link** or **sharing.sh** beside the suggestions,
+  or on the link in the clipboard. If the link is in your message already, put
+  the cursor behind or in it and tap the same button there. Hold
+  **sharing.sh** to choose code lines or preview languages.
+- The clipboard has what you copied, what you pinned and what you dictated
+  on pages of their own.
 - Undo, Redo and other tools sit above suggestions. To save a row, turn on
   **Toolbar → Compact toolbar**. Tap the arrow for tools and type to bring
   suggestions back.

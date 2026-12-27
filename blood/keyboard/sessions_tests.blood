@@ -29,6 +29,102 @@ test "a sentence is typed with its corrections, and they can be taken back" {
     }
 }
 
+test "a correction counts as turned down once the person writes on after what they typed, and im is I'm again in the next message" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        // On its way through a word Backspace says nothing about it, not even in the same message.
+        for _ in 0..3 {
+            s.open(edit.Place {})
+            s.types("so knwo <<<<<<")
+            assert s.text() == "so "
+            s.types("knwo ")
+            assert s.text() == "so know "
+        }
+        for (word, right) in [("im", "I'm"), ("dont", "don't")] {
+            for _ in 0..3 {
+                s.open(edit.Place {})
+                s.types("so $word ")
+                assert s.text() == "so $right "
+                s.types("<now $word ok ")
+                assert s.text() == "so $word now $word ok "
+            }
+        }
+        assert s.k.field.words.saved(false).is_empty()
+        // To write on is also a space, a mark, an emoji or a word from the strip, and then it holds for the rest of the message.
+        for (keys, text) in [("i knwo,< so knwo ", "I knwo, so knwo "), ("is jsut < jsut ", "is jsut  jsut ")] {
+            s.open(edit.Place {})
+            s.types(keys)
+            assert s.text() == text
+        }
+        s.open(edit.Place {})
+        s.types("so wiht <")
+        s.k.field.insert("👋", .Emoji)
+        s.obey()
+        s.types(" wiht ")
+        assert s.text() == "so wiht 👋 wiht "
+        // Those saved like that before are corrected again, and never go in for another word, nor do those of another app.
+        let _ = s.k.field.words.save("teh")
+        s.k.field.phrases = edit.Phrases.from_rows([("dont", "", "en")])
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("teh so tej ")
+        assert !s.text().contains("teh")
+        // Whoever never wants it says so.
+        let _ = s.k.field.words.save("dont") && s.k.field.words.act("accept", "im")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("im dont ")
+        assert s.text() == "im don't "
+        let _ = s.k.field.words.act("forget", "im")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("im ")
+        assert s.text() == "I'm "
+        // Swedish has some of them as words of its own.
+        let _ = s.k.field.words.save("hes") && s.k.field.words.save("hed")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("han var mycket hes en stor hed ")
+        assert s.text() == "han var mycket hes en stor hed "
+        // Any other is left alone after two messages, also if it was sent right away.
+        for _ in 0..2 {
+            s.open(edit.Place { enter: .Act })
+            s.types("abotu ")
+            assert s.text() == "about "
+            s.types("<\n")
+        }
+        s.open(edit.Place {})
+        s.types("abotu ")
+        assert s.text() == "abotu "
+    }
+}
+
+test "a saved im is corrected in every kind of English, and whichever language was on when it was saved" {
+    provide { std.sys.Host } {
+        let all = shipped()?
+        let mine = edit.Words {}
+        for word in ["im", "dont", "teh"] { let _ = mine.save(word) }
+        for (languages, first) in [("\"en-GB\"", ""), ("\"en-GB\",\"sv\"", ""), ("\"en\",\"sv\"", "sv"), ("\"sv\",\"en-GB\"", "sv")] {
+            for from in ["the settings", "Android", "a Backspace"] {
+                let s = Stage.new(move all, "{\"languages\":[$languages]}")
+                if first != "" { s.k.switch(first) }
+                s.open(edit.Place {})
+                match from {
+                    "the settings" => s.k.know(mine.to_json(), s.ms)
+                    "Android" => s.k.lookup([("im", "", "en_GB"), ("dont", "", ""), ("teh", "", "en")], s.ms)
+                    _ => for word in ["im", "dont", "teh"] { s.types("en $word <"); s.types("ok ") }
+                }
+                s.obey()
+                if first != "" { s.k.switch("auto") }
+                s.open(edit.Place {})
+                s.types("so im dont teh ")
+                assert "$languages $from ${s.text()}" == "$languages $from so I'm don't the "
+                all = s.close()
+            }
+        }
+    }
+}
+
 test "a copy is offered beside the words, and pasted from the panel" {
     provide { std.sys.Host } {
         let s = Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"}}")
@@ -45,6 +141,7 @@ test "a copy is offered beside the words, and pasted from the panel" {
         // It is sealed, and a sensitive one is neither shown nor kept.
         assert s.sealed[1].contains("at the station")
         s.copy = "hunter2"
+        s.secret = true
         s.k.copying(.Secret, s.ms)
         s.obey()
         s.press("Clipboard")
@@ -261,6 +358,7 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
         s.press("Undo")
         assert s.text() == "I said to you"
         s.press("Clipboard")
+        s.press("Voice")
         s.press("Insert dictation hello there")
         assert s.text() == "I said hello there to you"
     }
@@ -423,6 +521,141 @@ test "a copied link that tracks is offered clean, in the address bar too, and on
         s.k.copying(.App, s.ms)
         s.obey()
         assert !s.k.nodes(s.ms).any { n => n.say.contains("Clean link") }
+    }
+}
+
+/// A card in the clipboard panel has this text.
+priv fn Stage.shows(s: Stage, text: str) -> bool { s.k.shelf.clip_panel.cards.any { k => std.text.join(k.lines, " ").contains(text) } }
+
+test "the open clipboard follows what is copied: nothing of the last copy once a secret is there, and what is pinned too is on it" {
+    for history in ["", "\"clipboard_history\":true"] {
+        let s = Stage.new(typing.Languages {}, "{$history}")
+        s.open(edit.Place {}, "")
+        s.copy = "first words"
+        s.press("Clipboard")
+        s.frame()
+        assert s.shows("first words")
+        // The same text, which an app now calls a secret, and then another one.
+        for text in ["first words", "hunter2"] {
+            s.copy = text.clone()
+            s.secret = true
+            s.k.copying(.Secret, s.ms)
+            s.obey()
+            s.frame()
+            assert ("$text", s.k.shelf.clips.now.is_none(), s.k.shelf.clip_panel.cards.len()) == ("$text", true, 0)
+        }
+    }
+    let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
+    s.open(edit.Place {}, "")
+    s.copy = "kept"
+    s.look(false)
+    s.k.copying(.App, s.ms)
+    s.obey()
+    s.k.shelf.clips.pin(s.k.shelf.clips.recent[0].id, s.ms)
+    s.press("Clipboard")
+    s.frame()
+    assert s.k.shelf.clip_panel.page == .Recent && s.k.shelf.clip_panel.cards.len() == 1
+}
+
+/// Another app copies this.
+priv fn Stage.copies(mut s: Stage, text: str) { s.copy = text.clone(); s.look(false); s.k.copying(.App, s.ms); s.obey() }
+priv fn Stage.says(s: Stage, words: str) -> bool { s.k.shelf.nodes(s.ms).any { n => n.say.contains(words) } }
+
+test "what was copied in private, or cleared since, isn't on the clipboard page, and a lock hides it only while it is there" {
+    for how in ["private", "password", "clear", "delete", "lock clears", "lock"] {
+        let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":${how == "lock clears"}}}")
+        s.open(edit.Place { private: how == "private", kind: if how == "password" { .Password } else { .Text } }, "")
+        s.copies("synthetic words")
+        s.open(edit.Place {}, "")
+        s.press("Clipboard")
+        s.frame()
+        match how {
+            "clear" => { s.press("Clipboard options"); s.press("Clear") }
+            "delete" => { s.press("Options"); s.press("Delete") }
+            "lock clears" | "lock" => { s.look(true); s.frame(); assert !s.says("synthetic words"); s.look(false) }
+            _ => {}
+        }
+        s.press("Back")
+        s.press("Clipboard")
+        s.frame()
+        assert ("$how", s.says("synthetic words")) == ("$how", how == "lock")
+    }
+    // Without a history it is only Android's, and there again after the lock.
+    let s = Stage.new(typing.Languages {}, "{}")
+    s.open(edit.Place {}, "")
+    s.copies("synthetic words")
+    s.press("Clipboard")
+    s.look(true)
+    s.look(false)
+    s.frame()
+    assert s.says("synthetic words. On the clipboard")
+}
+
+test "a link's offer ends when it was pasted, however that was, and not with another copy" {
+    let (link, short) = ("https://youtu.be/dQw4w9WgXcQ", "https://sharing.sh/dQw4w9WgXcQ")
+    for how in ["held", "button", "app", "older"] {
+        let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
+        s.open(edit.Place {}, "")
+        s.copies("an older one")
+        s.copies(link)
+        s.frame()
+        assert s.says("Paste sharing.sh")
+        match how {
+            "held" => s.press("Paste", true)
+            "button" => s.press("Paste sharing.sh")
+            "app" => { s.app.types("look $link nice one"); s.app.report(); s.arrive() }
+            _ => { s.press("Clipboard"); s.press("Paste an older one. Just now") }
+        }
+        s.frame()
+        assert ("$how", s.says("Paste sharing.sh"), s.used) == ("$how", how == "older", how != "older")
+        if how is "held" | "button" { assert s.text() == short }
+    }
+}
+
+test "a link that goes on beyond what the app has told is left alone" {
+    let s = Stage.new(typing.Languages {}, "{}")
+    s.app.context = 64
+    s.open(edit.Place {}, "")
+    let link = "https://example.org/?utm_source=x&a=${"b".repeat(100)}"
+    s.app.edit(0, 0, "$link more")
+    s.app.select(20, 20)
+    s.app.report()
+    s.arrive()
+    assert s.k.shelf.linked.is_none()
+    s.app.select(edit.utf16(link), edit.utf16(link))
+    s.app.report()
+    s.arrive()
+    // From here it is cut off at the start.
+    assert s.k.shelf.linked.is_none()
+}
+
+test "a link in the message becomes a sharing.sh link where it stands, wherever the cursor is in it, and undo puts it back" {
+    provide { std.sys.Host } {
+        let languages = shipped()?
+        let (link, short) = ("https://youtu.be/dQw4w9WgXcQ?si=share", "https://sharing.sh/dQw4w9WgXcQ")
+        for (before, after, way) in [("see $link", "", ""), ("see ($link", ".) then", ""), ("see $link,https://example.org/a", "", ""), ("see $link  ", "then", "  "), ("see ${link[..12]}", "${link[12..]} then", ""), ("see (", "$link) then", "")] {
+            let s = Stage.new(move languages, "{}")
+            s.open(edit.Place {}, "")
+            s.app.edit(0, 0, "$before$after")
+            s.app.select(edit.utf16(before), edit.utf16(before))
+            s.app.report()
+            s.arrive()
+            let was = s.text()
+            s.press("Turn the link here into a sharing.sh link")
+            assert s.text() == was.replace(link, short) && s.refusals == 0
+            // What is typed next goes on behind it.
+            if after == "" { s.types(" ok"); assert s.text() == "${was.replace(link, short)} ok"; s.press("Undo"); s.press("Undo") } else { s.press("Undo") }
+            assert "$way${s.text()}" == "$way$was"
+            languages = s.close()
+        }
+        // Not where a link is an address to go to, and not in private.
+        for place in [edit.Place { kind: .Url }, edit.Place { private: true }] {
+            let s = Stage.new(move languages, "{}")
+            s.open(place, link)
+            s.frame()
+            assert !s.k.nodes(s.ms).any({ n => n.say.contains("sharing.sh") })
+            languages = s.close()
+        }
     }
 }
 

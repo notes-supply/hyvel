@@ -6,7 +6,7 @@ namespace shelf
 pub enum Did {
     Nothing
     Tool(Tool)
-    /// Held: Paste makes a sharing.sh link, Language opens its choices.
+    /// Held: Paste makes a sharing.sh link of what is on the clipboard, Language opens its choices.
     Hold(Tool)
     Pick(u64)
     WordMenu(u64)
@@ -22,8 +22,8 @@ pub enum Did {
     /// One character back in the app.
     Erase
     Preview(str)
-    /// Read the clipboard now and give it to `Clips.share`.
-    Share(bool)
+    /// The link at the cursor becomes what `Shelf.linked` has for it.
+    Relink
     Spoken { id: u64, what: SpokenDid }
     Gif { source: str, share: bool }
     Settings(str)
@@ -68,6 +68,10 @@ pub enum Order {
     Fetch(Fetch)
     /// Keep this list of recent emoji and favourites.
     Recents(str)
+    /// Read the clipboard for `Clips.holds`.
+    Look
+    /// Of what is on the clipboard now: `missed` and `read` in `Clips.java` go by it.
+    Mark(Mark)
     /// For the keyboard: a button answered a tap, in words for a screen reader.
     Told { answer: paint.Answer, words: str }
 }
@@ -81,6 +85,10 @@ pub struct Shelf {
     tools: Bar = Bar {}
     strip: Strip = Strip {}
     clips: Clips = Clips {}
+    /// The link at the cursor, if it can become another one, the word that was looked at last, and how many there were.
+    linked: Option<Linked> = .None
+    word: str = ""
+    links: u64 = 0
     spoken: Vec<Spoken> = []
     catalogue: Catalogue = Catalogue {}
     recents: Recents = Recents {}
@@ -166,7 +174,25 @@ pub fn Shelf.settle(mut s: Shelf) {
     s.erases = 0
 }
 
-pub fn Shelf.copied(mut s: Shelf, text: str, source: Source, ms: u64) { s.clips.copied(text, source, ms); s.stale = true }
+pub fn Shelf.copied(mut s: Shelf, text: str, source: Source, ms: u64) {
+    s.clips.copied(text, source, ms)
+    s.stale = true
+    if s.open == .Clips { s.orders.push(.Look) }
+}
+
+/// The word that the cursor is in or behind; "" for none worth a look. True if what is offered for it changes.
+pub fn Shelf.reads(mut s: Shelf, word: str) -> bool {
+    if word == s.word { return false }
+    let had = s.linked.is_some()
+    s.word = word.clone()
+    s.linked = .None
+    if word != "" {
+        let found = find(word, false)
+        if found.address != "" { s.clips.written(found.address) }
+        if found.to.is_some() { s.links += 1; s.linked = .Some(Linked { id: s.links, found }) }
+    }
+    had || s.linked.is_some()
+}
 
 /// A key was typed into the app.
 pub fn Shelf.typed(mut s: Shelf, ms: u64) {
@@ -179,6 +205,7 @@ priv fn Shelf.fold(mut s: Shelf, ms: u64) { if s.revealed { s.revealed = false; 
 
 pub fn Shelf.show(mut s: Shelf, open: Open) {
     if s.open == .Gifs { s.gifs.leave() }
+    s.clips.now = .None
     // The cards are copies of copies: they go with the panel.
     s.clip_panel.cards.clear()
     s.clip_panel.choices.clear()
@@ -199,7 +226,12 @@ pub fn Shelf.show(mut s: Shelf, open: Open) {
     s.gifs.deck.rest()
     s.conversions.deck.rest()
     match open {
-        .Clips => { s.clips.seen(); s.clip_panel.show(if s.clips.recent.len() == 0 && s.spoken.len() == 0 && s.clips.pinned.len() > 0 { .Pinned } else { .Recent }); s.stale = true }
+        .Clips => {
+            s.clips.seen()
+            s.clip_panel.show(if s.clips.recent.len() == 0 && s.clips.clipboard == .Empty && s.clips.pinned.len() > 0 { .Pinned } else { .Recent })
+            s.stale = true
+            s.orders.push(.Look)
+        }
         .Emoji => s.emoji.browse(s.catalogue, s.recents)
         .Gifs => s.gifs.open(false, "")
         .Conversions => s.fill_conversions()
@@ -267,7 +299,7 @@ pub fn Shelf.lay(mut s: Shelf, width: f32, keys: f32, ms: u64) {
         s.arrow.lay(paint.Rect { w: ROW, ..s.row })
     }
     if s.open == .Keys {
-        s.strip.lay(if s.compact { paint.Rect { x: ROW, w: width - ROW, ..s.row } } else { s.row }, s.clips, s.now)
+        s.strip.lay(if s.compact { paint.Rect { x: ROW, w: width - ROW, ..s.row } } else { s.row }, s.clips, s.linked, s.now)
         return
     }
     // While someone types a query, what it finds is beside it, and nothing else has moved.
@@ -490,16 +522,12 @@ priv fn Shelf.act(mut s: Shelf, move did: Did, ms: u64) -> Did {
     did
 }
 
-/// What Android just read from the clipboard goes in as a sharing.sh link, or opens its choices.
-pub fn Shelf.share(mut s: Shelf, text: str, choices: bool, ms: u64) -> Did {
+/// What Android just read from the clipboard goes in as a sharing.sh link.
+pub fn Shelf.share(mut s: Shelf, text: str, secret: bool, ms: u64) -> Did {
     s.stale = true
-    match move s.clips.share(text, choices) {
-        .Ok(did) => s.act(move did, ms)
-        .Err(why) => {
-            let face = if s.open != .Clips || !s.clip_panel.options { "paste" } else if choices { "preview" } else { "share" }
-            s.answer(face, .No, why, ms)
-            .Nothing
-        }
+    match move s.clips.share(text, secret) {
+        .Ok(did) => { s.clips.passed(); s.act(move did, ms) }
+        .Err(why) => { s.answer("paste", .No, why, ms); .Nothing }
     }
 }
 
@@ -567,6 +595,7 @@ pub fn Shelf.stock(mut s: Shelf, move all: Catalogue, move recents: Recents) {
 /// What Android must do since the last time.
 pub fn Shelf.take_orders(mut s: Shelf) -> Vec<Order> {
     for o in move std.mem.take(mut s.clips.orders) { s.orders.push(.Store(move o)) }
+    for m in std.mem.take(mut s.clips.marks) { s.orders.push(.Mark(m)) }
     for f in move std.mem.take(mut s.gifs.fetches) { s.orders.push(.Fetch(move f)) }
     std.mem.take(mut s.orders)
 }

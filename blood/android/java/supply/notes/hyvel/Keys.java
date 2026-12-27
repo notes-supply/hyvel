@@ -5,6 +5,8 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.KeyEvent;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.SurroundingText;
 import android.widget.Toast;
@@ -17,6 +19,8 @@ import java.util.function.ToIntFunction;
 abstract class Keys extends Drawn {
     /** How much text on each side of the cursor is asked for. */
     static final int CONTEXT = 1024;
+    /** A selection that is longer isn't kept for undo, and nothing is looked for so far from the cursor. */
+    private static final int LONGEST = 1 << 13, FAR = 1 << 15;
 
     private static final byte[] NOTHING = {};
 
@@ -108,10 +112,23 @@ abstract class Keys extends Drawn {
     static long pair(int a, int b) { return (long) a << 32 | b & 0xFFFFFFFFL; }
 
     /** Null when the app won't say. */
-    static SurroundingText around(InputConnection ic) {
-        if (ic == null) return null;
-        SurroundingText t = around(ic, CONTEXT, CONTEXT);
-        return t == null || t.getOffset() < 0 || t.getSelectionStart() < 0 ? null : t;
+    static SurroundingText around(InputConnection ic) { return ic == null ? null : placed(ic, CONTEXT, CONTEXT); }
+
+    /** The same with its place in the whole text, or null. Web pages and some apps leave that out here, but tell it with all of their text. */
+    private static SurroundingText placed(InputConnection ic, int before, int after) {
+        SurroundingText t = around(ic, before, after);
+        if (t == null || t.getOffset() >= 0) return t == null || t.getSelectionStart() < 0 || t.getSelectionEnd() < 0 ? null : t;
+        long began = System.nanoTime();
+        ExtractedText all = ic.getExtractedText(new ExtractedTextRequest(), 0);
+        Times.add(Times.APP, System.nanoTime() - began);
+        if (all == null || all.text == null || all.startOffset < 0) return null;
+        int length = all.text.length(), a = Math.min(all.selectionStart, all.selectionEnd), b = Math.max(all.selectionStart, all.selectionEnd);
+        if (a < 0 || b > length) return null;
+        int from = Math.max(0, a - before), to = Math.min(length, b + after);
+        // Not in the middle of an emoji.
+        if (from > 0 && from < a && Character.isLowSurrogate(all.text.charAt(from))) from++;
+        if (to < length && to > b && Character.isLowSurrogate(all.text.charAt(to))) to--;
+        return new SurroundingText(all.text.subSequence(from, to), a - from, b - from, all.startOffset + from);
     }
 
     /** So many characters before and after the cursor. All of us waits until the app answers. */
@@ -126,9 +143,16 @@ abstract class Keys extends Drawn {
 
     static long at(SurroundingText t) { return pair(t.getOffset() + t.getSelectionStart(), t.getOffset() + t.getSelectionEnd()); }
 
+    /** What is before the cursor, after it and selected, as `report` in `wire.blood` reads it. */
     static String text(SurroundingText t) {
         int a = Math.min(t.getSelectionStart(), t.getSelectionEnd()), b = Math.max(t.getSelectionStart(), t.getSelectionEnd());
-        return t.getText().subSequence(0, a) + "\0" + t.getText().subSequence(b, t.getText().length());
+        return t.getText().subSequence(0, a) + "\0" + t.getText().subSequence(b, t.getText().length()) + "\0" + (b - a > LONGEST ? "" : t.getText().subSequence(a, b));
+    }
+
+    /** Its bits: nothing follows, and the selection is all there. An emoji that would be cut in two is left out, so there may be more after one less. */
+    static int bits(SurroundingText t) {
+        int a = Math.min(t.getSelectionStart(), t.getSelectionEnd()), b = Math.max(t.getSelectionStart(), t.getSelectionEnd());
+        return (t.getText().length() - b < CONTEXT - 1 ? 1 : 0) | (b - a > LONGEST ? 0 : 2);
     }
 
     private boolean busy;
@@ -192,7 +216,9 @@ abstract class Keys extends Drawn {
         if (!owes) return;
         owes = false;
         SurroundingText t = around(field());
-        if (t != null) hear(Core.READ, at(t), 0, SystemClock.uptimeMillis(), text(t).getBytes(StandardCharsets.UTF_8));
+        if (t != null) hear(Core.READ, at(t), bits(t), SystemClock.uptimeMillis(), text(t).getBytes(StandardCharsets.UTF_8));
+        // What that leads to is a batch of its own: if the app refuses it, a swipe that comes next must not go with it.
+        obey();
     }
 
     private boolean shown() { return surface != null && surface.isShown(); }
@@ -212,6 +238,20 @@ abstract class Keys extends Drawn {
         obey();
     }
 
+    /** Whether the app has this text there. It may be far from the cursor, and an app only tells what is around that. */
+    private static boolean stands(InputConnection ic, int from, String name) {
+        SurroundingText t = placed(ic, name.length(), name.length());
+        if (t == null || from < 0) return false;
+        int first = t.getOffset(), to = from + name.length();
+        if (from < first || to > first + t.getText().length()) {
+            int a = first + Math.min(t.getSelectionStart(), t.getSelectionEnd()), b = first + Math.max(t.getSelectionStart(), t.getSelectionEnd());
+            if (a - from > FAR || to - b > FAR) return false;
+            t = placed(ic, Math.max(a - from, 0), Math.max(to - b, 0));
+            if (t == null || from < t.getOffset()) return false;
+        }
+        return t.getText().toString().startsWith(name, from - t.getOffset());
+    }
+
     /** False if the text it names isn't there. Then nothing has changed. */
     private boolean edit(InputConnection ic, int what, int amount, String text) {
         int cut = text.indexOf('\0');
@@ -229,20 +269,22 @@ abstract class Keys extends Drawn {
                 if (!second.isEmpty()) ic.commitText(second, 1);
             }
             case 5 -> {
-                SurroundingText t = around(ic, first.length(), Math.max(1, second.length()));
-                if (t == null || t.getOffset() < 0 || t.getSelectionStart() != t.getSelectionEnd()) return false;
+                SurroundingText t = placed(ic, first.length(), Math.max(1, second.length()));
+                if (t == null || t.getSelectionStart() != t.getSelectionEnd()) return false;
                 int end = t.getSelectionEnd();
                 String before = t.getText().subSequence(0, end).toString(), after = t.getText().subSequence(end, t.getText().length()).toString();
                 if (t.getOffset() + end != amount + first.length() || !before.endsWith(first) || !after.equals(second)) return false;
                 return ic.setComposingRegion(amount, amount + first.length());
             }
             case 6 -> {
-                if (!second.isEmpty()) {
-                    SurroundingText t = around(ic, second.length(), second.length());
-                    int from = t == null || t.getOffset() < 0 ? -1 : amount - t.getOffset();
-                    if (from < 0 || !t.getText().toString().startsWith(second, from)) return false;
-                }
-                ic.setSelection(amount, Integer.parseInt(first));
+                int end = second.indexOf('\0');
+                String before = second.substring(0, end), name = before + second.substring(end + 1);
+                int to = Integer.parseInt(first);
+                if (!name.isEmpty() && !stands(ic, amount - before.length(), name)) return false;
+                ic.setSelection(amount, to);
+                // What comes next goes in there, so it must be true.
+                SurroundingText t = placed(ic, 0, 0);
+                return t != null && at(t) == pair(amount, to);
             }
             case 7 -> {
                 int bits = amount >> 16, meta = 0;

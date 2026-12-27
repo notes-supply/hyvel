@@ -6,7 +6,7 @@ const DOUBLE_SPACE_MS: u64 = 950
 
 /// A key that types, touched at `tap` if it was touched at all.
 pub fn Field.letter(mut f: Field, t: str, tap: Option<typing.Tap> = .None) {
-    if opens_address(f, t) { let last = f.done.len() - 1; retract(mut f, last) }
+    if opens_address(f, t) { let last = f.done.len() - 1; retract(mut f, last, "") }
     if f.place.kind.composes() && goes_on(f, t) { write(mut f, t, tap); return }
     if f.word != "" { end_word(mut f, t, true, tap); return }
     if takes_space(f, t) { swap(mut f, " ", t) } else { insert_as(mut f, t, .Typed, .Typing) }
@@ -28,10 +28,14 @@ priv fn closes(f: Field, t: str) -> bool {
 }
 
 priv fn write(mut f: Field, t: str, tap: Option<typing.Tap>) {
-    // The app replaces a selection with the word, and won't tell what was in it.
-    if f.selected > 0 { forget_steps(mut f); f.selected = 0 }
-    // A script without spaces never ends its word.
-    if utf16(f.draft.keys) >= 128 { f.settle() }
+    // The app replaces a selection with the word.
+    cover(mut f, true)
+    part(mut f)
+    f.no_redo()
+    f.past = .None
+    f.draft.cut = ""
+    // A script without spaces never ends its word. One that is rendered from its keys can't go on with a word that has none.
+    if utf16(f.draft.keys) >= 128 || f.word != "" && f.draft.keys == "" && renders(f) { f.settle() }
     f.lower = .None
     let first = f.word == ""
     if f.known && f.after is .None { f.changes.push(.Read) }
@@ -78,14 +82,17 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     let ends = without(after, { c => is_space(c) || is_in(c, ",.;:!?)]}\"'”’»›…") }) == 0
     let prose = ends && !code
     let fix = if may_fix && ends { fix_for(f, after, code) } else { Option<typing.Fix>.None }
-    let untouched = untouched(f)
+    let (untouched, was) = (untouched(f), was(f))
     let typed = std.mem.take(mut f.word)
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
     let draft = std.mem.replace(mut f.draft, Draft {})
     let from = if fix is .Some(x) { x.gone.clone() } else { typed.clone() }
     let put = if fix is .Some(x) { "${x.put}$after" } else { "$typed$after" }
     let earlier = from.len() - typed.len()
+    let end = f.at + utf16(typed) + utf16(after)
     keep_word(mut f)
+    // A correction is a step of its own, on top of what was typed.
+    if fix.is_some() { record(mut f, Step { at: end, put: "$typed$after", gone: was.clone(), why: .Typed }) }
     if f.watched {
         let fixes: dataset.Fix = if fix is .None { .None } else if is_phrase(answer) { .Phrase } else { .Word }
         f.changes.push(.Did(.Ended { typed: typed.clone(), earlier: from[..earlier].clone(), put: put.clone(), after: after.clone(), fix: fixes, code, read: read_as(answer.read) }))
@@ -113,10 +120,10 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     if untouched && after == "" { return }
     draft.taps.push(tap)
     record(mut f, Step {
-        at: f.at, put, gone: if fixed { "$from$after" } else { draft.was ?? "" }, typed: if code || untouched { "" } else { from }, taps: draft.taps, seen: new
+        at: f.at, put, gone: if fixed { "$from$after" } else { was }, typed: if code || untouched { "" } else { from }, taps: draft.taps, seen: new
         why: if phrase { .Phrase } else if fixed { .Fixed } else { .Typed }
         guess: fixed && earlier == 0 && after == " " && typing.is_guess(typed, put.trim())
-        teaches: said && fixed && earlier == 0 && !answer.known && is_wordlike(typed) && utf16(typed) > 1
+        teaches: said && fixed && earlier == 0 && !answer.known && !(typing.is_slip(typed) && f.rules.languages.any({ l => l.starts_with("en") })) && is_wordlike(typed) && utf16(typed) > 1
             && ends_in(typed, { c => std.text.is_alphabetic(c) })
     })
 }
@@ -152,23 +159,24 @@ pub fn Field.insert(mut f: Field, text: str, from: dataset.From = .Clipboard, se
     if secret { forget(mut f) }
 }
 
-priv fn insert_as(mut f: Field, text: str, why: Why, from: dataset.From) {
+priv fn insert_as(mut f: Field, text: str, why: Why, from: dataset.From, over: bool = false) {
     f.settle()
+    keep_word(mut f)
     f.changes.push(.Commit(text.clone()))
     // A terminal takes text as it comes and has no place in it.
     if f.place.kind == .Terminal { return }
     if f.watched && why != .Picked { f.changes.push(.Did(.Put { text: text.clone(), from })) }
-    let over = f.selected > 0
-    f.selected = 0
+    cover(mut f, true)
     append(mut f, text)
     changed(mut f)
-    if over { forget_steps(mut f) } else { record(mut f, Step { at: f.at, put: text.clone(), gone: "", why }) }
+    record(mut f, Step { at: f.at, put: text.clone(), gone: "", why, over })
 }
 
 /// `put` takes the place of `gone`, right before the cursor.
-priv fn swap(mut f: Field, gone: str, put: str) {
+priv fn swap(mut f: Field, gone: str, put: str, from: dataset.From = .Typing) {
+    keep_word(mut f)
     f.changes.push(.Replace { gone: gone.clone(), put: put.clone() })
-    if f.watched { f.changes.push(.Did(.Took(gone.clone()))); f.changes.push(.Did(.Put { text: put.clone(), from: .Typing })) }
+    if f.watched { f.changes.push(.Did(.Took(gone.clone()))); f.changes.push(.Did(.Put { text: put.clone(), from })) }
     cut(mut f, gone.len())
     append(mut f, put)
     changed(mut f)
@@ -187,7 +195,7 @@ pub fn Field.pick(mut f: Field, i: u64) {
     }
     let kind = f.name(offer)
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
-    let code = in_code(f)
+    let (code, was) = (in_code(f), was(f))
     let typed = std.mem.take(mut f.word)
     let draft = std.mem.replace(mut f.draft, Draft {})
     let as_typed = offer.kind is .Typed
@@ -207,9 +215,11 @@ pub fn Field.pick(mut f: Field, i: u64) {
         let end: typing.End = if as_typed && answer.fix is .Some(_) { .Kept } else { .Picked(offer.text.clone()) }
         teach(mut f, .Touch(.Word { typed: typed.clone(), before: f.before.clone(), taps: draft.taps, end }))
     }
+    // What was typed is a step below the pick. A reading is written on instead, once it is back.
+    if !as_typed && !(f.converts() && draft.keys != "") && typed != was { let end = f.at + utf16(typed); record(mut f, Step { at: end, put: typed.clone(), gone: was.clone(), why: .Typed }) }
     append(mut f, put)
     record(mut f, Step {
-        at: f.at + utf16(tail), put: "$put$tail", gone: if as_typed { draft.was ?? "" } else { typed.clone() }
+        at: f.at + utf16(tail), put: "$put$tail", gone: if as_typed { was } else { typed.clone() }
         typed, why: .Picked, seen: new, keys: if as_typed { "" } else { draft.keys }, rest: rest.clone()
     })
     if rest != "" {
@@ -231,8 +241,10 @@ pub fn Field.swipe(mut f: Field, read: [typing.Reading], capital: bool = false) 
     let words = [f.as_swiped(r.text, capital) for r in read]
     f.settle()
     let spaced = ends_in(f.before, { c => std.text.is_alphanumeric(c) || is_in(c, ".,;:!?)]}\"”’»›…") })
-    if spaced { insert_as(mut f, " ", .Typed, .Typing) }
-    if f.selected > 0 { forget_steps(mut f); f.selected = 0 }
+    if spaced { insert_as(mut f, " ", .Typed, .Typing, true) }
+    cover(mut f, true)
+    f.no_redo()
+    f.past = .None
     f.word = words[0].clone()
     // Whoever writes on adds taps to a word that has none.
     f.draft = Draft { swiped: if spaced { .SpaceAndWord } else { .Word }, taps: [Option<typing.Tap>.None for _ in f.word.chars()] }
@@ -243,18 +255,56 @@ pub fn Field.swipe(mut f: Field, read: [typing.Reading], capital: bool = false) 
     for w in move words { f.answer.strip.push(typing.Choice { text: w, kind: if f.answer.strip.is_empty() { .Typed } else { .Word } }) }
 }
 
+/// The word that the cursor is in or behind, if a slash says that it may be a link: what is before the cursor, with the spaces it is
+/// behind, and what is after.
+pub fn Field.address(f: Field) -> Option<(str, str)> {
+    if !f.known || f.selected > 0 || f.is_private() || !(f.place.kind is .Text | .Search | .Address) { return .None }
+    let after = f.after?
+    let end = if f.word == "" { without(f.before, { c => c == ' ' }) } else { f.before.len() }
+    let start = without(f.before[..end], { c => !is_space(c) })
+    let left = f.before[start..].len()
+    // Nearly always there is none, so nothing is copied before that is clear.
+    let to: u64 = 0
+    while end == f.before.len() && to < after.len() {
+        let d = std.text.decode_char(after, to)
+        if is_space(d.c) { break }
+        to += d.len
+    }
+    if !(f.before[start..].contains("/") || f.word.contains("/") || after[..to].contains("/")) || left > 4096 || to > 4096 || start == 0 && !is_whole(f) { return .None }
+    // It may go on where the app told us no more.
+    if end == f.before.len() && to == after.len() && !f.ends { return .None }
+    .Some(("${f.before[start..]}${f.word}", after[..to].clone()))
+}
+
+/// `put` takes the place of the word that `address` gave.
+pub fn Field.exchange(mut f: Field, left: str, right: str, put: str) {
+    f.settle()
+    if !f.before.ends_with(left) || !(f.after ?? "").starts_with(right) { return }
+    if right == "" { swap(mut f, left, put, .Clipboard); return }
+    let n = utf16(left) + utf16(right)
+    f.after = .Some((f.after ?? "")[right.len()..].clone())
+    cut(mut f, left.len())
+    f.changes.push(.Select { start: f.at, end: f.at + n, text: "$left$right" })
+    if f.watched { f.changes.push(.Did(.Lost("external_change"))) }
+    f.selected = n
+    f.chosen = .Some("$left$right")
+    insert_as(mut f, put, .Typed, .Clipboard)
+}
+
 /// Enter never corrects: the word may be on its way to someone.
 pub fn Field.enter(mut f: Field, meta: u32 = 0) {
     let reading = f.word != "" && f.converts()
     f.settle()
     if reading && meta == 0 { return }
+    keep_word(mut f)
     if meta == 0 && f.place.enter == .Act {
         f.changes.push(.Act)
         if f.watched { f.changes.push(.Did(.Acted)) }
-        outside(mut f, true)
+        outside(mut f)
         // What was written may be gone to someone.
+        forget_steps(mut f)
         f.theirs = .Maybe
-        f.after = .None
+        f.unsee()
     } else if meta == 0 && f.place.enter == .Line && sees(f) {
         insert_as(mut f, "\n", .Typed, .Typing)
     } else {
@@ -267,9 +317,14 @@ pub fn Field.press(mut f: Field, key: Key, meta: u32, gone: str = "") {
     f.settle()
     f.changes.push(.Press { key, meta })
     if f.watched { f.changes.push(.Did(.Pressed { key: key.name(), meta, gone: gone.clone() })) }
-    outside(mut f, key is .Backspace | .Delete | .Enter | .Tab)
-    if key is .Delete { f.after = without_first(f, meta) } else if key is .Letter(_) { f.after = .None }
+    // Before the first letter there is nothing to take.
+    let idle = key == .Backspace && f.known && f.at + f.selected == 0
+    outside(mut f)
+    // The app doesn't say what these took, unless the cursor moves.
+    if key is .Backspace | .Delete && !idle { forget_steps(mut f) } else if key is .Enter | .Tab { f.theirs = .Likely; f.again = .No }
+    if key is .Delete { let rest = without_first(f, meta); if rest is .None { f.unsee() } else { f.after = rest } } else if key is .Letter(_) && f.after.is_some() { f.held = f.after.take() }
     if key is .Left | .Right | .Up | .Down | .Home | .End | .PageUp | .PageDown { f.moved = .ByText }
+    if key == .Letter('z') && (meta == CTRL || meta == CTRL | SHIFT) { hand_over(mut f, meta != CTRL) }
 }
 
 /// What follows the cursor when the character there is deleted, if we can tell.
@@ -285,13 +340,13 @@ pub fn Field.menu(mut f: Field, what: Menu) {
     f.settle()
     f.changes.push(.Menu(what))
     if f.watched { f.changes.push(.Did(.Menu(match what { .SelectAll => "select_all", .Cut => "cut", .Copy => "copy", .Paste => "paste" }))) }
-    outside(mut f, what is .Cut | .Paste)
-    f.after = .None
+    outside(mut f)
+    if what is .Cut | .Paste { f.theirs = .Likely; f.again = .No }
 }
 
-/// The app is about to change something by itself, the text if it is `edited`.
-priv fn outside(mut f: Field, edited: bool) {
-    forget_steps(mut f, edited)
+/// The app is about to do something by itself. Its next report says what.
+priv fn outside(mut f: Field) {
+    f.fresh = false
     f.trail.clear()
     changed(mut f)
     f.moved = .ByKey

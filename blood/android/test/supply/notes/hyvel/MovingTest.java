@@ -348,7 +348,9 @@ public final class MovingTest {
         assertTrue("a saved word: " + k.names(), has(k, "Zorblequa"));
         k.press("Clipboard");
         k.until(() -> has(k, "A recent copy"));
-        assertTrue(k.names().toString(), has(k, "A recent copy") && has(k, "See you in five."));
+        assertTrue(k.names().toString(), has(k, "A recent copy") && !has(k, "See you in five."));
+        k.press("Voice");
+        assertTrue(k.names().toString(), has(k, "See you in five.") && !has(k, "A recent copy"));
         k.press("Pinned");
         assertTrue(k.names().toString(), has(k, "A pin") && has(k, "Another pin"));
         k.press("Back");

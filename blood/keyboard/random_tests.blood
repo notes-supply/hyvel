@@ -143,7 +143,8 @@ priv fn change(old: str, new: str) -> (str, str) {
 priv fn May.allows(may: May, lost: str, put: str, reading: str) -> bool {
     match may {
         _ if lost == "" => true
-        .Grow => false
+        // "the." with a letter right behind it was the start of an address, and is "teh." again.
+        .Grow => put != "" && lost.trim().split(" ").len() == 1 && (lost.contains(".") || lost.contains(":"))
         // Only a correction that is taken back puts something in.
         .Letter => std.text.prev_grapheme(lost, lost.len()) == 0 || put != "" && lost.trim().split(" ").len() <= 2
         // A mark takes the place of the space that came with a word picked before the language changed.
@@ -262,7 +263,7 @@ priv fn Monkey.act(mut m: Monkey) -> May {
             let source: shelf.Source = [shelf.Source.App, .App, .Secret, .Own][m.rng.below(4)]
             let place = m.s.k.field.place
             let hides = "${if place.private || m.s.k.field.hidden { "privatecopy" } else { "" }}${if place.kind == .Password { "passwordcopy" } else { "" }}"
-            m.s.copy = if hides != "" { "$hides${m.copies}" } else { ["copy ${m.copies} with some words", "https://x.com/demo/status/4${m.copies}?s=20"][m.rng.below(2)].clone() }
+            m.s.copy = if hides != "" { "$hides${m.copies}" } else { ["copy ${m.copies} with some passage", "https://x.com/demo/status/4${m.copies}?s=20"][m.rng.below(2)].clone() }
             m.s.look(m.s.k.shelf.clips.here.locked)
             m.s.k.copying(source, m.s.ms)
             m.s.obey()
@@ -387,7 +388,8 @@ priv fn Monkey.use_tool(mut m: Monkey) -> May {
     let state = m.s.k.shelf.state(tool)
     let terminal = m.s.k.field.place.kind == .Terminal
     let tells = !terminal && m.s.k.field.known
-    let quick = !m.s.late && !m.s.refuses && m.s.app.reports.is_empty()
+    // Nor has the app moved its cursor without a word: the next touch brings that, and undo can take back what it did.
+    let quick = !m.s.late && !m.s.refuses && m.s.app.reports.is_empty() && m.s.app.has_told()
     let (old, open, words) = (m.s.text(), m.s.k.shelf.open, m.s.strip())
     let (slots, chips) = (m.s.k.shelf.strip.slots.deck.room, m.s.k.shelf.strip.before.deck.cells.clone())
     m.past.push("use $tool $state")
@@ -400,9 +402,10 @@ priv fn Monkey.use_tool(mut m: Monkey) -> May {
     if slots.w > 0.0 && m.s.k.shelf.strip.before.deck.cells == chips && m.s.k.shelf.open == .Keys && open == .Keys && m.s.strip() == words && !m.s.k.shelf.covered && m.s.k.shelf.strip.slots.deck.room != slots { m.s.k.pretend("$tool moved the suggestions from $slots to ${m.s.k.shelf.strip.slots.deck.room}: ${std.text.join(m.past, " | ")}") }
     m.s.pass(600)
     let no = m.s.k.shelf.faces.answered(tool.face()) is .Some((.No, when)) && when > from
-    let same = m.s.text() == old && m.s.k.shelf.open == open
+    // A report that comes late can end the reading whose conversions are open.
+    let same = m.s.text() == old && (m.s.k.shelf.open == open || !quick)
     let asks = tool is .Undo | .Redo
-    let right = if state.refuses() { same && (no || asks && !tells) } else if asks { !same || no || !tells || !quick } else { !no || tool is .Copy && (terminal || !quick || m.s.app.mute) || tool == .Paste && terminal }
+    let right = if state.refuses() { same && (no || asks && !tells) || asks && !quick } else if asks { !same || no || !tells || !quick } else { !no || tool is .Copy && (terminal || !quick || m.s.app.mute) || tool == .Paste && terminal }
     if !right { m.s.k.pretend("$tool was $state, and answered $no with [$old] now [${m.s.text()}]: ${std.text.join(m.past, " | ")}; ${std.text.join(m.s.edits, " | ")}") }
     if no { m.seen.insert("refused $tool", (m.seen.lookup("refused $tool") ?? 0) + 1) }
     if asks { .Delete } else { .Word }

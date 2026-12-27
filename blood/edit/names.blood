@@ -21,7 +21,7 @@ fn Key.name(k: Key) -> str {
 }
 
 fn Why.name(w: Why) -> str {
-    match w { .Typed => "typing", .Picked => "candidate", .Fixed => "correction", .Phrase => "shortcut", .Deleted => "delete" }
+    match w { .Typed => "typing", .Picked => "candidate", .Fixed => "correction", .Phrase => "shortcut", .Deleted => "delete", .Theirs => "app" }
 }
 
 /// What something in the strip is.

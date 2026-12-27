@@ -132,6 +132,9 @@ public final class KeyboardTest {
         return f.get(from);
     }
 
+    /** The field leaves out where in its text the cursor is. */
+    boolean placeless;
+
     /** This phone has the words of its languages only once a test gets them. */
     boolean bare;
 
@@ -174,6 +177,12 @@ public final class KeyboardTest {
                 @Override public boolean commitContent(android.view.inputmethod.InputContentInfo what, int flags, Bundle options) { return taken.add(what); }
             };
         }
+        if (placeless) ic = new android.view.inputmethod.InputConnectionWrapper(ic, true) {
+            @Override public android.view.inputmethod.SurroundingText getSurroundingText(int before, int after, int flags) {
+                var t = super.getSurroundingText(before, after, flags);
+                return t == null ? null : new android.view.inputmethod.SurroundingText(t.getText(), t.getSelectionStart(), t.getSelectionEnd(), -1);
+            }
+        };
         if (slow > 0) ic = new android.view.inputmethod.InputConnectionWrapper(ic, true) {
             @Override public boolean commitText(CharSequence text, int cursor) { try { Thread.sleep(slow); } catch (InterruptedException e) { throw new IllegalStateException(e); } return super.commitText(text, cursor); }
         };
@@ -984,10 +993,115 @@ public final class KeyboardTest {
         assertEquals("https://sharing.sh/lYBUbBu4W08", text().trim());
     }
 
-    @Test public void aLinkCopiedLongAgoIsNotOffered() throws Exception {
-        copiedAgo("https://youtu.be/lYBUbBu4W08?si=share", 130_000);
+    /** Android may end the keyboard at any time, while the copy stays. */
+    @Test public void aKeyboardThatStartsAgainKnowsWhatWasPastedAndWhatWasCopiedInPrivate() throws Exception {
+        for (boolean hidden : new boolean[] {false, true}) {
+            copiedAgo("https://youtu.be/lYBUbBu4W08", hidden ? 7000 : 5000);
+            open("{}", hidden ? TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD : TEXT, "");
+            if (!hidden) press("Paste sharing.sh");
+            service.onFinishInput();
+            service.onDestroy();
+            open("{}", TEXT, "");
+            assertFalse(names().contains("Paste sharing.sh"));
+            press("Clipboard");
+            assertEquals(!hidden, names().stream().anyMatch(n -> n.contains("On the clipboard")));
+            service.onFinishInput();
+            service.onDestroy();
+        }
+    }
+
+    /** Whoever has the clipboard cleared on lock doesn't find in the panel what they copied before, even if the keyboard only started after that. */
+    @Test public void whatWasCopiedBeforeTheLockStaysHiddenAlsoIfTheKeyboardStartsLocked() throws Exception {
+        var guard = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.app.KeyguardManager.class));
+        guard.setIsDeviceSecure(true);
+        for (boolean locked : new boolean[] {false, true}) {
+            copiedAgo("meet at nine", 200_000);
+            guard.setIsDeviceLocked(locked);
+            open("{\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":true}}", TEXT, "");
+            guard.setIsDeviceLocked(false);
+            service.onStartInputView(service.getCurrentInputEditorInfo(), true);
+            settle();
+            press("Clipboard");
+            assertEquals(!locked, names().stream().anyMatch(n -> n.contains("On the clipboard")));
+            service.onFinishInput();
+            service.onDestroy();
+        }
+    }
+
+    /** The keyboard hears late of a copy from before it started, when there is another one already. */
+    @Test public void aCopyHeardOfLateIsNeverTakenForTheNewestOne() throws Exception {
+        var guard = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(android.app.KeyguardManager.class));
+        guard.setIsDeviceSecure(true);
+        open("{\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":true}}", TEXT, "");
+        copiedAgo("the older one", 4000);
+        service.onStartInputView(service.getCurrentInputEditorInfo(), true);
+        // It was read, but word of it still waits here.
+        var read = new java.util.concurrent.CountDownLatch(1);
+        KeyboardService.DISK.execute(read::countDown);
+        read.await();
+        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 1);
+        copies("the newest one");
+        assertTrue(names().contains("Paste what you copied: the newest one"));
+        guard.setIsDeviceLocked(true);
+        service.sendBroadcast(new android.content.Intent(android.content.Intent.ACTION_SCREEN_OFF));
+        settle();
+        guard.setIsDeviceLocked(false);
+        service.onStartInputView(service.getCurrentInputEditorInfo(), true);
+        settle();
+        press("Clipboard");
+        assertFalse(names().toString(), names().stream().anyMatch(n -> n.contains("the newest one")));
+    }
+
+    @Test public void aLinkIsOfferedAsLongAsAndroidKeepsItAndWordsForTwoMinutes() throws Exception {
+        for (String text : new String[] {"https://youtu.be/lYBUbBu4W08?si=share", "meet at nine"}) for (long ago : new long[] {60_000, 130_000, 3_500_000, 3_700_000}) {
+            copiedAgo(text, ago);
+            open("{}", TEXT, "");
+            boolean link = text.startsWith("https");
+            assertEquals(text + " " + ago, link && ago < 3_600_000 || ago < 120_000, names().contains(link ? "Paste sharing.sh" : "Paste what you copied: " + text));
+            service.onFinishInput();
+            service.onDestroy();
+        }
+    }
+
+    /** Some apps put a link on the clipboard as an address, and call it a secret or put more beside it. */
+    @Test public void aLinkIsReadHoweverItWasCopied() throws Exception {
         open("{}", TEXT, "");
+        var board = service.getSystemService(android.content.ClipboardManager.class);
+        var clip = android.content.ClipData.newRawUri("", android.net.Uri.parse("https://youtu.be/lYBUbBu4W08?si=share"));
+        board.setPrimaryClip(clip);
+        settle();
+        press("Paste sharing.sh");
+        assertEquals("https://sharing.sh/lYBUbBu4W08", text());
+        press("Undo");
+        assertEquals("", text());
+        clip.addItem(new android.content.ClipData.Item("more"));
+        var marks = new android.os.PersistableBundle();
+        marks.putBoolean(Clips.SENSITIVE, true);
+        clip.getDescription().setExtras(marks);
+        board.setPrimaryClip(clip);
+        settle();
         assertFalse(names().contains("Paste sharing.sh"));
+        hold("Paste", 800);
+        assertEquals("https://sharing.sh/lYBUbBu4W08", text());
+    }
+
+    @Test public void theClipboardShowsWhatAndroidHasNowAndALinkInTheTextTurnsIntoItsSharingLink() throws Exception {
+        copiedAgo("so youtu.be/lYBUbBu4W08", 9_000_000);
+        open("{}", TEXT, "see ");
+        press("Clipboard");
+        press("Paste so youtu.be/lYBUbBu4W08. On the clipboard");
+        assertEquals("see so youtu.be/lYBUbBu4W08", text());
+        press("Turn the link here into a sharing.sh link");
+        assertEquals("see so https://sharing.sh/lYBUbBu4W08", text());
+        // From wherever the cursor went, and in the middle of it too.
+        field.setSelection(0);
+        settle();
+        press("Undo");
+        assertEquals("see so youtu.be/lYBUbBu4W08", text());
+        field.setSelection(20);
+        settle();
+        press("Turn the link here into a sharing.sh link");
+        assertEquals("see so https://sharing.sh/lYBUbBu4W08", text());
     }
 
     private String copied() { return service.getSystemService(android.content.ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString(); }
@@ -1017,14 +1131,58 @@ public final class KeyboardTest {
         assertEquals("twomoreone two", text());
     }
 
-    /** Where the cursor has moved only the app can undo. It gets Control and Z, which go nowhere on this computer. */
-    @Test public void undoIsUpToTheAppOnceTheCursorMovedAndDimAfterItDidNothing() throws Exception {
+    /** Also far from where it happened, and of what the app did itself. */
+    @Test public void undoTakesBackWhatWasDoneWhereverTheCursorIs() throws Exception {
+        String far = java.util.stream.IntStream.range(1000, 2500).mapToObj(i -> "w" + i + " ").collect(java.util.stream.Collectors.joining());
+        open("{}", TEXT, far);
+        type("teh cat ");
+        assertEquals(far + "the cat ", text());
+        for (String left : new String[] {"the ", "teh ", ""}) {
+            field.setSelection(0);
+            settle();
+            press("Undo");
+            assertEquals(left, text().substring(far.length()));
+        }
+        press("Redo");
+        press("Redo");
+        field.setSelection(0, 6);
+        settle();
+        press("Backspace");
+        field.setSelection(12, 18);
+        settle();
+        // The app's own menu.
+        copies("pasted ");
+        field.onTextContextMenuItem(android.R.id.paste);
+        settle();
+        assertEquals("w1001 w1002 pasted w1004 ", text().substring(0, 25));
+        press("Undo");
+        press("Undo");
+        assertEquals(far + "the ", text());
+    }
+
+    /** Web pages say what is around the cursor and not where that is. */
+    @Test public void aFieldThatDoesNotSayWhereItsTextIsStillHasUndoAndLinks() throws Exception {
+        placeless = true;
+        open("{}", TEXT, "so https://youtu.be/lYBUbBu4W08 then ");
+        type("teh ");
+        field.setSelection(20);
+        settle();
+        press("Turn the link here into a sharing.sh link");
+        assertEquals("so https://sharing.sh/lYBUbBu4W08 then the ", text());
+        field.setSelection(0);
+        settle();
+        for (String left : new String[] {"so https://youtu.be/lYBUbBu4W08 then the ", "so https://youtu.be/lYBUbBu4W08 then teh ", "so https://youtu.be/lYBUbBu4W08 then "}) { press("Undo"); assertEquals(left, text()); }
+    }
+
+    /** Only the app can undo what it did unseen. It gets Control and Z, which go nowhere on this computer. */
+    @Test public void undoIsUpToTheAppOnceItChangedTheTextAndDimAfterItDidNothing() throws Exception {
         // Here an animation is over at once and takes the clock with it, past the time that the app has to answer.
         org.robolectric.util.ReflectionHelpers.callStaticMethod(android.animation.ValueAnimator.class, "setDurationScale", org.robolectric.util.ReflectionHelpers.ClassParameter.from(float.class, 0f));
         open("{}", TEXT, "");
         node("Undo, nothing to undo");
         type("teh cat ");
-        field.setSelection(3);
+        // It was sent.
+        field.setText("");
         settle();
         press("Undo");
         node("Undo");

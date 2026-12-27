@@ -1,0 +1,436 @@
+/// Undo and redo, as a person sees them: each tap brings back the text as it was before, wherever the cursor went since.
+namespace rig
+
+/// Plays `keys`: letters and spaces, `<` for Backspace, `{` for undo, `}` for redo, `[a,b]` to select, `(text)` for what the app puts there
+/// itself, `|n|` to pick a suggestion. Says what the text was after each undo and redo, with `+app` where it was left to the app.
+priv fn play(before: str, keys: str, mute: bool = false) -> Vec<str> {
+    let h = host(before, edit.Place {}, mute)
+    let seen: Vec<str> = []
+    let at: u64 = 0
+    while at < keys.len() {
+        let c = keys.byte(at)
+        at += 1
+        if c == '{' || c == '}' {
+            let app = if c == '{' { h.field.undo() } else { h.field.redo() }
+            h.settle()
+            seen.push("${h.app.string()}${if app { "+app" } else { "" }}")
+        } else if std.bytes.find_byte_opt("[(|", c) is .Some(_) {
+            let end = keys.find_from(if c == '[' { "]" } else if c == '(' { ")" } else { "|" }, at) ?? keys.len()
+            let part = keys[at..end].clone()
+            at = end + 1
+            if c == '|' { h.field.pick(std.text.parse_u64(part) ?? 0) } else {
+                if c == '[' {
+                    let range = part.split(",")
+                    h.app.select(std.text.parse_u64(range[0]) ?? 0, std.text.parse_u64(range[1]) ?? 0)
+                } else { h.app.types(part) }
+                h.app.report()
+            }
+            h.settle()
+        } else { key(mut h, std.text.from_scalar(c.to_u32())) }
+    }
+    seen
+}
+
+test "each undo takes back one thing that can be seen, and goes on from there" {
+    for (before, keys, seen) in [
+        ("", "one two {{", "one |")
+        // A correction and the word below it.
+        ("", "one teh {{{", "one teh |one |"), ("a ", "teh fine{{{}}}", "a the |a teh |a |a teh |a the |a the fine")
+        ("", "its fine {{{", "its fine |its |"), ("", "omw {{", "omw |")
+        // A pick, and what was typed for it.
+        ("", "so frie|2|{{{", "so frie|so |"), ("send the frie", "|1|{{", "send the frie|send the frie")
+        // A word that wasn't finished can be done again, and then written on.
+        ("", "one tw{}{", "one |one tw|one "), ("", "one tw{}o {{", "one |one tw|one tw|one ")
+        // What Backspace took: letters, a word, several of them and the spaces between.
+        ("", "one hello<<{{}}", "one hello|one |one hello|one hel"), ("", "one hello<<<<<{{", "one hello|one "), ("", "one two <<<<<<{", "one two "), ("", "one two <<<<<<{}", "one two |on")
+        ("", "one two  <<<<<<<<<{", "one two ")
+        // A mark, and the space after it.
+        ("", "one. two{{", "one. |"), ("", "one. two{{}}", "one. ||one. |one. two"), ("", "one, {", "")
+        // The cursor went elsewhere.
+        ("", "one two [1,1]{{", "one |"), ("", "one two [3,3]s [0,0]{{{", "one two |one |"), ("one two", "[3,3]<<[7,7]{", "one two"), ("one two", "[3,3]<<[7,7]{}", "one two|o two")
+        ("", "teh [0,0]{{", "teh |"), ("", "one two [0,2]{}", "one |one two ")
+        // What was selected.
+        ("one two three", "[4,8]<{}", "one two three|one three"), ("one two three", "[4,7]x {}", "one two three|one x  three"), ("one two three", "[0,13]<{", "one two three")
+        ("one two three", "[4,7]xy z {{", "one xy  three|one two three")
+        // What the app did itself: it pasted, over something or not, and finished a word.
+        ("", "one (two){{", "one |"), ("one two", "[0,3](three){}", "one two|three two"), ("", "so ab[3,5](abacus ){{{", "so ab|so |")
+        // A message was sent, so the field is another one now.
+        ("", "one two [0,8]()three {{", "|")
+        // Nothing at all.
+        ("one ", "{", "one +app"), ("", "a<{", "+app")
+    ] { assert "$before/$keys: ${std.text.join(play(before, keys), "|")}" == "$before/$keys: $seen" }
+}
+
+test "of a long text only a part is seen, and undo finds its way in it all the same" {
+    let long = std.text.join(["word$i " for i in 100u64..160], "")
+    for keys in ["[2,2]x [399,399]y z [150,150]{{{", "[8,15](, pasted){", "[8,15]()[290,290]{", "[8,15]<[290,290]{", "[0,0](app )one [200,200]{{"] {
+        let seen = play(long, keys)
+        assert "$keys: ${seen[seen.len() - 1]}" == "$keys: $long"
+    }
+    // Sent, or grown past what we saw: what was done to the old text means nothing in this one.
+    for sent in [true, false] {
+        let h = host(long)
+        types(mut h, "so ")
+        if sent { h.app.edit(0, h.app.text.len(), "") } else { h.app.edit(h.app.text.len(), h.app.text.len(), "more ".repeat(30)); h.app.select(h.app.text.len(), h.app.text.len()) }
+        h.app.report()
+        h.settle()
+        let left = h.app.string()
+        assert (sent, h.field.undo(), h.refused) == (sent, true, 0u64)
+        h.settle()
+        assert h.app.string() == left
+    }
+}
+
+test "an app that shows only a part of its text, as if it were all, never has a moved cursor taken for a change" {
+    let long = std.text.join(["word$i " for i in 100u64..160], "")
+    for context in [7u64, 20, 64] {
+        for way in [(200u64, 203u64), (203, 200), (200, 212), (212, 200), (200, 260), (10, 3), (3, 10), (415, 420), (420, 415)] {
+            let h = host(long)
+            h.app.context = context
+            h.app.curt = true
+            for at in [way.0, way.1] { h.app.select(at, at); h.app.report(); h.settle() }
+            for _ in 0..3 { let _ = h.field.undo(); h.settle() }
+            assert "$context $way ${h.app.string()}" == "$context $way $long"
+        }
+    }
+}
+
+/// The text after one more tap on Undo, or on Redo.
+fn once(mut h: Host, again: bool = false) -> str { let _ = if again { h.field.redo() } else { h.field.undo() }; h.settle(); h.app.string() }
+fn moves(mut h: Host, a: u64, b: u64) { h.app.select(a, b); h.app.report(); h.settle() }
+
+test "a paste is taken back before anything typed before it, however long it is and whatever the app told" {
+    // Longer than what we see of a text.
+    let h = host("")
+    types(mut h, "hi ")
+    h.app.types("p".repeat(100))
+    h.app.report()
+    h.settle()
+    assert once(mut h).starts_with("hi ")
+    // With Control and V.
+    let v = host("")
+    types(mut v, "hello ")
+    v.field.press(.Letter('v'), edit.CTRL)
+    v.settle()
+    v.app.types("world")
+    v.app.report()
+    v.settle()
+    assert once(mut v) == "hello "
+    // Where the app didn't say at first whether anything follows.
+    let long = std.text.join(["word$i " for i in 100u64..130], "")
+    let e = Host { field: edit.Field {}, app: App.open(long, "", false) }
+    e.field.enter_field(edit.Place {}, edit.Report { ends: false, ..e.app.around() }, false)
+    e.settle()
+    types(mut e, "hello ")
+    e.field.menu(.Paste)
+    e.settle()
+    e.app.types("pasted")
+    e.app.report()
+    e.settle()
+    assert once(mut e) == "${long}hello "
+}
+
+test "text that the app puts in and leaves selected is never doubled" {
+    let tail = "x".repeat(120)
+    let h = host("hello $tail")
+    moves(mut h, 0, 5)
+    h.app.edit(0, 5, "hi")
+    moves(mut h, 0, 2)
+    moves(mut h, 2, 2)
+    assert !once(mut h).contains("hellohi")
+}
+
+test "a space inside a word can be seen, so taking it back is all that a tap does" {
+    let h = host("")
+    types(mut h, "onetwo")
+    moves(mut h, 3, 3)
+    key(mut h, " ")
+    assert h.app.string() == "one two" && once(mut h) == "onetwo" && once(mut h) == ""
+    assert once(mut h, true) == "onetwo" && once(mut h, true) == "one two" && !h.field.can_redo()
+}
+
+test "Backspace after an undo or a redo takes a letter, and takes back no correction" {
+    let h = host("")
+    types(mut h, "teh cat ")
+    assert once(mut h) == "the "
+    types(mut h, "<")
+    assert h.app.string() == "the"
+    let r = host("")
+    types(mut r, "teh ")
+    let _ = once(mut r)
+    assert once(mut r, true) == "the "
+    types(mut r, "<")
+    assert r.app.string() == "the"
+}
+
+test "a correction is turned down once, right after it was made, and nothing of private mode is learned" {
+    let h = host("")
+    types(mut h, "teh ")
+    for again in [false, true, false, true, false] { let _ = once(mut h, again) }
+    assert h.field.words.undone.is_empty()
+    types(mut h, "x ")
+    assert h.field.words.undone.len() == 1 && h.field.words.undone[0].times == 1
+    // Who takes back all of it says nothing about the correction.
+    let all = host("")
+    types(mut all, "teh cat ")
+    for _ in 0..3 { let _ = once(mut all) }
+    assert all.app.string() == "" && all.field.words.undone.is_empty()
+    let p = host("")
+    p.field.hide(true)
+    types(mut p, "teh ")
+    let _ = once(mut p)
+    p.field.hide(false)
+    for again in [true, false] { let _ = once(mut p, again) }
+    assert p.field.words.undone.is_empty() && p.field.lessons.is_empty()
+}
+
+test "a redo shows as much as its undo did" {
+    let h = host("")
+    types(mut h, "one < ")
+    assert once(mut h) == "" && once(mut h, true) == "one " && !h.field.can_redo()
+    let ja = host("")
+    ja.field.follow(edit.Rules { languages: ["ja"], script: .Kana, reads: false })
+    types(mut ja, "ua")
+    ja.field.reply(typing.Answer { strip: [typing.Choice { text: "う", kind: .Reading(1) }] })
+    ja.field.pick(0)
+    ja.settle()
+    assert once(mut ja) == "" && once(mut ja, true) == "うあ" && !ja.field.can_redo()
+    // A swiped word goes with the space that it brought, and what it went in over comes back.
+    for (from, swiped, left) in [(1u64, "h cat", "hello"), (5, "hello cat", "hello")] {
+        let s = host("hello")
+        moves(mut s, from, 5)
+        s.field.swipe([typing.Reading { text: "cat", cost: 1.0 }])
+        s.settle()
+        assert s.app.string() == swiped && once(mut s) == left && once(mut s, true) == swiped && !s.field.can_redo()
+    }
+}
+
+test "a moved cursor or a restarted field leaves what can be done again, also a conversion" {
+    for restarts in [false, true] {
+        let h = host("")
+        h.field.follow(edit.Rules { languages: ["ja"], script: .Kana })
+        types(mut h, "kano")
+        h.field.pick(0)
+        h.settle()
+        assert once(mut h) == "かの"
+        if restarts { h.field.enter_field(edit.Place {}, h.app.around(), true); h.settle() } else { moves(mut h, 0, 0) }
+        assert ("$restarts", h.field.can_redo(), once(mut h, true)) == ("$restarts", true, "字")
+    }
+    // An app that restarts and tells no text may still undo by itself.
+    let mute = host("")
+    types(mut mute, "hello ")
+    mute.field.enter_field(edit.Place {}, edit.Report { start: 6, end: 6 }, true)
+    assert mute.field.can_undo()
+}
+
+test "a deleted word comes back also where nothing before it was known" {
+    let long = "${"word ".repeat(20)}${"z".repeat(64)}"
+    let h = host(long)
+    h.field.delete_word()
+    h.settle()
+    moves(mut h, 0, 0)
+    assert once(mut h) == long
+}
+
+test "nothing of a password is kept, a terminal is never stopped, and a long slide ends well" {
+    let h = host("", edit.Place { kind: .Password })
+    types(mut h, "hunter2")
+    assert h.field.done.is_empty() && h.field.undone.is_empty()
+    let t = host("", edit.Place { kind: .Terminal, enter: .Key })
+    types(mut t, "ls")
+    assert !t.field.undo() && !t.field.redo() && !t.field.changes.any({ c => c is .Press { .. } })
+    let long = "word ".repeat(1800)
+    let s = whole(long)
+    assert s.slide(1000) == 1000
+    s.end_slide()
+    assert s.before.len() == 4000
+}
+
+/// A field of which all is known at once.
+fn whole(text: str) -> edit.Field { edit.Field.open(.Text, text) }
+
+test "no more steps are kept than there is room for, whatever a new language makes of them" {
+    let h = host("")
+    for _ in 0..3 {
+        h.field.follow(edit.Rules { languages: ["ja"], script: .Kana })
+        types(mut h, "ka ".repeat(180))
+        h.field.follow(edit.Rules { languages: ["sv"] })
+        assert h.field.done.len() <= 200
+    }
+}
+
+test "where the app tells nothing of its text, undo is up to it at once" {
+    assert play("some", "one {", true) == ["someone +app"]
+    assert play("some", "one [0,0]{", true) == ["someone +app"]
+}
+
+const SCRIPTS: [(str, edit.Script); 6] = [("en", .None), ("ja", .Kana), ("zh", .Pinyin), ("ko", .Hangul), ("cs", .Czech), ("el", .Greek)]
+
+/// Fails with the whole story, which is too long for an `assert`.
+priv fn tells(what: str, past: Vec<str>) { let _ = dbg("$what:\n${std.text.join(past, "\n")}"); assert what == "" }
+
+/// Does one thing at random, as a person or the app would, and says what. `mark` is another letter each time: what goes in over the same again
+/// leaves nothing to see.
+priv fn act(mut h: Host, mut rng: std.rand.Rng, mark: str) -> str {
+    let (f, len) = (h.field.word.clone(), h.app.text.len())
+    let what = rng.below(21)
+    let did = match what {
+        0 | 1 | 2 | 3 | 4 | 5 | 6 => {
+            let word = ["teh ", "its fine ", "omw ", "so frie", "å", "one. two", "e", "https:x ", "kano", "ruˇzˇe "][rng.below(10)].clone()
+            if h.app.a != h.app.b { word = "$mark$word" }
+            types(mut h, word)
+            "types $word"
+        }
+        7 | 8 => { let n = 1 + rng.below(9); for _ in 0..n { h.field.backspace(); h.settle() }; "$n backspaces" }
+        9 => { h.field.delete_word(); "a word" }
+        10 => { let _ = h.field.slide(1 + rng.below(3)); h.settle(); h.field.end_slide(); "a slide" }
+        11 => { h.field.pick(rng.below(3)); "a pick" }
+        12 => { h.field.insert("$mark${["🙂", " words", "https://x.dev/a\nb"][rng.below(3)]}", .Emoji); "an insert" }
+        13 | 14 | 15 => {
+            let (a, b) = (h.app.whole(rng.below(len + 1)), h.app.whole(rng.below(len + 1)))
+            h.app.select(a, if what == 13 { b } else { a })
+            h.app.report()
+            "select $a ${h.app.b}"
+        }
+        // The app pastes, cuts or completes by itself, and never leaves nothing.
+        16 => {
+            let (from, to) = (std.num.min<u64>(h.app.a, h.app.b), std.num.max<u64>(h.app.a, h.app.b))
+            // Of two that are the same nobody can tell which one went.
+            let same = h.app.part(to, len).starts_with(h.app.part(from, std.num.min<u64>(from + 8, to)))
+            let chosen = to - from
+            h.app.types(["", "${mark}pasted text", "${mark}x"][if chosen is 0 || chosen == len || same { 1 } else { rng.below(3) }])
+            h.app.report()
+            "the app writes"
+        }
+        17 => { h.field.select_word(); "select word" }
+        // Not the word that it goes in over.
+        18 if h.app.a == h.app.b => { h.field.swipe([typing.Reading { text: ["over", "under", "between", "through"][rng.below(4)].clone(), cost: 1.0 }]); "a swipe" }
+        19 => {
+            let (language, script) = SCRIPTS[rng.below(SCRIPTS.len())]
+            h.field.follow(edit.Rules { languages: [language.clone()], script })
+            "writes $language"
+        }
+        _ => { h.field.press(if rng.below(2) == 0 { .Left } else { .Right }, 0); "an arrow" }
+    }
+    h.settle()
+    "$did [$f] => ${h.app.string()}"
+}
+
+/// One tap on Undo, or on Redo if `again`. False if the button says that there is nothing to do. Nothing may be left to the app here.
+priv fn tap(mut h: Host, mut past: Vec<str>, again: bool) -> bool {
+    if !(if again { h.field.can_redo() } else { h.field.can_undo() }) { return false }
+    let app = if again { h.field.redo() } else { h.field.undo() }
+    h.settle()
+    past.push("${if again { "redo" } else { "undo" }} => ${h.app.string()} (${h.app.a}, [${h.field.word}], ${h.field.done.len()} done)")
+    if app || h.refused > 0 { tells("left to the app", past) }
+    if past.len() > 900 { tells("no end", past) }
+    true
+}
+
+/// What there is to see of a text.
+priv fn words(text: str) -> str { std.text.join(std.text.split_whitespace(text), " ") }
+
+test "undoing everything brings back what was there, and doing it all again what came of it" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0u64..20 {
+        let before = ["", "one two", "so. \"Teh frie\" 👍🏽 å\nmore "][rng.below(3)].clone()
+        let h = host(before)
+        h.app.context = 2000
+        let past: Vec<str> = [before.clone()]
+        for _ in 0..1 + rng.below(24) {
+            let (was, idle) = (h.app.string(), h.field.word == "")
+            past.push(act(mut h, mut rng, std.text.from_scalar(0x100 + past.len().to_u32())))
+            // What went in at once goes with one tap, and nothing else that can be seen.
+            if idle && ["a swipe", "an insert", "the app writes"].any({ w => past[past.len() - 1].starts_with(w) }) && h.app.string() != was {
+                let is = h.app.string()
+                let _ = tap(mut h, mut past, false)
+                if words(h.app.string()) != words(was) { tells("took back more than that, or less", past) }
+                let _ = tap(mut h, mut past, true)
+                if h.app.string() != is { tells("not the same again", past) }
+            }
+            // Some of it goes and comes back in between.
+            if rng.below(6) == 0 { for _ in 0..rng.below(4) { let _ = tap(mut h, mut past, false) }; for _ in 0..rng.below(3) { let _ = tap(mut h, mut past, true) } }
+        }
+        while tap(mut h, mut past, true) {}
+        let seen: Vec<str> = [h.app.string()]
+        while tap(mut h, mut past, false) {
+            let was = seen[seen.len() - 1].clone()
+            if h.app.string() == was { tells("nothing to see", past) }
+            seen.push(h.app.string())
+        }
+        if h.app.string() != before { tells("not as before", past) }
+        // Doing it again shows the same, the other way round.
+        while seen.len() > 1 {
+            seen.truncate(seen.len() - 1)
+            if !tap(mut h, mut past, true) || h.app.string() != seen[seen.len() - 1] { tells("not [${seen[seen.len() - 1]}] again", past) }
+        }
+        if h.field.can_redo() { tells("more to do again than there was", past) }
+    }
+}
+
+/// The app puts in or takes out what looks like the text around it, with or without being asked by us.
+priv fn rewrite(mut h: Host, mut rng: std.rand.Rng) -> str {
+    let (from, to, len) = (std.num.min<u64>(h.app.a, h.app.b), std.num.max<u64>(h.app.a, h.app.b), h.app.text.len())
+    let asks = rng.below(2) == 0
+    let what = match rng.below(4) {
+        0 => {
+            if asks { h.field.menu(.Cut); h.obey() }
+            h.app.types("")
+            "cuts"
+        }
+        1 if from > 0 && from == to => {
+            // One that is as long leaves the cursor where it was, and then no app tells of it.
+            let one = h.app.whole(from - 1)
+            h.app.edit(one, from, if from - one == 1 { "🙂" } else { "x" })
+            "turns a letter into something else"
+        }
+        _ => {
+            if asks { if rng.below(2) == 0 { h.field.menu(.Paste) } else { h.field.press(.Letter('v'), edit.CTRL) }; h.obey() }
+            let start = h.app.whole(rng.below(len + 1))
+            let end = h.app.whole(std.num.min<u64>(start + 1 + rng.below([4u64, 40, 500][rng.below(3)]), len))
+            h.app.types(h.app.part(start, end))
+            "pastes"
+        }
+    }
+    h.app.report()
+    h.settle()
+    "the app $what${if asks { ", as asked" } else { "" }} => ${h.app.string()} (${h.app.a})"
+}
+
+/// Where the keyboard knows little of the text it may give up, and leave undo to the app. But it never makes a text that wasn't there before.
+test "undo never makes a text of its own, however little an app shows and whatever it does" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let ours: u64 = 0
+    for _ in 0u64..20 {
+        // Words, the same letter all along, or the same word: a part of those looks like another.
+        let before = [std.text.join(["word$i " for i in 100u64..130], ""), "a".repeat(150), "ab ".repeat(60), "a🙂".repeat(60)][rng.below(4)].clone()
+        let h = host(before)
+        h.app.context = [20u64, 64, 200][rng.below(3)]
+        h.app.curt = rng.below(2) == 0
+        if rng.below(2) == 0 { h.app.remembers() }
+        let past: Vec<str> = [before.clone()]
+        h.texts = .Some([before])
+        for _ in 0..1 + rng.below(24) {
+            let mark = std.text.from_scalar(0x100 + past.len().to_u32())
+            match rng.below(8) {
+                1 => past.push(rewrite(mut h, mut rng))
+                2 => { h.field.press(.Letter('z'), if rng.below(3) == 0 { edit.CTRL | edit.SHIFT } else { edit.CTRL }); h.settle(); past.push("Control and Z => ${h.app.string()}") }
+                0 => { h.field.press([edit.Key.Delete, .Letter('c'), .Left][rng.below(3)], edit.CTRL); h.settle(); past.push("a key") }
+                _ => past.push(act(mut h, mut rng, mark))
+            }
+            for _ in 0..rng.below(3) {
+                let again = rng.below(3) == 0
+                let texts = h.texts.take() ?? []
+                let app = if again { h.field.redo() } else { h.field.undo() }
+                h.settle()
+                past.push("${if again { "redo" } else { "undo" }} => ${h.app.string()}${if app { " +app" } else { "" }}")
+                // What the app makes of it is its own affair.
+                if app { texts.push(h.app.string()) } else { ours += 1 }
+                if !texts.contains(h.app.string()) { tells("a text that never was", past) }
+                h.texts = .Some(texts)
+            }
+        }
+    }
+    // Mostly it isn't left to the app.
+    assert ours > 20
+}

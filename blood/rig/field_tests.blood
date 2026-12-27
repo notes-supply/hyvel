@@ -48,16 +48,6 @@ test "a mark takes the space of a pick but not one that was typed" {
     assert type_in("", "fine ,") == "fine ,"
 }
 
-test "undo and redo go through our own edits one by one" {
-    let h = host("a ")
-    types(mut h, "teh fine")
-    let seen: Vec<str> = []
-    for _ in 0..3 { h.field.undo(); h.settle(); seen.push(h.app.string()) }
-    for _ in 0..2 { h.field.redo(); h.settle(); seen.push(h.app.string()) }
-    // The third undo has nothing of ours left, so the app gets the key.
-    assert seen == ["a the ", "a teh ", "a teh ", "a the ", "a the "]
-}
-
 test "the word at the cursor is picked up, and undo puts back what the app had" {
     let h = host("send the frie")
     assert h.app.word == Option<(u64, u64)>.Some((9, 13))
@@ -66,6 +56,22 @@ test "the word at the cursor is picked up, and undo puts back what the app had" 
     h.settle()
     assert h.app.string() == "send the frie"
     assert host("path/to").app.word is .None
+}
+
+test "a word that is there already is written on, also where letters are made of keys" {
+    for (language, script, keys, text) in [("cs", edit.Script.Czech, "s ", "dobrys "), ("el", .Greek, "ς ", "dobryς "), ("ko", .Hangul, "ㅎㅏ ", "dobry하 ")] {
+        let h = host("dobry")
+        h.field.follow(edit.Rules { languages: [language.clone(), "en"], script })
+        h.app.select(0, 0)
+        h.app.report()
+        h.settle()
+        h.app.select(5, 5)
+        h.app.report()
+        h.settle()
+        assert h.field.word == "dobry"
+        types(mut h, keys)
+        assert h.app.string() == text
+    }
 }
 
 test "text that the app changed unseen is never deleted" {
@@ -148,8 +154,8 @@ test "words are learned by use, forgotten when undone and kept after their corre
     h.field.undo()
     types(mut h, "quxz Quxz ")
     assert h.field.words.entries.get("quxz")?.familiar == .Learned
-    types(mut h, "teh <cat ")
-    assert h.field.words.spellings() == ["teh"]
+    types(mut h, "frie <cat ")
+    assert h.field.words.spellings(true) == ["frie"]
     let _ = h.field.words.hide("friend", true)
     types(mut h, "frie")
     assert [o.text.clone() for o in h.field.offers()] == ["frie", "fries"]
@@ -184,6 +190,11 @@ test "sentences start with a capital unless the person turned it off" {
 }
 
 test "a new language leaves the old one's words alone" {
+    let ja = host("")
+    types(mut ja, "teh.")
+    ja.field.follow(edit.Rules { languages: ["ja"], script: .Kana })
+    types(mut ja, "k")
+    assert ja.app.string() == "the.k"
     let h = host("")
     types(mut h, "its fin")
     h.field.follow(edit.Rules { languages: ["sv"] })

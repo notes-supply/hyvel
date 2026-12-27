@@ -1,0 +1,334 @@
+/// Undo where the keyboard knows too little to be sure, and where a tap and its redo could differ. Each of these went wrong once.
+namespace rig
+
+test "a cursor that moves is never taken for a change, however little is known of the text" {
+    // What follows is unknown after these keys, and nothing says that they did anything.
+    let h = host("one two three")
+    moves(mut h, 0, 0)
+    h.field.press(.Delete, edit.CTRL)
+    h.settle()
+    moves(mut h, 3, 3)
+    assert once(mut h) == "one two three"
+    let sent = host("hello world", edit.Place { enter: .Act })
+    moves(mut sent, 5, 5)
+    sent.field.enter()
+    let _ = std.mem.take(mut sent.field.changes)
+    moves(mut sent, 11, 11)
+    assert once(mut sent) == "hello world"
+    let word = host("hello world")
+    moves(mut word, 5, 5)
+    word.field.press(.Letter('c'), edit.CTRL)
+    word.settle()
+    word.field.select_word()
+    word.settle()
+    moves(mut word, 11, 11)
+    assert once(mut word) == "hello world"
+    // An app that shows only a part, and the same letter all along.
+    let same = "hello ${"a".repeat(50)}"
+    for (from, to) in [(15u64, 20u64), (20, 15), (6, 30), (56, 40)] {
+        let c = host(same)
+        c.app.context = 20
+        c.app.curt = true
+        moves(mut c, from, from)
+        moves(mut c, to, to)
+        assert once(mut c) == same
+    }
+}
+
+test "what an app changes out of sight is left to the app" {
+    // Before what we see of the text, and after the cursor.
+    let long = std.text.join(["word$i " for i in 100u64..111], "")
+    let h = host(long)
+    h.app.edit(0, 8, "")
+    h.app.report()
+    h.settle()
+    assert h.field.undo()
+    h.settle()
+    assert h.app.string() == long[8..]
+    let t = host("x".repeat(200))
+    moves(mut t, 0, 0)
+    types(mut t, "hello ")
+    t.app.edit(6, 206, "!")
+    moves(mut t, 7, 7)
+    assert t.field.undo()
+    t.settle()
+    assert t.app.string() == "hello !"
+}
+
+test "a field that becomes a password or a terminal keeps no steps, and one that becomes private teaches nothing" {
+    for kind in [edit.Kind.Password, .Terminal] {
+        for keys in ["<<<<<<", " more"] {
+            let h = host("secret")
+            types(mut h, keys)
+            h.field.enter_field(edit.Place { kind }, h.app.around(), true)
+            h.settle()
+            let left = h.app.string()
+            assert "$kind$keys ${h.field.done.len()} ${h.field.undone.len()} ${once(mut h)}" == "$kind$keys 0 0 $left"
+        }
+    }
+    let p = host("")
+    types(mut p, "quxz ")
+    p.field.enter_field(edit.Place { private: true }, p.app.around(), true)
+    p.settle()
+    p.field.lessons.clear()
+    assert once(mut p) == "" && p.field.lessons.is_empty()
+}
+
+test "a step is found again in a long text without a trap, wherever its place begins" {
+    let long = "${"word ".repeat(20)}${"b".repeat(80)}"
+    for ahead in [60u64, 63, 64, 65, 66, 90] {
+        let h = host(long)
+        moves(mut h, 80, 80)
+        types(mut h, "!")
+        moves(mut h, 81 + ahead, 81 + ahead)
+        assert "$ahead ${once(mut h)}" == "$ahead $long"
+    }
+    let s = whole("word ".repeat(1800))
+    assert s.slide(1000) == 1000
+    s.end_slide()
+    s.undo()
+    s.redo()
+    assert s.before.len() == 4000 || s.before.ends_with("word ")
+    // Past what we saw at first, but over text that we did.
+    let m = host(std.text.join(["word$i " for i in 100u64..130], ""))
+    let was = m.app.string()
+    moves(mut m, 10, 10)
+    types(mut m, "hi ")
+    moves(mut m, 80, 80)
+    assert once(mut m) == was
+    let dots = "${"word ".repeat(20)}hello${".".repeat(64)}"
+    let d = host(dots)
+    d.field.delete_word()
+    d.settle()
+    moves(mut d, 0, 0)
+    assert once(mut d) == dots
+}
+
+/// Each tap on Undo until nothing is left, and then on Redo, must show the same texts the other way round, with something new each time.
+priv fn mirrors(mut h: Host, what: str) {
+    let seen: Vec<str> = [h.app.string()]
+    while h.field.can_undo() && seen.len() < 400 { seen.push(once(mut h)) }
+    let back: Vec<str> = [h.app.string()]
+    while h.field.can_redo() && back.len() < 400 { back.push(once(mut h, true)) }
+    back.reverse()
+    for i in 1..seen.len() { assert "$what: ${seen[i]}" != "$what: ${seen[i - 1]}" }
+    assert "$what: ${std.text.join(seen, "|")}" == "$what: ${std.text.join(back, "|")}"
+}
+
+test "a redo takes the same taps as its undo, and shows the same" {
+    for (before, at, keys) in [("one two", 4u64, "< "), ("one ", 4, "< "), ("one two", 4, "<x"), ("one", 3, " <. "), ("", 0, "one. two, three "), ("aone two", 8, "  <<"), ("hello world", 5, " <<x "), ("", 0, "teh cat <<<<<<")] {
+        let h = host(before)
+        moves(mut h, at, at)
+        types(mut h, keys)
+        mirrors(mut h, "$before/$keys")
+    }
+    let s = host("")
+    for w in ["hello", "world", "I", "cat"] { s.field.swipe([typing.Reading { text: w.clone(), cost: 1.0 }]); s.settle() }
+    mirrors(mut s, "swiped")
+    let i = host("hello")
+    i.field.swipe([typing.Reading { text: "I", cost: 1.0 }])
+    i.settle()
+    types(mut i, "<")
+    assert i.app.string() == "hello"
+    mirrors(mut i, "one letter swiped and deleted")
+    let ja = host("あ")
+    ja.field.follow(edit.Rules { languages: ["ja"], script: .Kana, reads: false })
+    moves(mut ja, 0, 0)
+    types(mut ja, "ka")
+    ja.field.reply(typing.Answer { strip: [typing.Choice { text: "か", kind: .Reading(0) }] })
+    ja.field.pick(0)
+    ja.settle()
+    mirrors(mut ja, "converted to itself")
+    // The same goes in over what was selected, which is no step at all.
+    let o = host("a the b")
+    types(mut o, " c")
+    moves(mut o, 2, 5)
+    types(mut o, "the")
+    moves(mut o, 0, 0)
+    assert o.app.string() == "a the b c" && once(mut o) == "a the b "
+    // Letters of a word go right after other deletes, which came after a space that nobody could see.
+    let t = host("one two:x ")
+    types(mut t, "<")
+    let _ = (once(mut t), once(mut t, true))
+    types(mut t, "<<<")
+    mirrors(mut t, "letters after a space")
+    // A space elsewhere, which nobody can see.
+    let e = host("")
+    types(mut e, "one two")
+    moves(mut e, 0, 0)
+    types(mut e, "a")
+    moves(mut e, 8, 8)
+    types(mut e, " ")
+    mirrors(mut e, "a space elsewhere")
+}
+
+test "a redo ends with what is typed next, also one of the app's" {
+    let h = host("old")
+    assert h.field.undo()
+    h.settle()
+    types(mut h, "hello")
+    moves(mut h, 0, 0)
+    assert !h.field.can_redo()
+}
+
+test "what the app took back it can do again, whoever asked it to" {
+    let long = std.text.join(["word$i " for i in 100u64..160], "")
+    for mute in [false, true] {
+        let h = host(long, edit.Place {}, mute)
+        h.app.remembers()
+        h.app.edit(0, 8, "")
+        h.app.report()
+        h.settle()
+        let left = h.app.string()
+        assert (mute, once(mut h) == long, h.field.can_redo()) == (mute, true, true)
+        assert (mute, once(mut h, true) == left, h.field.can_undo()) == (mute, true, true)
+        // With Control and Z. What that took back is no edit of the app's.
+        h.field.press(.Letter('z'), edit.CTRL)
+        h.settle()
+        assert (mute, h.app.string() == long, h.field.can_redo()) == (mute, true, true)
+        assert (mute, once(mut h, true) == left) == (mute, true)
+    }
+    let h = host("")
+    h.app.remembers()
+    types(mut h, "one ")
+    h.app.types("two")
+    h.app.report()
+    h.settle()
+    h.field.press(.Letter('z'), edit.CTRL)
+    h.settle()
+    assert h.app.string() == "one " && once(mut h, true) == "one two"
+}
+
+test "a field that starts anew with its cursor further on has nothing taken out of it" {
+    // Of a text of this length the app doesn't say at first where it ends.
+    let text = "${std.text.join(["word$i " for i in 100u64..225], "")}. See you tomorrow again."
+    for told in [false, true] {
+        let h = host(text)
+        h.app.context = 1024
+        moves(mut h, 1000, 1000)
+        h.app.select(1024, 1024)
+        if told { h.field.saw(1024, 1024, .None) }
+        h.app.reports.clear()
+        h.field.enter_field(edit.Place {}, edit.Report { ends: false, ..h.app.around() }, true)
+        h.settle()
+        assert once(mut h) == text
+    }
+}
+
+test "a swipe is taken back alone, also right after its space was deleted" {
+    for pasted in [false, true] {
+        let h = host("")
+        if pasted { h.app.types("one two "); h.app.report(); h.settle() } else { types(mut h, "one two ") }
+        types(mut h, "<")
+        h.field.swipe([typing.Reading { text: "three", cost: 1.0 }])
+        h.settle()
+        assert h.app.string() == "one two three"
+        assert "$pasted ${once(mut h)}" == "$pasted one two"
+        assert once(mut h, true) == "one two three"
+        mirrors(mut h, "$pasted")
+    }
+}
+
+test "a reading that is done again out of sight is still one step" {
+    let h = host("")
+    h.field.follow(edit.Rules { languages: ["ja"], script: .Kana })
+    for keys in ["a", "ka"] { types(mut h, keys); h.field.pick(0); h.settle() }
+    let all = h.app.string()
+    let _ = once(mut h)
+    let first = once(mut h)
+    // Nobody knows what follows the cursor after such a key.
+    h.field.press(.Letter('c'), edit.CTRL)
+    h.settle()
+    while h.app.string() != all { let _ = once(mut h, true) }
+    let _ = once(mut h)
+    assert "${once(mut h)}|${once(mut h)}" == "$first|あ"
+}
+
+test "a paste is never taken for a cursor that moved, in a text of any kind" {
+    // Longer than all we see, with more of the text on both sides.
+    let long = std.text.join(["word$i " for i in 100u64..160], "")
+    let h = host(long)
+    moves(mut h, 16, 16)
+    types(mut h, "so ")
+    h.app.types("p".repeat(300))
+    h.app.report()
+    h.settle()
+    assert once(mut h).contains("so ppp")
+    // The same as what is there already, or cut out of that.
+    let same = "ab ".repeat(100)
+    let p = host(same)
+    moves(mut p, 150, 150)
+    types(mut p, "ab ")
+    p.field.menu(.Paste)
+    p.app.types("ab ab ")
+    p.app.report()
+    p.settle()
+    let app = p.field.undo()
+    p.settle()
+    assert app || p.app.text.len() == 303
+    let c = host(same)
+    moves(mut c, 150, 150)
+    types(mut c, "ab ")
+    moves(mut c, 60, 66)
+    c.field.menu(.Cut)
+    c.app.types("")
+    c.app.report()
+    c.settle()
+    let app = c.field.undo()
+    c.settle()
+    assert app || c.app.text.len() == 303
+    // One letter becomes an emoji, which is as long as two.
+    let e = host("a".repeat(120))
+    moves(mut e, 100, 100)
+    e.app.edit(99, 100, "🙂")
+    e.app.report()
+    e.settle()
+    let app = e.field.undo()
+    e.settle()
+    assert app || e.app.string() == "a".repeat(120)
+    // And where one begins at the end of what we see, that is shorter.
+    let faces = "a🙂".repeat(100)
+    for (from, to) in [(150u64, 153u64), (150, 156), (151, 157), (90, 93), (153, 150)] {
+        for context in [20u64, 21, 22, 64] {
+            let m = host(faces)
+            m.app.context = context
+            m.app.curt = true
+            moves(mut m, from, from)
+            moves(mut m, to, to)
+            assert once(mut m) == faces
+        }
+    }
+}
+
+test "what was selected and deleted in a long text is found again" {
+    let long = "${"word ".repeat(30)}${"x".repeat(64)}"
+    let h = host(long)
+    h.field.select_word()
+    h.settle()
+    h.field.backspace()
+    h.settle()
+    moves(mut h, 0, 0)
+    assert once(mut h) == long
+}
+
+test "a field that starts anew is explained by what it says then" {
+    // The space after the cursor went, which can be seen now that nothing is between the words.
+    let h = host("one two")
+    moves(mut h, 3, 3)
+    types(mut h, "s")
+    h.app.edit(4, 5, "")
+    h.app.word = .None
+    h.app.reports.clear()
+    h.field.enter_field(edit.Place {}, h.app.around(), true)
+    h.settle()
+    types(mut h, "x")
+    assert "${once(mut h)}|${once(mut h)}|${once(mut h)}" == "onestwo|ones two|one two"
+    // It starts anew before we could read what it had done.
+    let r = host("one two")
+    types(mut r, " x")
+    r.app.edit(0, 3, "1")
+    r.field.saw(6, 6, .None)
+    r.app.reports.clear()
+    r.field.enter_field(edit.Place {}, r.app.around(), true)
+    assert r.field.past.is_none()
+}

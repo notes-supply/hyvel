@@ -64,7 +64,7 @@ pub enum Order {
 pub struct Item { id: str, label: str, on: bool = false }
 
 @derive(Copy, Eq, Show)
-pub enum Want { Copied(shelf.Source), Share { choices: bool }, Paste }
+pub enum Want { Copied(shelf.Source), Share, Now, Paste }
 
 /// What only Android knows. It is told again whenever it changes.
 @derive(Eq, Show, std.Json)
@@ -257,8 +257,21 @@ pub fn Keyboard.saw(mut k: Keyboard, start: u64, end: u64, word: Option<(u64, u6
     if k.field.saw(start, end, word) && k.asked_app is .Some(a) && a.tool is .Undo | .Redo { k.asked_app = .None }
     k.finish(ms)
 }
-pub fn Keyboard.read(mut k: Keyboard, report: edit.Report, ms: u64) { if k.here { k.field.read(report); k.finish(ms) } }
-pub fn Keyboard.refused(mut k: Keyboard, adopting: bool, ms: u64) { if k.here { k.field.refused(adopting); k.finish(ms) } }
+pub fn Keyboard.read(mut k: Keyboard, report: edit.Report, ms: u64) {
+    if !k.here { return }
+    k.field.read(report)
+    // The app may have pasted by itself.
+    if k.field.theirs_in() is .Some(text) { k.shelf.clips.written(text) }
+    k.finish(ms)
+}
+pub fn Keyboard.refused(mut k: Keyboard, adopting: bool, ms: u64) {
+    if !k.here { return }
+    let (tool, tells) = (k.last ?? .Paste, k.field.known)
+    // The app may still undo by itself what we can't. If it tells its text, it shows whether it did.
+    let asks = k.field.refused(adopting, match tool { .Undo => .Some(false), .Redo => .Some(true), _ => .None })
+    if asks && tells { k.asked_app = .Some(Asked { tool, until: ms + PATIENCE }) }
+    k.finish(ms)
+}
 
 // Fingers and time.
 
@@ -482,6 +495,7 @@ fn Keyboard.finish(mut k: Keyboard, ms: u64) {
     k.pass_edits()
     k.settle_guess()
     if k.think() && k.shelf.suggest(k.field.offers()) { k.stale = true; k.log_strip() }
+    if k.shelf.reads(if k.field.address() is .Some(a) { "${a.0}${a.1}" } else { "" }) { k.stale = true }
     k.log_rest(ms)
     let now = k.now()
     if now != k.shelf.now { k.shelf.now = now; k.stale = true }
@@ -506,6 +520,7 @@ fn Keyboard.finish(mut k: Keyboard, ms: u64) {
 
 priv fn Keyboard.pass_shelf(mut k: Keyboard) {
     for o in move k.shelf.take_orders() {
+        if o == .Look { if k.shelf.clips.may_read(.App) { k.orders.push(.Clipboard(.Now)) }; continue }
         let .Told { answer, words } = o else { k.orders.push(.Shelf(move o)); continue }
         if answer == .No { k.feel(.No) }
         k.tell(words)

@@ -1,4 +1,4 @@
-/// The clipboard, instead of the keys: copies and dictations by time, pins, and what can be done with each.
+/// The clipboard, instead of the keys: copies, pins and dictations, each on a page of their own, and what can be done with each.
 namespace shelf
 
 /// A recent dictation. Its owner keeps it; the panel only shows it.
@@ -21,7 +21,8 @@ pub enum SpokenDid { Insert, Copy, Dismiss, Switch }
 @derive(Copy, Eq, Show)
 pub enum Page { Recent, Pinned, Voice }
 
-struct Card { id: u64, lines: Vec<str>, note: str, order: u64, spoken: Option<Version>, link: str = "", editable: bool = false, secret: bool = false }
+/// `link` is what its link can become. One that isn't `kept` is only on the clipboard.
+struct Card { id: u64, lines: Vec<str>, note: str, spoken: Option<Version>, link: str = "", editable: bool = false, secret: bool = false, kept: bool = true }
 
 pub struct ClipPanel {
     page: Page = .Recent
@@ -37,6 +38,8 @@ pub struct ClipPanel {
 
 const LINE: f32 = 20.0
 const SIDE: f32 = 48.0
+/// The button for its link, beside those.
+const PILL: f32 = 104.0
 /// A card slid this far does what its side says.
 const FAR: f32 = 72.0
 
@@ -54,23 +57,15 @@ pub fn ClipPanel.fill(mut p: ClipPanel, c: Clips, spoken: Vec<Spoken>, room: pai
             .Password => "Clips are hidden in password fields. Use Paste for the current copy.", .NoField => "Tap a text field to paste."
         }
     } else {
-        if p.page != .Voice {
-            for clip in c.list(if p.page == .Pinned { .Pins } else { .Recents }) {
-                let text = if clip.secret { "Sensitive copy" } else { preview_of(clip.text) }
-                p.cards.push(Card {
-                    id: clip.id, lines: paint.wrap(text, 15.0, w - SIDE - 22.0, 3), note: if p.page == .Pinned { "" } else { ago(clip.age(now)) }, order: clip.age(now)
-                    spoken: .None, link: if clip.shortcut is .Some(s) { s.name() } else { "" }, editable: clip.editable, secret: clip.secret
-                })
-            }
-        }
-        if p.page != .Pinned && !c.here.private {
+        if p.page == .Voice {
             for s in spoken {
-                let age = if s.at is .Some(at) { now.saturating_sub(at) } else { std.u64.MAX }
                 let side = SIDE * if s.version == .Only { 2.0 } else { 3.0 }
-                p.cards.push(Card { id: s.id, lines: paint.wrap(preview_of(s.text), 15.0, w - side - 22.0, 3), note: if s.at.is_some() { "Voice · ${ago(age)}" } else { "Voice" }, order: age, spoken: .Some(s.version) })
+                p.cards.push(Card { id: s.id, lines: paint.wrap(preview_of(s.text), 15.0, w - side - 22.0, 3), note: if s.at is .Some(at) { ago(now.saturating_sub(at)) } else { "" }, spoken: .Some(s.version) })
             }
+        } else {
+            if p.page == .Recent && c.now is .Some(clip) { p.cards.push(Card { kept: false, ..Card.of(clip, "On the clipboard", w, c.here.private) }) }
+            for clip in c.list(if p.page == .Pinned { .Pins } else { .Recents }) { p.cards.push(Card.of(clip, if p.page == .Pinned { "" } else { ago(clip.age(now)) }, w, c.here.private)) }
         }
-        if p.page == .Recent { p.cards.sort_by { a, b => a.order.cmp(b.order) } }
         if p.cards.len() == 0 { p.message = empty(p.page, c) }
     }
     if p.opened is .Some(id) { if !p.cards.any({ k => k.id == id }) { p.opened = .None } }
@@ -89,12 +84,19 @@ pub fn ClipPanel.fill(mut p: ClipPanel, c: Clips, spoken: Vec<Spoken>, room: pai
     p.deck.settle(room)
 }
 
+/// Nothing is made of a link in `private`.
+priv fn Card.of(clip: Clip, note: str, w: f32, private: bool) -> Card {
+    let text = if clip.secret { "Sensitive copy" } else { preview_of(clip.text) }
+    let link = if !private && clip.shortcut is .Some(s) { s.name() } else { "" }
+    Card { id: clip.id, lines: paint.wrap(text, 15.0, w - SIDE - if link == "" { 22.0 } else { 22.0 + PILL }, 3), note: note.clone(), spoken: .None, link, editable: clip.editable && !private, secret: clip.secret }
+}
+
 priv fn ago(ms: u64) -> str { let m = ms / 60_000; if m == 0 { "Just now" } else if m < 60 { "$m min ago" } else { "${m / 60} hr ago" } }
 
 priv fn empty(page: Page, c: Clips) -> str {
     if page == .Voice { return "Your recent dictations will appear here." }
     if page == .Pinned { return "Slide a copy to the right to keep it here." }
-    if !c.policy.history { return if c.here.private { "Clipboard history is off." } else { "History is off. Hold Paste to insert a sharing.sh link." } }
+    if !c.policy.history { return "What you copy shows here until you copy something else. History is off." }
     match c.policy.keep {
         .TenMinutes => "Copies stay here for up to 10 minutes.", .Hour => "Copies stay here for up to an hour.", .Day => "Copies stay here for up to a day."
         .Week => "Copies stay here for up to a week.", .Forever => "Your last 20 copies stay here until you clear them."
@@ -105,17 +107,13 @@ priv fn empty(page: Page, c: Clips) -> str {
 pub fn ClipPanel.header(p: ClipPanel, mut bar: Bar, c: Clips, spoken: u64, paste: paint.State) {
     let open = c.barred().is_none()
     if p.options && open {
-        if !c.here.private {
-            bar.add(Button { does: .Share(false), label: "sharing.sh", face: "share", w: 0.0 })
-            bar.add(Button { does: .Share(true), label: "Preview…", face: "preview", w: 0.0 })
-        }
         if c.recent.len() > 0 { bar.add(Button { does: .Here(.ClearClips), label: "Clear", w: 0.0 }) }
         bar.add(Button { does: .Settings("clipboard"), icon: "settings" })
         bar.add(Button { does: .Here(.Options), icon: "close" })
         return
     }
     bar.add(Button { does: .Here(.Close), icon: "arrow_left" })
-    bar.add(tab(.Recent, "Recent"))
+    bar.add(tab(.Recent, "Copied"))
     if open && c.policy.history { bar.add(Button { face: "pinned", badge: if c.full() { "full" } else { "" }, ..tab(.Pinned, "Pinned") }) }
     if open && spoken > 0 && !c.here.private { bar.add(tab(.Voice, "Voice")) }
     for b in mut bar.buttons { if b.does == .Here(.Clips(p.page)) { b.tone = .On } }
@@ -144,7 +142,7 @@ priv fn ClipPanel.draw_card(mut p: ClipPanel, mut pen: paint.Pen, theme: paint.T
     if slid != 0.0 {
         let rest = paint.Rect { x: at.x - slid, ..at }
         let sure = std.f32.abs(slid) >= FAR
-        if slid < 0.0 || k.spoken.is_none() && !k.secret {
+        if k.kept && (slid < 0.0 || k.spoken.is_none() && !k.secret) {
             pen.icon(if slid < 0.0 { "trash" } else { "pin" }, if slid < 0.0 { rest.right() - 24.0 } else { rest.x + 24.0 }, rest.mid_y(), if sure { 26.0 } else { 20.0 }, if sure && !(full && slid > 0.0) { theme.accent } else { theme.strip_hint })
         }
     }
@@ -158,22 +156,31 @@ priv fn ClipPanel.draw_card(mut p: ClipPanel, mut pen: paint.Pen, theme: paint.T
     let y = at.mid_y() - (k.lines.len().to_f32() * LINE + if k.note == "" { 0.0 } else { 16.0 }) / 2.0 + LINE / 2.0
     for n in 0..k.lines.len() { pen.words(paint.Ink { argb: theme.strip_text, size: 15.0, align: .Left }, at.x + 12.0, y + n.to_f32() * LINE, k.lines[n]) }
     if k.note != "" { pen.words(paint.Ink { argb: theme.strip_hint, size: 12.0, align: .Left }, at.x + 12.0, y + k.lines.len().to_f32() * LINE - 2.0, k.note) }
+    if k.pill(at) is .Some(pill) {
+        pen.fill(paint.Rect { y: pill.mid_y() - 15.0, h: 30.0, ..pill }.inset(0.5), paint.faint(theme.accent, 0.2), 15.0)
+        pen.words(paint.Ink { argb: theme.lit(theme.text, paint.over(paint.faint(theme.accent, 0.2), theme.key)), size: 14.0, room: PILL - 16.0 }, pill.mid_x(), pill.mid_y(), k.link)
+    }
     for n in 0..k.sides() { pen.icon(k.side(n), at.right() - SIDE * n.to_f32() - SIDE / 2.0, at.mid_y(), 20.0, theme.strip_hint) }
 }
 
 /// The buttons at a card's right edge, counted from there.
-fn Card.sides(k: Card) -> u64 { match k.spoken { .None => 1, .Some(v) => if v == .Only { 2 } else { 3 } } }
+fn Card.sides(k: Card) -> u64 { match k.spoken { .None => if k.kept || k.editable { 1 } else { 0 }, .Some(v) => if v == .Only { 2 } else { 3 } } }
 fn Card.side(k: Card, n: u64) -> str { if k.spoken.is_none() { "more" } else if n == 0 { "close" } else if n == 1 { "copy" } else if k.spoken == .Some(.Cleaned) { "undo" } else { "redo" } }
+
+/// Where in the card its link's button is.
+fn Card.pill(k: Card, at: paint.Rect) -> Option<paint.Rect> {
+    if k.link == "" { return .None }
+    .Some(paint.Rect { x: at.right() - SIDE * k.sides().to_f32() - PILL - if k.sides() == 0 { 8.0 } else { 0.0 }, w: PILL, ..at })
+}
 
 /// Lays the choices for card `i` over it.
 priv fn ClipPanel.offer(mut p: ClipPanel, i: u64, at: paint.Rect, full: bool) {
     let k: view Card = p.cards[i]
     p.choices.clear()
     let pinned = p.page == .Pinned
-    if !k.secret { p.choices.add(Button { does: .Here(.Pin(k.id)), label: if pinned { "Unpin" } else { "Pin" }, face: "pin", state: if full && !pinned { .Cant } else { .Rest }, w: 0.0 }) }
-    if k.link != "" { p.choices.add(Button { does: .Paste { from: .List, id: k.id, what: .Shortcut }, label: k.link.clone(), w: 0.0 }) }
+    if k.kept && !k.secret { p.choices.add(Button { does: .Here(.Pin(k.id)), label: if pinned { "Unpin" } else { "Pin" }, face: "pin", state: if full && !pinned { .Cant } else { .Rest }, w: 0.0 }) }
     if k.editable { p.choices.add(Button { does: .Paste { from: .List, id: k.id, what: .Preview }, label: "Preview…", w: 0.0 }) }
-    p.choices.add(Button { does: .Here(.Delete(k.id)), label: "Delete", w: 0.0 })
+    if k.kept { p.choices.add(Button { does: .Here(.Delete(k.id)), label: "Delete", w: 0.0 }) }
     p.choices.add(Button { does: .Here(.Choices(k.id)), icon: "close" })
     p.choices.lay(at)
 }
@@ -196,13 +203,15 @@ priv fn ClipPanel.did(p: ClipPanel, press: Press) -> Did {
     let .Some(k) = p.cards.get_view(i) else { return .Nothing }
     match press {
         .None => .Nothing
-        .Hold(_) => if k.spoken.is_none() { .Here(.Choices(k.id)) } else { .Nothing }
+        .Hold(_) => if k.spoken.is_none() && k.sides() > 0 { .Here(.Choices(k.id)) } else { .Nothing }
         .Slid { by, .. } => {
+            if !k.kept { return .Nothing }
             if by <= -FAR { return if k.spoken.is_some() { .Spoken { id: k.id, what: .Dismiss } } else { .Here(.Delete(k.id)) } }
             if by >= FAR && k.spoken.is_none() && !k.secret { .Here(.Pin(k.id)) } else { .Nothing }
         }
         .Tap(_) => {
             let from_right = ((p.deck.at(i).right() - 3.0 - p.deck.x) / SIDE).to_u64()
+            if k.pill(p.deck.at(i).inset(3.0)) is .Some(pill) && p.deck.x >= pill.x && p.deck.x < pill.right() { return .Paste { from: .List, id: k.id, what: .Shortcut } }
             if from_right >= k.sides() { return if k.spoken.is_some() { .Spoken { id: k.id, what: .Insert } } else { .Paste { from: .List, id: k.id, what: .Text } } }
             if k.spoken.is_none() { return .Here(.Choices(k.id)) }
             .Spoken { id: k.id, what: [SpokenDid.Dismiss, .Copy, .Switch][from_right] }
