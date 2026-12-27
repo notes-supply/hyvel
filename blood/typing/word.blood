@@ -84,7 +84,7 @@ fn Word.is_it(w: Word, since: Vec<str>, ended: bool) -> Option<bool> {
     let next = plain(since.get_cloned(0) ?? return .None)
     if digits(next) { return .Some(true) }
     // "its API", "its 2nd version".
-    if !is_ordinary(since[0]) { return .Some(false) }
+    if !is_ordinary(since[0]) && next != "ok" { return .Some(false) }
     if choose(en, w.at.typed, w.previous, next, starts_sentence(w.at.before)).is_none() { return .Some(false) }
     if (Around { m: en, before: w.previous, next }).its() == .Clause { return .Some(true) }
     // "its battery is dead", "its memory usage is low": what owns has a verb of its own.

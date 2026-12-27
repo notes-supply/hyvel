@@ -5,7 +5,7 @@
 ///   how many end right? And how many of all words?
 /// - Clean: on the middle of every key. How many words end wrong?
 /// - Accents: Swedish without them. How many come back?
-/// - Chats: a message typed small and without apostrophes, and sent without a space after it. How many "i" are "I" by then, and
+/// - Chats: a message typed small and without apostrophes, and sent with the app's own button, which the keyboard hears of too late. How many "i" are "I" by then, and
 ///   how many contractions have their apostrophe? In Swedish "i" is a word and stays. The other numbers don't look at capitals.
 /// - Missed spaces: one in five isn't hit. How many of those words end apart, and how many beside them change?
 /// - Learning: a hand that always lands off its keys, before and after Hyvel learned where.
