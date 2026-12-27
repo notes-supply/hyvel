@@ -163,7 +163,7 @@ pub fn Keyboard.clipboard(mut k: Keyboard, want: Want, text: str, ms: u64, secre
         .Copied(source) => k.shelf.copied(text, source, ms)
         .Paste => if text == "" { k.shelf.answer("paste", .No, "There is no text on the clipboard", ms) } else if k.field.place.kind == .Terminal { k.field.insert(text) }
         .Share => { let did = k.shelf.share(text, secret, ms); k.did(did, ms) }
-        .Now => { if k.shelf.open == .Clips && !secret { k.shelf.clips.holds(text, ms); k.shelf.stale = true } }
+        .Now => { if k.shelf.open == .Clips { k.shelf.clips.holds(if secret { "" } else { text }, ms); k.shelf.stale = true } }
     }
     k.stale = true
     k.finish(ms)

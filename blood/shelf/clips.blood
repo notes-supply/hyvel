@@ -258,10 +258,10 @@ pub fn Clips.passed(mut c: Clips) { c.offer = .None; c.seen() }
 /// This link is in the text now, so there is no need to offer it any more either.
 pub fn Clips.written(mut c: Clips, link: str) { if c.offer is .Some(o) && o.clip.link == link { c.passed() } }
 
-/// Android's clipboard has this now. The panel shows it on top, unless the history has it anyway.
+/// Android's clipboard has this now, "" for what may not be shown. The panel shows it on top, unless it is among the copies there anyway.
 pub fn Clips.holds(mut c: Clips, text: str, ms: u64) {
     c.now = .None
-    if !c.may_read(.App) || !keepable(text) || c.pinned.any({ p => p.text == text }) || c.recent.any({ r => r.text == text }) { return }
+    if !c.may_read(.App) || !keepable(text) || c.recent.any({ r => r.text == text }) { return }
     c.now = .Some(c.clip(text, ms.to_i64(), c.here, false))
 }
 

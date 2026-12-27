@@ -428,6 +428,56 @@ test "a copied link that tracks is offered clean, in the address bar too, and on
     }
 }
 
+/// A card in the clipboard panel has this text.
+priv fn Stage.shows(s: Stage, text: str) -> bool { s.k.shelf.clip_panel.cards.any { k => std.text.join(k.lines, " ").contains(text) } }
+
+test "the open clipboard follows what is copied: nothing of the last copy once a secret is there, and what is pinned too is on it" {
+    for history in ["", "\"clipboard_history\":true"] {
+        let s = Stage.new(typing.Languages {}, "{$history}")
+        s.open(edit.Place {}, "")
+        s.copy = "first words"
+        s.press("Clipboard")
+        s.frame()
+        assert s.shows("first words")
+        // The same text, which an app now calls a secret, and then another one.
+        for text in ["first words", "hunter2"] {
+            s.copy = text.clone()
+            s.secret = true
+            s.k.copying(.Secret, s.ms)
+            s.obey()
+            s.frame()
+            assert ("$text", s.k.shelf.clips.now.is_none(), s.shows("hunter2")) == ("$text", true, false)
+        }
+    }
+    let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
+    s.open(edit.Place {}, "")
+    s.copy = "kept"
+    s.look(false)
+    s.k.copying(.App, s.ms)
+    s.obey()
+    s.k.shelf.clips.pin(s.k.shelf.clips.recent[0].id, s.ms)
+    s.press("Clipboard")
+    s.frame()
+    assert s.k.shelf.clip_panel.page == .Recent && s.k.shelf.clip_panel.cards.len() == 1
+}
+
+test "a link that goes on beyond what the app has told is left alone" {
+    let s = Stage.new(typing.Languages {}, "{}")
+    s.app.context = 64
+    s.open(edit.Place {}, "")
+    let link = "https://example.org/?utm_source=x&a=${"b".repeat(100)}"
+    s.app.edit(0, 0, "$link more")
+    s.app.select(20, 20)
+    s.app.report()
+    s.arrive()
+    assert s.k.shelf.linked.is_none()
+    s.app.select(edit.utf16(link), edit.utf16(link))
+    s.app.report()
+    s.arrive()
+    // From here it is cut off at the start.
+    assert s.k.shelf.linked.is_none()
+}
+
 test "a link in the message becomes a sharing.sh link where it stands, wherever the cursor is in it, and undo puts it back" {
     provide { std.sys.Host } {
         let languages = shipped()?
