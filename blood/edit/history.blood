@@ -54,9 +54,10 @@ priv fn stands(f: Field, step: Step) -> bool {
     f.word == "" && f.selected == 0 && f.at == step.at && (step.put == "" || f.known && f.before.ends_with(step.put))
 }
 
-/// "I" or "it's" as a guess: the text before it, what was typed, and the words that have come since.
+/// "I" or "it's" as a guess: the text before it, what was typed, and the words that have come since, without their marks. `ended`: a
+/// mark or a new line says that nothing more belongs to it.
 @derive(Eq, Show)
-pub struct Guess { before: str, typed: str, since: Vec<str> }
+pub struct Guess { before: str, typed: str, since: Vec<str>, ended: bool }
 
 /// How far a guess is behind the last edit, if every edit since only went on from there.
 priv fn guessed(f: Field) -> Option<u64> {
@@ -80,9 +81,22 @@ pub fn Field.guess(f: Field) -> Option<Guess> {
     let since: u64 = 0
     for i in 0..back { since += f.done[f.done.len() - 1 - i].put.len() }
     let step: view Step = f.done[f.done.len() - 1 - back]
-    if !f.before[..f.before.len() - since].ends_with(step.put) { return .None }
+    // A long paste may have pushed the guess out of what we keep.
+    if f.before.len() < since + step.put.len() { return .None }
     let from = f.before.len() - since
-    .Some(Guess { before: f.before[..from - step.put.len()].clone(), typed: step.gone.trim(), since: std.text.split_whitespace(f.before[from..]) })
+    if !f.before[..from].ends_with(step.put) { return .None }
+    let g = Guess { before: f.before[..from - step.put.len()].clone(), typed: step.gone.trim(), since: [], ended: false }
+    let come = f.before[from..].clone()
+    // What follows on another line is no part of it.
+    let line = come[..come.find("\n") ?? come.len()].clone()
+    for word in std.text.split_whitespace(line) {
+        if g.ended { break }
+        let bare = word.trim_matches(",;:.!?…\"“”»›()")
+        if ends_in(bare, { c => std.text.is_alphanumeric(c) || is_quote(c) || c == '%' }) { g.since.push(bare) }
+        g.ended = ends_in(word, { c => is_in(c, ",;:.!?…)") })
+    }
+    g.ended = g.ended || line.len() < come.len()
+    .Some(g)
 }
 
 /// The word that came since says whether the guess was right. If it wasn't, everything is as if nobody had made it.

@@ -84,7 +84,7 @@ fn Keyboard.aimed(mut k: Keyboard, what: typing.Lesson) {
 /// Weighs "I" or "it's", which went in before anyone knew the next word, now that it is there: typed, picked or swiped.
 fn Keyboard.settle_guess(mut k: Keyboard) {
     let .Some(g) = k.field.guess() else { return }
-    if k.languages.holds(k.keys, k.in_use(), g.before, g.typed, g.since) is .Some(right) { k.field.settle_guess(right) }
+    if k.languages.holds(k.keys, k.in_use(), g.before, g.typed, g.since, g.ended) is .Some(right) { k.field.settle_guess(right) }
     k.pass_edits()
 }
 

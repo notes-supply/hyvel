@@ -189,13 +189,13 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
 }
 
 /// Whether "I" or "it's", which went in for `typed` after `before`, stands now that the words in `since` follow. `None` while they
-/// don't tell: "I 100%" may be followed by "agree", and "it's battery" by "is".
-pub fn Languages.holds(l: Languages, keys: Keys, in_use: Vec<InUse>, before: str, typed: str, since: Vec<str>) -> Option<bool> {
+/// don't tell: "I 100%" may be followed by "agree", and "it's battery" by "is", unless that sentence has `ended`.
+pub fn Languages.holds(l: Languages, keys: Keys, in_use: Vec<InUse>, before: str, typed: str, since: Vec<str>, ended: bool) -> Option<bool> {
     let m = Moment { typed: typed.clone(), before: before.clone(), in_use: in_use.clone() }
     let previous = word_before(before)
     let readers = l.readers(keys, l.tongues(in_use, previous).0, "", [])
     let w = Word { at: m, plain: plain(typed), previous: previous.clone(), readers, words: l.words, named: .No, tapped: false, decision: Decision {} }
-    if typed != "i" { return w.is_it(since) }
+    if typed != "i" { return w.is_it(since, ended) }
     for next in since { if is_ordinary(next) { return .Some(w.is_me(previous, plain(next), starts_sentence(before))) } }
     .None
 }
