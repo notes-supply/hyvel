@@ -85,11 +85,11 @@ priv fn EmojiPanel.renew(mut p: EmojiPanel) {
     p.deck.renew()
 }
 
-/// The favourites are others now. Whatever was held stays where it is.
+/// The favourites are others now. At the top they show it; further down, whatever was held stays where it is.
 fn EmojiPanel.again(mut p: EmojiPanel, c: Catalogue, own: Recents, emoji: u64) {
     if p.searching || p.deck.sideways { return }
     let first = p.starts.get_cloned(0) ?? 0
-    let goal: Option<Goal> = if p.cells.view_of()[first..].find_index({ k => k == .Emoji(emoji) }) is .Some(i) { .Some(.Stay { emoji, y: p.deck.cells[first + i].y - p.deck.scroll.at }) } else { .None }
+    let goal: Option<Goal> = if p.deck.scroll.at == 0.0 { .None } else if p.cells.view_of()[first..].find_index({ k => k == .Emoji(emoji) }) is .Some(i) { .Some(.Stay { emoji, y: p.deck.cells[first + i].y - p.deck.scroll.at }) } else { .None }
     p.browse(c, own)
     p.goal = goal
 }

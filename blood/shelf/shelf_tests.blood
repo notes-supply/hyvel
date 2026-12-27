@@ -219,24 +219,31 @@ priv fn last(s: Shelf, emoji: str) -> (f32, f32) {
     mid(s.emoji.deck.at(n - 1))
 }
 
-test "a favourite comes first from then on, and nothing moves under the finger that chose it" {
+test "a favourite comes first from then on, in sight at the top, and further down nothing moves under the finger" {
+    let table = ""
+    for i in 0u32..200 { table.push("faces\t${std.text.from_scalar(0x1F400 + i)}\tface $i\tface $i\tansikte $i\tface\t-\n") }
     let s = shelf_with("")
-    s.recents = Recents.read("☕")
+    s.catalogue = Catalogue.read(table) ?? Catalogue {}
+    let (cow, late) = (std.text.from_scalar(0x1F404), std.text.from_scalar(0x1F47C))
     s.show(.Emoji)
     show(mut s, 0)
-    let place = last(s, "☕")
-    hold_at(mut s, place, 100)
+    hold_at(mut s, last(s, cow), 100)
     let star = mid(choices(s)[choices(s).len() - 1])
     assert s.nodes(700).any({ n => n.say == "Add to favourites" }) && tap_at(mut s, star, 800) == .Felt(.Tick)
-    assert s.take_orders().contains(.Recents("☕\u{2}☕")) && Recents.read("☕\u{2}☕").favourites == ["☕"]
-    show(mut s, 900)
-    assert s.emoji.cells[0] == .Head(0) && s.emoji.cells[2] == .Head(1)
-    // As far as there is something to scroll.
-    assert (last(s, "☕").1 - place.1).abs() < 0.5 || s.emoji.deck.scroll.at == s.emoji.deck.scroll.reach
-    hold_at(mut s, last(s, "☕"), 1000)
-    let off = mid(choices(s)[choices(s).len() - 1])
-    assert s.nodes(1600).any({ n => n.say == "Remove from favourites" }) && tap_at(mut s, off, 1700) == .Felt(.Tick)
-    assert s.take_orders().contains(.Recents("☕")) && s.recents.favourites.is_empty()
+    assert s.take_orders().contains(.Recents("\u{2}$cow")) && Recents.read("\u{2}$cow").favourites == [cow]
+    assert s.emoji.cells[0] == .Head(0) && s.emoji.cells[2] == .Head(2) && s.emoji.deck.at(0).y == s.height()
+    // Far down, the row of favourites grows out of sight.
+    s.emoji.deck.scroll.move_to(700.0)
+    for i in 0u32..8 { s.recents.favourites.push(std.text.from_scalar(0x1F410 + i)) }
+    let place = last(s, late)
+    hold_at(mut s, place, 1000)
+    tap_at(mut s, mid(choices(s)[choices(s).len() - 1]), 1700)
+    assert s.recents.favourites.len() == 10 && (last(s, late).1 - place.1).abs() < 0.5 && s.emoji.deck.scroll.at > 700.0
+    // And it can be taken back, wherever it is.
+    hold_at(mut s, last(s, late), 2000)
+    assert s.nodes(2600).any({ n => n.say == "Remove from favourites" })
+    tap_at(mut s, mid(choices(s)[choices(s).len() - 1]), 2700)
+    assert !s.recents.favourites.contains(late)
 }
 
 test "what an emoji can be instead is on top of whatever it covers" {
