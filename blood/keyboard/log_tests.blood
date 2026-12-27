@@ -117,7 +117,8 @@ test "a guess that gives way is told with its words, but not with ones that were
         s.types("its own ")
         assert s.text() == "its own " && s.stored().contains("\"origin\":\"guess\"")
         assert s.stored().lines().any({ l => l.contains("\"guess\"") && l.contains("it's own ") && l.contains("\"its own ") })
-        let told = std.text.join([l for l in view_of(s.stored()).lines() if l.contains("\"words\":[")], "")
+        let told = ""
+        for l in view_of(s.stored()).lines() { if l.contains("\"words\":[") { told.push(l) } }
         assert told.contains("\"result\":\"its\"") && !told.contains("autocorrected") && !told.contains("\"undone\"")
         assert passages(s.stored())[0].1 == "its own "
         // Backspace and undo go on as if it had been typed so.
