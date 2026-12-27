@@ -239,6 +239,20 @@ test "a favourite comes first from then on, and nothing moves under the finger t
     assert s.take_orders().contains(.Recents("☕")) && s.recents.favourites.is_empty()
 }
 
+test "what an emoji can be instead is on top of whatever it covers" {
+    let s = shelf_with("")
+    s.show(.Emoji)
+    show(mut s, 0)
+    tap(mut s, .Here(.Query), 100)
+    s.write("hand")
+    show(mut s, 200)
+    hold_at(mut s, at(s, "👋"), 300)
+    let star = choices(s)[choices(s).len() - 1]
+    // Over the row there is only the toolbar.
+    assert star.bottom() <= ROW && s.tools.deck.room.holds(star.mid_x(), star.mid_y())
+    assert tap_at(mut s, mid(star), 1000) == .Felt(.Tick) && s.recents.favourites == ["👋"] && s.open == .Emoji
+}
+
 test "one way back from each place among the emoji, and every place has the bar below but the search" {
     for compact in [false, true] {
         let s = shelf_with("")

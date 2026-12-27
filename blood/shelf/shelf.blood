@@ -132,6 +132,9 @@ pub fn Shelf.covers_keys(s: Shelf) -> bool { s.open != .Keys && !s.typing }
 /// Whether what is typed goes to `write`, not to the app.
 pub fn Shelf.takes_typing(s: Shelf) -> bool { s.typing && !s.found }
 
+/// What an emoji can be instead lies over whatever is there, and every touch is about that.
+pub fn Shelf.offers(s: Shelf) -> bool { s.open == .Emoji && s.emoji.held.is_some() }
+
 /// The mark at the end of the row stays while there is all of the emoji below it.
 fn Shelf.marked(s: Shelf) -> bool { s.open == .Emoji && !s.typing && !s.covered }
 
@@ -380,6 +383,7 @@ pub fn Shelf.touch(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32
 
 /// Every part sees every finger and answers only for one that went down in its own room.
 priv fn Shelf.feel(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
+    if s.offers() { return s.emoji.touch(finger, phase, x, y, ms) }
     if s.compact && s.open == .Keys {
         let did = s.arrow.touch(finger, phase, x, y, ms)
         if did != .Nothing { return did }
@@ -395,7 +399,7 @@ priv fn Shelf.feel(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32
         if did == .Nothing { did = s.strip.slots.touch(finger, phase, x, y, ms) }
         return if did == .Nothing { s.strip.after.touch(finger, phase, x, y, ms) } else { did }
     }
-    if !s.covered && !(s.open == .Emoji && s.emoji.held.is_some()) {
+    if !s.covered {
         let did = s.header.touch(finger, phase, x, y, ms)
         if did == .Nothing && s.marked() { did = s.strip.after.touch(finger, phase, x, y, ms) }
         if did != .Nothing { return did }
@@ -419,7 +423,12 @@ pub fn Shelf.step(mut s: Shelf, ms: u64) -> Did {
     if s.open != .Keys && did == .Nothing { did = s.header.step(ms) }
     if did == .Nothing {
         match s.open {
-            .Clips => did = s.clip_panel.step(ms), .Emoji => did = s.emoji.step(s.catalogue, s.recents, ms), .Gifs => { s.gifs.deck.step(ms); }, .Conversions => did = s.conversions.step(ms)
+            .Clips => did = s.clip_panel.step(ms), .Emoji => {
+                did = s.emoji.step(s.catalogue, s.recents, ms)
+                // Another finger may be on one of these, and won't be heard of there again.
+                if s.offers() { s.tools.deck.rest(); s.header.deck.rest(); s.strip.after.deck.rest() }
+            }
+            .Gifs => { s.gifs.deck.step(ms); }, .Conversions => did = s.conversions.step(ms)
             .Keys => {}
         }
     }
@@ -494,7 +503,7 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
     match inner {
         .Open(open) => s.show(open)
         .Close => {
-            if s.open == .Emoji && s.emoji.held.is_some() { s.emoji.held = .None }
+            if s.offers() { s.emoji.held = .None }
             else if s.open == .Gifs && s.gifs.chosen.is_some() { s.gifs.chosen = .None }
             else if s.typing || s.open == .Emoji && s.query != "" { s.typing = false; s.found = false; s.query = ""; s.searched() }
             else { s.show(.Keys) }

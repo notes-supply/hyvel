@@ -269,8 +269,8 @@ priv fn Keyboard.finger(mut k: Keyboard, id: u32, phase: board.Phase, x: f32, y:
     let top = k.shelf.height()
     let down = phase == .Down
     if down { k.last = .None }
-    let on_keys = y >= top && !k.shelf.covers_keys()
-    let on_bar = down && k.shelf.covered && k.shelf.row.holds(x, y)
+    let on_keys = y >= top && !k.shelf.covers_keys() && !k.shelf.offers()
+    let on_bar = down && k.shelf.covered && k.shelf.row.holds(x, y) && !k.shelf.offers()
     if !down || on_keys {
         k.log_touch(id, phase, x, y - top, ms)
         let events = k.board.touch(id, phase, x, y - top, ms)

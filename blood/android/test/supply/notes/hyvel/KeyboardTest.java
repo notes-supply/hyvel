@@ -684,10 +684,11 @@ public final class KeyboardTest {
         long[] swiping = makes(node("g").at().centerY(), 30, 1);
         press("Emoji");
         until(() -> says("grinning face"));
-        long[] scrolling = makes(node("grinning face").at().centerY() + 500, 0, -20);
+        long[] scrolling = makes(node("Emoji category Smileys & Emotion").at().top - 20, 0, -20);
         // 56 of them are Android's own, to have a window without a GPU drawn again.
         assertTrue("swiping " + java.util.Arrays.toString(swiping), swiping[180] <= 56);
-        assertTrue("scrolling " + java.util.Arrays.toString(scrolling), scrolling[180] <= 56 && scrolling[100] > 0);
+        // One in five shows another line of emoji, which Android records anew.
+        assertTrue("scrolling " + java.util.Arrays.toString(scrolling), scrolling[150] <= 56 && scrolling[100] > 0);
     }
 
     @Test public void anAppThatRewritesItsTextDuringASwipeIsAskedForItWhenTheFingerLifts() throws Exception {
