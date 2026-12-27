@@ -53,12 +53,16 @@ pub enum Order {
     Recent
 }
 
+/// Who can have the microphone instead: an app that took it, or a call that was there first, which Android puts before a dictation.
+@derive(Copy, Eq, Show)
+pub enum Taker { App, Phone, Call }
+
 @derive(Eq, Show)
 pub enum Answer {
     /// The microphone is open and this much is already kept.
     Open(u64)
-    /// Another app has the microphone.
-    Silenced
+    /// Someone else has the microphone.
+    Silenced(Taker)
     /// Why the job failed, as part of a sentence.
     Failed(str)
     /// There was no sound to use.
@@ -347,7 +351,14 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
                 d.state = .Recording { from: .Some(ms), db, heard }
                 if ms >= LONGEST_MS { d.transcribe(here) }
             }
-            .Silenced => d.state = .Failed { why: "Another app took the microphone. Tap to continue.", asked: false }
+            .Silenced(by) => {
+                let why = match by {
+                    .App => "Another app took the microphone. Tap to continue."
+                    .Phone => "Your phone call has the microphone."
+                    .Call => "The call on screen has the microphone. Leave its app, then tap."
+                }
+                d.state = .Failed { why, asked: false }
+            }
             .Failed(why) => d.state = .Failed { why: "${clause(why)}. Tap to continue.", asked: false }
             _ => {}
         }

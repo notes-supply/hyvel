@@ -45,7 +45,7 @@ test "each state offers one way on and one way back, and takes nothing else" {
     let cleaning = answered(clean, words("words"))
     saved(mut cleaning)
     let silenced = recording(clean)
-    silenced.answer(silenced.job, .Silenced, HERE)
+    silenced.answer(silenced.job, .Silenced(.App), HERE)
     let rows: [(Dictation, Look)] = [
         (recording(clean), Look { shows: .Listening { open: true, db: decibels(swing(LOUD)) }, button: .Transcribe, tap: .Pause, back: .Discard, ring: 0.0 })
         (paused, Look { shows: .Paused, button: .Transcribe, tap: .Resume, back: .Discard, ring: 0.0 })

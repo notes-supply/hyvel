@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.inputmethodservice.InputMethodService;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -47,20 +48,61 @@ public final class KeyboardTest {
         @org.robolectric.annotation.Implementation public android.media.AudioRecordingConfiguration getActiveRecordingConfiguration() { return null; }
     }
 
+    /** Another app's call, as Android has it: the last to ask has the mode, which it only notices when the mode changes, and nobody else hears. */
+    @org.robolectric.annotation.Implements(AudioManager.class)
+    public static final class Call extends org.robolectric.shadows.ShadowAudioManager {
+        /** The mode the call is in and the one Hyvel asked for; whose Android thinks it is; and whether the system has it. */
+        static volatile int theirs, ours;
+        static volatile boolean heard, system;
+        static void begin(boolean telecom) { theirs = AudioManager.MODE_IN_COMMUNICATION; ours = 0; heard = false; system = telecom; }
+        @org.robolectric.annotation.Implementation protected int getMode() { return ours == 0 || system ? theirs : ours; }
+        @org.robolectric.annotation.Implementation protected void setMode(int mode) {
+            int was = getMode();
+            ours = mode;
+            if (getMode() != was) heard = ours != 0;
+            super.setMode(was);
+            super.setMode(getMode());
+        }
+    }
+
+    @org.robolectric.annotation.Implements(className = "android.media.AudioRecordingMonitorImpl", isInAndroidSdk = false)
+    public static final class OneIsHeard {
+        @org.robolectric.annotation.Implementation public android.media.AudioRecordingConfiguration getActiveRecordingConfiguration() {
+            var one = Shadows.shadowOf(RuntimeEnvironment.getApplication().getSystemService(AudioManager.class)).createActiveRecordingConfiguration(1, 7, "");
+            org.robolectric.util.ReflectionHelpers.setField(one, "mClientSilenced", !Call.heard);
+            return one;
+        }
+    }
+
     /** Someone speaks into the microphone. Forty milliseconds of sound take as long on the test's own clock. */
     @org.robolectric.annotation.Implements(android.media.AudioRecord.class)
     public static final class Voice {
         /** The keyboard waited for the microphone to stop, which takes a phone several frames. */
-        static volatile boolean held;
+        static volatile boolean held, broken;
+        /** Those that are open, and how many there were at most. */
+        static final java.util.Set<Object> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        static volatile int most;
+        /** Until when a phone is slow to answer. */
+        static volatile long stuck;
+        /** What was asked for, each time it was opened. */
+        static final List<Integer> sources = java.util.Collections.synchronizedList(new ArrayList<>());
+        @org.robolectric.annotation.RealObject private android.media.AudioRecord real;
         private long next = SystemClock.uptimeMillis();
 
         @org.robolectric.annotation.Implementation protected static int native_get_min_buff_size(int rate, int channels, int format) { return 4096; }
-        @org.robolectric.annotation.Implementation protected int native_start(int event, int session) { return android.media.AudioRecord.SUCCESS; }
+        @org.robolectric.annotation.Implementation protected int native_start(int event, int session) {
+            sources.add(real.getAudioSource());
+            open.add(real);
+            most = Math.max(most, open.size());
+            return android.media.AudioRecord.SUCCESS;
+        }
+        @org.robolectric.annotation.Implementation protected void release() { open.remove(real); }
         @org.robolectric.annotation.Implementation protected void stop() { held |= Looper.getMainLooper().isCurrentThread(); }
         @org.robolectric.annotation.Implementation protected int native_read_in_byte_array(byte[] to, int from, int size, boolean blocks) {
+            if (broken) return -1;
             next += 40;
             for (int i = 0; i < size / 2; i++) { short v = (short) (Math.sin(i / 5.0) * 9000); to[from + 2 * i] = (byte) v; to[from + 2 * i + 1] = (byte) (v >> 8); }
-            try { for (int i = 0; i < 500 && SystemClock.uptimeMillis() < next; i++) Thread.sleep(2); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            try { for (int i = 0; i < 500 && SystemClock.uptimeMillis() < next; i++) Thread.sleep(2); Thread.sleep(Math.max(0, stuck - System.currentTimeMillis())); } catch (InterruptedException e) { throw new IllegalStateException(e); }
             return size;
         }
     }
@@ -812,6 +854,100 @@ public final class KeyboardTest {
         assertFalse(Voice.held);
         type(" and");
         assertTrue(text(), text().endsWith(" and"));
+    }
+
+    /** Dictation with a provider, which nothing is ever sent to here. */
+    private void openToDictate() throws Exception {
+        framesWait();
+        Voice.open.clear();
+        Phoney.keystore(true);
+        Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        open("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1}}", TEXT, "");
+    }
+
+    private void speak(int steps) throws Exception { for (int i = 0; i < steps; i++) { Thread.sleep(5); pass(40); settle(); } }
+
+    @Config(shadows = {Call.class, OneIsHeard.class, Voice.class})
+    @Test public void aCallHasItsMicrophoneBackHoweverADictationEnds() throws Exception {
+        Call.begin(false);
+        openToDictate();
+        for (String end : new String[] {"Recording. Pause", "Finish and transcribe", "Discard recording", "it breaks", "a phone call", "the keyboard goes"}) {
+            press("Dictate");
+            until(() -> Call.heard && Call.ours == AudioManager.MODE_IN_COMMUNICATION);
+            speak(20);
+            assertTrue(end + ": " + names(), says("Recording. Pause"));
+            switch (end) {
+                case "it breaks" -> Voice.broken = true;
+                case "a phone call" -> { Call.system = true; Call.heard = false; }
+                case "the keyboard goes" -> leave();
+                default -> press(end);
+            }
+            until(() -> { pass(40); return Call.ours == 0; });
+            until(() -> !kept(service).contains("call"));
+            assertFalse(end, Call.heard);
+            Voice.broken = Call.system = false;
+            if (end.equals("the keyboard goes")) break;
+            if (says("Discard recording")) press("Discard recording"); else if (!says("Dictate")) { until(() -> says("Discard recording")); press("Discard recording"); }
+        }
+        // Android ended Hyvel in the middle of one. The next puts it right.
+        Call.heard = true;
+        assertTrue(new Vault(service).file("call").createNewFile());
+        open(null, TEXT, "");
+        until(() -> !kept(service).contains("call"));
+        assertFalse(Call.heard);
+        assertEquals(0, Call.ours);
+    }
+
+    @Config(shadows = {Call.class, OneIsHeard.class, Voice.class})
+    @Test public void theNextKeyboardWaitsForTheMicrophoneOfTheLast() throws Exception {
+        Call.begin(false);
+        openToDictate();
+        press("Dictate");
+        until(() -> Call.heard && Call.ours == AudioManager.MODE_IN_COMMUNICATION);
+        speak(20);
+        assertEquals(1, Voice.open.size());
+        Voice.most = 1;
+        // Another keyboard was chosen, and this one again, before the microphone has stopped.
+        Voice.stuck = System.currentTimeMillis() + 2800;
+        service.onDestroy();
+        open(null, TEXT, "");
+        until(() -> says("Paused. Continue recording"));
+        press("Paused. Continue recording");
+        until(() -> { pass(40); return says("Recording. Pause") && Call.heard && Call.ours == AudioManager.MODE_IN_COMMUNICATION; });
+        speak(20);
+        assertEquals("one microphone at a time", 1, Voice.most);
+        press("Discard recording");
+        until(() -> { pass(40); return Call.ours == 0 && !kept(service).contains("call"); });
+        assertFalse(Call.heard);
+    }
+
+    @Config(shadows = {Call.class, OneIsHeard.class, Voice.class})
+    @Test public void whereTheSystemHasTheCallItKeepsItAndTheBarSaysSo() throws Exception {
+        Call.begin(true);
+        openToDictate();
+        press("Dictate");
+        until(() -> { pass(40); return names().stream().anyMatch(n -> n.startsWith("The call on screen has the microphone")); });
+        until(() -> Call.ours == 0);
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void onlyWhatGoesOnPlayingChangesHowTheMicrophoneListens() throws Exception {
+        openToDictate();
+        var sound = Shadows.shadowOf(service.getSystemService(AudioManager.class));
+        var music = List.of(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build());
+        Voice.sources.clear();
+        sound.setActivePlaybackConfigurationsFor(music);
+        press("Dictate");
+        until(() -> !Voice.sources.isEmpty());
+        speak(4);
+        sound.setActivePlaybackConfigurationsFor(List.of());
+        speak(40);
+        assertEquals("it stopped", List.of(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION), Voice.sources);
+        sound.setActivePlaybackConfigurationsFor(music);
+        until(() -> { pass(40); return Voice.sources.size() > 1; });
+        speak(40);
+        assertEquals(List.of(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION), Voice.sources);
+        press("Discard recording");
     }
 
     private void copies(String text) {

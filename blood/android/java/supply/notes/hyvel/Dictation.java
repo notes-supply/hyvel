@@ -27,19 +27,26 @@ final class Dictation {
 
     private final Context keyboard;
     final Keys keys;
-    /** Files, in the order they were asked for; and one model or request at a time. */
-    private final ExecutorService disk = Executors.newSingleThreadExecutor(), work = Executors.newSingleThreadExecutor();
+    /** Files, in the order they were asked for, also by the keyboard before this one, whose microphone may still be stopping. */
+    private static final ExecutorService disk = Executors.newSingleThreadExecutor();
+    /** One model or request at a time. */
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
     /** What stops each wanted job. One that isn't here was given up. */
     private final Map<Long, Runnable> wanted = new ConcurrentHashMap<>();
     final Vault vault;
     /** The job the microphone is open for. */
     volatile long recording;
-    private volatile Mic mic;
+    private static volatile Mic mic;
 
     Dictation(Context keyboard, Keys keys) {
         this.keyboard = keyboard;
         this.keys = keys;
         vault = new Vault(keyboard);
+        // Hyvel was ended while it had someone's call. A microphone that is still stopping gives it back itself.
+        disk.execute(() -> {
+            try { still(); if (vault.file("call").exists()) Mic.give(keyboard.getSystemService(android.media.AudioManager.class), vault); }
+            catch (IOException stuck) { /* As above. */ }
+        });
         disk.execute(() -> tell(FILES, 0, Math.abs(System.currentTimeMillis() - vault.file("draft").lastModified()), found("transcripts") + '\0' + found("draft")));
     }
 
@@ -118,19 +125,27 @@ final class Dictation {
 
     // On the disk's thread.
 
-    /** Waits until the last recording has kept its end. It ends by itself after its next step, unless Android left it waiting for one. */
-    private void quiet() throws IOException {
+    /**
+     * Waits until the last recording has kept its end, whichever keyboard began it. It ends by itself after its next step, unless Android left it
+     * waiting for one.
+     */
+    private static void still() throws IOException {
+        if (mic == null) return;
         try {
-            if (mic != null) mic.join(200);
-            if (mic != null && mic.isAlive()) { mic.halt(); mic.join(3000); }
+            mic.join(200);
+            if (mic.isAlive()) { mic.halt(); mic.join(3000); }
         }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        if (mic != null && mic.isAlive()) throw new IOException("the microphone is still stopping");
+        if (mic.isAlive()) throw new IOException("the microphone is still stopping");
+        mic = null;
     }
+
+    /** The same for a recording of this keyboard's. What is left to do for an old one must not stop the next one's. */
+    private void quiet() throws IOException { if (mic != null && mic.to == this) still(); }
 
     private void record(long job, boolean more) {
         try {
-            quiet();
+            still();
             if (recording != job) return;
             if (!more) vault.drop("sound");
             mic = new Mic(keyboard, this, job, vault.all("sound").length);

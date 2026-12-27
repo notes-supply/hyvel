@@ -118,7 +118,7 @@ priv fn filmed(name: str, mut pen: paint.Pen) -> bool {
             f.keep(mut pen)
             f.tap(.Dismiss)
             f.start()
-            f.d.answer(f.d.job, .Silenced, f.here)
+            f.d.answer(f.d.job, .Silenced(.App), f.here)
             f.keep(mut pen)
             f.d.hear(f.d.job, [], f.here)
             f.tap(.Discard)
