@@ -24,13 +24,15 @@ import java.io.File;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Looks for an update once a day, for a person who asked for it, and tells them of each one once. It also keeps what any
- * look found, so that the settings app has it at once. Main thread only.
+ * Looks for an update every few hours, for a person who asked for it, and tells them of each one once. It also keeps what any
+ * look found, so that the settings app has it at once. Main thread only, but for `keep`.
  */
 public class Watch extends JobService {
     /** A person's choices in Android's settings hang on the channel's name. The number is the job's and the notification's. */
     private static final String CHANNEL = "hyvel-updates";
     private static final int ID = 115;
+    /** Android may take up to twice as long between two looks. */
+    private static final long EVERY = TimeUnit.HOURS.toMillis(3);
     /** `App.told` calls these so. */
     private static final int PHONE = 3, KEPT = 23, LOOK = 24;
     /** Looks without a screen. Blood decides what is an update, here too. */
@@ -48,7 +50,7 @@ public class Watch extends JobService {
     }
 
     /** Null, or why nothing changed. */
-    static String turn(Context c, boolean on) {
+    static synchronized String turn(Context c, boolean on) {
         // Asked for and refused: the page then says where Android's own switch is.
         kept(c).edit().putBoolean("refused", on && !allowed(c)).apply();
         if (on && !allowed(c)) return null;
@@ -60,11 +62,18 @@ public class Watch extends JobService {
         return null;
     }
 
+    /** Plans the looks of a person who asked for them, when Android dropped the plan or it is from a build with another one. */
+    static synchronized void keep(Context c) {
+        if (!kept(c).getBoolean("alerts", false)) return;
+        JobInfo now = c.getSystemService(JobScheduler.class).getPendingJob(ID);
+        if (now == null || now.getIntervalMillis() != EVERY) schedule(c);
+    }
+
     private static boolean schedule(Context c) {
         c.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Hyvel updates", NotificationManager.IMPORTANCE_LOW));
         try {
             return c.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(ID, new ComponentName(c, "supply.notes.devkeyboard.UpdateJob"))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(TimeUnit.DAYS.toMillis(1)).setPersisted(true).build()) == JobScheduler.RESULT_SUCCESS;
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(EVERY).setPersisted(true).build()) == JobScheduler.RESULT_SUCCESS;
         } catch (IllegalStateException | SecurityException e) { return false; }
     }
 
@@ -79,8 +88,7 @@ public class Watch extends JobService {
         // What was found was for the build before this one.
         if (kept.getLong("installed", -1) != build(c)) found(c, "", "", 0);
         boolean on = kept.getBoolean("alerts", false), can = allowed(c);
-        // Android drops the schedule when it stops an app for good.
-        if (on && c.getSystemService(JobScheduler.class).getPendingJob(ID) == null) schedule(c);
+        keep(c);
         if (on && !can) dismiss(c);
         long at = kept.getLong("checked", 0);
         String last = at == 0 ? "" : DateUtils.formatDateTime(c, at, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME);
