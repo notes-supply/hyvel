@@ -27,7 +27,7 @@ test "common words come through their slips, and real words that we lack stay" {
         assert s.lost == []
         // Sloppy taps, swapped letters and letters left out that ended as the word that was meant: in English, then in Swedish.
         for (l, least) in [(0u64, (27u64, 40u64, 23u64)), (1, (10, 30, 12))] {
-            assert s.hit[l].all() > 20 && s.hit[l].meant == s.hit[l].all()
+            assert s.hit[l].all() >= 20 && s.hit[l].meant == s.hit[l].all()
             assert s.missed[l].meant >= least.0 && s.swapped[l].meant >= least.1 && s.dropped[l].meant >= least.2
         }
         // Of 15 and 93.

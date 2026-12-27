@@ -13,6 +13,6 @@ pub const TECH: str = """
      OAuth OCaml OpenAPI pacman params PDF Perl PHP ping pip pnpm PostgreSQL Postgres println proc proto protobuf PR ps
      pwd Python README realloc refactor regex repo REST rm rsync Ruby runtime rustc rustfmt rustup Rust scp SDK sed
      serde shell SQL SQLite ssh sshd stderr stdin stdlib stdout struct sudo svg Swift symlink syscall systemctl systemd
-     tar TCP Terraform tmux TOML toolchain tsconfig TypeScript UDP uint unwrap upstream URL usize UTF-8 UUID vim VM VPN
+     tar TCP Terraform tmux TOML toolchain tps tsconfig TypeScript UDP uint unwrap upstream URL usize UTF-8 UUID vim VM VPN
      vscode WASM WebAssembly webhook WebSocket wget WSL XML YAML yarn Zig zsh
     """

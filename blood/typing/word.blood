@@ -31,12 +31,13 @@ fn Word.claimed(w: Word, word: str, before: str, next: str) -> Option<u64> {
             cost = m.outright(before)
             count += 1.0
         }
-        cost += m.cost(m.before(before), id)
+        cost += if before == "" && m.starts_with(word) { STARTER } else { m.cost(m.before(before), id) }
         if next != "" {
             cost += if m.word(next) is .Some(n) { m.cost(id, n) } else { m.outright(next) }
             count += 1.0
         }
-        let all = w.readers[i].weigh(cost, count)
+        // Not by the languages' weights: those say what words count for beside taps, and would make English dearer than Swedish.
+        let all = cost + w.readers[i].penalty * count
         if all < least {
             least = all
             best = .Some(i)
@@ -45,6 +46,12 @@ fn Word.claimed(w: Word, word: str, before: str, next: str) -> Option<u64> {
     if best.is_some() { best } else { w.readers.find_index { r => r.model.listed(word) } }
 }
 
+/// What one of the commonest words to start with costs there: "I" starts one English sentence in seven, and "i" one Swedish
+/// one in two hundred.
+const STARTER: f64 = 2.0
+
+fn Model.starts_with(m: Model, word: str) -> bool { m.tongue.starters.split_views(" ").any { s => std.text.eq_fold(s, word) } }
+
 /// What a word costs with nothing said about the one before it.
 fn Model.outright(m: Model, word: str) -> f64 {
     if m.word(word) is .Some(id) { m.alone(id) } else if m.listed(word) { LISTED } else { UNKNOWN }
@@ -52,6 +59,8 @@ fn Model.outright(m: Model, word: str) -> f64 {
 
 /// English, when it is in use and `word` is its own or nobody's.
 fn Word.english(w: Word, word: str, before: str, next: str) -> Option<u64> {
+    // "Never autocorrect" on "i" keeps it small.
+    if word == "i" && w.words.kept.contains("i") { return .None }
     let en = w.readers.find_index { r => r.model.tongue.code == "en" }
     if w.readers.len() == 1 { return en }
     if en.is_some() && w.claimed(word, before, next) is .Some(i) && en != .Some(i) { .None } else { en }
@@ -161,17 +170,20 @@ fn Word.fix(w: Word, fix: Option<str>, keys: Keys) -> Option<Fix> {
 fn Word.revised(w: Word, p: Previous, now: str) -> Option<str> {
     let before = word_before(p.before)
     let next = std.text.lower(now[..now.find(" ") ?? now.len()])
-    if p.text == "i" {
-        let i = w.claimed("i", before, plain(next))?
-        return if w.readers[i].model.tongue.code == "en" { .Some("I") } else { .None }
+    // Also back again: "I" went in before anyone could know that "morgon" follows.
+    if p.typed == "i" {
+        let right = if w.english("i", before, plain(next)).is_some() { "I" } else { "i" }
+        return if right == p.text { .None } else { .Some(right) }
     }
     if std.text.char_count(p.text) < 2 || w.words.has(p.text) { return .None }
-    let word = p.text.replace("’", "'")
+    // What went in for "its" before this word was known is weighed again as it was typed.
+    let its = plain(p.typed) == "its"
+    let word = if its { p.typed.to_owned() } else { p.text.replace("’", "'") }
     if word == upper(word) && word != std.text.lower(word) && !word.starts_with("I'") { return .None }
     let en = w.english(std.text.lower(word), before, "")?
     let m: view Model = w.readers[en].model
-    let choice = choose(m, word, before, next, starts_sentence(p.before))?
-    if m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
+    let choice = choose(m, word, before, next, starts_sentence(p.before)) ?? if its { word } else { return .None }
+    if choice == p.text || m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
 }
 
 /// Both words read as one, with the space as a letter, where it was tapped near enough the row above.

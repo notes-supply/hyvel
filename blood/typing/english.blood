@@ -55,6 +55,10 @@ const GROUPS: str = """
      , there their they're , then than
     """
 
+/// Whether the words around decide how this one is written: "i" is "I" in English alone, "its" is one of two words. Whoever
+/// takes that back in one text has said nothing about the next.
+pub fn hangs_on_others(word: str) -> bool { word == "i" || listed(GROUPS, word) }
+
 /// The books split "I'd" into "I" and "'d", so a contraction is priced as the words it stands for.
 const EXPANDED: str = """
      i'd:i+would,i+had i'll:i+will he'll:he+will she'll:she+will we'd:we+would,we+had we'll:we+will
@@ -140,11 +144,14 @@ fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<s
     let groups = GROUPS.split(",")
     let g = groups.find_index({ g => listed(g, lower) || listed(g, shown) })?
     let clause = starts
-    if !starts && lower == "its" && !inner_capital(word) && next != "" {
-        match around.its() {
-            .Possessive => return .None
-            .Clause => clause = true
-            .Unclear => {}
+    let its = lower == "its" && !inner_capital(word)
+    if its && !starts {
+        if around.starts_anew() { clause = true } else if next != "" {
+            match around.its() {
+                .Possessive => return .None
+                .Clause => clause = true
+                .Unclear => {}
+            }
         }
     }
     let best = ""
@@ -159,7 +166,8 @@ fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<s
         }
     }
     // Changing letters takes more than adding an apostrophe, and guessing without the next word more than with it.
-    let margin: f64 = if next == "" { 3.0 } else { 1.5 }
+    // Whoever presses send now has no next word, so "it's" goes in on less. The next word still puts "its" back.
+    let margin: f64 = if next != "" { 1.5 } else if its { 1.0 } else { 3.0 }
     if std.text.lower(best.replace("'", "")) != lower.replace("'", "") { margin *= 2.0 }
     if between(m, lower, before, next, clause) - least < margin { return .None }
     .Some(with_capital(word, best))
@@ -178,6 +186,12 @@ struct Around { m: view Model, before: view str, next: view str }
 /// Whether the books have any of `words` after the word before, or before the next one.
 fn Around.ahead(a: Around, words: str) -> bool { words.split_views(" ").any { w => a.m.follows(a.before, w) } }
 fn Around.after(a: Around, words: str) -> bool { words.split_views(" ").any { w => a.m.follows(w, a.next) } }
+
+/// Whether a new thought starts here without a mark to show it, as in chats: after a number, "ok" or "lol", and after an
+/// adjective that owns nothing ("qwen is fast its").
+fn Around.starts_anew(a: Around) -> bool {
+    a.before == "" || listed(SHORTHAND, a.before) || (a.m.follows("very", a.before) && !a.ahead("its his their"))
+}
 
 @derive(Copy)
 enum Its { Possessive, Clause, Unclear }

@@ -55,6 +55,23 @@ test "a correction taken back twice is refused everywhere, once only here" {
     assert refused == [false, false, true]
 }
 
+priv fn asks_of(mut f: Field, word: str) -> bool {
+    f.letter("t")
+    (f.question(false) ?? typing.Moment {}).refused.contains(word)
+}
+
+test "an i or an its taken back is left alone in that message, and no longer" {
+    for word in ["i", "its"] {
+        let f = Field.open(.Text, "")
+        for _ in 0u64..3 { f.words.learn(.Touch(.Undone { from: word.clone(), to: "$word ", taps: [] })) }
+        f.kept.push(word.clone())
+        assert asks_of(mut f, word)
+        // The app sends the message and empties its field.
+        f.enter_field(Place {}, Report { start: 0, end: 0, before: .Some(""), after: .Some("") }, true)
+        assert !asks_of(mut f, word)
+    }
+}
+
 test "a phrase needs its abbreviation and all of its words" {
     let f = Field.open(.Text, "")
     f.phrases = Phrases.from_rows([("on my way", "omw", "")])
