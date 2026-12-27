@@ -8,6 +8,8 @@ struct Host {
     clock: u64 = 0
     /// How often the app refused a change.
     refused: u64 = 0
+    /// Every text there was, for who wants them.
+    texts: Option<Vec<str>> = .None
     /// Reports from the app wait.
     late: bool = false
 }
@@ -42,6 +44,19 @@ priv fn Host.obey(mut h: Host) {
 /// Reports arrive before answers. Leave the lessons on the field for the privacy test.
 fn Host.settle(mut h: Host, flush: bool = false) {
     h.obey()
+    if h.texts.take() is .Some(all) {
+        all.push(h.app.string())
+        // The word being written goes as one.
+        if h.app.word is .Some(w) { all.push("${h.app.part(0, w.0)}${h.app.part(w.1, h.app.text.len())}") }
+        // What a correction or a pick took the place of was there with its space for a moment.
+        let n = h.field.done.len()
+        if n > 0 {
+            let s: view edit.Step = h.field.done[n - 1]
+            let (from, len) = (s.at.saturating_sub(edit.utf16(s.put)), h.app.text.len())
+            if s.why is .Fixed | .Phrase | .Picked && s.at <= len { all.push("${h.app.part(0, from)}${s.gone}${h.app.part(s.at, len)}") }
+        }
+        h.texts = .Some(all)
+    }
     if h.late && !flush { return }
     while h.app.reports.try_remove(0) is .Some(r) {
         h.field.saw(r.a, r.b, r.word)

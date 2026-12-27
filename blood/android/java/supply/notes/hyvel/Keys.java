@@ -124,8 +124,11 @@ abstract class Keys extends Drawn {
         if (all == null || all.text == null || all.startOffset < 0) return null;
         int length = all.text.length(), a = Math.min(all.selectionStart, all.selectionEnd), b = Math.max(all.selectionStart, all.selectionEnd);
         if (a < 0 || b > length) return null;
-        int from = Math.max(0, a - before);
-        return new SurroundingText(all.text.subSequence(from, Math.min(length, b + after)), a - from, b - from, all.startOffset + from);
+        int from = Math.max(0, a - before), to = Math.min(length, b + after);
+        // Not in the middle of an emoji.
+        if (from > 0 && from < a && Character.isLowSurrogate(all.text.charAt(from))) from++;
+        if (to < length && to > b && Character.isLowSurrogate(all.text.charAt(to))) to--;
+        return new SurroundingText(all.text.subSequence(from, to), a - from, b - from, all.startOffset + from);
     }
 
     /** So many characters before and after the cursor. All of us waits until the app answers. */
@@ -280,7 +283,8 @@ abstract class Keys extends Drawn {
                 if (!name.isEmpty() && !stands(ic, amount - before.length(), name)) return false;
                 ic.setSelection(amount, to);
                 // What comes next goes in there, so it must be true.
-                if (!name.isEmpty()) { SurroundingText t = placed(ic, 0, 0); return t != null && at(t) == pair(amount, to); }
+                SurroundingText t = placed(ic, 0, 0);
+                return t != null && at(t) == pair(amount, to);
             }
             case 7 -> {
                 int bits = amount >> 16, meta = 0;

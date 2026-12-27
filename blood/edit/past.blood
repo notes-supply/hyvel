@@ -3,14 +3,15 @@ namespace edit
 
 /// All that was known before the app did something of its own.
 struct Past {
-    /// The text we knew: before the cursor, which was `at`, selected, and after that. `ends`: there is no more after it.
+    /// The text we knew: before the cursor, which was `at`, selected, and after that, if we knew that too. `ends`: there is no more after it.
     before: str
     at: u64
     chosen: str
-    after: str
+    after: Option<str>
     ends: bool
-    /// The app had told us of all that we had done.
+    /// The app had told us of all that we had done, and we `asked` it to change something.
     sure: bool
+    asked: bool
     done: Vec<Step>
     undone: Vec<Step>
     theirs: Theirs
@@ -22,16 +23,16 @@ priv fn past(mut f: Field) -> Option<Past> {
     if !f.known || f.selected > 0 && f.chosen.is_none() { return .None }
     let (written, taken, was) = (f.word != "" && !untouched(f), as_taken(f), was(f))
     // What was after the cursor before a key that may have changed that.
-    let after = f.after.clone() ?? f.held
+    let after = if f.after.is_some() { f.after.clone() } else { f.held.clone() }
     let p = Past {
-        before: "${f.before}${f.word}", at: f.at + utf16(f.word), chosen: f.chosen.clone() ?? "", after, ends: f.ends
-        sure: f.trail.is_empty() || f.trail[0] == f.trail[f.trail.len() - 1], done: std.mem.take(mut f.done), undone: std.mem.take(mut f.undone), theirs: f.theirs, again: f.again
+        before: "${f.before}${f.word}", at: f.at + utf16(f.word), chosen: f.chosen.clone() ?? "", ends: f.ends && after.is_some(), after
+        asked: f.moved == .ByKey, sure: f.trail.is_empty() || f.trail[0] == f.trail[f.trail.len() - 1], done: std.mem.take(mut f.done), undone: std.mem.take(mut f.undone), theirs: f.theirs, again: f.again
     }
     // The word that was being written stays as it is.
     if written {
-        p.done.push(Step { at: f.at + utf16(f.word), put: f.word.clone(), gone: was, why: .Typed, shut: taken, near: near(f, f.at) })
+        p.done.push(f.placed(Step { at: f.at + utf16(f.word), put: f.word.clone(), gone: was, why: .Typed, shut: taken, near: near(f, f.at) }))
         // Of a reading that is open again nothing is lost.
-        if !taken { p.undone.clear() }
+        if !taken { p.undone.clear(); p.again = .No }
     }
     .Some(p)
 }
@@ -63,56 +64,83 @@ priv fn last16(s: str, n: u64) -> Option<str> {
     .Some(s[at..].clone())
 }
 
-/// If only the cursor moved, our steps are still good. If the app changed the text in one place, that is a step like ours: something it
-/// pasted, cut or completed. Anything else ends them.
+/// If only the cursor moved, our steps are still good. If the app changed the text at the cursor, that is a step like ours: something it
+/// pasted, cut or completed. Whatever else it may have been ends them, and undo is up to the app. To take a moved cursor for a change would
+/// make undo change text that nobody touched, so where both could be, it is neither.
 priv fn explain(mut f: Field, move p: Past, now: Report) {
     f.theirs = .Likely
     let .Some(before) = now.before.clone() else { return }
-    let at = std.num.min<u64>(now.start, now.end)
-    if now.start != now.end && now.chosen.is_none() { return }
+    let ranged = now.start != now.end
+    if ranged && now.chosen.is_none() { return }
+    let (at, after, ends) = (std.num.min<u64>(now.start, now.end), "${now.chosen ?? ""}${now.after ?? ""}", now.ends && now.after.is_some())
+    let known = "${p.before}${p.chosen}${p.after ?? ""}"
     let (from, old) = (at.saturating_sub(utf16(before)), p.at.saturating_sub(utf16(p.before)))
-    let start = std.num.max<u64>(from, old)
-    let ends = p.ends && now.ends
-    let after = "${now.chosen ?? ""}${now.after ?? ""}"
-    let is = after16("$before$after", start - from)
-    let was = after16("${p.before}${p.chosen}${p.after}", start - old)
-    // What stands before the cursor now may have been there all along, or not.
-    let seen = p.at + utf16(p.chosen) + utf16(p.after)
-    // Far from there we see nothing of it, and the app will say whether a step still stands. But one text can't end before the other begins.
-    let same = if is is .Some(b) && was is .Some(a) { if ends { a == b } else { a.starts_with(b) && !now.ends || b.starts_with(a) && !p.ends && at <= seen } } else { !(is is .None && now.ends || was is .None && p.ends) }
-    if same {
+    if is_same(p, known, old, "$before$after", from, ends, at) {
         f.done = move p.done
         f.undone = move p.undone
         f.theirs = p.theirs
         f.again = p.again
         return
     }
-    let (.Some(b), .Some(a)) = (is, was) else { return }
-    if !p.sure { return }
-    if !ends {
-        // Of a long text we only see a part. But we know what was selected, and what stands there now.
-        if now.start != now.end { return }
-        let .Some(put) = last16(before, at.saturating_sub(p.at)) else { return }
-        let (left, right) = (before[..before.len() - put.len()].clone(), now.after.clone() ?? "")
-        let stays = left != "" || p.before == ""
-        if at < p.at || !stays || !(left.ends_with(p.before) || p.before.ends_with(left)) || !(right.starts_with(p.after) || p.after.starts_with(right)) { return }
-        f.done = move p.done
-        record(mut f, Step { at, put, gone: p.chosen, why: .Theirs, near: left[left.floor_char_boundary(left.len().saturating_sub(NEAR))..].clone() })
-        f.fresh = false
-        return
-    }
     // A field that the app empties by itself was sent.
-    if b == "" || b.len() < after.len() { return }
-    // It ends at the cursor, and what follows is as it was. An app that shows only a part of its text, as if that were all, can seem to have
-    // changed it elsewhere when only the cursor moved.
-    let behind = b[b.len() - after.len()..].clone()
-    if !a.ends_with(behind) { return }
-    let (left, new) = (a[..a.len() - behind.len()].clone(), b[..b.len() - behind.len()].clone())
-    let kept = common(left, new)
-    if kept == 0 && start > 0 { return }
+    let .Some(behind) = p.after.clone() else { return }
+    if !p.sure || "$before$after" == "" { return }
+    // An app that shows only a part, as if it were all, could show the same after its cursor moved. A few letters, or less than it showed
+    // elsewhere, are all there is.
+    let (was, is) = (utf16(behind), utf16(after))
+    let most = std.num.max<u64>(8, std.num.max<u64>(utf16(before), std.num.max<u64>(was, is)))
+    if (was >= most || is >= most) && agrees(known, old, "$before$after", from) { return }
+    let (put, gone): (str, str) = if from == 0 && old == 0 && p.ends && ends {
+        // We know all of it, before and now. What is behind the cursor was so before.
+        if !behind.ends_with(after) { return }
+        let left = known[..known.len() - after.len()].clone()
+        let kept = common(left, before)
+        (before[kept..].clone(), left[kept..].clone())
+    } else {
+        // Of a long text we only see a part. But we know what was selected, and what stands there now.
+        if ranged || at < p.at { return }
+        let put = last16(before, at - p.at) ?? return
+        let left = before[..before.len() - put.len()].clone()
+        if left == "" && p.at > 0 || !(left.ends_with(p.before) || p.before.ends_with(left)) || !goes_on_alike(behind, p.ends, after, ends) { return }
+        (put, p.chosen.clone())
+    }
+    if put == gone { return }
+    let start = before.len() - put.len()
     f.done = move p.done
-    record(mut f, Step { at, put: new[kept..].clone(), gone: left[kept..].clone(), why: .Theirs, near: new[new.floor_char_boundary(kept.saturating_sub(NEAR))..kept].clone() })
+    record(mut f, Step {
+        at, put, gone, why: .Theirs, near: before[before.floor_char_boundary(start.saturating_sub(NEAR))..start].clone()
+        loose: is_loose(now.chosen ?? "") && ranged || !ranged && is_loose(now.after ?? "")
+    })
     f.fresh = false
+}
+
+/// Whether what we know of both texts agrees, from where both begin, and nothing speaks for a change. Far from each other nothing can be seen
+/// of that, and the app will say whether a step still stands.
+priv fn is_same(p: Past, known: str, old: u64, text: str, from: u64, ends: bool, at: u64) -> bool {
+    let (is, was) = shared(known, old, text, from)
+    // One can't end before the other begins. And what we asked for may be longer than we can see.
+    let (.Some(b), .Some(a)) = (is.clone(), was.clone()) else { return !p.asked && !(is is .None && ends || was is .None && p.ends) }
+    if !(a.starts_with(b) || b.starts_with(a)) || p.ends && b.len() > a.len() || ends && a.len() > b.len() { return false }
+    // Behind all that we knew there may have been what stands there now, or not.
+    at <= old + utf16(known) || p.after is .Some(after) && after != ""
+}
+
+/// Both texts from where the later one begins.
+priv fn shared(known: str, old: u64, text: str, from: u64) -> (Option<str>, Option<str>) {
+    let start = std.num.max<u64>(from, old)
+    (after16(text, start - from), after16(known, start - old))
+}
+
+/// They could be parts of one text.
+priv fn agrees(known: str, old: u64, text: str, from: u64) -> bool {
+    let (.Some(b), .Some(a)) = shared(known, old, text, from) else { return true }
+    a.starts_with(b) || b.starts_with(a)
+}
+
+/// Whether both can be what follows the same place. One that doesn't end there says nothing of what comes later.
+priv fn goes_on_alike(was: str, was_ends: bool, is: str, ends: bool) -> bool {
+    if was_ends && ends { return was == is }
+    was != "" && is != "" && (was.starts_with(is) && !ends || is.starts_with(was) && !was_ends)
 }
 
 /// How much both start with, in whole characters.

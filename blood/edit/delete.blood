@@ -55,7 +55,7 @@ priv fn shorten(mut f: Field) {
     let draft = std.mem.replace(mut f.draft, Draft {})
     let all = if keyed { f.rules.script.render(draft.cut) } else { draft.cut.clone() }
     // A letter that was a slip isn't worth a step.
-    let whole = if was != "" || std.text.char_count(all) > 1 { all } else { "" }
+    let whole = if was != "" || swiped != .No || std.text.char_count(all) > 1 { all } else { "" }
     if f.watched { f.changes.push(.Did(.Cut { gone, word: "", whole: whole.clone() })) }
     f.changes.push(.Commit(""))
     changed(mut f)
@@ -181,7 +181,7 @@ pub fn Field.select_word(mut f: Field) {
     let .Some((left, right)) = f.word_here() else { f.changes.push(.No("There is no word at the cursor")); return }
     let n = utf16(left) + utf16(right)
     let start = f.at.saturating_sub(utf16(left))
-    f.after = .Some((f.after ?? "")[right.len()..].clone())
+    if f.after is .Some(after) { f.after = .Some(after[right.len()..].clone()) }
     cut(mut f, left.len())
     f.changes.push(.Select { start, end: start + n, text: "$left$right" })
     if f.watched { f.changes.push(.Did(.SelectedWord)) }
@@ -189,6 +189,8 @@ pub fn Field.select_word(mut f: Field) {
     f.chosen = .Some("$left$right")
     f.fresh = false
     changed(mut f)
+    // The word may go on where we see no more.
+    if right != "" && f.after == Option<str>.Some("") { f.changes.push(.Read) }
 }
 
 /// Letters, digits, apostrophes and emoji.

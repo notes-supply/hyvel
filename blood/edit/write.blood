@@ -323,7 +323,7 @@ pub fn Field.press(mut f: Field, key: Key, meta: u32, gone: str = "") {
     outside(mut f)
     // The app doesn't say what these took, unless the cursor moves.
     if key is .Backspace | .Delete && !idle { forget_steps(mut f) } else if key is .Enter | .Tab { f.theirs = .Likely; f.again = .No }
-    if key is .Delete { let rest = without_first(f, meta); if rest is .None { f.unsee() } else { f.after = rest } } else if key is .Letter(_) && f.after.take() is .Some(after) { f.held = after }
+    if key is .Delete { let rest = without_first(f, meta); if rest is .None { f.unsee() } else { f.after = rest } } else if key is .Letter(_) && f.after.is_some() { f.held = f.after.take() }
     if key is .Left | .Right | .Up | .Down | .Home | .End | .PageUp | .PageDown { f.moved = .ByText }
 }
 

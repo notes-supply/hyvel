@@ -136,7 +136,7 @@ pub struct Field {
     /// `after` goes on to the end of the field.
     ends: bool = false
     /// What `after` was before the app got a key that can change it.
-    held: str = ""
+    held: Option<str> = .None
     /// Where `before` ends, as the app says. One that forgets to say it gives more text than would fit there, so whatever
     /// goes back from here stops at 0.
     at: u64 = 0
@@ -191,8 +191,9 @@ pub fn Field.open(kind: Kind, before: str) -> Field {
 /// The person went to a field. `again` is true if the app only restarted the one we were in.
 pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool) {
     // A field that restarts mostly has the same text, so what we did there can still be undone.
-    let past = if again && place.kind.is_readable() { past(mut f) } else { Option<Past>.None }
-    if place.private || !place.kind.is_readable() { scrub(mut f) }
+    if place.private { scrub(mut f); f.back = .None }
+    if !place.kind.is_readable() { forget_steps(mut f) }
+    let past = if again { past(mut f) } else { Option<Past>.None }
     if !again {
         f.hidden = false
         f.kept.clear()
@@ -290,9 +291,11 @@ pub fn Field.read(mut f: Field, report: Report) {
     look(mut f, report)
     if f.word == "" { f.moved = moved }
     // What was deleted reached further back than we saw.
-    let near = near(f, f.at)
-    let n = f.done.len()
-    if n > 0 && f.done[n - 1].near == "" && f.done[n - 1].put == "" && f.done[n - 1].at == f.at { f.done[n - 1].near = near }
+    let (n, end) = (f.done.len(), f.at + utf16(f.word))
+    if n > 0 && f.done[n - 1].near == "" && f.done[n - 1].put == "" && f.done[n - 1].at == end {
+        let text = "${near(f, f.at)}${f.word}"
+        f.done[n - 1].near = text[text.floor_char_boundary(text.len().saturating_sub(NEAR))..].clone()
+    }
 }
 
 /// The app didn't have the text that a change named. `adopting` tells which change that was, and `turning` that it was an undo,
@@ -338,7 +341,7 @@ priv fn look(mut f: Field, report: Report) {
     f.after = if readable { report.after.clone() } else { .None }
     f.chosen = if readable && f.selected > 0 { report.chosen.clone() } else { .None }
     f.ends = report.ends
-    f.held = ""
+    f.held = .None
     // A message was sent, and the next one goes in the same field.
     if f.at == 0 && f.selected == 0 && f.known && f.before == "" && f.after == Option<str>.Some("") { f.kept.clear() }
     changed(mut f)
@@ -346,7 +349,7 @@ priv fn look(mut f: Field, report: Report) {
 }
 
 /// Nobody knows any more what comes after the cursor.
-fn Field.unsee(mut f: Field) { f.after = .None; f.held = ""; f.ends = false }
+fn Field.unsee(mut f: Field) { f.after = .None; f.held = .None; f.ends = false }
 
 /// Ends every change: whatever the engine said is out of date, and the app still has to say where we are.
 priv fn changed(mut f: Field) {
@@ -384,7 +387,7 @@ priv fn append(mut f: Field, t: str) {
 
 /// The last `n` bytes before the cursor are gone.
 priv fn cut(mut f: Field, n: u64) {
-    let keep = f.before.len() - n
+    let keep = f.before.len().saturating_sub(n)
     f.at = f.at.saturating_sub(utf16(f.before[keep..]))
     f.before = f.before[..keep].clone()
 }

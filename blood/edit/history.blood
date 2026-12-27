@@ -13,8 +13,9 @@ pub struct Step {
     put: str
     gone: str
     why: Why
-    /// The end of the text before `put`.
+    /// The end of the text before `put`, and whether a space or nothing follows it.
     near: str = ""
+    loose: bool = false
     /// The words as typed, and where. The last tap is the space's.
     typed: str = ""
     taps: Vec<Option<typing.Tap>> = []
@@ -45,7 +46,10 @@ const NEAR: u64 = 24
 priv fn record(mut f: Field, move step: Step) {
     // Nothing of a password stays here.
     if !f.place.kind.is_readable() { f.theirs = .Likely; return }
-    if step.near == "" { step.near = near(f, step.start()) }
+    // Such as a word that was there and is picked as it is. A reading that is converted to itself was typed, and has no step but this.
+    if step.put == step.gone && step.keys == "" { f.no_redo(); return }
+    step = f.placed(step)
+    if cancels(f, step) { let n = f.done.len() - 1; f.done.truncate(n); f.no_redo(); return }
     f.no_redo()
     f.past = .None
     f.theirs = .No
@@ -57,9 +61,25 @@ priv fn record(mut f: Field, move step: Step) {
 
 priv fn limit(mut f: Field) { if f.done.len() > STEPS { f.done.drop_front(f.done.len() - STEPS) } }
 
+/// With what stands around it now.
+fn Field.placed(f: Field, move s: Step) -> Step {
+    if s.near == "" { s.near = near(f, s.start()) }
+    if f.after is .Some(after) { s.loose = s.loose || is_loose(after) }
+    s
+}
+
+/// A space at the end that went and comes back, or came and goes again: nothing has happened.
+priv fn cancels(f: Field, step: Step) -> bool {
+    let .Some(last) = top(f.done) else { return false }
+    if last.over || step.over || !last.is_quiet() { return false }
+    is_gap(step) && last.put == "" && is_blank(last.gone) && step.put == "${step.gone}${last.gone}" && step.start() + utf16(step.gone) == last.at
+        || is_gap(last) && last.gone == "" && step.put == "" && step.gone == last.put && step.at == last.start()
+}
+
 /// Something new was done.
 fn Field.no_redo(mut f: Field) {
     f.undone.clear()
+    f.again = .No
     let n = f.done.len()
     if n > 0 { f.done[n - 1].shut = false }
 }
@@ -137,71 +157,67 @@ pub fn Field.had_nothing(mut f: Field, again: bool) {
 /// True if it is up to the app.
 pub fn Field.undo(mut f: Field) -> bool {
     let n = f.trail.len()
-    let app = undo_on(mut f, .Nothing)
+    let app = false
+    if f.draft.cut != "" { put_letters_back(mut f) } else {
+        app = undo_one(mut f)
+        while !app && is_joined(f) { app = undo_one(mut f) }
+    }
     passed(mut f, n)
-    f.fresh = false
     app
+}
+
+/// True if it is up to the app.
+pub fn Field.redo(mut f: Field) -> bool {
+    let n = f.trail.len()
+    let app = redo_one(mut f)
+    while !app && is_joined(f) { app = redo_one(mut f) }
+    passed(mut f, n)
+    app
+}
+
+/// Whether one tap covers both the last step that is done and the first that isn't. Undo and redo ask the same, so they stop at the same places.
+priv fn is_joined(f: Field) -> bool {
+    let .Some(next) = top(f.undone) else { return false }
+    // Nobody can see that a reading was converted to itself.
+    if next.put == next.gone { return f.word != "" || !f.done.is_empty() }
+    // Between the two there is a reading that is open.
+    if reopened(f) { return false }
+    let .Some(step) = top(f.done) else { return false }
+    // It went in over that, or came with that space.
+    if step.over && next.start() == step.at { return true }
+    // Nor can they see a space at the end, whether it comes or goes.
+    is_gap(next) && !next.over && next.is_quiet()
+        || step.put == "" && is_blank(step.gone) && step.is_quiet() && !is_gap(next) && next.start() <= step.at && step.at <= next.at
 }
 
 /// The app only says where the cursor is in the end, so the places in between, after the first `n`, aren't expected. A person may go there.
 priv fn passed(mut f: Field, n: u64) {
+    f.fresh = false
     if f.trail.len() <= n + 1 { return }
     let last = f.trail.pop() ?? return
     f.trail.truncate(n)
     f.trail.push(last)
 }
 
-/// What can be seen so far of one tap.
-@derive(Copy, Eq)
-priv enum Shown { Nothing, Spaces, Change }
-
-priv fn undo_on(mut f: Field, shown: Shown) -> bool {
-    if f.draft.cut != "" {
-        put_letters_back(mut f)
-        return false
+priv fn undo_one(mut f: Field) -> bool {
+    if f.word != "" && !(untouched(f) && release(mut f)) { drop_written(mut f); return false }
+    let .Some(step) = f.done.try_pop() else {
+        if f.theirs == .No { f.changes.push(.No("Nothing to undo")); return false }
+        return chord(mut f, false)
     }
-    if f.word != "" && !(untouched(f) && release(mut f)) {
-        drop_written(mut f)
-    } else {
-        let .Some(step) = f.done.try_pop() else {
-            if f.theirs == .No { f.changes.push(.No("Nothing to undo")); return false }
-            return chord(mut f, false)
-        }
-        let here = stands(f, step)
-        if !here && !go_to(mut f, step) { forget_steps(mut f); return chord(mut f, false) }
-        take_back(mut f, move step, false)
-        if !here { f.changes.push(.Read) }
-    }
-    let .Some(now) = top(f.undone) else { return false }
-    // Nobody can see when a reading that was converted to itself is taken back, or a space at the end.
-    if now.put == now.gone || shown != .Change && (is_gap(now) && is_beside_space(f) || shown == .Spaces && now.gone == "" && is_blank(now.put)) {
-        if now.put == now.gone { return undo_on(mut f, shown) }
-        if !f.done.is_empty() { return undo_on(mut f, .Spaces) }
-        // One space went and another came back, and that was all there was.
-        if now.gone == "" { f.changes.push(.No("Nothing to undo")) }
-        return false
-    }
-    takes_more(f, now) && undo_on(mut f, .Change)
+    let here = stands(f, step)
+    if !here && !go_to(mut f, step) { forget_steps(mut f); return chord(mut f, false) }
+    take_back(mut f, move step, false)
+    if !here { f.changes.push(.Read) }
+    false
 }
 
-/// Whether what was just taken back had gone in over something that comes back with it, or came with a space.
-priv fn takes_more(f: Field, now: Step) -> bool {
-    let .Some(next) = top(f.done) else { return false }
-    next.at == f.at + utf16(f.word) && (now.put == "" && next.over || !is_gap(now) && next.put == "" && is_blank(next.gone))
-}
-
-/// True if it is up to the app.
-pub fn Field.redo(mut f: Field) -> bool {
-    let n = f.trail.len()
-    let app = redo_on(mut f)
-    passed(mut f, n)
-    f.fresh = false
-    app
-}
-
-priv fn redo_on(mut f: Field) -> bool {
-    if f.word != "" && !release(mut f) || f.undone.is_empty() && f.again == .No { f.changes.push(.No("Nothing to redo")); return false }
-    let .Some(step) = f.undone.try_pop() else { return chord(mut f, true) }
+priv fn redo_one(mut f: Field) -> bool {
+    // Only for a step of ours is the word let go of without one.
+    if f.word != "" && !as_taken(f) || f.undone.is_empty() && f.again == .No { f.changes.push(.No("Nothing to redo")); return false }
+    if f.undone.is_empty() { f.settle(); return chord(mut f, true) }
+    release(mut f)
+    let step = f.undone.try_pop() ?? return false
     let here = stands(f, step)
     if !here && !go_to(mut f, step) { forget_steps(mut f); return chord(mut f, true) }
     turn(mut f, mut step, false, true)
@@ -215,11 +231,10 @@ priv fn redo_on(mut f: Field) -> bool {
     }
     // So is one that was dropped, now that it is back.
     if step.gone == "" && step.rest != "" && f.word == "" { step.rest = "" }
-    let goes_on = step.over || step.put == step.gone || step.put == "" && is_blank(step.gone)
     if step.gone != "" || step.rest == "" { f.done.push(step) }
     pick_up(mut f)
     if !here { f.changes.push(.Read) }
-    brings_more(f, goes_on) && redo_on(mut f)
+    false
 }
 
 /// The last step typed the reading that `step` converts. That is open again once the conversion is taken back, so it needs no step.
@@ -229,26 +244,12 @@ priv fn follows_reading(f: Field, step: Step) -> bool {
     s.shut && s.put == f.rules.script.render(step.keys) && s.at == step.start() + utf16(step.gone)
 }
 
-/// The other way round: a redo ends where the undo began. `goes_on`: of what was just done nobody could see anything, or not all.
-priv fn brings_more(f: Field, goes_on: bool) -> bool {
-    let .Some(next) = top(f.undone) else { return false }
-    if next.at != f.at + utf16(f.word) { return false }
-    if goes_on || is_gap(next) && is_beside_space(f) { return true }
-    // A space that goes and comes back.
-    if next.gone != "" || !is_blank(next.put) || f.undone.len() < 2 { return false }
-    let back: view Step = f.undone[f.undone.len() - 2]
-    is_gap(back) && back.gone == "${back.put}${next.put}" && back.at + utf16(next.put) == next.at
-}
-
-/// A space more or less here is nothing to see. Between two letters it is.
-priv fn is_beside_space(f: Field) -> bool {
-    let .Some(after) = f.after else { return false }
-    after == "" || first(after) is .Some(c) && is_space(c) || f.word == "" && ends_in(f.before, { c => is_space(c) })
-}
-
-/// Only a space: typed on its own, put before a word by a swipe, or after one by a pick. Nobody would see that come or go.
+/// Only a space: typed on its own, put before a word by a swipe, or after one by a pick.
 priv fn is_gap(s: Step) -> bool { s.why is .Typed | .Picked && s.put.trim_view() == s.gone.trim_view() && !s.put.contains("\n") && !s.gone.contains("\n") }
 priv fn is_blank(t: str) -> bool { t != "" && t.trim_view() == "" && !t.contains("\n") }
+/// Where more space or less is nothing to see: at the end, or beside another one.
+priv fn is_loose(after: str) -> bool { after == "" || first(after) is .Some(c) && is_space(c) }
+priv fn Step.is_quiet(s: Step) -> bool { s.loose || is_blank("${s.put}${s.gone}") && (s.near == "" && s.start() == 0 || ends_in(s.near, { c => is_space(c) })) }
 
 /// We have nothing, but the app may.
 priv fn chord(mut f: Field, again: bool) -> bool {
@@ -275,14 +276,18 @@ priv fn go_to(mut f: Field, step: Step) -> bool {
     let all = "${f.before}${f.chosen ?? ""}${f.after ?? ""}"
     let rest: Option<str> = if step.at < start || f.after is .None || f.selected > 0 && f.chosen is .None { .None } else { after16(all, step.at - start) }
     let before = if rest is .Some(r) { all[..all.len() - r.len()].clone() } else { there.clone() }
-    if !before.ends_with(there) && (start == 0 || before.len() >= there.len()) { return false }
+    if !before.ends_with(there) {
+        // It isn't there, unless we only see its end from here.
+        if start == 0 || !there.ends_with(before) { return false }
+        before = there.clone()
+    }
     if f.watched { f.changes.push(.Did(.Lost("external_change"))) }
     f.changes.push(.Select { start: step.at, end: step.at, text: "", before: there })
     f.at = step.at
     f.selected = 0
     f.chosen = .None
     f.before = before
-    if rest is .Some(r) { f.after = .Some(r); f.held = "" } else { f.unsee() }
+    if rest is .Some(r) { f.after = .Some(r); f.held = .None } else { f.unsee() }
     changed(mut f)
     true
 }
@@ -354,14 +359,14 @@ priv fn put_letters_back(mut f: Field) {
         let n = f.done.len() - 1
         step.put.push(f.done[n].gone)
         step.at += utf16(f.done[n].gone)
-        undo_on(mut f, .Nothing)
+        undo_one(mut f)
         if !f.undone.is_empty() {
             step.rest = f.undone[0].rest.clone()
             f.undone[0] = move step
         }
         return
     }
-    f.undone.push(step)
+    f.undone.push(f.placed(step))
 }
 
 /// What was typed goes. What the app had there comes back.
@@ -373,8 +378,7 @@ priv fn drop_written(mut f: Field) {
     f.changes.push(.Commit(was.clone()))
     append(mut f, was)
     changed(mut f)
-    step.near = near(f, step.start())
-    f.undone.push(step)
+    f.undone.push(f.placed(step))
     pick_up(mut f)
 }
 
@@ -428,7 +432,7 @@ priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
 priv fn close_reading(mut f: Field, reading: str) {
     // One that the step before it left open is a part of that.
     if top(f.done) is .Some(s) && s.rest != "" && s.at == f.at && f.rules.script.render(s.rest) == reading { return }
-    if f.before.ends_with(reading) { f.done.push(Step { at: f.at, put: reading.clone(), gone: "", why: .Typed, shut: true, near: near(f, f.at.saturating_sub(utf16(reading))) }) }
+    if f.before.ends_with(reading) { f.done.push(f.placed(Step { at: f.at, put: reading.clone(), gone: "", why: .Typed, shut: true })) }
 }
 
 /// Swaps `put` and `gone`, in the field and in the step.

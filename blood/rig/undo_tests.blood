@@ -43,7 +43,7 @@ test "each undo takes back one thing that can be seen, and goes on from there" {
         ("", "one tw{}{", "one |one tw|one "), ("", "one tw{}o {{", "one |one tw|one tw|one ")
         // What Backspace took: letters, a word, several of them and the spaces between.
         ("", "one hello<<{{}}", "one hello|one |one hello|one hel"), ("", "one hello<<<<<{{", "one hello|one "), ("", "one two <<<<<<{", "one two "), ("", "one two <<<<<<{}", "one two |on")
-        ("", "one two  <<<<<<<<<{", "one two  ")
+        ("", "one two  <<<<<<<<<{", "one two ")
         // A mark, and the space after it.
         ("", "one. two{{", "one. |"), ("", "one. two{{}}", "one. ||one. |one. two"), ("", "one, {", "")
         // The cursor went elsewhere.
@@ -96,8 +96,8 @@ test "an app that shows only a part of its text, as if it were all, never has a 
 }
 
 /// The text after one more tap on Undo, or on Redo.
-priv fn once(mut h: Host, again: bool = false) -> str { let _ = if again { h.field.redo() } else { h.field.undo() }; h.settle(); h.app.string() }
-priv fn moves(mut h: Host, a: u64, b: u64) { h.app.select(a, b); h.app.report(); h.settle() }
+fn once(mut h: Host, again: bool = false) -> str { let _ = if again { h.field.redo() } else { h.field.undo() }; h.settle(); h.app.string() }
+fn moves(mut h: Host, a: u64, b: u64) { h.app.select(a, b); h.app.report(); h.settle() }
 
 test "a paste is taken back before anything typed before it, however long it is and whatever the app told" {
     // Longer than what we see of a text.
@@ -245,7 +245,7 @@ test "nothing of a password is kept, a terminal is never stopped, and a long sli
 }
 
 /// A field of which all is known at once.
-priv fn whole(text: str) -> edit.Field { edit.Field.open(.Text, text) }
+fn whole(text: str) -> edit.Field { edit.Field.open(.Text, text) }
 
 test "no more steps are kept than there is room for, whatever a new language makes of them" {
     let h = host("")
@@ -295,8 +295,11 @@ priv fn act(mut h: Host, mut rng: std.rand.Rng, mark: str) -> str {
         }
         // The app pastes, cuts or completes by itself, and never leaves nothing.
         16 => {
-            let chosen = std.num.max<u64>(h.app.a, h.app.b) - std.num.min<u64>(h.app.a, h.app.b)
-            h.app.types(["", "pasted $mark text", "${mark}x"][if chosen is 0 || chosen == len { 1 } else { rng.below(3) }])
+            let (from, to) = (std.num.min<u64>(h.app.a, h.app.b), std.num.max<u64>(h.app.a, h.app.b))
+            // Of two that are the same nobody can tell which one went.
+            let same = h.app.part(to, len).starts_with(h.app.part(from, std.num.min<u64>(from + 8, to)))
+            let chosen = to - from
+            h.app.types(["", "${mark}pasted text", "${mark}x"][if chosen is 0 || chosen == len || same { 1 } else { rng.below(3) }])
             h.app.report()
             "the app writes"
         }
@@ -338,16 +341,52 @@ test "undoing everything brings back what was there, and doing it all again what
             if rng.below(6) == 0 { for _ in 0..rng.below(4) { let _ = tap(mut h, mut past, false) }; for _ in 0..rng.below(3) { let _ = tap(mut h, mut past, true) } }
         }
         while tap(mut h, mut past, true) {}
-        let last = h.app.string()
-        loop {
-            let was = h.app.string()
-            if !tap(mut h, mut past, false) { break }
-            // Someone who deleted a space wants just that back.
-            let now = h.app.string()
-            if now.trim() == was.trim() && now.len() <= was.len() && now.split("\n").len() == was.split("\n").len() && now != before { tells("nothing to see", past) }
+        let seen: Vec<str> = [h.app.string()]
+        while tap(mut h, mut past, false) {
+            let was = seen[seen.len() - 1].clone()
+            if h.app.string() == was { tells("nothing to see", past) }
+            seen.push(h.app.string())
         }
         if h.app.string() != before { tells("not as before", past) }
-        while tap(mut h, mut past, true) {}
-        if h.app.string() != last { tells("not [$last] again", past) }
+        // Doing it again shows the same, the other way round.
+        while seen.len() > 1 {
+            seen.truncate(seen.len() - 1)
+            if !tap(mut h, mut past, true) || h.app.string() != seen[seen.len() - 1] { tells("not [${seen[seen.len() - 1]}] again", past) }
+        }
+        if h.field.can_redo() { tells("more to do again than there was", past) }
     }
+}
+
+/// Where the keyboard knows little of the text it may give up, and leave undo to the app. But it never makes a text that wasn't there before.
+test "undo never makes a text of its own, however little an app shows and whatever it does" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let ours: u64 = 0
+    for _ in 0u64..20 {
+        // Words, the same letter all along, or the same word: a part of those looks like another.
+        let before = [std.text.join(["word$i " for i in 100u64..130], ""), "a".repeat(150), "ab ".repeat(60)][rng.below(3)].clone()
+        let h = host(before)
+        h.app.context = [20u64, 64, 200][rng.below(3)]
+        h.app.curt = rng.below(2) == 0
+        let past: Vec<str> = [before.clone()]
+        h.texts = .Some([before])
+        for _ in 0..1 + rng.below(24) {
+            let mark = std.text.from_scalar(0x100 + past.len().to_u32())
+            match rng.below(6) {
+                0 => { h.field.press([edit.Key.Delete, .Letter('c'), .Left][rng.below(3)], edit.CTRL); h.settle(); past.push("a key") }
+                _ => past.push(act(mut h, mut rng, mark))
+            }
+            for _ in 0..rng.below(3) {
+                let again = rng.below(3) == 0
+                let texts = h.texts.take() ?? []
+                let app = if again { h.field.redo() } else { h.field.undo() }
+                h.settle()
+                past.push("${if again { "redo" } else { "undo" }} => ${h.app.string()}${if app { " +app" } else { "" }}")
+                if !texts.contains(h.app.string()) { tells("a text that never was", past) }
+                if !app { ours += 1 }
+                h.texts = .Some(texts)
+            }
+        }
+    }
+    // Mostly it isn't left to the app.
+    assert ours > 20
 }
