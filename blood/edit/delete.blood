@@ -28,7 +28,7 @@ pub fn Field.backspace(mut f: Field, meta: u32 = 0) {
 /// Takes the last letter off the word being written, or all of a word that was swiped.
 priv fn shorten(mut f: Field) {
     part(mut f)
-    f.undone.clear()
+    f.no_redo()
     let was = was(f)
     let swiped = f.draft.swiped
     let keyed = renders(f) && f.draft.keys != ""
@@ -146,7 +146,9 @@ pub fn Field.end_slide(mut f: Field) {
     if slid == "" { return }
     f.selected = 0
     f.chosen = .None
-    append(mut f, slid)
+    // Not `append`, which forgets the start of a long text.
+    f.at += utf16(slid)
+    f.before.push(slid)
     f.changes.push(.Select { start: f.at, end: f.at, text: "" })
     changed(mut f)
     remove(mut f, slid.len())

@@ -14,6 +14,8 @@ pub struct App {
     mute: bool = false
     /// How much text around the cursor the keyboard asks for. Small, so that few letters are a long text.
     context: u64 = 64
+    /// It gives only that, and nothing says that there is more.
+    curt: bool = false
     reports: Vec<Told> = []
     told: Told = Told { a: 0, b: 0, word: .None }
 }
@@ -148,5 +150,5 @@ pub fn App.around(app: App) -> edit.Report {
     let end = std.num.min<u64>(to + app.context, app.text.len())
     if start > 0 && std.utf16.is_low_surrogate(app.text[start]) { start += 1 }
     if end < app.text.len() && std.utf16.is_low_surrogate(app.text[end]) { end -= 1 }
-    edit.Report { start: from, end: to, before: .Some(app.part(start, from)), after: .Some(app.part(to, end)), chosen: .Some(app.part(from, to)), ends: end == app.text.len() }
+    edit.Report { start: from, end: to, before: .Some(app.part(start, from)), after: .Some(app.part(to, end)), chosen: .Some(app.part(from, to)), ends: app.curt || end == app.text.len() }
 }

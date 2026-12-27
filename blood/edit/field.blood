@@ -135,6 +135,8 @@ pub struct Field {
     after: Option<str> = .None
     /// `after` goes on to the end of the field.
     ends: bool = false
+    /// What `after` was before the app got a key that can change it.
+    held: str = ""
     /// Where `before` ends, as the app says. One that forgets to say it gives more text than would fit there, so whatever
     /// goes back from here stops at 0.
     at: u64 = 0
@@ -189,7 +191,8 @@ pub fn Field.open(kind: Kind, before: str) -> Field {
 /// The person went to a field. `again` is true if the app only restarted the one we were in.
 pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool) {
     // A field that restarts mostly has the same text, so what we did there can still be undone.
-    let past = if again { past(mut f) } else { Option<Past>.None }
+    let past = if again && place.kind.is_readable() { past(mut f) } else { Option<Past>.None }
+    if place.private || !place.kind.is_readable() { scrub(mut f) }
     if !again {
         f.hidden = false
         f.kept.clear()
@@ -207,6 +210,8 @@ pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool
     drop_word(mut f)
     if move past is .Some(p) { explain(mut f, p, report) }
     look(mut f, report)
+    // Of a long text we aren't told at first whether something follows.
+    if f.known && !f.ends { f.changes.push(.Read) }
 }
 
 /// The person left the field, and nothing of its text stays here.
@@ -222,7 +227,7 @@ priv fn forget(mut f: Field) {
     f.back = .None
     f.known = false
     f.before = ""
-    f.after = .None
+    f.unsee()
     f.chosen = .None
 }
 
@@ -237,6 +242,14 @@ pub fn Field.follow(mut f: Field, move rules: Rules) {
     f.rules = move rules
     f.spaced = .None
     ask(mut f)
+}
+
+/// Nothing is learned from what was done so far.
+priv fn scrub(mut f: Field) {
+    let past = f.past.take()
+    if move past is .Some(p) { for s in mut p.done { s.quiet() }; for s in mut p.undone { s.quiet() }; f.past = .Some(move p) }
+    for s in mut f.done { s.quiet() }
+    for s in mut f.undone { s.quiet() }
 }
 
 /// The app says where the cursor is, and which part of the text it shows as being written. True if that isn't our doing.
@@ -276,6 +289,10 @@ pub fn Field.read(mut f: Field, report: Report) {
     if move past is .Some(p) { explain(mut f, p, report) }
     look(mut f, report)
     if f.word == "" { f.moved = moved }
+    // What was deleted reached further back than we saw.
+    let near = near(f, f.at)
+    let n = f.done.len()
+    if n > 0 && f.done[n - 1].near == "" && f.done[n - 1].put == "" && f.done[n - 1].at == f.at { f.done[n - 1].near = near }
 }
 
 /// The app didn't have the text that a change named. `adopting` tells which change that was, and `turning` that it was an undo,
@@ -321,11 +338,15 @@ priv fn look(mut f: Field, report: Report) {
     f.after = if readable { report.after.clone() } else { .None }
     f.chosen = if readable && f.selected > 0 { report.chosen.clone() } else { .None }
     f.ends = report.ends
+    f.held = ""
     // A message was sent, and the next one goes in the same field.
     if f.at == 0 && f.selected == 0 && f.known && f.before == "" && f.after == Option<str>.Some("") { f.kept.clear() }
     changed(mut f)
     pick_up(mut f, true)
 }
+
+/// Nobody knows any more what comes after the cursor.
+fn Field.unsee(mut f: Field) { f.after = .None; f.held = ""; f.ends = false }
 
 /// Ends every change: whatever the engine said is out of date, and the app still has to say where we are.
 priv fn changed(mut f: Field) {
@@ -387,7 +408,7 @@ pub fn Field.is_private(f: Field) -> bool { f.hidden || f.place.private || f.pla
 pub fn Field.hide(mut f: Field, on: bool) {
     f.hidden = true
     if !f.converts() { f.settle() }
-    for s in mut f.done { s.typed = ""; s.guess = false }
+    scrub(mut f)
     f.back = .None
     f.hidden = on
     ask(mut f)

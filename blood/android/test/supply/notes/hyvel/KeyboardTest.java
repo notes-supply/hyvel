@@ -132,6 +132,9 @@ public final class KeyboardTest {
         return f.get(from);
     }
 
+    /** The field leaves out where in its text the cursor is. */
+    boolean placeless;
+
     /** This phone has the words of its languages only once a test gets them. */
     boolean bare;
 
@@ -174,6 +177,12 @@ public final class KeyboardTest {
                 @Override public boolean commitContent(android.view.inputmethod.InputContentInfo what, int flags, Bundle options) { return taken.add(what); }
             };
         }
+        if (placeless) ic = new android.view.inputmethod.InputConnectionWrapper(ic, true) {
+            @Override public android.view.inputmethod.SurroundingText getSurroundingText(int before, int after, int flags) {
+                var t = super.getSurroundingText(before, after, flags);
+                return t == null ? null : new android.view.inputmethod.SurroundingText(t.getText(), t.getSelectionStart(), t.getSelectionEnd(), -1);
+            }
+        };
         if (slow > 0) ic = new android.view.inputmethod.InputConnectionWrapper(ic, true) {
             @Override public boolean commitText(CharSequence text, int cursor) { try { Thread.sleep(slow); } catch (InterruptedException e) { throw new IllegalStateException(e); } return super.commitText(text, cursor); }
         };
@@ -1107,6 +1116,20 @@ public final class KeyboardTest {
         press("Undo");
         press("Undo");
         assertEquals(far + "the ", text());
+    }
+
+    /** Web pages say what is around the cursor and not where that is. */
+    @Test public void aFieldThatDoesNotSayWhereItsTextIsStillHasUndoAndLinks() throws Exception {
+        placeless = true;
+        open("{}", TEXT, "so https://youtu.be/lYBUbBu4W08 then ");
+        type("teh ");
+        field.setSelection(20);
+        settle();
+        press("Turn the link here into a sharing.sh link");
+        assertEquals("so https://sharing.sh/lYBUbBu4W08 then the ", text());
+        field.setSelection(0);
+        settle();
+        for (String left : new String[] {"so https://youtu.be/lYBUbBu4W08 then the ", "so https://youtu.be/lYBUbBu4W08 then teh ", "so https://youtu.be/lYBUbBu4W08 then "}) { press("Undo"); assertEquals(left, text()); }
     }
 
     /** Only the app can undo what it did unseen. It gets Control and Z, which go nowhere on this computer. */

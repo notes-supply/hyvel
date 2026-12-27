@@ -31,7 +31,7 @@ priv fn write(mut f: Field, t: str, tap: Option<typing.Tap>) {
     // The app replaces a selection with the word.
     cover(mut f, true)
     part(mut f)
-    f.undone.clear()
+    f.no_redo()
     f.past = .None
     f.draft.cut = ""
     // A script without spaces never ends its word. One that is rendered from its keys can't go on with a word that has none.
@@ -239,9 +239,13 @@ pub fn Field.swipe(mut f: Field, read: [typing.Reading], capital: bool = false) 
     let words = [f.as_swiped(r.text, capital) for r in read]
     f.settle()
     let spaced = ends_in(f.before, { c => std.text.is_alphanumeric(c) || is_in(c, ".,;:!?)]}\"”’»›…") })
-    if spaced { insert_as(mut f, " ", .Typed, .Typing) }
+    if spaced {
+        insert_as(mut f, " ", .Typed, .Typing)
+        let n = f.done.len()
+        if n > 0 { f.done[n - 1].over = true }
+    }
     cover(mut f, true)
-    f.undone.clear()
+    f.no_redo()
     f.past = .None
     f.word = words[0].clone()
     // Whoever writes on adds taps to a word that has none.
@@ -301,7 +305,7 @@ pub fn Field.enter(mut f: Field, meta: u32 = 0) {
         // What was written may be gone to someone.
         forget_steps(mut f)
         f.theirs = .Maybe
-        f.after = .None
+        f.unsee()
     } else if meta == 0 && f.place.enter == .Line && sees(f) {
         insert_as(mut f, "\n", .Typed, .Typing)
     } else {
@@ -319,7 +323,7 @@ pub fn Field.press(mut f: Field, key: Key, meta: u32, gone: str = "") {
     outside(mut f)
     // The app doesn't say what these took, unless the cursor moves.
     if key is .Backspace | .Delete && !idle { forget_steps(mut f) } else if key is .Enter | .Tab { f.theirs = .Likely; f.again = .No }
-    if key is .Delete { f.after = without_first(f, meta) } else if key is .Letter(_) { f.after = .None }
+    if key is .Delete { let rest = without_first(f, meta); if rest is .None { f.unsee() } else { f.after = rest } } else if key is .Letter(_) && f.after.take() is .Some(after) { f.held = after }
     if key is .Left | .Right | .Up | .Down | .Home | .End | .PageUp | .PageDown { f.moved = .ByText }
 }
 

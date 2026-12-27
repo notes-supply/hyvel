@@ -64,7 +64,7 @@ priv fn retract(mut f: Field, at: u64, since: str) {
         f.done[i].near = near(f, f.done[i].start())
     }
     // What could be done again stood where the text is another one now. A second space still makes a period.
-    f.undone.clear()
+    f.no_redo()
     if f.spaced is .Some(s) && s.1 == stood { f.spaced = .Some((s.0, f.at)) }
     changed(mut f)
 }

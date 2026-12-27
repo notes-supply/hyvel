@@ -36,8 +36,8 @@ it was made, wherever the cursor went since: `go_to` puts the cursor back there,
 
 - A correction and a pick are steps on top of the typed word, which has its own.
 - What Backspace took is one step, also when it began inside a word. A selection that something went in over comes back with one tap.
-- What the app does itself, such as its own paste, is a step too: `explain` compares its text with what we knew. If it changed in more than one place,
-  or was sent, our steps mean nothing any more, and Control and Z go to the app.
+- What the app does itself, such as its own paste, is a step too: `explain` compares its text with what we knew. It must end at the cursor, with
+  everything after that as it was. If it doesn't, or the text was sent, our steps mean nothing any more, and Control and Z go to the app.
 - A tap that would only move a space goes on to the next step.
 
 `rig/undo_tests.blood` undoes and redoes everything in random sessions. Change nothing here without it: `--release --seeds 5000`.

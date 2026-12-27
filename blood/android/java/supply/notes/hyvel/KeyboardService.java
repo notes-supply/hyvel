@@ -191,13 +191,13 @@ public class KeyboardService extends InputMethodService {
         boolean same = restarting && info == this.info;
         this.info = info;
         InputConnection ic = getCurrentInputConnection();
-        if (same && ic != null) {
-            // Android says again what a field was like when it was opened, for example after a fold.
+        CharSequence before = info.getInitialTextBeforeCursor(Keys.CONTEXT, 0), after = info.getInitialTextAfterCursor(Keys.CONTEXT, 0);
+        // Android says again what a field was like when it was opened, for example after a fold. And an app that starts its field again may leave out its text.
+        if (restarting && ic != null && (same || before == null)) {
             ic.finishComposingText();
             SurroundingText now = Keys.around(ic);
             if (now != null) { enter(true, Keys.at(now), Keys.text(now), Keys.bits(now)); return; }
         }
-        CharSequence before = info.getInitialTextBeforeCursor(Keys.CONTEXT, 0), after = info.getInitialTextAfterCursor(Keys.CONTEXT, 0);
         int start = Math.max(0, info.initialSelStart), end = Math.max(0, info.initialSelEnd);
         CharSequence chosen = start == end ? "" : info.getInitialSelectedText(0);
         // Of a long text Android passes on only a part here, and doesn't say so.
@@ -252,7 +252,7 @@ public class KeyboardService extends InputMethodService {
 
     @Override public void onUpdateSelection(int oldStart, int oldEnd, int start, int end, int wordStart, int wordEnd) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, wordStart, wordEnd);
-        keys.tell(Core.SAW, Keys.pair(start, end), wordStart < 0 || wordEnd <= wordStart ? -1 : Keys.pair(wordStart, wordEnd), "");
+        keys.tell(Core.SAW, Keys.pair(Math.max(0, start), Math.max(0, end)), wordStart < 0 || wordEnd <= wordStart ? -1 : Keys.pair(wordStart, wordEnd), "");
     }
 
     @Override public void onFinishInputView(boolean finishing) {
