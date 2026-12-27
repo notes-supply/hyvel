@@ -63,6 +63,10 @@ pub enum Slot { Pins, Recents }
 @derive(Eq, Show)
 pub enum Store { Seal(Slot, str), Wipe(Slot) }
 
+/// What is on Android's clipboard: not to be offered again, or not to be shown. Android's side keeps that, for when the keyboard starts again.
+@derive(Copy, Eq, Show)
+pub enum Mark { Used, Hidden }
+
 /// Whether Android has anything to paste. What it is stays unknown until someone asks.
 @derive(Copy, Eq, Show)
 pub enum Clipboard { Empty, Full }
@@ -91,6 +95,9 @@ pub struct Clips {
     /// Android's clipboard has nothing on it.
     clipboard: Clipboard = .Full
     ids: u64 = 0
+    /// The last copy that was read, which may still be on Android's clipboard.
+    last: u64 = 0
+    marks: Vec<Mark> = []
     /// What each slot holds, as far as is known. Until it has been read nothing is written over it.
     pins_stored: Stored = Stored {}
     recents_stored: Stored = Stored {}
@@ -153,18 +160,23 @@ fn Clips.clip(mut c: Clips, text: str, at: i64, from: Place, secret: bool) -> Cl
 
 pub fn Clips.copied(mut c: Clips, text: str, source: Source, ms: u64) {
     c.offer = .None
+    c.now = .None
+    c.last = 0
+    // What is copied in private stays hidden, wherever the panel is opened next.
+    if source == .App && !c.may_read(source) { c.marks.push(.Hidden) }
     if c.may_read(source) && keepable(text) {
         let secret = source == .Secret
         let ago = std.num.min<u64>(c.ago, HOUR)
         let clip = c.clip(text, ms.to_i64() - ago.to_i64(), c.here, secret)
         // What an app now calls secret must not stay readable in an older pin.
-        if secret { c.pinned.retain { p => p.text != text } }
+        if secret { c.pinned.retain { p => p.text != text }; c.recent.retain { r => r.text != text } }
         // An older one was heard of before the keyboard started again, and may have been deleted since.
         if c.policy.history && ago < CHIP && !c.pinned.any({ p => p.text == text }) {
             c.recent.retain { r => r.text != text }
             put_first<Clip>(mut c.recent, clip.clone(), MOST)
         }
         c.unseen = clip.id
+        c.last = clip.id
         c.offer = .Some(Offer { clip })
     }
     c.tidy(ms)
@@ -237,11 +249,17 @@ pub fn Clips.choose(mut c: Clips, policy: Policy) {
     let clears = c.here.locked && policy.clear_on_lock && !c.rules().clear_on_lock
     c.policy = policy
     if !policy.history { c.pins_stored.forget(.Pins, mut c.orders) }
-    if !policy.history || clears { c.clear(c.clock.ms) } else { c.tidy(c.clock.ms) }
+    if clears { c.clear(c.clock.ms) } else if !policy.history { c.empty(c.clock.ms) } else { c.tidy(c.clock.ms) }
 }
 
 /// Everything but the pins.
 pub fn Clips.clear(mut c: Clips, ms: u64) {
+    // Android still has the last one, which isn't to be seen here again either.
+    c.marks.push(.Hidden)
+    c.empty(ms)
+}
+
+priv fn Clips.empty(mut c: Clips, ms: u64) {
     c.offer = .None
     c.now = .None
     c.recent.clear()
@@ -252,11 +270,14 @@ pub fn Clips.clear(mut c: Clips, ms: u64) {
 /// Lends it. `if .. { c.pinned } else { c.recent }` anywhere else copies every clip there is.
 fn Clips.list(c: Clips, slot: Slot) -> [Clip] { if slot == .Pins { c.pinned } else { c.recent } }
 
-/// The app pasted by itself, so there is no need to offer it any more.
-pub fn Clips.passed(mut c: Clips) { c.offer = .None; c.seen() }
+/// What is on the clipboard was pasted, so there is no need to offer it any more.
+pub fn Clips.passed(mut c: Clips) {
+    if c.offer.is_some() { c.offer = .None; c.marks.push(.Used) }
+    c.seen()
+}
 
-/// This link is in the text now, so there is no need to offer it any more either.
-pub fn Clips.written(mut c: Clips, link: str) { if c.offer is .Some(o) && o.clip.link == link { c.passed() } }
+/// The link on offer is in this text now, so there is no need for that either.
+pub fn Clips.written(mut c: Clips, text: str) { if c.offer is .Some(o) && o.clip.link != "" && text.contains(o.clip.link) { c.passed() } }
 
 /// Android's clipboard has this now, "" for what may not be shown. The panel shows it on top, unless it is among the copies there anyway.
 pub fn Clips.holds(mut c: Clips, text: str, ms: u64) {
@@ -290,8 +311,9 @@ pub fn Clips.paste(mut c: Clips, from: From, id: u64, what: What, ms: u64) -> Di
             .Preview(clip.link.replace(" ", "%20"))
         } else { .Nothing }
     }
+    let offered = c.offer is .Some(o) && o.clip.text == clip.text
     if id == c.unseen { c.seen() }
-    if what != .Preview { c.offer = .None }
+    if what != .Preview && offered { c.passed() }
     did
 }
 
@@ -338,6 +360,7 @@ pub fn Clips.delete(mut c: Clips, id: u64, ms: u64) {
     if c.barred().is_none() {
         c.recent.retain { r => r.id != id }
         c.pinned.retain { p => p.id != id }
+        if id == c.last { c.marks.push(.Hidden) }
         if c.offer is .Some(o) { if o.clip.id == id { c.offer = .None } }
     }
     c.tidy(ms)

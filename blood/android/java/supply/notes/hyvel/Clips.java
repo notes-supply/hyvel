@@ -31,12 +31,16 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     private final KeyguardManager guard;
     /** When the copy was made that Blood heard of last. */
     private volatile long heard;
+    /** And when those were that it said not to offer again, or not to show. The keyboard may start anew while they are on the clipboard. */
+    private static final String[] MARKS = {"used", "hidden"};
+    private final android.content.SharedPreferences marks;
 
     Clips(Context c, Keys keys) {
         this.c = c;
         this.keys = keys;
         vault = new Vault(c);
         board = c.getSystemService(ClipboardManager.class);
+        marks = c.getSharedPreferences("clipboard", Context.MODE_PRIVATE);
         guard = c.getSystemService(KeyguardManager.class);
         IntentFilter events = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         for (String other : new String[] {Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT, Intent.ACTION_TIME_CHANGED}) events.addAction(other);
@@ -89,6 +93,11 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
         keys.tell(Core.COPYING, source(d), 0, "");
     }
 
+    /** As `Mark` in `clips.blood`. */
+    void mark(int what) { marks.edit().putLong(MARKS[what], heard).apply(); }
+
+    private boolean is(int what, long made) { return made != 0 && marks.getLong(MARKS[what], 0) == made; }
+
     /** Android tells of a copy only while the keyboard runs, which it doesn't right after an update or when a video needs its memory. */
     void missed() {
         // Nobody waits for the clipboard, and what was kept is read before.
@@ -99,7 +108,7 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
             keys.later(() -> {
                 if (made == heard) return;
                 heard = made;
-                if (age >= 0 && age < FRESH) keys.tell(Core.COPYING, source(d), age, "");
+                if (age >= 0 && age < FRESH && !is(0, made) && !is(1, made)) keys.tell(Core.COPYING, source(d), age, "");
             });
         });
     }
@@ -113,7 +122,7 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
             if (clip != null && clip.getItemCount() > 0) {
                 int source = source(clip.getDescription());
                 // Someone who asks for a link or a paste means whatever is there.
-                boolean mine = want < SHARE ? source == want : want != NOW || source == 0;
+                boolean mine = want < SHARE ? source == want : want != NOW || source == 0 && !is(1, clip.getDescription().getTimestamp());
                 secret = source == SECRET;
                 ClipData.Item item = clip.getItemAt(0);
                 CharSequence words = item.getText();

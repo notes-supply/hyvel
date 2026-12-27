@@ -129,6 +129,7 @@ pub fn Order.sent(o: Order, now: u64) -> (u32, u64, str) {
             .Fetch(.Load { number, source, small }) => (43, number.to_u64() << 1 | (if small { 1 } else { 0 }), source.clone())
             .Fetch(.Drop(number)) => (44, number.to_u64(), "")
             .Recents(list) => (45, 0, list.clone())
+            .Mark(m) => (52, if m == .Used { 0 } else { 1 }, "")
             // The keyboard has done these.
             .Told { .. } | .Look => (0, 0, "")
         }

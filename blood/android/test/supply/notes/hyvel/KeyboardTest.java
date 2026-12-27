@@ -984,6 +984,23 @@ public final class KeyboardTest {
         assertEquals("https://sharing.sh/lYBUbBu4W08", text().trim());
     }
 
+    /** Android may end the keyboard at any time, while the copy stays. */
+    @Test public void aKeyboardThatStartsAgainKnowsWhatWasPastedAndWhatWasCopiedInPrivate() throws Exception {
+        for (boolean hidden : new boolean[] {false, true}) {
+            copiedAgo("https://youtu.be/lYBUbBu4W08", hidden ? 7000 : 5000);
+            open("{}", hidden ? TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD : TEXT, "");
+            if (!hidden) press("Paste sharing.sh");
+            service.onFinishInput();
+            service.onDestroy();
+            open("{}", TEXT, "");
+            assertFalse(names().contains("Paste sharing.sh"));
+            press("Clipboard");
+            assertEquals(!hidden, names().stream().anyMatch(n -> n.contains("On the clipboard")));
+            service.onFinishInput();
+            service.onDestroy();
+        }
+    }
+
     @Test public void aLinkIsOfferedAsLongAsAndroidKeepsItAndWordsForTwoMinutes() throws Exception {
         for (String text : new String[] {"https://youtu.be/lYBUbBu4W08?si=share", "meet at nine"}) for (long ago : new long[] {60_000, 130_000, 3_500_000, 3_700_000}) {
             copiedAgo(text, ago);

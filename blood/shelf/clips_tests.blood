@@ -295,6 +295,14 @@ test "a secret is never pinned, stored or shortened, lasts an hour at most, and 
         c.copied(POST, .Secret, 0)
         let id = chip(c)
         assert c.pinned.len() == 0 && stored(c, .Pins) == "[]" && stored(c, .Recents) == "[]"
+        // Nor does an older copy of it stay readable, also if Android tells of it late.
+        c.copied("both", .App, 0)
+        c.ago = CHIP
+        c.copied("both", .Secret, 0)
+        c.ago = 0
+        assert !texts(c.recent).contains("both")
+        c.copied(POST, .Secret, 0)
+        id = chip(c)
         c.pin(id, 1)
         assert c.pinned.len() == 0 && c.paste(.List, id, .Shortcut, 2) == .Nothing
         let end = std.num.min<u64>(keep.lasts(), HOUR)

@@ -257,7 +257,13 @@ pub fn Keyboard.saw(mut k: Keyboard, start: u64, end: u64, word: Option<(u64, u6
     if k.field.saw(start, end, word) && k.asked_app is .Some(a) && a.tool is .Undo | .Redo { k.asked_app = .None }
     k.finish(ms)
 }
-pub fn Keyboard.read(mut k: Keyboard, report: edit.Report, ms: u64) { if k.here { k.field.read(report); k.finish(ms) } }
+pub fn Keyboard.read(mut k: Keyboard, report: edit.Report, ms: u64) {
+    if !k.here { return }
+    k.field.read(report)
+    // The app may have pasted by itself.
+    if k.field.theirs_in() is .Some(text) { k.shelf.clips.written(text) }
+    k.finish(ms)
+}
 pub fn Keyboard.refused(mut k: Keyboard, adopting: bool, ms: u64) {
     if !k.here { return }
     let (tool, tells) = (k.last ?? .Paste, k.field.known)

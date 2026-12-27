@@ -67,6 +67,28 @@ test "of a long text only a part is seen, and undo finds its way in it all the s
         let seen = play(long, keys)
         assert "$keys: ${seen[seen.len() - 1]}" == "$keys: $long"
     }
+    // Sent, or grown past what we saw: what was done to the old text means nothing in this one.
+    for sent in [true, false] {
+        let h = host(long)
+        types(mut h, "so ")
+        if sent { h.app.edit(0, h.app.text.len(), "") } else { h.app.edit(h.app.text.len(), h.app.text.len(), "more ".repeat(30)); h.app.select(h.app.text.len(), h.app.text.len()) }
+        h.app.report()
+        h.settle()
+        let left = h.app.string()
+        assert (sent, h.field.undo(), h.refused) == (sent, true, 0u64)
+        h.settle()
+        assert h.app.string() == left
+    }
+}
+
+test "no more steps are kept than there is room for, whatever a new language makes of them" {
+    let h = host("")
+    for _ in 0..3 {
+        h.field.follow(edit.Rules { languages: ["ja"], script: .Kana })
+        types(mut h, "ka ".repeat(180))
+        h.field.follow(edit.Rules { languages: ["sv"] })
+        assert h.field.done.len() <= 200
+    }
 }
 
 test "where the app tells nothing of its text, undo is up to it at once" {

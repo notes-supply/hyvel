@@ -33,6 +33,9 @@ priv fn past(mut f: Field) -> Option<Past> {
     .Some(p)
 }
 
+/// What the app itself put in last, if nothing was done since.
+pub fn Field.theirs_in(f: Field) -> Option<view str> { if top(f.done) is .Some(s) && s.why == .Theirs { .Some(s.put) } else { .None } }
+
 /// The text after `n` UTF-16 units, if there is so much.
 priv fn after16(s: str, n: u64) -> Option<str> {
     let (at, left) = (0u64, n)
@@ -68,8 +71,8 @@ priv fn explain(mut f: Field, move p: Past, now: Report) {
     let ends = p.ends && now.ends
     let is = after16("$before${now.chosen ?? ""}${now.after ?? ""}", start - from)
     let was = after16("${p.before}${p.chosen}${p.after}", start - old)
-    // Far from there we see nothing of it, and the app will say whether a step still stands.
-    let same = if is is .Some(b) && was is .Some(a) { if ends { a == b } else { a.starts_with(b) && !now.ends || b.starts_with(a) && !p.ends } } else { true }
+    // Far from there we see nothing of it, and the app will say whether a step still stands. But one text can't end before the other begins.
+    let same = if is is .Some(b) && was is .Some(a) { if ends { a == b } else { a.starts_with(b) && !now.ends || b.starts_with(a) && !p.ends } } else { !(is is .None && now.ends || was is .None && p.ends) }
     if same {
         f.done = move p.done
         f.undone = move p.undone

@@ -48,8 +48,10 @@ priv fn record(mut f: Field, move step: Step) {
     f.again = .No
     f.fresh = true
     f.done.push(step)
-    if f.done.len() > STEPS { f.done.drop_front(1) }
+    limit(mut f)
 }
+
+priv fn limit(mut f: Field) { if f.done.len() > STEPS { f.done.drop_front(f.done.len() - STEPS) } }
 
 fn Step.start(s: Step) -> u64 { s.at.saturating_sub(utf16(s.put)) }
 
@@ -268,6 +270,7 @@ priv fn close_readings(mut f: Field) {
         steps.push(move s)
     }
     f.done = steps
+    limit(mut f)
     for s in mut f.undone { s.keys = ""; s.rest = "" }
 }
 

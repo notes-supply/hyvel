@@ -168,6 +168,13 @@ test "the panel shows what is on the clipboard now, with history or without, and
         tap(mut s, .Here(.Clips(.Recent)), 600)
         assert tap_at(mut s, pill(s, 0), 700) == typed(SHORT) && s.open == .Keys && s.clips.now.is_none()
     }
+    // In private nothing is made of its link, also where copies may be used.
+    let p = shelf_with("")
+    p.clips.choose(Policy { history: true, private: true })
+    p.copied(POST, .App, 1)
+    p.enter(.Some(Place { private: true }))
+    tap(mut p, .Tool(.Clipboard), 10)
+    assert p.clip_panel.cards.len() == 1 && p.clip_panel.cards[0].link == "" && !p.clip_panel.cards[0].editable
     // What the history has is there once.
     let s = shelf_with("")
     s.clips.choose(Policy { history: true })

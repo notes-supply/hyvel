@@ -306,6 +306,7 @@ public class KeyboardService extends InputMethodService {
             case 49 -> android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
             case 50 -> log.keep(keys, false);
             case 51 -> keys.feels = n == 1;
+            case 52 -> clips.mark(n);
             default -> throw new IllegalStateException("order " + what);
         }
     }

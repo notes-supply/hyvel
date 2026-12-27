@@ -461,6 +461,61 @@ test "the open clipboard follows what is copied: nothing of the last copy once a
     assert s.k.shelf.clip_panel.page == .Recent && s.k.shelf.clip_panel.cards.len() == 1
 }
 
+/// Another app copies this.
+priv fn Stage.copies(mut s: Stage, text: str) { s.copy = text.clone(); s.look(false); s.k.copying(.App, s.ms); s.obey() }
+priv fn Stage.says(s: Stage, words: str) -> bool { s.k.shelf.nodes(s.ms).any { n => n.say.contains(words) } }
+
+test "what was copied in private, or cleared since, isn't on the clipboard page, and a lock hides it only while it is there" {
+    for how in ["private", "password", "clear", "delete", "lock clears", "lock"] {
+        let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":${how == "lock clears"}}}")
+        s.open(edit.Place { private: how == "private", kind: if how == "password" { .Password } else { .Text } }, "")
+        s.copies("synthetic words")
+        s.open(edit.Place {}, "")
+        s.press("Clipboard")
+        s.frame()
+        match how {
+            "clear" => { s.press("Clipboard options"); s.press("Clear") }
+            "delete" => { s.press("Options"); s.press("Delete") }
+            "lock clears" | "lock" => { s.look(true); s.frame(); assert !s.says("synthetic words"); s.look(false) }
+            _ => {}
+        }
+        s.press("Back")
+        s.press("Clipboard")
+        s.frame()
+        assert ("$how", s.says("synthetic words")) == ("$how", how == "lock")
+    }
+    // Without a history it is only Android's, and there again after the lock.
+    let s = Stage.new(typing.Languages {}, "{}")
+    s.open(edit.Place {}, "")
+    s.copies("synthetic words")
+    s.press("Clipboard")
+    s.look(true)
+    s.look(false)
+    s.frame()
+    assert s.says("synthetic words. On the clipboard")
+}
+
+test "a link's offer ends when it was pasted, however that was, and not with another copy" {
+    let (link, short) = ("https://youtu.be/dQw4w9WgXcQ", "https://sharing.sh/dQw4w9WgXcQ")
+    for how in ["held", "button", "app", "older"] {
+        let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
+        s.open(edit.Place {}, "")
+        s.copies("an older one")
+        s.copies(link)
+        s.frame()
+        assert s.says("Paste sharing.sh")
+        match how {
+            "held" => s.press("Paste", true)
+            "button" => s.press("Paste sharing.sh")
+            "app" => { s.app.types("look $link nice one"); s.app.report(); s.arrive() }
+            _ => { s.press("Clipboard"); s.press("Paste an older one. Just now") }
+        }
+        s.frame()
+        assert ("$how", s.says("Paste sharing.sh"), s.used) == ("$how", how == "older", how != "older")
+        if how is "held" | "button" { assert s.text() == short }
+    }
+}
+
 test "a link that goes on beyond what the app has told is left alone" {
     let s = Stage.new(typing.Languages {}, "{}")
     s.app.context = 64
@@ -482,7 +537,7 @@ test "a link in the message becomes a sharing.sh link where it stands, wherever 
     provide { std.sys.Host } {
         let languages = shipped()?
         let (link, short) = ("https://youtu.be/dQw4w9WgXcQ?si=share", "https://sharing.sh/dQw4w9WgXcQ")
-        for (before, after, way) in [("see $link", "", ""), ("see $link  ", "then", "  "), ("see ${link[..12]}", "${link[12..]} then", ""), ("see (", "$link) then", "")] {
+        for (before, after, way) in [("see $link", "", ""), ("see ($link", ".) then", ""), ("see $link,https://example.org/a", "", ""), ("see $link  ", "then", "  "), ("see ${link[..12]}", "${link[12..]} then", ""), ("see (", "$link) then", "")] {
             let s = Stage.new(move languages, "{}")
             s.open(edit.Place {}, "")
             s.app.edit(0, 0, "$before$after")
@@ -493,7 +548,7 @@ test "a link in the message becomes a sharing.sh link where it stands, wherever 
             s.press("Turn the link here into a sharing.sh link")
             assert s.text() == was.replace(link, short) && s.refusals == 0
             // What is typed next goes on behind it.
-            if after == "" { s.types(" ok"); assert s.text() == "see $short ok"; s.press("Undo"); s.press("Undo") } else { s.press("Undo") }
+            if after == "" { s.types(" ok"); assert s.text() == "${was.replace(link, short)} ok"; s.press("Undo"); s.press("Undo") } else { s.press("Undo") }
             assert "$way${s.text()}" == "$way$was"
             languages = s.close()
         }

@@ -26,6 +26,9 @@ struct Stage {
     copy: str = ""
     /// An app calls that a secret.
     secret: bool = false
+    /// It was used, or isn't to be shown, as the keyboard said of the last one.
+    used: bool = false
+    hidden: bool = false
     sealed: [str; 2] = ["[]", "[]"]
     words: str = ""
     /// Where the person lands on the keys, as it was last stored.
@@ -128,12 +131,14 @@ fn Stage.obey(mut s: Stage) {
                 .Share { word, .. } => s.shared.push(word.clone())
                 .Shelf(.Store(.Seal(slot, list))) => s.sealed[slot_number(slot)] = list.clone()
                 .Shelf(.Store(.Wipe(slot))) => s.sealed[slot_number(slot)] = "[]"
+                .Shelf(.Mark(m)) => { s.used = s.used || m == .Used; s.hidden = s.hidden || m == .Hidden }
                 .Shelf(_) | .Buzz { .. } | .Redraw | .Hold { .. } | .Discarded | .Load(_) | .Chips(_) | .Feel(_) => {}
                 .Say(text) | .Warn(text) => s.said.push(text.clone())
                 .Ponder => s.ponders = true
                 .Emoji => { s.k.stock(shelf.Catalogue.on("1111", EMOJI), "", s.ms) }
                 .Convert(code) => s.convert(code)
-                .Clipboard(want) => s.k.clipboard(want, s.copy, s.ms, s.secret)
+                .Clipboard(.Copied(_)) => { s.used = false; s.hidden = false; if o is .Clipboard(want) { s.k.clipboard(want, s.copy, s.ms, s.secret) } }
+                .Clipboard(want) => s.k.clipboard(want, if want == .Now && s.hidden { "" } else { s.copy }, s.ms, s.secret)
                 .Dictate(d) => s.dictate(d, went && refused is .None)
                 .Keep => s.keep()
                 other => s.asked.push("$other")

@@ -28,7 +28,7 @@ fn Keyboard.did(mut k: Keyboard, did: shelf.Did, ms: u64) {
         .Erase => k.field.backspace()
         .Felt(feel) => k.feel(feel)
         .Preview(url) => k.order(.Preview(url.clone()))
-        .Relink => if k.field.address() is .Some(a) && k.shelf.linked is .Some(l) && l.word == "${a.0}${a.1}" { k.field.exchange(a.0, a.1, l.found.text) }
+        .Relink => if k.field.address() is .Some(a) && k.shelf.linked is .Some(l) && k.shelf.word == "${a.0}${a.1}" { k.field.exchange(a.0, a.1, l.found.text) }
         .Spoken { id, what } => { if what == .Copy { k.asks(.Copy, ms) }; k.dictation.pick(id, match what { .Insert => .Insert, .Copy => .Copy, .Dismiss => .Dismiss, .Switch => .Version }, k.around(ms)) }
         .Gif { source, share } => { k.field.settle(); k.order(.Gif { source: source.clone(), share }) }
         .Settings(page) => k.order(.Settings(page.clone()))
@@ -144,6 +144,8 @@ priv fn Keyboard.switch(mut k: Keyboard, language: str) {
 pub fn Keyboard.look(mut k: Keyboard, clock: shelf.Clock, locked: bool, clipboard: shelf.Clipboard = .Full) {
     k.shelf.clips.look(clock, locked)
     k.shelf.clips.clipboard = clipboard
+    // A lock took what was on the open panel.
+    if k.shelf.open == .Clips && k.shelf.clips.now.is_none() { k.shelf.orders.push(.Look) }
     k.shelf.stale = true
     k.stale = true
     k.finish(clock.ms)

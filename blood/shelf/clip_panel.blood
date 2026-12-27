@@ -63,8 +63,8 @@ pub fn ClipPanel.fill(mut p: ClipPanel, c: Clips, spoken: Vec<Spoken>, room: pai
                 p.cards.push(Card { id: s.id, lines: paint.wrap(preview_of(s.text), 15.0, w - side - 22.0, 3), note: if s.at is .Some(at) { ago(now.saturating_sub(at)) } else { "" }, spoken: .Some(s.version) })
             }
         } else {
-            if p.page == .Recent && c.now is .Some(clip) { p.cards.push(Card { kept: false, ..Card.of(clip, "On the clipboard", w) }) }
-            for clip in c.list(if p.page == .Pinned { .Pins } else { .Recents }) { p.cards.push(Card.of(clip, if p.page == .Pinned { "" } else { ago(clip.age(now)) }, w)) }
+            if p.page == .Recent && c.now is .Some(clip) { p.cards.push(Card { kept: false, ..Card.of(clip, "On the clipboard", w, c.here.private) }) }
+            for clip in c.list(if p.page == .Pinned { .Pins } else { .Recents }) { p.cards.push(Card.of(clip, if p.page == .Pinned { "" } else { ago(clip.age(now)) }, w, c.here.private)) }
         }
         if p.cards.len() == 0 { p.message = empty(p.page, c) }
     }
@@ -84,10 +84,11 @@ pub fn ClipPanel.fill(mut p: ClipPanel, c: Clips, spoken: Vec<Spoken>, room: pai
     p.deck.settle(room)
 }
 
-priv fn Card.of(clip: Clip, note: str, w: f32) -> Card {
+/// Nothing is made of a link in `private`.
+priv fn Card.of(clip: Clip, note: str, w: f32, private: bool) -> Card {
     let text = if clip.secret { "Sensitive copy" } else { preview_of(clip.text) }
-    let link = if clip.shortcut is .Some(s) { s.name() } else { "" }
-    Card { id: clip.id, lines: paint.wrap(text, 15.0, w - SIDE - if link == "" { 22.0 } else { 22.0 + PILL }, 3), note: note.clone(), spoken: .None, link, editable: clip.editable, secret: clip.secret }
+    let link = if !private && clip.shortcut is .Some(s) { s.name() } else { "" }
+    Card { id: clip.id, lines: paint.wrap(text, 15.0, w - SIDE - if link == "" { 22.0 } else { 22.0 + PILL }, 3), note: note.clone(), spoken: .None, link, editable: clip.editable && !private, secret: clip.secret }
 }
 
 priv fn ago(ms: u64) -> str { let m = ms / 60_000; if m == 0 { "Just now" } else if m < 60 { "$m min ago" } else { "${m / 60} hr ago" } }

@@ -70,6 +70,8 @@ pub enum Order {
     Recents(str)
     /// Read the clipboard for `Clips.holds`.
     Look
+    /// Of what is on the clipboard now: `missed` and `read` in `Clips.java` go by it.
+    Mark(Mark)
     /// For the keyboard: a button answered a tap, in words for a screen reader.
     Told { answer: paint.Answer, words: str }
 }
@@ -174,8 +176,6 @@ pub fn Shelf.settle(mut s: Shelf) {
 
 pub fn Shelf.copied(mut s: Shelf, text: str, source: Source, ms: u64) {
     s.clips.copied(text, source, ms)
-    // Whatever it was, it isn't on the clipboard any more.
-    s.clips.now = .None
     s.stale = true
     if s.open == .Clips { s.orders.push(.Look) }
 }
@@ -187,9 +187,9 @@ pub fn Shelf.reads(mut s: Shelf, word: str) -> bool {
     s.word = word.clone()
     s.linked = .None
     if word != "" {
-        let found = find(word)
+        let found = find(word, false)
         if found.address != "" { s.clips.written(found.address) }
-        if found.to.is_some() { s.links += 1; s.linked = .Some(Linked { id: s.links, word: word.clone(), found }) }
+        if found.to.is_some() { s.links += 1; s.linked = .Some(Linked { id: s.links, found }) }
     }
     had || s.linked.is_some()
 }
@@ -526,7 +526,7 @@ priv fn Shelf.act(mut s: Shelf, move did: Did, ms: u64) -> Did {
 pub fn Shelf.share(mut s: Shelf, text: str, secret: bool, ms: u64) -> Did {
     s.stale = true
     match move s.clips.share(text, secret) {
-        .Ok(did) => s.act(move did, ms)
+        .Ok(did) => { s.clips.passed(); s.act(move did, ms) }
         .Err(why) => { s.answer("paste", .No, why, ms); .Nothing }
     }
 }
@@ -595,6 +595,7 @@ pub fn Shelf.stock(mut s: Shelf, move all: Catalogue, move recents: Recents) {
 /// What Android must do since the last time.
 pub fn Shelf.take_orders(mut s: Shelf) -> Vec<Order> {
     for o in move std.mem.take(mut s.clips.orders) { s.orders.push(.Store(move o)) }
+    for m in std.mem.take(mut s.clips.marks) { s.orders.push(.Mark(m)) }
     for f in move std.mem.take(mut s.gifs.fetches) { s.orders.push(.Fetch(move f)) }
     std.mem.take(mut s.orders)
 }
