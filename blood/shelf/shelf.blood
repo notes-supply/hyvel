@@ -370,6 +370,11 @@ pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f
     }
 }
 
+/// What an emoji can be instead, once everything it may cover has been drawn.
+pub fn Shelf.draw_offers(s: Shelf, mut pen: paint.Pen, theme: paint.Theme) {
+    if s.offers() && s.emoji.held is .Some(h) { pen.layer(); h.menu.draw(mut pen, theme, 0.0, .None, 0.66) }
+}
+
 /// A finger that went down elsewhere is nothing to the shelf.
 pub fn Shelf.touch(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
     let mine = s.fingers.contains(finger)

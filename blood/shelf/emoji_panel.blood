@@ -72,9 +72,9 @@ pub fn EmojiPanel.find(mut p: EmojiPanel, c: Catalogue, own: Recents, query: str
     p.searching = true
     let known = [c.all[i].base for e in own.favourites if c.find(e) is .Some(i)]
     for e in own.list { if c.find(e) is .Some(i) { known.push(c.all[i].base) } }
-    let found = c.search(query, FOUND)
+    let found = c.search(query, std.u64.MAX)
     p.cells = [.Emoji(i) for i in found if known.contains(i)]
-    for i in found { if !known.contains(i) { p.cells.push(.Emoji(i)) } }
+    for i in found { if p.cells.len() < FOUND && !known.contains(i) { p.cells.push(.Emoji(i)) } }
     p.renew()
 }
 
@@ -186,10 +186,6 @@ pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c:
         }
     }
     if !p.deck.sideways { p.tabs.draw(mut pen, theme, mut faces, ms) }
-    if p.held is .Some(h) {
-        pen.layer()
-        h.menu.draw(mut pen, theme, 0.0, .None, 0.66)
-    }
 }
 
 pub fn EmojiPanel.touch(mut p: EmojiPanel, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {

@@ -64,6 +64,7 @@ priv fn draw(mut s: shelf.Shelf, theme: paint.Theme, k: keyboard.Keyboard, mut p
     pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 400.0 }, theme.background, 0.0)
     if !s.covers_keys() { k.board.draw(mut pen, theme, mut s.faces, s.height(), 0) }
     s.draw(mut pen, theme, WIDTH, k.board.height(board.Screen { width: WIDTH }), NOW)
+    s.draw_offers(mut pen, theme)
 }
 
 priv fn tap(mut s: shelf.Shelf, x: f32, y: f32) {

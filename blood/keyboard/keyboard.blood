@@ -528,6 +528,7 @@ pub fn Keyboard.draw(mut k: Keyboard, mut pen: paint.Pen, began: u64) {
     if k.shelf.covered { k.bar.draw(mut pen, k.shelf.row, k.dictation, k.around(ms), k.theme, k.phone.still) }
     // A hold menu may cover the shelf.
     if !k.shelf.covers_keys() { k.board.draw(mut pen, k.theme, mut k.shelf.faces, s.above, ms) }
+    k.shelf.draw_offers(mut pen, k.theme)
     pen.finish()
     // Whatever changed until now has been drawn.
     if k.seen { k.stale = false; k.board.stale = false; k.orders.retain { o => o != .Redraw } }
