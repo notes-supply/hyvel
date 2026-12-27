@@ -107,6 +107,8 @@ pub struct Keyboard {
     /// The models that Android was last asked for.
     asked: Vec<str> = []
     shelf: shelf.Shelf = shelf.Shelf {}
+    /// Android has been asked for the emoji.
+    reads_emoji: bool = false
     dictation: dictate.Dictation = dictate.Dictation {}
     bar: dictate.Bar = dictate.Bar {}
     /// The app whose microphone key led to setting dictation up, and when that was done.

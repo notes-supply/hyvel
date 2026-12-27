@@ -348,7 +348,7 @@ priv fn Monkey.act(mut m: Monkey) -> May {
         35 => {
             m.past.push("search")
             if m.s.k.shelf.open != .Emoji { m.s.k.show(.Emoji); m.s.k.finish(m.s.ms); m.s.obey() }
-            if !m.s.k.shelf.typing && m.s.k.shelf.emoji.tones.is_none() { m.s.press("Search") }
+            if !m.s.k.shelf.typing && m.s.k.shelf.emoji.held.is_none() && !m.s.k.shelf.covered { m.s.press("Search") }
         }
         28 => {
             // A screen reader's double tap, or its menu.
@@ -378,7 +378,7 @@ priv fn Monkey.use_tool(mut m: Monkey) -> May {
     // Unfolding tools can't be hit.
     if m.s.k.shelf.compact { m.s.pass(400) }
     m.s.frame()
-    if !m.s.k.shelf.tooled() && !m.s.k.shelf.compact || m.s.k.shelf.typing || m.s.k.shelf.compact && (m.s.k.shelf.open != .Keys || m.s.k.shelf.covered) { return .Grow }
+    if m.s.k.shelf.compact && (m.s.k.shelf.open != .Keys || m.s.k.shelf.covered) { return .Grow }
     if m.s.k.shelf.compact && !m.s.k.shelf.revealed { m.s.press("Show tools"); return .Grow }
     let i = m.rng.below(m.s.k.shelf.tools.buttons.len())
     let .Tool(tool) = m.s.k.shelf.tools.buttons[i].does else { return .Grow }

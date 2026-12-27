@@ -47,9 +47,10 @@ pub enum Inner {
     Choices(u64)
     Pin(u64)
     Delete(u64)
-    // Emoji: a tab, one to type.
+    // Emoji: a tab, one to type, one to like or not any more.
     Emoji(u64)
     Insert(u64)
+    Favour(u64)
     // Searching.
     Query
     Results
@@ -65,7 +66,7 @@ pub enum Order {
     Store(Store)
     /// `gifs.answered` and `gifs.loaded`.
     Fetch(Fetch)
-    /// Keep this list of recent emoji.
+    /// Keep this list of recent emoji and favourites.
     Recents(str)
     /// For the keyboard: a button answered a tap, in words for a screen reader.
     Told { answer: paint.Answer, words: str }
@@ -131,8 +132,11 @@ pub fn Shelf.covers_keys(s: Shelf) -> bool { s.open != .Keys && !s.typing }
 /// Whether what is typed goes to `write`, not to the app.
 pub fn Shelf.takes_typing(s: Shelf) -> bool { s.typing && !s.found }
 
-/// The emoji have the tools' room too, so that there is one thing above them, to search with, and one below.
-pub fn Shelf.tooled(s: Shelf) -> bool { !s.compact && !s.typing && s.open != .Emoji }
+/// The mark at the end of the row stays while there is all of the emoji below it.
+fn Shelf.marked(s: Shelf) -> bool { s.open == .Emoji && !s.typing && !s.covered }
+
+/// How much of the row a search has while its results are beside it.
+priv fn Shelf.asking(s: Shelf, width: f32) -> f32 { if s.open == .Emoji { std.f32.max(160.0, std.f32.floor(width * 0.36)) } else { std.f32.floor(width * 0.5) } }
 
 /// What the field offers now. False if that is what the strip has already.
 pub fn Shelf.suggest(mut s: Shelf, move words: Vec<typing.Choice>) -> bool {
@@ -240,7 +244,7 @@ pub fn Shelf.submit(mut s: Shelf) {
 
 /// Shows what the query finds now. GIPHY is only asked when someone submits.
 priv fn Shelf.searched(mut s: Shelf) {
-    if s.open == .Emoji { if s.query.trim() == "" { s.emoji.browse(s.catalogue, s.recents) } else { s.emoji.find(s.catalogue, s.query) } }
+    if s.open == .Emoji { if s.query.trim() == "" { s.emoji.browse(s.catalogue, s.recents) } else { s.emoji.find(s.catalogue, s.recents, s.query) } }
     if s.open == .Gifs { s.gifs.open(s.gifs.online, s.query) }
 }
 
@@ -263,16 +267,15 @@ pub fn Shelf.lay(mut s: Shelf, width: f32, keys: f32, ms: u64) {
         s.strip.lay(if s.compact { paint.Rect { x: ROW, w: width - ROW, ..s.row } } else { s.row }, s.clips, s.now)
         return
     }
-    // With no row of its own for the tools, a query shares the strip with what it finds.
-    let shared = s.typing && s.compact
-    let left = if shared { std.f32.floor(width * 0.5) } else { width }
-    let results = if shared { paint.Rect { x: left, w: width - left, ..s.row } } else { s.row }
+    // While someone types a query, what it finds is beside it, and nothing else has moved.
+    let left = if s.typing { s.asking(width) } else if s.marked() { width - s.strip.end(s.row, s.now) } else { width }
+    let results = paint.Rect { x: left, w: width - left, ..s.row }
     s.header.clear()
     s.fill_header(left)
-    s.header.lay(paint.Rect { w: left, ..if s.compact || s.tooled() { s.row } else { s.top } })
+    s.header.lay(paint.Rect { w: left, ..s.row })
     match s.open {
         .Clips => if s.stale { s.clip_panel.fill(s.clips, s.spoken, s.body, ms) }
-        .Emoji => s.emoji.lay(s.catalogue, if s.typing { results } else { paint.Rect { y: ROW, h: body.bottom() - ROW, ..body } }, s.typing)
+        .Emoji => s.emoji.lay(s.catalogue, if s.typing { results } else { s.body }, s.typing)
         .Gifs => s.gifs.lay(if s.typing { results } else { s.body }, s.typing)
         .Conversions => s.conversions.flow(s.body, 52.0)
         .Keys => {}
@@ -290,23 +293,27 @@ priv fn Shelf.fill_header(mut s: Shelf, room: f32) {
         return
     }
     let gifs = s.open == .Gifs
-    // From all emoji, the way back is below them.
-    let back = gifs || s.typing || s.query != ""
-    let clears = s.query != "" && !(s.typing && s.compact)
+    // From all emoji, the way back is below them. A search among them ends with one tap.
+    let ends = !gifs && (s.typing || s.query != "")
+    let clears = gifs && s.query != "" && !s.typing
     let asks = gifs && s.typing && s.gifs.online
     let picks = gifs && !s.typing
-    if back { s.header.add(Button { does: .Here(.Close), icon: "arrow_left" }) }
+    if gifs { s.header.add(Button { does: .Here(.Close), icon: "arrow_left" }) }
     // What was typed last must be in sight, so a long query loses its start.
-    let left = room - BESIDE - if back { 48.0 } else { 0.0 } - if clears { 40.0 } else { 0.0 } - if asks { 48.0 } else { 0.0 } - if picks { 128.0 } else { 0.0 }
-    let hint = if !gifs { "Search emoji" } else if s.gifs.online { "Search GIPHY" } else { "Find a GIF" }
+    let left = room - BESIDE - if gifs { 48.0 } else { 0.0 } - if clears || ends { 40.0 } else { 0.0 } - if asks { 48.0 } else { 0.0 } - if picks { 128.0 } else { 0.0 }
+    // Who types already knows what for. A button without any words would show its picture in the middle.
+    let hint = if s.typing { " " } else { s.asks() }
     s.header.add(Button { does: .Here(.Query), icon: "search", label: if s.query == "" { hint.clone() } else { paint.ending(s.query, 14.0, left) }, tone: if s.query == "" { .Soft } else { .Plain }, w: 0.0, group: 1 })
-    if clears { s.header.add(Button { does: .Here(.ClearQuery), icon: "close", tone: .Soft, w: 40.0, group: 1 }) }
+    if clears || ends { s.header.add(Button { does: .Here(if ends { .Close } else { .ClearQuery }), icon: "close", tone: .Soft, w: 40.0, group: 1 }) }
     if asks { s.header.add(Button { does: .Here(.Results), icon: "arrow_right", tone: .Main }) }
     if picks {
         s.header.add(Button { does: .Here(.Online(false)), label: "Offline", tone: if s.gifs.online { .Soft } else { .On }, w: 64.0 })
         s.header.add(Button { does: .Here(.Online(true)), label: "GIPHY", tone: if s.gifs.online { .On } else { .Soft }, w: 64.0 })
     }
 }
+
+/// What the field to search in is for.
+fn Shelf.asks(s: Shelf) -> str { if s.open == .Emoji { "Search emoji" } else if s.gifs.online { "Search GIPHY" } else { "Find a GIF" } }
 
 /// What a field to search in takes besides its words.
 const BESIDE: f32 = 60.0
@@ -333,10 +340,10 @@ pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f
     let private = s.faces.pose("shield", s.state(.Private), ms).on()
     s.tools.rail = paint.mix(theme.rail, theme.accent, 0.24 * private)
     s.strip.after.rail = s.tools.rail
-    if s.tooled() { s.tools.draw(mut pen, theme, mut s.faces, ms) }
+    if !s.compact { s.tools.draw(mut pen, theme, mut s.faces, ms) }
     if s.open != .Keys {
-        s.header.draw(mut pen, theme, mut s.faces, ms)
-        s.draw_caret(mut pen, theme)
+        if !s.covered { s.header.draw(mut pen, theme, mut s.faces, ms); s.draw_caret(mut pen, theme) }
+        if s.marked() { s.strip.after.draw(mut pen, theme, mut s.faces, ms) }
         match s.open {
             .Clips => s.clip_panel.draw(mut pen, theme, mut s.faces, s.clips.full(), ms), .Emoji => s.emoji.draw(mut pen, theme, s.catalogue, mut s.faces, ms)
             .Gifs => s.gifs.draw(mut pen, theme, mut s.faces, ms), _ => s.conversions.draw(mut pen, theme, mut s.faces, ms)
@@ -381,15 +388,18 @@ priv fn Shelf.feel(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32
         // Nothing can be hit while it moves.
         if out > 0.0 && phase == .Down { return .Nothing }
     }
-    if s.tooled() { let did = s.tools.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
+    if !s.compact { let did = s.tools.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
     if s.open == .Keys {
         if s.covered { return .Nothing }
         let did = s.strip.before.touch(finger, phase, x, y, ms)
         if did == .Nothing { did = s.strip.slots.touch(finger, phase, x, y, ms) }
         return if did == .Nothing { s.strip.after.touch(finger, phase, x, y, ms) } else { did }
     }
-    let did = if s.open == .Emoji && s.emoji.tones.is_some() { Did.Nothing } else { s.header.touch(finger, phase, x, y, ms) }
-    if did != .Nothing { return did }
+    if !s.covered && !(s.open == .Emoji && s.emoji.held.is_some()) {
+        let did = s.header.touch(finger, phase, x, y, ms)
+        if did == .Nothing && s.marked() { did = s.strip.after.touch(finger, phase, x, y, ms) }
+        if did != .Nothing { return did }
+    }
     match s.open {
         .Clips => s.clip_panel.touch(finger, phase, x, y, ms)
         .Emoji => s.emoji.touch(finger, phase, x, y, ms)
@@ -405,11 +415,11 @@ pub fn Shelf.step(mut s: Shelf, ms: u64) -> Did {
     let did = s.tools.step(ms)
     if s.open == .Keys && did == .Nothing { did = s.strip.before.step(ms) }
     if s.open == .Keys && did == .Nothing { did = s.strip.slots.step(ms) }
-    if s.open == .Keys && did == .Nothing { did = s.strip.after.step(ms) }
+    if (s.open == .Keys || s.marked()) && did == .Nothing { did = s.strip.after.step(ms) }
     if s.open != .Keys && did == .Nothing { did = s.header.step(ms) }
     if did == .Nothing {
         match s.open {
-            .Clips => did = s.clip_panel.step(ms), .Emoji => did = s.emoji.step(s.catalogue, ms), .Gifs => { s.gifs.deck.step(ms); }, .Conversions => did = s.conversions.step(ms)
+            .Clips => did = s.clip_panel.step(ms), .Emoji => did = s.emoji.step(s.catalogue, s.recents, ms), .Gifs => { s.gifs.deck.step(ms); }, .Conversions => did = s.conversions.step(ms)
             .Keys => {}
         }
     }
@@ -484,7 +494,7 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
     match inner {
         .Open(open) => s.show(open)
         .Close => {
-            if s.open == .Emoji && s.emoji.tones.is_some() { s.emoji.tones = .None }
+            if s.open == .Emoji && s.emoji.held.is_some() { s.emoji.held = .None }
             else if s.open == .Gifs && s.gifs.chosen.is_some() { s.gifs.chosen = .None }
             else if s.typing || s.open == .Emoji && s.query != "" { s.typing = false; s.found = false; s.query = ""; s.searched() }
             else { s.show(.Keys) }
@@ -500,12 +510,18 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
             if s.clips.pin(id, ms) { s.clip_panel.opened = .None } else { s.clip_panel.options = false; s.answer(face, .No, "$MOST clips are pinned. Unpin one first", ms) }
         }
         .Delete(id) => { s.clip_panel.opened = .None; s.clips.delete(id, ms) }
-        .Emoji(tab) => { if s.query != "" { s.query = ""; s.searched() }; s.emoji.goal = .Some(tab) }
+        .Emoji(tab) => { if s.query != "" { s.query = ""; s.searched() }; s.emoji.goal = .Some(.Tab(tab)) }
         .Insert(i) => {
             let text = s.catalogue.all[i].text.clone()
             s.found = s.typing
             if !s.clips.here.private { s.recents.add(text); s.orders.push(.Recents(s.recents.saved())) }
             return .Emoji(text)
+        }
+        .Favour(i) => {
+            s.recents.favour(s.catalogue.all[i].text)
+            s.orders.push(.Recents(s.recents.saved()))
+            s.emoji.again(s.catalogue, s.recents, i)
+            return .Felt(.Tick)
         }
         .Query => if !s.search() { return .Settings("gifs") }
         .Results => s.submit()
