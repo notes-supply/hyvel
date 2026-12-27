@@ -207,7 +207,9 @@ pub fn EmojiPanel.step(mut p: EmojiPanel, c: Catalogue, own: Recents, ms: u64) -
         let at = p.deck.at(i)
         let items: Vec<str> = if c.all[base].variants == 0 { [] } else { [c.all[i].text.clone() for i in base..=base + c.all[base].variants] }
         items.push(if own.favourites.contains(c.all[base].text) { "★" } else { "☆" })
-        p.held = .Some(Held { base, at, from: (p.x, p.y), menu: board.Menu.over(at, p.over, items, 0) })
+        // Six tones and the star are one row, and the 26 pairs of people make three with it.
+        let across: u64 = if items.len() > 9 { 9 } else { items.len() }
+        p.held = .Some(Held { base, at, from: (p.x, p.y), menu: board.Menu.over(at, p.over, items, across, 0) })
         return .Felt(.Hold)
     }
     did

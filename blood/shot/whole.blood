@@ -66,7 +66,7 @@ priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.s
         "chip" => { h.k.shelf.copied("Meet at the station at nine", .App, h.ms); h.types("see you ") }
         "dictate" => { h.types("so "); h.press("Dictate"); h.speak(2600) }
         "paused" => { h.press("Dictate"); h.speak(1600); h.tap(h.k.room.0 / 2.0, h.k.shelf.row.mid_y()); h.wait(1600) }
-        "emoji" | "search" | "tones" | "found" | "asked" | "spoken" => {
+        "emoji" | "search" | "tones" | "found" | "asked" | "spoken" | "pairs" => {
             let table = std.sys.Fs.read_text("$ASSETS/emoji.tsv") ?? ""
             if name == "spoken" { h.press("Dictate"); h.speak(2600) }
             h.k.show(.Emoji)
@@ -74,6 +74,7 @@ priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.s
             if name is "search" | "found" | "asked" { h.press("Search emoji") }
             if name is "search" | "found" { h.types("heart") }
             if name == "found" { h.k.shelf.submit() }
+            if name == "pairs" { h.press("Search emoji"); h.types("couple"); h.k.shelf.submit(); h.wait(8); h.touch(.Down, 180.0, 168.0); h.wait(400) }
             if name == "tones" { h.wait(8); h.touch(.Down, 72.0, 200.0); h.wait(400) }
         }
         "private" => { h.types("a secret"); h.press("Private mode"); h.wait(400) }
