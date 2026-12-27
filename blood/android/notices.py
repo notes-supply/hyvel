@@ -9,7 +9,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 version = subprocess.check_output(["blood", "--version"], text=True).split()[1]
-# A `blood` of another version runs the one that the workspace names, from here. mise has only the right one.
+# Installed by Blood itself, it is here. mise has it in a folder of its own.
 blood = Path.home() / f".blood/toolchains/v{version}"
 if not blood.is_dir():
     blood = Path(shutil.which("blood")).resolve().parent

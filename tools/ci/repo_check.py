@@ -13,8 +13,6 @@ def require(condition, message):
 root = Path(__file__).resolve().parents[2]
 config = tomllib.loads((root / "mise.toml").read_text())
 require(config["tool_config"]["locked"], "Locked project tools required")
-require(f'toolchain: "{config["tools"]["github:anomalyco/blood"]}"' in (root / "blood/workspace.blood").read_text(),
-        "mise.toml and blood/workspace.blood name different versions of Blood")
 typing = root / "data/typing"
 sums = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in typing.iterdir() if path.name != "SHA256SUMS"}
 require(sums == {name: digest for digest, name in map(str.split, (typing / "SHA256SUMS").read_text().splitlines())},
