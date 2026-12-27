@@ -96,6 +96,19 @@ test "a plain paste or two minutes ends the chip, and typing leaves only a link'
     }
 }
 
+test "a copy that is heard of late ends when it would have ended" {
+    let c = started(Policy {})
+    c.ago = CHIP - 1000
+    c.copied(POST, .App, 5000)
+    assert c.wake() == .Some(6000) && c.offer.is_some()
+    c.tidy(6000)
+    assert c.offer.is_none()
+    // That was about this copy alone.
+    c.ago = 0
+    c.copied("next", .App, 7000)
+    assert c.wake() == .Some(CHIP + 7000)
+}
+
 test "a link shortcut that ended doesn't find its copy in the history" {
     let c = keeping(.Hour)
     c.copied(POST, .App, 0)

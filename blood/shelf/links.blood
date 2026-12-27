@@ -163,11 +163,15 @@ priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
         faithful(url)
     }
 
-    if found is .Some(p) && p.plain { return .Some((p.original.clone(), found)) }
     let (page, ask) = opened(url)
     let clean = page.replace(" ", "%20")
     let sep = "?"
     let pairs: Vec<str> = if upto(url, "#").contains("?") { ask.params.split("&") } else { [] }
+    // The signature may cover the whole query.
+    if pairs.any({ p => among(parameter(p), SIGNATURES) || parameter(p) == "token" && among(host, "github.com raw.githubusercontent.com gist.github.com") }) {
+        return .Some((url.clone(), .None))
+    }
+    if found is .Some(p) && p.plain { return .Some((p.original.clone(), found)) }
     // A short is the same video as on the normal player, which also keeps a playlist and a time.
     if among(place, "youtube.com www.youtube.com m.youtube.com") && fits(past(clean, "://").split("/"), "*/shorts/*") is .Some(m)
         && m[1].len() == 11 && handle(m[1], 11, "-_") && !pairs.any({ p => parameter(p) == "v" }) {
@@ -177,10 +181,6 @@ priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
     let video = among(host, "youtube.com m.youtube.com music.youtube.com youtu.be youtube-nocookie.com")
     for pair in pairs {
         let key = parameter(pair)
-        // The signature may cover the whole query.
-        if among(key, SIGNATURES) || key == "token" && among(host, "github.com raw.githubusercontent.com gist.github.com") {
-            return .Some((url.clone(), .None))
-        }
         if key.starts_with("utm_") || among(key, TRACKERS) || video && among(key, "si feature pp ab_channel") || share_tag(host, key, found.is_some()) {
             continue
         }

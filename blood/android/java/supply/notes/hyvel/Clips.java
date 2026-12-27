@@ -30,7 +30,7 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
     private final ClipboardManager board;
     private final KeyguardManager guard;
     /** When the copy was made that Blood heard of last. */
-    private long heard;
+    private volatile long heard;
 
     Clips(Context c, Keys keys) {
         this.c = c;
@@ -91,10 +91,17 @@ final class Clips extends BroadcastReceiver implements ClipboardManager.OnPrimar
 
     /** Android tells of a copy only while the keyboard runs, which it doesn't right after an update or when a video needs its memory. */
     void missed() {
-        ClipDescription d = board.getPrimaryClipDescription();
-        if (d == null || d.getTimestamp() == heard) return;
-        heard = d.getTimestamp();
-        if (System.currentTimeMillis() - heard < FRESH) keys.tell(Core.COPYING, source(d), 0, "");
+        // Nobody waits for the clipboard, and what was kept is read before.
+        KeyboardService.DISK.execute(() -> {
+            ClipDescription d = board.getPrimaryClipDescription();
+            if (d == null || d.getTimestamp() == heard) return;
+            long made = d.getTimestamp(), age = System.currentTimeMillis() - made;
+            keys.later(() -> {
+                if (made == heard) return;
+                heard = made;
+                if (age >= 0 && age < FRESH) keys.tell(Core.COPYING, source(d), age, "");
+            });
+        });
     }
 
     /** What is on the clipboard now, if it is still what `want` was allowed for. */
