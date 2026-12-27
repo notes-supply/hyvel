@@ -2,7 +2,7 @@
   <img src="docs/assets/hyvel.svg" alt="" width="96" height="96">
 </p>
 <h1 align="center">Hyvel</h1>
-<p align="center">Type, swipe and dictate offline on Android.</p>
+<p align="center">An Android keyboard written in <a href="https://blood-lang.org">Blood</a>.<br>Type, swipe and dictate offline.</p>
 <p align="center">
   <a href="https://github.com/notes-supply/hyvel/releases">Download APK</a> ·
   <a href="CONTRIBUTING.md">Build from source</a> ·
@@ -22,8 +22,10 @@ preserve your data. Android requires the same signing key for upgrades.
 
 ## Try it
 
-- **Languages** lets you switch with the globe or use English, Spanish and
-  Swedish together. Hold the globe to pick a keyboard.
+- **Languages** lets you switch with the globe or use several together, such as
+  English, Spanish and Swedish. Hold the globe to pick a keyboard. There are
+  23 languages: eight have suggestions, corrections and swiping, and Japanese
+  and Chinese are converted as you type.
 - Drag Space to move the cursor. Slide left on Backspace to select words
   and lift to delete. Adjust the keyboard in **Look** and **Sound and touch**.
 - In **Words → Vocabulary packs**, turn on **My Thumbs Are on Strike** for
@@ -36,7 +38,8 @@ preserve your data. Android requires the same signing key for upgrades.
   **Toolbar → Compact toolbar**. Tap the arrow for tools and type to bring
   suggestions back.
 - Tap the microphone to dictate, then the same spot to finish. Tap the
-  waveform to pause.
+  waveform to pause. List names it gets wrong under **Dictation → Names and
+  words**. The words you saved for typing count too.
 - Turn on **GIF search** in **Toolbar** and tap **GIF** in the tools. Search
   the offline reactions or switch to GIPHY. Tap a result to preview it,
   then insert it. In apps that only accept text, use Android’s share sheet
@@ -59,8 +62,9 @@ Dictation starts off. In **Dictation**, choose a model and Hyvel downloads
 and checks it, from Hugging Face. You can also use your own Whisper GGML
 file (Tiny, Base or Small, up to 512 MiB). Offline audio and vocabulary stay
 on the device. Cloud dictation requires consent and an API key. The provider
-receives audio. Optional cloud cleanup also sends the transcript, app
-package and field details. It omits surrounding text.
+receives audio, and your names and words only if you turn that on. Optional
+cloud cleanup also sends the transcript, app package and field details. It
+omits surrounding text.
 
 GIF search is off by default and hidden in private fields.
 Official builds include Hyvel’s Android key for the GIPHY tab. If you saved
@@ -79,11 +83,17 @@ Update alerts and typing logs start off. Update checks
 send no typing or clipboard data. Keep exports private. A typing log can
 reconstruct what you typed.
 
-## Inside
+## Written in Blood
 
-Hyvel is written in [Blood](https://blood-lang.org), with Java only where Android offers
-no other way in. It lives in [`blood/`](blood/AGENTS.md), and [four commands](CONTRIBUTING.md)
-build it on Linux. It builds on [Hex](https://github.com/anomalyco/hex),
+Everything Hyvel decides, it decides in [Blood](https://blood-lang.org): its layouts,
+touches, suggestions, swiping, dictation, panels and settings, and how all of them
+are drawn. Java only passes on what Android says and does what it is told, where
+Android offers no other way in. The speech models run on their own engines in C++.
+
+The code is in [`blood/`](blood/AGENTS.md), and [four commands](CONTRIBUTING.md) build
+it on Linux.
+
+It builds on [Hex](https://github.com/anomalyco/hex),
 [Språkbanken Text](https://spraakbanken.gu.se) and
 [AOSP LatinIME](https://android.googlesource.com/platform/packages/inputmethods/LatinIME).
 See the [MIT licence](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
