@@ -97,6 +97,14 @@ fn Word.is_it(w: Word, since: Vec<str>, ended: bool) -> Option<bool> {
     if since.len() < 3 && !ended { .None } else { .Some(true) }
 }
 
+/// Whether "were" was "we're", by the word after it. "were 5 minutes away" isn't about others either.
+fn Word.is_we(w: Word, since: Vec<str>) -> Option<bool> {
+    let en = w.readers[w.english("were", w.previous, "") ?? return .Some(false)].model
+    let next = since.get_cloned(0) ?? return .None
+    if is_number(next) { return .Some(true) }
+    .Some(choose(en, w.at.typed, w.previous, plain(next), starts_sentence(w.at.before)).is_some())
+}
+
 /// What a word costs with nothing said about the one before it.
 fn Model.outright(m: Model, word: str) -> f64 {
     if m.word(word) is .Some(id) { m.alone(id) } else if m.listed(word) { LISTED } else { UNKNOWN }

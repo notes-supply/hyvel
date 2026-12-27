@@ -3,7 +3,12 @@ correct article typo	teh cat	the cat
 keep noun well	a deep well	a deep well
 its before an adjective	its fine	it's fine
 contract we are before a predicate	were ready	we're ready
+we are after a filler	yeah were fine	yeah we're fine
+we are after a link	i think were late	I think we're late
+we are in a question	where were going	where we're going
 keep an inverted question	were you ready	were you ready
+keep a question about others	what were the odds	what were the odds
+keep a past tense after a noun	the kids were tired	the kids were tired
 keep past tense after a subject	we were ready	we were ready
 dont	i dont know	I don't know
 im	im here	I'm here

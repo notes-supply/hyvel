@@ -1,6 +1,6 @@
 /// English's own rules: slips with one meaning ("dont", "teh"), and words the ones around them decide ("its" or "it's").
 /// Lists, rules and numbers from hex (`ContextWords.kt`, `EnglishFixes.kt`, `TypingWord.kt` at b174c41f), MIT,
-/// (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt. "were" and "its" before a predicate are Hyvel's.
+/// (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt. "were", and "its" before a predicate, are Hyvel's.
 namespace typing
 
 /// `slip:meant`, each between spaces.
@@ -57,7 +57,9 @@ const GROUPS: str = """
 
 /// Whether `put` went in for `typed` only as the likelier of two: the next word can take it back (`Languages.holds`), and a person
 /// who does so in one text has said nothing about the next.
-pub fn is_guess(typed: str, put: str) -> bool { typed == "i" && plain(put) == "i" || plain(typed) == "its" && plain(put) == "it's" }
+pub fn is_guess(typed: str, put: str) -> bool {
+    typed == "i" && plain(put) == "i" || plain(typed) == "its" && plain(put) == "it's" || plain(typed) == "were" && plain(put) == "we're"
+}
 
 /// Whether `word` can only be a slip where English is typed: "im", "teh". Nobody has such a word of their own, but for those who say that it is
 /// never to be corrected. "hes" and "hed" are Swedish and Norwegian words too, which our lists lack.
@@ -77,7 +79,6 @@ const EXPANDED: str = """
 /// Thousands of words follow these, so one that never does is evidence against the contraction.
 const RICH: str = " will would had us "
 
-const DETERMINERS: str = " i the my our his her its their your any some each either which what whose "
 
 /// Whether `list` has `word`. Each word in it stands between blanks.
 fn listed(list: str, word: str) -> bool {
@@ -133,8 +134,9 @@ fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<s
     let lower = std.text.lower(word)
     let around = Around { m, before, next }
     if lower == "were" {
-        if next == "" || inner_capital(word) || !(starts || around.lacks_subject()) || !around.has_predicate() { return .None }
-        return .Some(with_capital(word, "we're"))
+        // Where nothing follows yet, it is only guessed. At a start "we're" is twenty times as common.
+        let we = if next == "" { starts || before != "" && (around.is_fresh() || listed(LINKS, before)) } else { around.is_we() }
+        return if we && !inner_capital(word) { .Some(with_capital(word, "we're")) } else { .None }
     }
     if next != "" && !inner_capital(word) && beside(SLIPS, lower) is .Some(meant) && meant.contains("'") {
         // The word's own fix was turned down or missed: only the next word can still show it.
@@ -244,13 +246,39 @@ fn Around.its(a: Around) -> Its {
     if !a.after("its his their") && a.m.word(a.next).is_some() && a.m.word(adverb).is_some() { .Clause } else { .Unclear }
 }
 
-fn Around.lacks_subject(a: Around) -> bool {
-    a.ahead("we") && !a.ahead("were are") && a.ahead("they he she") && (a.m.follows("i", a.before) || !a.ahead("is was"))
-}
+/// Words that a new thought comes after, beside the shorthand, and words that link one to what is before: first those that have "we're" after them
+/// more often than "were".
+const OPENERS: str = " yes yea no k hah haha sorry thanks well oh damn sure alright anyway ye ya wow "
+const LINKS: str = """
+     but so because cause cuz bc if since while until unless although though as than think thinks thought know knows hope guess believe say says
+     said mean feel like sure glad happy afraid now whether maybe
+    """
+const MORE_LINKS: str = " and when that tell told then today tonight tomorrow once where why how what "
+/// "They were", "who were", and "were you", "were there": there it is never "we're".
+const HAVE_WERE: str = " they we you there who which i he she it these those both all some many most "
+const WERE_HAS: str = " you they we there i he she it those these this that any anyone anybody his her my your our their its "
 
-fn Around.has_predicate(a: Around) -> bool {
-    if listed(DETERMINERS, a.next) { return false }
-    if a.m.follows(a.next, "were") || a.m.follows(a.next, "are") { return a.after("am") && !a.m.follows(a.next, "of") }
-    a.after("am are be were") || (a.after("was") && a.after("we")) || (a.after("very") && a.after("so"))
-        || ((a.next.ends_with("ing") || a.next.ends_with("ed")) && a.m.word(a.next).is_some())
+/// Nothing is before it that it could belong to.
+fn Around.is_fresh(a: Around) -> bool { a.before == "" || listed(SHORTHAND, a.before) || listed(OPENERS, a.before) }
+
+/// Eight nats are rare enough: how much rarer says nothing more.
+fn Model.rare(m: Model, before: str, word: str) -> f64 { less(m.cost_of(before, word), 8.0) }
+
+/// Whether "were" is "we're" here. The numbers were fitted to 5,000 English sentences with one of the two, from Tatoeba and the web. Of 5,000
+/// others, typed on the keyboard, 95% of the "we're" and 98% of the "were" come out right.
+fn Around.is_we(a: Around) -> bool {
+    if listed(HAVE_WERE, a.before) || listed(WERE_HAS, a.next) { return false }
+    let verb = a.next.ends_with("ing") || a.next.ends_with("ed")
+    // "what were doing" and "where were going", but "what were the odds" and "how were things".
+    if listed(" what how where why ", a.before) && !verb && !listed(" gonna supposed here not all at up about so ", a.next) { return false }
+    // "Be ready", and hardly "am ready" where a noun follows.
+    let score = 4.0 + 0.5 * a.m.rare("be", a.next) - 0.6 * a.m.rare("am", a.next) + if verb { 0.3 } else { 0.0 }
+    if !a.is_fresh() {
+        // Before a thought there is often "you", and after a noun there isn't.
+        score += 1.4 - 1.2 * a.m.rare(a.before, "you")
+        if listed(LINKS, a.before) || listed(MORE_LINKS, a.before) { score += 2.4 }
+        if a.m.follows(a.before, "were") { score -= 1.0 }
+        if a.before.len() > 3 && a.before.ends_with("s") && !a.before.ends_with("ss") { score -= 0.8 }
+    }
+    score > 1.0
 }

@@ -142,15 +142,13 @@ priv fn fix_for(f: Field, after: str, code: bool) -> Option<typing.Fix> {
     if !may_correct(f) || !phrase && (code || !f.rules.corrects) { return .None }
     // An address begins so.
     if after == ":" && std.text.lower(f.word) is "http" | "https" { return .None }
-    // "its." has nothing after it that could make it "it's".
-    if fix.gone == f.word && plain_its(fix) && !ends_in(after, { c => is_space(c) }) { return .None }
+    // "its." has nothing after it that could make it "it's", nor has "were."
+    if fix.gone == f.word && fix.gone != "i" && typing.is_guess(fix.gone, fix.put) && !ends_in(after, { c => is_space(c) }) { return .None }
     // A period may belong to the word ("etc.").
     if untouched(f) || !phrase && f.rules.english && after.starts_with(".") && typing.is_abbreviation(f.word) { return .None }
     if !fix.gone.ends_with(f.word) || !f.before.ends_with(fix.gone[..fix.gone.len() - f.word.len()]) { return .None }
     .Some(fix.clone())
 }
-
-priv fn plain_its(fix: typing.Fix) -> bool { typing.plain(fix.gone) == "its" && typing.is_guess(fix.gone, fix.put) }
 
 /// `text` goes in at the cursor as it is: pasted, spoken, an emoji, or a key that isn't part of a word. No copy of a
 /// `secret` stays here, not even for undo. A log keeps it only where `from` says that a person typed it.
