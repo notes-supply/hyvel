@@ -162,8 +162,9 @@ pub fn Clips.copied(mut c: Clips, text: str, source: Source, ms: u64) {
     c.offer = .None
     c.now = .None
     c.last = 0
-    // What is copied in private stays hidden, wherever the panel is opened next.
-    if source == .App && !c.may_read(source) { c.marks.push(.Hidden) }
+    // Android doesn't say that something was copied in private, so what it has on its clipboard is not to be shown elsewhere. Where such a copy
+    // is allowed it is among the recent ones, for as long as it is.
+    if source == .App && (!c.may_read(source) || c.here.private || c.here.password) { c.marks.push(.Hidden) }
     if c.may_read(source) && keepable(text) {
         let secret = source == .Secret
         let ago = std.num.min<u64>(c.ago, HOUR)
@@ -361,7 +362,7 @@ pub fn Clips.pin(mut c: Clips, id: u64, ms: u64) -> bool {
 
 pub fn Clips.delete(mut c: Clips, id: u64, ms: u64) {
     if c.barred().is_none() {
-        if id == c.last { c.marks.push(.Hidden); c.offer = .None }
+        if id == c.last { c.marks.push(.Hidden); c.offer = .None; c.now = .None }
         c.recent.retain { r => r.id != id }
         c.pinned.retain { p => p.id != id }
     }

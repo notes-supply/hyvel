@@ -132,7 +132,7 @@ pub fn Keyboard.chosen(mut k: Keyboard, id: str, ms: u64) {
 }
 
 /// Another language, until the settings name one.
-priv fn Keyboard.switch(mut k: Keyboard, language: str) {
+fn Keyboard.switch(mut k: Keyboard, language: str) {
     k.config.set(.Language, .Word(language.clone())) catch { config.Refused { why } => k.tell(why) }
     k.dress()
 }

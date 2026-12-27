@@ -99,6 +99,32 @@ test "a correction counts as turned down once the person writes on after what th
     }
 }
 
+test "a saved im is corrected in every kind of English, and whichever language was on when it was saved" {
+    provide { std.sys.Host } {
+        let all = shipped()?
+        let mine = edit.Words {}
+        for word in ["im", "dont", "teh"] { let _ = mine.save(word) }
+        for (languages, first) in [("\"en-GB\"", ""), ("\"en-GB\",\"sv\"", ""), ("\"en\",\"sv\"", "sv"), ("\"sv\",\"en-GB\"", "sv")] {
+            for from in ["the settings", "Android", "a Backspace"] {
+                let s = Stage.new(move all, "{\"languages\":[$languages]}")
+                if first != "" { s.k.switch(first) }
+                s.open(edit.Place {})
+                match from {
+                    "the settings" => s.k.know(mine.to_json(), s.ms)
+                    "Android" => s.k.lookup([("im", "", "en_GB"), ("dont", "", ""), ("teh", "", "en")], s.ms)
+                    _ => for word in ["im", "dont", "teh"] { s.types("en $word <"); s.types("ok ") }
+                }
+                s.obey()
+                if first != "" { s.k.switch("auto") }
+                s.open(edit.Place {})
+                s.types("so im dont teh ")
+                assert "$languages $from ${s.text()}" == "$languages $from so I'm don't the "
+                all = s.close()
+            }
+        }
+    }
+}
+
 test "a copy is offered beside the words, and pasted from the panel" {
     provide { std.sys.Host } {
         let s = Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"}}")
@@ -516,7 +542,7 @@ test "the open clipboard follows what is copied: nothing of the last copy once a
             s.k.copying(.Secret, s.ms)
             s.obey()
             s.frame()
-            assert ("$text", s.k.shelf.clips.now.is_none(), s.shows("hunter2")) == ("$text", true, false)
+            assert ("$text", s.k.shelf.clips.now.is_none(), s.k.shelf.clip_panel.cards.len()) == ("$text", true, 0)
         }
     }
     let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")

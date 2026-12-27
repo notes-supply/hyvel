@@ -161,16 +161,20 @@ pub fn Keyboard.equip(mut k: Keyboard, move languages: typing.Languages, ms: u64
 /// between two frames.
 fn Keyboard.tell_word(mut k: Keyboard, word: str) {
     let .Some(entry) = k.field.words.about(word) else { return }
+    if !entry.is_own(k.knows_english()) { return }
     if !k.ponders() { k.order(.Ponder) }
     k.languages.add(entry.spelling().to_owned())
     k.field.review()
 }
 
+/// English is one of the person's languages, whichever is on now. Changing that doesn't tell the engine their words again.
+fn Keyboard.knows_english(k: Keyboard) -> bool { k.config.list(.Languages).any({ l => l.starts_with("en") }) }
+
 /// The engine learns all of the person's words again, and the strip follows them.
 fn Keyboard.tell_words(mut k: Keyboard) {
     let (hidden, left) = k.field.words.barred()
     let lent = k.field.phrases.spellings(k.field.rules.languages)
-    let english = k.field.rules.languages.contains("en")
+    let english = k.knows_english()
     // Another app may have learned "im" as it was typed.
     if english { lent.retain { w => !typing.is_slip(w) } }
     if k.reads() { lent.append_move(std.text.split_whitespace(typing.TECH)) }

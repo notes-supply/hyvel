@@ -166,7 +166,8 @@ pub fn Words.act(mut w: Words, act: str, word: str, form: str = "") -> bool {
     match act {
         // Of a slip only that is enough to keep it as it is.
         "accept" => w.save(word) && (!typing.is_slip(word) || w.leave(word, true))
-        "forget" | "forget_learning" => w.forget(word) && (!typing.is_slip(word) || w.leave(word, false))
+        "forget" => w.forget(word) && (!typing.is_slip(word) || w.leave(word, false))
+        "forget_learning" => w.forget(word)
         "prefer" => w.prefer(word, form)
         "clear_preferred" => w.prefer(word, "")
         "never_correct" => w.leave(word, true)
@@ -214,14 +215,14 @@ pub fn Words.hides(w: Words, text: str) -> bool {
     false
 }
 
-/// The words the engine should read as the person's own, spelled their way. Where `english` is typed a slip may be saved because it was once
-/// put back, and only counts if the person said more about it.
+/// The words the engine should read as the person's own, spelled their way.
 pub fn Words.spellings(w: Words, english: bool) -> Vec<str> { [e.spelling().to_owned() for e in w.entries.values_view() if e.is_own(english)] }
 
 /// The same but for hidden ones, from A to Z.
 pub fn Words.saved(w: Words, english: bool) -> Vec<str> { [e.spelling().to_owned() for e in w.all() if !e.hidden && e.is_own(english)] }
 
-priv fn Entry.is_own(e: Entry, english: bool) -> bool { e.spelling() != "" && (e.left || e.preferred != "" || !english || !typing.is_slip(e.form)) }
+/// Whoever types `english` may have a slip among their words only because they once put it back. It counts if they said more about it.
+pub fn Entry.is_own(e: Entry, english: bool) -> bool { e.spelling() != "" && (e.left || e.preferred != "" || !english || !typing.is_slip(e.form)) }
 
 /// Empty if the engine needn't read it as the person's own.
 pub fn Entry.spelling(e: Entry) -> view str { if e.preferred != "" { e.preferred } else if e.familiar == .Saved { e.form } else { "" } }

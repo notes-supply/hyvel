@@ -98,7 +98,7 @@ priv fn places_in(word: str) -> Vec<(u64, u64)> {
     for i in 0..starts.len() {
         let end = if i + 1 < starts.len() { starts[i + 1] } else { word.len() }
         let address = trimmed(word[starts[i]..end].clone())
-        if address.len() > "https://".len() { all.push((starts[i], starts[i] + address.len())) }
+        if past(address, "://") != "" { all.push((starts[i], starts[i] + address.len())) }
     }
     all
 }
@@ -122,10 +122,10 @@ priv fn schemes(word: str) -> Vec<u64> {
 
 /// Without what ends a sentence, a quote or a bracket around it.
 priv fn trimmed(move address: str) -> str {
-    // No app shows so much of one, and looking for its brackets would take a while.
-    if address.len() > 2048 { return address }
     for (i, c) in std.text.char_indices(address) { if FULL.contains(std.text.from_scalar(c)) { address = address[..i].clone(); break } }
-    while address != "" {
+    // Looking for the brackets of a long one takes a while, and nothing sensible ends in more of them.
+    for _ in 0..64 {
+        if address == "" { break }
         let last = std.text.char_start_before(address, address.len())
         let c = address[last..].clone()
         // A bracket belongs to the address if it was opened in there.

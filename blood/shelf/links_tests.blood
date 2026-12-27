@@ -43,6 +43,8 @@ test "a link is found among words, in quotes, before a full stop and without its
     for (text, clean) in [("https://example.org/?utm_source=x&id=abc!", "https://example.org/?id=abc!"), ("https://example.org/?utm_source=x today!", "https://example.org/"), ("(https://example.org/a?utm_source=x)", "https://example.org/a")] {
         assert ("$text", shortcut(text)) == ("$text", .Some(.Clean(clean.clone())))
     }
+    assert shortcut("see http://a/?utm_source=x now") == .Some(.Clean("http://a/")) && find("http://a http://").address == "http://a"
+    assert find("(https://example.org/?utm_source=${"x".repeat(5000)}),", false).text == "(https://example.org/),"
     // In a sentence, all that is around it stays.
     for (word, left) in [("https://youtu.be/dQw4w9WgXcQ?si=a.", "V."), ("(https://youtu.be/dQw4w9WgXcQ?si=a)!", "(V)!"), ("https://youtu.be/dQw4w9WgXcQ?si=a,https://x.com/jack/status/20;", "V,P;"), ("看https://youtu.be/dQw4w9WgXcQ?si=a，好", "看V，好"), ("https://youtu.be/dQw4w9WgXcQ?si=a  ", "V  ")] {
         assert ("$word", find(word, false).text) == ("$word", left.replace("V", "https://sharing.sh/dQw4w9WgXcQ").replace("P", "https://sharing.sh/x/jack/20"))

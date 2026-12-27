@@ -243,6 +243,7 @@ pub fn Field.follow(mut f: Field, move rules: Rules) {
     // The new language can neither finish the old one's word nor give it another meaning.
     if rules.languages != f.rules.languages || rules.script != f.rules.script {
         f.settle()
+        f.back = .None
         close_readings(mut f)
     }
     f.rules = move rules

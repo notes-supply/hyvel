@@ -263,7 +263,7 @@ priv fn Monkey.act(mut m: Monkey) -> May {
             let source: shelf.Source = [shelf.Source.App, .App, .Secret, .Own][m.rng.below(4)]
             let place = m.s.k.field.place
             let hides = "${if place.private || m.s.k.field.hidden { "privatecopy" } else { "" }}${if place.kind == .Password { "passwordcopy" } else { "" }}"
-            m.s.copy = if hides != "" { "$hides${m.copies}" } else { ["copy ${m.copies} with some words", "https://x.com/demo/status/4${m.copies}?s=20"][m.rng.below(2)].clone() }
+            m.s.copy = if hides != "" { "$hides${m.copies}" } else { ["copy ${m.copies} with some passage", "https://x.com/demo/status/4${m.copies}?s=20"][m.rng.below(2)].clone() }
             m.s.look(m.s.k.shelf.clips.here.locked)
             m.s.k.copying(source, m.s.ms)
             m.s.obey()

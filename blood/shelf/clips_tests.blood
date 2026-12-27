@@ -296,6 +296,21 @@ test "a copy needs the permission it was made under for as long as it is kept" {
     assert again.barred() == .Some(.Private) && !again.may_read(.App)
 }
 
+test "what was copied in private is never on the clipboard page as an ordinary copy, and a deleted copy leaves that page at once" {
+    let c = started(Policy { history: true, private: true })
+    c.enter(.Some(Place { private: true }))
+    c.copied("in private", .App, 1)
+    assert texts(c.recent) == ["in private"] && c.marks == [Mark.Hidden]
+    let d = started(Policy { history: true })
+    d.copied(POST, .App, 0)
+    let id = d.recent[0].id
+    d.pin(id, 1)
+    d.holds(POST, 2)
+    assert d.now.is_some()
+    d.delete(id, 3)
+    assert d.now.is_none()
+}
+
 test "a secret is never pinned, stored or shortened, lasts an hour at most, and takes an older pin with it" {
     for keep in [Keep.Forever, .TenMinutes] {
         let c = keeping(keep)
