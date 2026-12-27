@@ -121,7 +121,7 @@ pub fn Keyboard.convert(mut k: Keyboard, dictionary: [u8], ms: u64) {
 }
 
 /// The languages being typed, and how sure the last words make us of each.
-priv fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> {
+fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> {
     let all = [typing.InUse { language: m.clone() } for m in k.models]
     if all.len() > 1 { for word in k.field.evidence() { k.languages.hear(mut all, word) } }
     all

@@ -151,7 +151,8 @@ fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<s
             match around.its() {
                 .Possessive => return .None
                 .Clause => clause = true
-                .Unclear => clause = anew && !around.after("its")
+                // After an adjective a noun may own its verb with any verb: "is old its battery died".
+                .Unclear => clause = (before == "" || listed(SHORTHAND, before)) && !around.after("its")
             }
         }
     }
