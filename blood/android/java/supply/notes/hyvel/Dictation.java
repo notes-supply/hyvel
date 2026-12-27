@@ -40,6 +40,8 @@ final class Dictation {
         this.keyboard = keyboard;
         this.keys = keys;
         vault = new Vault(keyboard);
+        // Hyvel was ended while it had someone's call.
+        disk.execute(() -> { if (vault.file("call").exists()) Mic.give(keyboard.getSystemService(android.media.AudioManager.class), vault); });
         disk.execute(() -> tell(FILES, 0, Math.abs(System.currentTimeMillis() - vault.file("draft").lastModified()), found("transcripts") + '\0' + found("draft")));
     }
 

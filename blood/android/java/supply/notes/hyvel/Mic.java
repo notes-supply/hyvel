@@ -4,28 +4,35 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.AudioRecord;
 import android.media.AudioRecordingConfiguration;
-import android.media.MediaRecorder;
+import android.media.MediaRecorder.AudioSource;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** One opening of the microphone: 16 kHz, 16 bits, one channel. Each step of 40 ms is told, each second is kept. */
 final class Mic extends Thread {
     private static final int RATE = 16000, STEP = RATE / 25 * 2;
     private final Context context;
+    private final AudioManager audio;
     private final Dictation to;
     private final long job;
     private int files;
     private volatile AudioRecord in;
+    private boolean took;
 
     Mic(Context context, Dictation to, long job, int files) {
         super("hyvel-mic");
         this.context = context;
+        audio = context.getSystemService(AudioManager.class);
         this.to = to;
         this.job = job;
         this.files = files;
@@ -38,6 +45,56 @@ final class Mic extends Thread {
         catch (IllegalStateException e) { /* It isn't open yet, or not any more. */ }
     }
 
+    private void open(int source) {
+        if (in != null) in.release();
+        int least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        in = new AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(least, RATE));
+        in.startRecording();
+    }
+
+    /**
+     * In a call Android lets only the app that asked for the phone's mode last hear. It notices who that is when the mode changes, so this goes
+     * through ringing, the one other mode that an app may ask for. False if the system has the mode, as in a phone call: then nothing changes.
+     */
+    private boolean take() throws IOException {
+        took = true;
+        // Whoever has the mode also says where the call is heard.
+        AudioDeviceInfo at = audio.getCommunicationDevice();
+        if (at != null) audio.setCommunicationDevice(at);
+        become(audio, AudioManager.MODE_RINGTONE);
+        if (audio.getMode() != AudioManager.MODE_RINGTONE) return false;
+        to.vault.file("call").createNewFile();
+        become(audio, AudioManager.MODE_IN_COMMUNICATION);
+        return true;
+    }
+
+    /** The call is its own app's again. Had this process ended first, Android would give back the microphone but not where the call is heard. */
+    static void give(AudioManager audio, Vault vault) {
+        become(audio, AudioManager.MODE_RINGTONE);
+        become(audio, AudioManager.MODE_NORMAL);
+        audio.clearCommunicationDevice();
+        vault.file("call").delete();
+    }
+
+    /** Asks for a mode and, if that changes the phone's, waits until it has. Of two requests at once Android sees only the last. */
+    private static void become(AudioManager audio, int mode) {
+        CountDownLatch changed = new CountDownLatch(1);
+        AudioManager.OnModeChangedListener see = m -> changed.countDown();
+        audio.addOnModeChangedListener(Runnable::run, see);
+        int was = audio.getMode();
+        audio.setMode(mode);
+        try { if (audio.getMode() != was) changed.await(500, TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        audio.removeOnModeChangedListener(see);
+    }
+
+    /** Whether something plays, other than the clicks of buttons. */
+    private boolean plays() {
+        for (AudioPlaybackConfiguration c : audio.getActivePlaybackConfigurations())
+            if (c.getAudioAttributes().getUsage() != AudioAttributes.USAGE_ASSISTANCE_SONIFICATION) return true;
+        return false;
+    }
+
     static String name(int n) { return String.format(java.util.Locale.ROOT, "sound-%05d", n); }
 
     @Override public void run() {
@@ -45,28 +102,30 @@ final class Mic extends Thread {
             to.tell(Dictation.FAILED, job, 0, "Hyvel may not use the microphone");
             return;
         }
-        AudioManager audio = context.getSystemService(AudioManager.class);
         AudioFocusRequest focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).build();
         audio.requestAudioFocus(focus);
         byte[] second = new byte[25 * STEP];
-        int filled = 0;
+        int filled = 0, mode = audio.getMode(), beside = 0;
         try {
-            int least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            in = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, Math.max(least, RATE));
-            in.startRecording();
-            to.tell(Dictation.OPEN, job, to.kept(), "");
+            // In a call, as calls do: no other app hears it, and what the phone itself plays is taken out. A quiet room is clearer as it is.
+            open(mode == AudioManager.MODE_IN_COMMUNICATION ? AudioSource.VOICE_COMMUNICATION : AudioSource.VOICE_RECOGNITION);
             for (int n = 0; to.recording == job; n++) {
-                // Another app's call doesn't fail this recording; it fills it with silence.
-                AudioRecordingConfiguration now = n % 12 == 0 ? in.getActiveRecordingConfiguration() : null;
-                if (now != null && now.isClientSilenced()) {
-                    to.tell(Dictation.SILENCED, job, 0, "");
-                    break;
-                }
                 byte[] step = new byte[STEP];
                 for (int got = 0, r; got < STEP; got += r) if ((r = in.read(step, got, STEP - got)) <= 0) throw new IllegalStateException();
+                if (n % 12 == 0) {
+                    // Another app's recording doesn't fail this one; it fills it with silence.
+                    AudioRecordingConfiguration now = in.getActiveRecordingConfiguration();
+                    if (now != null && now.isClientSilenced() && (took || mode != AudioManager.MODE_IN_COMMUNICATION || !take())) {
+                        to.tell(Dictation.SILENCED, job, mode, "");
+                        break;
+                    }
+                    // What stops for a dictation has done so by the second look. A game or a stream goes on.
+                    beside = in.getAudioSource() == AudioSource.VOICE_RECOGNITION && plays() ? beside + 1 : 0;
+                    if (beside == 2) open(AudioSource.VOICE_COMMUNICATION);
+                }
+                if (n == 0) to.tell(Dictation.OPEN, job, to.kept(), "");
                 System.arraycopy(step, 0, second, filled, STEP);
                 filled += STEP;
                 if (filled == second.length) {
@@ -81,6 +140,7 @@ final class Mic extends Thread {
             to.tell(Dictation.FAILED, job, 0, "Microphone unavailable");
         } finally {
             if (in != null) in.release();
+            if (took) give(audio, to.vault);
             audio.abandonAudioFocusRequest(focus);
             try { if (filled > 0) to.vault.write(name(files), "", second, filled); }
             catch (IOException e) { to.keys.sayLater("Latest recording could not be saved"); }

@@ -88,7 +88,7 @@ priv fn Host.finish_work(mut h: Host) {
         .Sound => {
             // Some sound first, then the end of the longest recording.
             h.d.hear(job, LOUD, h.here)
-            if how == 0 { .Failed("broken") } else if how == 1 { .Silenced } else { .Open(120_000) }
+            if how == 0 { .Failed("broken") } else if how == 1 { .Silenced(.App) } else { .Open(120_000) }
         }
         .Listen if how == 0 => .Empty
         .Listen if how == 1 => .Reply { status: 1, body: [] }
