@@ -216,6 +216,12 @@ test "a period ends a sentence, but not after an English abbreviation" {
     assert ends_sentence("katter vs. ", false)
 }
 
+test "a correction that only adds an apostrophe comes back in the next message, also beside another word" {
+    for (typed, put, back) in [("im", "I'm", true), ("were going", "we're going", true), ("its fine", "it's fine", true), ("teh", "the", false), ("were goign", "we're going", false), ("fine", "fine", false), ("a lot", "alot", false)] {
+        assert ("$typed", comes_back(typed, put)) == ("$typed", back)
+    }
+}
+
 test "your words, and what you turned down" {
     let t = Typist.new([english()])?
     t.languages.keep(["Zork", "GitHub"], ["think"], ["dont"])

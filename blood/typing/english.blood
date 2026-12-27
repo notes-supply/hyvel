@@ -1,6 +1,6 @@
 /// English's own rules: slips with one meaning ("dont", "teh"), and words the ones around them decide ("its" or "it's").
 /// Lists, rules and numbers from hex (`ContextWords.kt`, `EnglishFixes.kt`, `TypingWord.kt` at b174c41f), MIT,
-/// (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt. "were" and "its" before a predicate are Hyvel's.
+/// (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt. "were", and "its" before a predicate, are Hyvel's.
 namespace typing
 
 /// `slip:meant`, each between spaces.
@@ -40,7 +40,7 @@ const APART: str = " ill:I'll id:I'd were:we're wed:we'd well:we'll its:it's let
 const SHORTHAND: str = """
      ok okay ty thx pls plz tmrw tbh idk imo imho lol lmao omg brb btw afaik fyi nvm rn irl jk np yw smh ikr ngl fr
      gg dm pr prs ci ui ux ios macos api apis url urls json sql ssh cli gpu cpu ram sdk hex wisp seer rune kit gonna
-     wanna gotta kinda sorta yeah yep nope nah hey yo
+     wanna gotta kinda sorta yeah yep nope nah hey yo cuz coz bc tho
     """
 
 /// A period after these makes an abbreviation, never a slip.
@@ -57,15 +57,25 @@ const GROUPS: str = """
 
 /// Whether `put` went in for `typed` only as the likelier of two: the next word can take it back (`Languages.holds`), and a person
 /// who does so in one text has said nothing about the next.
-pub fn is_guess(typed: str, put: str) -> bool { typed == "i" && plain(put) == "i" || plain(typed) == "its" && plain(put) == "it's" }
+pub fn is_guess(typed: str, put: str) -> bool {
+    typed == "i" && plain(put) == "i" || plain(typed) == "its" && plain(put) == "it's" || plain(typed) == "were" && plain(put) == "we're"
+}
 
 /// Whether `word` can only be a slip where English is typed: "im", "teh". Nobody has such a word of their own, but for those who say that it is
 /// never to be corrected. "hes" and "hed" are Swedish and Norwegian words too, which our lists lack.
 pub fn is_slip(word: str) -> bool { let w = plain(word); !(w is "hes" | "hed") && beside(SLIPS, w).is_some() }
 
 /// Whether this correction is made again in the next message, however often it was taken back. Next to nobody who types "im" wants it to stay.
+/// Of two words, such as "were going", that goes for the one that changed.
 pub fn comes_back(typed: str, put: str) -> bool {
-    is_guess(typed, put) || is_slip(typed) && put.contains("'") && beside(SLIPS, plain(typed)) is .Some(s) && plain(s) == plain(put)
+    let (old, new) = (typed.split(" "), put.split(" "))
+    if old.len() != new.len() { return false }
+    for i in 0..old.len() {
+        let same = plain(old[i]) == plain(new[i]) && old.len() > 1
+        let slip = is_slip(old[i]) && new[i].contains("'") && beside(SLIPS, plain(old[i])) is .Some(s) && plain(s) == plain(new[i])
+        if !same && !is_guess(old[i], new[i]) && !slip { return false }
+    }
+    true
 }
 
 /// The books split "I'd" into "I" and "'d", so a contraction is priced as the words it stands for.
@@ -77,7 +87,6 @@ const EXPANDED: str = """
 /// Thousands of words follow these, so one that never does is evidence against the contraction.
 const RICH: str = " will would had us "
 
-const DETERMINERS: str = " i the my our his her its their your any some each either which what whose "
 
 /// Whether `list` has `word`. Each word in it stands between blanks.
 fn listed(list: str, word: str) -> bool {
@@ -128,13 +137,15 @@ fn between(m: Model, word: str, before: str, next: str, starts: bool) -> f64 {
 }
 
 /// The word of `word`'s group that its neighbours make clearly likelier, with its capital, or `None` to keep it.
-/// `before` and `next` are plain, "" when there is none or it isn't known.
-fn choose(m: Model, word: str, before: str, next: str, starts: bool) -> Option<str> {
+/// `text` is all that is before it, and `before` the last word of that. That and `next` are plain, "" when there is none or it isn't known.
+fn choose(m: Model, word: str, text: str, before: str, next: str) -> Option<str> {
+    let starts = starts_sentence(text)
     let lower = std.text.lower(word)
     let around = Around { m, before, next }
     if lower == "were" {
-        if next == "" || inner_capital(word) || !(starts || around.lacks_subject()) || !around.has_predicate() { return .None }
-        return .Some(with_capital(word, "we're"))
+        // Where nothing follows yet, it is only guessed. At a start "we're" is twenty times as common.
+        let we = if next == "" { starts || before != "" && (around.is_fresh() || listed(LINKS, before)) } else { around.is_we(text, starts) }
+        return if we && !inner_capital(word) { .Some(with_capital(word, "we're")) } else { .None }
     }
     if next != "" && !inner_capital(word) && beside(SLIPS, lower) is .Some(meant) && meant.contains("'") {
         // The word's own fix was turned down or missed: only the next word can still show it.
@@ -244,13 +255,54 @@ fn Around.its(a: Around) -> Its {
     if !a.after("its his their") && a.m.word(a.next).is_some() && a.m.word(adverb).is_some() { .Clause } else { .Unclear }
 }
 
-fn Around.lacks_subject(a: Around) -> bool {
-    a.ahead("we") && !a.ahead("were are") && a.ahead("they he she") && (a.m.follows("i", a.before) || !a.ahead("is was"))
+/// Words that a new thought comes after, beside the shorthand, and words that link one to what is before.
+const OPENERS: str = """
+     yes yea no k hah haha sorry thanks well oh damn sure alright anyway ye ya wow hi wait bro dude actually honestly basically literally hopefully
+     obviously apparently today tonight tomorrow
+    """
+const LINKS: str = """
+     but so because cause if since while until unless although though as than think thinks thought know knows hope guess believe say says
+     said swear mean feel like glad happy afraid now whether maybe then
+    """
+/// "They were", "who were", and "were you", "were things": there it is never "we're".
+const HAVE_WERE: str = " they we you there who which i he she it these those both all some many most "
+const WERE_HAS: str = """
+     you they we there i he she it those these this that any anyone anybody his her my your our their its mine yours ours theirs people things
+    """
+/// "What were doing", "when were back", where the books have no "am back".
+const ASKED: str = " gonna supposed here not all at up about so back done "
+
+/// Eight nats are rare enough: how much rarer says nothing more.
+fn Model.rare(m: Model, before: str, word: str) -> f64 { less(m.cost_of(before, word), 8.0) }
+
+/// Several of something, going by its ending.
+fn is_many(word: str) -> bool { listed(" people children men women ", word) || word.len() > 3 && word.ends_with("s") && !word.ends_with("ss") }
+
+/// Whether "were" is "we're" here, with `text` before it. The numbers were fitted to 5,000 English sentences with one of the two, from Tatoeba and
+/// the web. How many of 5,000 others come out right is in the notes to 0.8.10.
+fn Around.is_we(a: Around, text: str, starts: bool) -> bool {
+    if listed(WERE_HAS, a.next) { return false }
+    let article = a.next is "the" | "a" | "an"
+    // "Be ready", and hardly "am ready" where a noun follows.
+    let score = 4.3 + 0.4 * a.m.rare("be", a.next) - 0.6 * a.m.rare("am", a.next) - if article { 1.8 } else { 0.0 }
+    if starts || a.is_fresh() || listed(LINKS, a.before) { return score > 0.0 }
+    if listed(HAVE_WERE, a.before) { return false }
+    if listed(" what when where why how once ", a.before) {
+        // Not "what were the odds" or "when were kids allowed".
+        let predicate = a.next.ends_with("ing") || a.next.ends_with("ed") || listed(ASKED, a.next) || a.m.follows("am", a.next)
+        return !article && predicate && score > 0.0
+    }
+    if a.before == "that" {
+        // "Something that were doing", but "files that were missing" and "if that were true".
+        let all = text.trim_end()
+        let owner = word_before(all[..all.floor_char_boundary(all.len().saturating_sub("that".len()))])
+        return !(is_many(owner) || owner is "if" | "wish" | "those") && score > 0.0
+    }
+    // Before a thought there is often "you", and after a noun there isn't.
+    score += if a.before == "and" { -2.3 } else { 1.7 - 1.2 * a.m.rare(a.before, "you") }
+    if is_many(a.before) { score -= 1.6 }
+    score > 0.0
 }
 
-fn Around.has_predicate(a: Around) -> bool {
-    if listed(DETERMINERS, a.next) { return false }
-    if a.m.follows(a.next, "were") || a.m.follows(a.next, "are") { return a.after("am") && !a.m.follows(a.next, "of") }
-    a.after("am are be were") || (a.after("was") && a.after("we")) || (a.after("very") && a.after("so"))
-        || ((a.next.ends_with("ing") || a.next.ends_with("ed")) && a.m.word(a.next).is_some())
-}
+/// Nothing is before it that it could belong to.
+fn Around.is_fresh(a: Around) -> bool { a.before == "" || listed(SHORTHAND, a.before) || listed(OPENERS, a.before) }

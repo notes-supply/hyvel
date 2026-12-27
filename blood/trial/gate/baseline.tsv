@@ -52,18 +52,29 @@ en_mode	missed_space_letter_tap_split_percent	79.07
 en_mode	missed_space_alone_words	1221
 en_mode	missed_space_alone_changed_percent	0.16
 en	learning_error_reduction_percent	75.36 -> 78.02
-en	learning_final_word_accuracy_percent	85.24 -> 86.83
+en	learning_final_word_accuracy_percent	85.09 -> 86.69
 en	learning_correct_changed_percent	0.29 -> 0.29
 sv	learning_error_reduction_percent	83.61 -> 84.28
 sv	learning_final_word_accuracy_percent	90.36 -> 90.74
 sv	learning_correct_changed_percent	0.76 -> 0.76
 all	learning_active_after_sentences	16
-all	critical_passed	34/34
+all	critical_passed	45/45
 all	critical	pass	correct article typo
 all	critical	pass	keep noun well
 all	critical	pass	its before an adjective
 all	critical	pass	contract we are before a predicate
+all	critical	pass	we are after a filler
+all	critical	pass	we are after a link
+all	critical	pass	we are in a question
 all	critical	pass	keep an inverted question
+all	critical	pass	keep a question about others
+all	critical	pass	keep a past tense after a noun
+all	critical	pass	keep what several things did
+all	critical	pass	we are after that
+all	critical	pass	keep when with a noun
+all	critical	pass	we are after when
+all	critical	pass	we are after a rare link
+all	critical	pass	keep once were at the end
 all	critical	pass	keep past tense after a subject
 all	critical	pass	dont
 all	critical	pass	im
@@ -94,7 +105,7 @@ all	critical	pass	Swedish after sorry
 all	critical	pass	its fine then Swedish
 all	critical	pass	the in Swedish
 en	common_noisy	131: 94.66 meant, 3.82 as typed, 1.53 another
-en	common_typed_right	112: 100.00 meant, 0.00 as typed, 0.00 another
+en	common_typed_right	111: 100.00 meant, 0.00 as typed, 0.00 another
 en	common_swapped	233: 88.41 meant, 6.87 as typed, 4.72 another
 en	common_left_out	209: 58.37 meant, 23.44 as typed, 18.18 another
 sv	common_noisy	82: 92.68 meant, 4.88 as typed, 2.44 another

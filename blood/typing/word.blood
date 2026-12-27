@@ -85,7 +85,7 @@ fn Word.is_it(w: Word, since: Vec<str>, ended: bool) -> Option<bool> {
     // "its API", "its 2nd version". But "its 10 am" and "its 2 batteries are dead" go on.
     let number = is_number(next)
     if !number && !is_ordinary(since[0]) && next != "ok" { return .Some(false) }
-    if !number && choose(en, w.at.typed, w.previous, next, starts_sentence(w.at.before)).is_none() { return .Some(false) }
+    if !number && choose(en, w.at.typed, w.at.before, w.previous, next).is_none() { return .Some(false) }
     // "just", "not" and "funny" are no nouns, whatever comes before.
     for before in [w.previous.clone(), ""] { if (Around { m: en, before, next }).its() == .Clause { return .Some(true) } }
     // "its battery is dead", "its memory usage is low": what owns has a verb of its own.
@@ -95,6 +95,14 @@ fn Word.is_it(w: Word, since: Vec<str>, ended: bool) -> Option<bool> {
         if listed(VERBS, plain(word)) { return .Some(false) }
     }
     if since.len() < 3 && !ended { .None } else { .Some(true) }
+}
+
+/// Whether "were" was "we're", by the word after it. "were 5 minutes away" isn't about others either.
+fn Word.is_we(w: Word, since: Vec<str>) -> Option<bool> {
+    let en = w.readers[w.english("were", w.previous, "") ?? return .Some(false)].model
+    let next = since.get_cloned(0) ?? return .None
+    if is_number(next) { return .Some(true) }
+    .Some(choose(en, w.at.typed, w.at.before, w.previous, plain(next)).is_some())
 }
 
 /// What a word costs with nothing said about the one before it.
@@ -177,7 +185,7 @@ fn Word.meant(w: Word, barred: bool) -> Option<str> {
     if w.english(w.plain, w.previous, "") is .Some(en) {
         if listed(SHORTHAND, w.plain) { return .None }
         if !shouted && !w.plain.contains("'") {
-            let choice = choose(w.readers[en].model, w.at.typed, w.previous, "", starts_sentence(w.at.before))
+            let choice = choose(w.readers[en].model, w.at.typed, w.at.before, w.previous, "")
             if choice is .Some(s) && !w.is_barred(s) { return .Some(s) }
         }
         if beside(SLIPS, w.plain) is .Some(s) && !w.is_barred(s) {
@@ -224,7 +232,7 @@ fn Word.revised(w: Word, p: Previous, now: str) -> Option<str> {
     if word == upper(word) && word != std.text.lower(word) && !word.starts_with("I'") { return .None }
     let en = w.english(std.text.lower(word), before, "")?
     let m: view Model = w.readers[en].model
-    let choice = choose(m, word, before, next, starts_sentence(p.before))?
+    let choice = choose(m, word, p.before, before, next)?
     if m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
 }
 

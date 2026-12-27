@@ -25,7 +25,7 @@ fn Stage.swipes(mut s: Stage, word: str) -> str {
 test "swiped words settle a guess before them" {
     provide { std.sys.Host } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
-        for (typed, swiped, text) in [("its ", "battery is dead", "its battery is dead"), ("i ", "morgon kommer jag", "i morgon kommer jag"), ("its ", "not bad", "it's not bad")] {
+        for (typed, swiped, text) in [("its ", "battery is dead", "its battery is dead"), ("i ", "morgon kommer jag", "i morgon kommer jag"), ("its ", "not bad", "it's not bad"), ("were ", "you there", "were you there"), ("were ", "going home", "we're going home")] {
             s.open(edit.Place {})
             s.types(typed)
             for word in swiped.split(" ") { let _ = s.swipes(word) }

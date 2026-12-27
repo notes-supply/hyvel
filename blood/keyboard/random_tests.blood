@@ -304,7 +304,7 @@ priv fn Monkey.act(mut m: Monkey) -> May {
         }
         30 | 31 | 32 if m.s.k.board.shown() == .Letters && !m.s.k.shelf.covers_keys() => {
             // Words as they are typed in a hurry.
-            let word = ["teh ", "dont ", "knwo ", "the ", "omw ", "zxqv ", "its fine ", "hte.", "jag "][m.rng.below(9)].clone()
+            let word = ["teh ", "dont ", "knwo ", "the ", "omw ", "zxqv ", "its fine ", "hte.", "jag ", "were ", "were you "][m.rng.below(11)].clone()
             m.past.push("write $word")
             // It may be gone again before the step is over.
             if !m.s.k.field.is_private() { let _ = m.open.insert(word.trim()) }

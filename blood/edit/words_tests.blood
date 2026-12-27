@@ -80,10 +80,10 @@ priv fn asks_of(mut f: Field, word: str) -> bool {
     (f.question(false) ?? typing.Moment {}).refused.contains(word)
 }
 
-test "an i or an its taken back is left alone in that message, and no longer" {
-    for word in ["i", "its"] {
+test "an i, an its or a were taken back is left alone in that message, and no longer" {
+    for word in ["i", "its", "were"] {
         let f = Field.open(.Text, "")
-        for _ in 0u64..3 { f.words.learn(.Touch(.Undone { from: word.clone(), to: if word == "i" { "I " } else { "it's " }, taps: [] })) }
+        for _ in 0u64..3 { f.words.learn(.Touch(.Undone { from: word.clone(), to: match word { "i" => "I ", "its" => "it's ", _ => "we're " }, taps: [] })) }
         f.kept.push(word.clone())
         assert asks_of(mut f, word)
         // The app sends the message and empties its field.
