@@ -61,7 +61,7 @@ have the other end.
 
 ## Working
 
-[Set up](../CONTRIBUTING.md) first. `blood` must be on the PATH: activate mise, or put `mise exec --` before a command.
+[Set up](../CONTRIBUTING.md) first. CI builds with the newest Blood, and no file names a version. After `blood update`, run `blood pkg update` and commit `package.lock`: each Blood refuses the lock of another.
 
 ```sh
 blood test PACKAGE            # the loop: under two seconds
@@ -97,8 +97,9 @@ rule's name: that file takes no keys of our own.
 
 ## Before your first edit
 
-Blood is newer than anyone's training data, and code that looks like Rust is often wrong. Read `share/skill/SKILL.md` and
-`references/traps.md` in the folder that `mise where github:anomalyco/blood` prints. Signatures are in `std.sig` and `pkg.sig` beside them.
+Blood is newer than anyone's training data, and code that looks like Rust is often wrong. Read `SKILL.md` and
+`references/traps.md` in `~/.blood/toolchains/vVERSION/share/skill`, for the version that `blood --version` prints. Signatures are in `std.sig` and
+`pkg.sig` beside them.
 What those don't tell:
 
 - `std.hot` boxes check their type when they are opened, not when they compile. Change what a handle holds, and search for every place that opens it.

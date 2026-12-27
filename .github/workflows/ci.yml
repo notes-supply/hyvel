@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 10
     env:
       # `mise run` installs whatever mise.toml names. Nothing is built here.
-      MISE_DISABLE_TOOLS: java,github:anomalyco/blood
+      MISE_DISABLE_TOOLS: java
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +51,7 @@ jobs:
       - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
         with:
           version: 2026.10.3
-          install_args: --locked python java github:anomalyco/blood
+          install_args: --locked python java
           cache_key_prefix: mise-android-v2
           cache_save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           cache_save_post: true
@@ -62,6 +62,20 @@ jobs:
           path: ~/.cache/hyvel
           key: fetched-v1-${{ hashFiles('blood/android/jars.txt', 'blood/android/speech.sh') }}
       - run: sudo apt-get update -o Acquire::Retries=3
+      - name: Install the newest Blood
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: anomalyco/blood
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          archive=blood-${tag#v}-linux-x86_64.tar.gz to=$HOME/.blood/toolchains/$tag
+          cd "$(mktemp -d)"
+          gh release download "$tag" -p "$archive" -p SHA256SUMS.txt
+          sha256sum --check --ignore-missing SHA256SUMS.txt
+          gh release verify-asset "$tag" "$archive"
+          mkdir -p "$to" && tar -xzf "$archive" -C "$to"
+          "$to/blood" --version
+          echo "$to" >> "$GITHUB_PATH"
       - run: mise run setup
       - run: mise run setup:android
       - run: mise run lint

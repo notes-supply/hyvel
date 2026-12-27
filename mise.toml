@@ -6,11 +6,9 @@ lockfile_platforms = ["linux-x64"]
 [tool_config]
 locked = true
 
-# blood/workspace.blood names the same Blood. mise.lock has its SHA-256.
 [tools]
 python = "3.14.7"
 java = "temurin-21.0.12+8.0.LTS"
-"github:anomalyco/blood" = "0.0.24"
 
 # Linux/x64 is the supported build host; system prerequisites are explicit.
 [bootstrap.packages]
@@ -33,7 +31,12 @@ depends = ["check"]
 
 [tasks.setup]
 description = "Install the locked tools, the system packages they need, and Blood's packages"
-run = ["mise install --locked", "mise bootstrap packages apply", "cd blood && blood pkg fetch"]
+# No version of Blood is named: the newest builds Hyvel. Its packages have its own version, so package.lock follows a newer one.
+run = ["mise install --locked", "mise bootstrap packages apply", '''
+cd blood
+grep -qF "refs/tags/v$(blood --version | cut -d' ' -f2)\"" package.lock || blood pkg update
+blood pkg fetch
+''']
 
 [tasks."setup:android"]
 description = "Install pinned Android SDK packages; accept Google's SDK licences"
