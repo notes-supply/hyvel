@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# tools/shot.sh NAME...: renders scenes from shot/shot.blood to tools/out/NAME.png.
+# tools/shot.sh NAME...: draws scenes from shot/shot.blood as the phone does, to tools/out/NAME.png.
 set -euo pipefail
 cd "$(dirname "$0")/.."; mkdir -p tools/out
-for name in "$@"; do
-    blood run --dev shot -- "$name" "tools/out/$name.list"
-    java -Djava.awt.headless=true tools/Shot.java "tools/out/$name.list" "tools/out/$name.png"
-    rm "tools/out/$name.list"; echo "tools/out/$name.png"
-done
+blood build --dev shot -o tools/out/shot >/dev/null
+for name in "$@"; do tools/out/shot "$name" "tools/out/$name.list"; done
+said=$(android/test.sh shots "$*" 2>&1) || { grep -A9 -E "^There w|error" <<<"$said"; exit 1; }
+rm -f tools/out/*.list; printf 'tools/out/%s.png\n' "$@"

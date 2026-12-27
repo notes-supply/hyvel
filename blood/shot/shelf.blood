@@ -54,7 +54,12 @@ priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool
     draw(mut s, theme, k, mut pen)
     if name == "clip-choices" { tap(mut s, 380.0, 120.0); draw(mut s, theme, k, mut pen) }
     if name == "clip-slide" { s.touch(1, .Down, 300.0, 200.0, NOW); s.touch(1, .Move, 205.0, 203.0, NOW + 50); draw(mut s, theme, k, mut pen) }
-    if name == "emoji-tones" { s.touch(1, .Down, 72.0, 120.0, NOW); s.step(NOW + 500); draw(mut s, theme, k, mut pen) }
+    if name == "emoji-tones" {
+        let at = s.emoji.deck.at(s.emoji.cells.find_index({ c => c is .Emoji(i) && s.catalogue.all[s.catalogue.all[i].base].variants > 0 }) ?? 0)
+        s.touch(1, .Down, at.mid_x(), at.mid_y(), NOW)
+        s.step(NOW + 500)
+        draw(mut s, theme, k, mut pen)
+    }
     if name == "emoji-scrolled" { tap(mut s, 250.0, 350.0); draw(mut s, theme, k, mut pen) }
     true
 }
@@ -64,6 +69,7 @@ priv fn draw(mut s: shelf.Shelf, theme: paint.Theme, k: keyboard.Keyboard, mut p
     pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 400.0 }, theme.background, 0.0)
     if !s.covers_keys() { k.board.draw(mut pen, theme, mut s.faces, s.height(), 0) }
     s.draw(mut pen, theme, WIDTH, k.board.height(board.Screen { width: WIDTH }), NOW)
+    s.draw_offers(mut pen, theme)
 }
 
 priv fn tap(mut s: shelf.Shelf, x: f32, y: f32) {

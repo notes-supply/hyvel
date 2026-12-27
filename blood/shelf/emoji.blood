@@ -132,11 +132,23 @@ priv fn is_word(c: std.text.Char) -> bool { c >= 128 && (c < 0x2000 || c >= 0x2C
 
 const RECENT: u64 = 32
 
-/// The emoji used last, newest first. What this phone can't draw stays in the list, for the next one.
-pub struct Recents { list: Vec<str> = [] }
+/// The emoji used last, newest first, and the favourites, oldest first. What this phone can't draw stays here, for the next one.
+pub struct Recents { list: Vec<str> = [], favourites: Vec<str> = [] }
 
-pub fn Recents.read(saved: str) -> Recents { let r = Recents {}; for e in saved.split("\u{1}") { if e != "" && r.list.len() < RECENT { r.list.push(e.clone()) } }; r }
-pub fn Recents.saved(r: Recents) -> str { std.text.join(r.list, "\u{1}") }
+/// The favourites come after a mark of their own, which versions before them never wrote.
+pub fn Recents.read(saved: str) -> Recents {
+    let part = [[e.clone() for e in half.split("\u{1}") if e != ""] for half in saved.split("\u{2}")]
+    let r = Recents { list: part[0].clone(), favourites: part.get_cloned(1) ?? [] }
+    r.list.truncate(RECENT)
+    r
+}
+pub fn Recents.saved(r: Recents) -> str { "${std.text.join(r.list, "\u{1}")}${if r.favourites.is_empty() { "" } else { "\u{2}${std.text.join(r.favourites, "\u{1}")}" }}" }
+/// Makes it a favourite, or none.
+pub fn Recents.favour(mut r: Recents, emoji: str) {
+    let had = r.favourites.len()
+    r.favourites.retain { e => e != emoji }
+    if r.favourites.len() == had { r.favourites.push(emoji.clone()) }
+}
 pub fn Recents.add(mut r: Recents, emoji: str) {
     r.list.retain { e => e != emoji }
     put_first<str>(mut r.list, emoji.clone(), RECENT)

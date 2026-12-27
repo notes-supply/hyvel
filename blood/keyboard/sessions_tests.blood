@@ -313,6 +313,34 @@ test "an emoji is searched for with the keys, which then write in the app again"
     }
 }
 
+test "the emoji leave a running dictation in sight, and what one can be instead lies over it" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
+        s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+        s.open(edit.Place {}, "so ")
+        s.press("Dictate")
+        let job = s.work[0].0
+        s.k.dictated(1, job, 0, [], s.ms)
+        for _ in 0u64..20 { s.pass(40); s.k.dictated(12, job, 0, sound(true), s.ms); s.obey() }
+        s.tap("emoji")
+        assert s.k.shelf.open == .Emoji && s.k.shelf.covered && s.k.dictation.state is .Recording { .. }
+        // A real keyboard doesn't start a search over it.
+        s.k.typed(.Type("k"), s.ms)
+        s.obey()
+        assert s.k.shelf.covered && !s.k.shelf.typing
+        s.press("waving hand", true)
+        let pen = paint.Pen.new()
+        s.k.draw(mut pen, s.ms)
+        let marks = pen.marks()
+        let star = marks.find_index({ m => m is .Words { text, .. } && text == "☆" }) ?? marks.len()
+        assert star < marks.len() && !marks.view_of()[star..].any({ m => m is .Dots { .. } })
+        // Nor does a screen reader find anything there but the choices.
+        assert std.text.join([n.say.clone() for n in s.k.nodes(s.ms)], "|") == "waving hand|waving hand: medium|Add to favourites"
+        s.press("Add to favourites")
+        assert s.k.shelf.recents.favourites == ["👋"] && s.k.dictation.state is .Recording { .. } && s.text() == "so "
+    }
+}
+
 test "themes, languages and layouts change while a word is being written, and nothing of it is lost" {
     provide { std.sys.Host } {
         let s = Stage.new(shipped()?, "{\"theme\":\"dark\"}")

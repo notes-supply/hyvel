@@ -20,11 +20,11 @@ fn Board.menu_of(b: Board, key: u64, finger: Option<u32>) -> Menu {
     let capital = b.capitals()
     let items = [if capital && std.text.char_count(w) == 1 { upper(b.setup.language, w) } else { w.clone() } for w in k.menu]
     let room = paint.Rect { x: SIDE, y: -b.screen.above, w: b.screen.width - 2.0 * SIDE, h: b.screen.height + b.screen.above }
-    Menu { finger, key, cells: spread(k.at, k.at.w / k.units, items.len(), room), items: move items }
+    Menu { finger, key, cells: spread(k.at, k.at.w / k.units, items.len(), columns(items.len()), room), items: move items }
 }
 
-/// These over what is held `at` a place that isn't a key's, inside `room`.
-pub fn Menu.over(at: paint.Rect, room: paint.Rect, move items: Vec<str>, finger: u32) -> Menu { Menu { finger: .Some(finger), key: 0, cells: spread(at, at.w, items.len(), room), items: move items } }
+/// These over what is held `at` a place that isn't a key's, inside `room`, so many side by side if they fit.
+pub fn Menu.over(at: paint.Rect, room: paint.Rect, move items: Vec<str>, across: u64, finger: u32) -> Menu { Menu { finger: .Some(finger), key: 0, cells: spread(at, at.w, items.len(), across, room), items: move items } }
 
 /// The finger held its key long enough.
 fn Board.unfold(mut b: Board, i: u64) {
@@ -112,9 +112,9 @@ const BROAD: f32 = 36.0
 
 /// `n` cells over `key`, inside `room`. Every row starts over the key and goes on to the side with more room, so the first
 /// ones are the nearest, and only the far end of the last row can be empty.
-priv fn spread(key: paint.Rect, unit: f32, n: u64, room: paint.Rect) -> Vec<paint.Rect> {
+priv fn spread(key: paint.Rect, unit: f32, n: u64, wish: u64, room: paint.Rect) -> Vec<paint.Rect> {
     let w = (0.88 * unit.min(key.w).min(key.h)).min(BROAD)
-    let across = columns(n)
+    let across = wish
     // Where little room is above the key, wider rows come before lower ones, and those before narrower cells.
     loop {
         let most = std.num.max((room.w / w).to_u64(), 1)

@@ -44,17 +44,22 @@ pub fn Strip.lay(mut s: Strip, room: paint.Rect, clips: Clips, now: Now) {
     let other = chips != s.chips
     if other { s.chips = chips; s.offer(clips.offer) }
 
+    let last = s.end(room, now)
+    let first = s.before.buttons.fold(0.0f32) { sum, b => sum + b.w }
+    s.before.lay(paint.Rect { w: first, ..room })
+    let middle = paint.Rect { x: room.x + first, w: std.f32.max(room.w - first - last, 0.0), ..room }
+    if s.slots.deck.room != middle || other { s.arrange(middle) }
+}
+
+/// The marks at the end of the row. Says how wide they are.
+fn Strip.end(mut s: Strip, room: paint.Rect, now: Now) -> f32 {
     s.after.clear()
     if s.converts() && s.words.len() > 3 { s.after.add(Button { does: .Here(.Open(.Conversions)), icon: "list", w: 44.0 }) }
     if s.log != .Off { s.after.add(Button { group: 1, does: .Log, held: .PauseLog, icon: "record", face: "record", state: s.log.state(), tone: if s.log == .Recording { .Lit } else { .Plain }, w: 44.0 }) }
     s.after.add(Button { group: 1, does: .Voice, icon: "mic", face: "mic", state: if now.secrecy == .No { .Rest } else { .Cant }, w: 44.0 })
-
-    let first = s.before.buttons.fold(0.0f32) { sum, b => sum + b.w }
     let last = s.after.buttons.fold(0.0f32) { sum, b => sum + b.w }
-    s.before.lay(paint.Rect { w: first, ..room })
     s.after.lay(paint.Rect { x: room.right() - last, w: last, ..room })
-    let middle = paint.Rect { x: room.x + first, w: std.f32.max(room.w - first - last, 0.0), ..room }
-    if s.slots.deck.room != middle || other { s.arrange(middle) }
+    last
 }
 
 priv fn Strip.offer(mut s: Strip, offer: Option<Offer>) {

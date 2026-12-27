@@ -161,8 +161,13 @@ test "a copy leaves the open panel and the chip at its minute, without a touch" 
     assert s.clip_panel.cards.len() == 0 && s.wake(HOUR / 6) == .None
 }
 
-/// The tones that show.
-priv fn tones(s: Shelf) -> Vec<paint.Rect> { if s.emoji.tones is .Some(t) { t.menu.cells.clone() } else { [] } }
+/// What holding an emoji offers now: its tones, then the star.
+priv fn choices(s: Shelf) -> Vec<paint.Rect> { if s.emoji.held is .Some(h) { h.menu.cells.clone() } else { [] } }
+
+/// Where this emoji is, the first time it is in the panel.
+priv fn at(s: Shelf, emoji: str) -> (f32, f32) {
+    mid(s.emoji.deck.at(s.emoji.cells.find_index({ k => k is .Emoji(i) && s.catalogue.all[i].text == emoji }) ?? 0))
+}
 
 priv fn mid(at: paint.Rect) -> (f32, f32) { (at.mid_x(), at.mid_y()) }
 
@@ -170,22 +175,22 @@ test "emoji: a tone by holding, recents next time but never from a private field
     let s = shelf_with("")
     s.show(.Emoji)
     show(mut s, 0)
-    let hand = mid(s.emoji.deck.at(0))
+    let hand = at(s, "👋")
     // Lifted where it was held, the tones wait for a tap; beside them it only closes them.
-    assert hold_at(mut s, hand, 100) == .Felt(.Hold) && tones(s).len() == 2
-    assert tap_at(mut s, (300.0, 300.0), 800) == .Nothing && tones(s).len() == 0 && s.open == .Emoji
+    assert hold_at(mut s, hand, 100) == .Felt(.Hold) && choices(s).len() == 3
+    assert tap_at(mut s, (300.0, 300.0), 800) == .Nothing && choices(s).len() == 0 && s.open == .Emoji
     hold_at(mut s, hand, 900)
-    let toned = mid(tones(s)[1])
+    let toned = mid(choices(s)[1])
     assert tap_at(mut s, toned, 1600) == .Emoji("👋🏽") && s.open == .Emoji
     assert s.take_orders().contains(.Recents("👋🏽"))
     // Or the finger slides to one.
     s.touch(1, .Down, hand.0, hand.1, 2000)
     s.step(2000 + HOLD)
-    let next = mid(tones(s)[1])
-    assert s.touch(1, .Move, next.0, next.1, 2400) == .Felt(.Tick) && s.touch(1, .Up, next.0, next.1, 2450) == .Emoji("👋🏽") && tones(s).len() == 0
+    let next = mid(choices(s)[1])
+    assert s.touch(1, .Move, next.0, next.1, 2400) == .Felt(.Tick) && s.touch(1, .Up, next.0, next.1, 2450) == .Emoji("👋🏽") && choices(s).len() == 0
     s.show(.Emoji)
     show(mut s, 3000)
-    assert s.emoji.recent == 1 && s.catalogue.all[s.emoji.cells[0]].text == "👋🏽"
+    assert s.emoji.cells[0] == .Head(1) && s.emoji.cells[1] is .Emoji(i) && s.catalogue.all[i].text == "👋🏽"
     assert tap(mut s, .Here(.Query), 3100) == .Nothing && s.takes_typing() && !s.covers_keys()
     for c in ["k", "a", "f", "x"] { s.write(c) }
     s.erase()
@@ -203,8 +208,56 @@ test "emoji: a tone by holding, recents next time but never from a private field
     s.take_orders()
     s.show(.Emoji)
     show(mut s, 4000)
-    tap_at(mut s, mid(s.emoji.deck.at(0)), 4100)
-    assert s.take_orders().len() == 0 && s.recents.list == ["☕", "👋🏽"]
+    let recent = at(s, "☕")
+    assert tap_at(mut s, recent, 4100) == .Emoji("☕") && s.take_orders().len() == 0 && s.recents.list == ["☕", "👋🏽"]
+}
+
+/// Where the last one of these is: in its category, below a person's own.
+priv fn last(s: Shelf, emoji: str) -> (f32, f32) {
+    let n = s.emoji.cells.len()
+    while n > 0 && !(s.emoji.cells[n - 1] is .Emoji(i) && s.catalogue.all[i].text == emoji) { n -= 1 }
+    mid(s.emoji.deck.at(n - 1))
+}
+
+test "a favourite comes first from then on, in sight at the top, and further down nothing moves under the finger" {
+    let table = ""
+    for i in 0u32..200 { table.push("faces\t${std.text.from_scalar(0x1F400 + i)}\tface $i\tface $i\tansikte $i\tface\t-\n") }
+    let s = shelf_with("")
+    s.catalogue = Catalogue.read(table) ?? Catalogue {}
+    let (cow, late) = (std.text.from_scalar(0x1F404), std.text.from_scalar(0x1F47C))
+    s.show(.Emoji)
+    show(mut s, 0)
+    hold_at(mut s, last(s, cow), 100)
+    let star = mid(choices(s)[choices(s).len() - 1])
+    assert s.nodes(700).any({ n => n.say == "Add to favourites" }) && tap_at(mut s, star, 800) == .Felt(.Tick)
+    assert s.take_orders().contains(.Recents("\u{2}$cow")) && Recents.read("\u{2}$cow").favourites == [cow]
+    assert s.emoji.cells[0] == .Head(0) && s.emoji.cells[2] == .Head(2) && s.emoji.deck.at(0).y == s.height()
+    // Far down, the row of favourites grows out of sight.
+    s.emoji.deck.scroll.move_to(700.0)
+    for i in 0u32..8 { s.recents.favourites.push(std.text.from_scalar(0x1F410 + i)) }
+    let place = last(s, late)
+    hold_at(mut s, place, 1000)
+    tap_at(mut s, mid(choices(s)[choices(s).len() - 1]), 1700)
+    assert s.recents.favourites.len() == 10 && (last(s, late).1 - place.1).abs() < 0.5 && s.emoji.deck.scroll.at > 700.0
+    // And it can be taken back, wherever it is.
+    hold_at(mut s, last(s, late), 2000)
+    assert s.nodes(2600).any({ n => n.say == "Remove from favourites" })
+    tap_at(mut s, mid(choices(s)[choices(s).len() - 1]), 2700)
+    assert !s.recents.favourites.contains(late)
+}
+
+test "what an emoji can be instead is on top of whatever it covers" {
+    let s = shelf_with("")
+    s.show(.Emoji)
+    show(mut s, 0)
+    tap(mut s, .Here(.Query), 100)
+    s.write("hand")
+    show(mut s, 200)
+    hold_at(mut s, at(s, "👋"), 300)
+    let star = choices(s)[choices(s).len() - 1]
+    // Over the row there is only the toolbar.
+    assert star.bottom() <= ROW && s.tools.deck.room.holds(star.mid_x(), star.mid_y())
+    assert tap_at(mut s, mid(star), 1000) == .Felt(.Tick) && s.recents.favourites == ["👋"] && s.open == .Emoji
 }
 
 test "one way back from each place among the emoji, and every place has the bar below but the search" {
@@ -213,22 +266,26 @@ test "one way back from each place among the emoji, and every place has the bar 
         s.compact = compact
         s.show(.Emoji)
         show(mut s, 0)
-        // Nothing but the search is above them, and it is at the top.
-        assert s.header.deck.at(0).y == 0.0 && s.emoji.deck.room.y == ROW && s.header.buttons.len() == 1
+        // They take only the place of the keys. The tools stay, and so does the microphone.
+        let field = s.header.deck.at(0)
+        assert field.y == s.row.y && s.emoji.deck.room.y == s.height() && button(s, .Voice).0 > field.right()
         tap(mut s, .Here(.Query), 100)
         s.write("hand")
+        show(mut s, 150)
+        // What it finds is beside it, and it hasn't moved.
+        assert s.header.deck.at(0).x == field.x && s.header.deck.at(0).y == field.y && s.emoji.deck.room.y == s.row.y && s.emoji.deck.room.x > field.x
         s.submit()
         show(mut s, 200)
-        assert s.covers_keys() && s.emoji.cells.len() == 1 && s.emoji.tabs.buttons.all({ k => k.tone != .On })
+        assert s.covers_keys() && s.emoji.cells == [Cell.Emoji(0)] && s.emoji.tabs.buttons.all({ k => k.tone != .On })
         // A category is where it was before the search.
         tap(mut s, .Here(.Emoji(2)), 300)
-        assert s.query == "" && s.emoji.cells.len() == 2
+        assert s.query == "" && s.emoji.cells.count({ k => k is .Emoji(_) }) == 2
         tap(mut s, .Here(.Query), 400)
         s.write("hand")
         show(mut s, 450)
         s.close(500)
         show(mut s, 500)
-        assert s.covers_keys() && s.query == "" && s.emoji.cells.len() == 2
+        assert s.covers_keys() && s.query == "" && s.emoji.cells.count({ k => k is .Emoji(_) }) == 2
         tap(mut s, .Here(.Open(.Keys)), 600)
         assert s.open == .Keys
     }
@@ -259,8 +316,9 @@ test "what is typed last stays in sight, also where a search shares its row" {
             s.typing = true
             s.write(query)
             show(mut s, 10)
-            let label = s.header.buttons[1].label
-            let at = s.header.deck.at(1)
+            let i = if open == .Emoji { 0u64 } else { 1 }
+            let label = s.header.buttons[i].label
+            let at = s.header.deck.at(i)
             assert query.ends_with(label) && label.ends_with("hand") || label.ends_with("hands") && query.ends_with(label)
             assert paint.width(label, 14.0) <= at.w - 48.0
         }

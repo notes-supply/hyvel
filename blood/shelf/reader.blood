@@ -8,11 +8,14 @@ const IN_PANEL: u32 = 10_000
 
 pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
     let out: Vec<board.Node> = []
-    if s.open == .Emoji && s.emoji.tones is .Some(t) {
-        for i in 0..t.menu.cells.len() { out.push(board.Node { role: .Cell, id: IN_PANEL + i.to_u32(), at: t.menu.cells[i], say: s.catalogue.all[t.base + i].name.clone(), picked: t.menu.pick == .Some(i) }) }
+    if s.open == .Emoji && s.emoji.held is .Some(h) {
+        for i in 0..h.menu.cells.len() {
+            let say = if i < h.star() { s.catalogue.all[h.base + i].name.clone() } else if h.menu.items[i] == "★" { "Remove from favourites" } else { "Add to favourites" }
+            out.push(board.Node { role: .Cell, id: IN_PANEL + i.to_u32(), at: h.menu.cells[i], say, picked: h.menu.pick == .Some(i) })
+        }
         return out
     }
-    if s.tooled() || s.compact && s.open == .Keys && s.revealed { s.bar(mut out, s.tools, 0) }
+    if !s.compact || s.open == .Keys && s.revealed { s.bar(mut out, s.tools, 0) }
     if s.compact && s.open == .Keys { s.bar(mut out, s.arrow, 1) }
     if s.open == .Keys {
         if s.covered || s.unfolded(now) == 1.0 { return out }
@@ -21,14 +24,15 @@ pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
         s.bar(mut out, s.strip.after, 4)
         return out
     }
-    s.bar(mut out, s.header, 5)
+    if !s.covered { s.bar(mut out, s.header, 5) }
+    if s.marked() { s.bar(mut out, s.strip.after, 4) }
     match s.open {
         .Clips => { s.cards(mut out); if s.clip_panel.message != "" { out.push(board.Node { id: 901, at: s.body, say: s.clip_panel.message.clone(), held: true }) } }
         .Emoji => {
             let (from, to) = s.emoji.deck.visible()
             for i in from..to {
-                let e: view Emoji = s.catalogue.all[s.emoji.cells[i]]
-                out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.emoji.deck, i), say: e.name.clone(), menu: if e.variants > 0 { "Skin tones" } else { "" } })
+                let .Emoji(k) = s.emoji.cells[i] else { continue }
+                out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.emoji.deck, i), say: s.catalogue.all[k].name.clone(), menu: if s.catalogue.all[k].variants > 0 { "Skin tones and favourites" } else { "Favourites" } })
             }
             if !s.typing { s.bar(mut out, s.emoji.tabs, 6) }
         }
@@ -104,18 +108,18 @@ priv fn Shelf.says(s: Shelf, k: Button) -> str {
         .Paste { what: .Text, from: .Chip, .. } => "Paste what you copied: ${k.label}"
         .Paste { .. } => "Paste ${k.label}"
         .Here(inner) => match inner {
-            .Close => "Back"
+            .Close => if k.icon == "close" { "Close search" } else { "Back" }
             .Reveal => if s.revealed { "Hide tools" } else { "Show tools${match k.state { .Guarded => ", private mode on", .News => ", new copy", _ => "" }}" }
             .Clips(.Pinned) if k.badge != "" => "Pinned, full"
             .Pin(_) if k.state.refuses() => "Pin, all $MOST are taken"
             .Open(.Conversions) => "Show all ${s.strip.words.len()} conversions"
             .Open(.Keys) => "Letters"
-            .Query => if s.query == "" { k.label.clone() } else { "Search: ${s.query}" }
+            .Query => if s.query == "" { s.asks() } else { "Search: ${s.query}" }
             .ClearQuery => "Clear search"
             .Results => "Show results"
             .Options => if k.icon == "close" { "Close options" } else { "Clipboard options" }
             .Choices(_) => "Close options"
-            .Emoji(tab) => if tab == 0 { "Recent emoji" } else { "Emoji category ${s.catalogue.categories.get_cloned(tab - 1) ?? k.label}" }
+            .Emoji(tab) => if tab == 0 { "Favourite and recent emoji" } else { "Emoji category ${s.catalogue.categories.get_cloned(tab - 1) ?? k.label}" }
             .GifPage(page) => if page < s.gifs.page { "Previous page" } else { "Next page" }
             _ => k.label.clone()
         }
@@ -146,7 +150,7 @@ priv fn Shelf.cards(s: Shelf, mut out: Vec<board.Node>) {
 pub fn Shelf.page(mut s: Shelf, forward: bool) -> bool {
     match s.open {
         .Clips => turn(mut s.clip_panel.deck, forward), .Gifs => turn(mut s.gifs.deck, forward), .Conversions => turn(mut s.conversions.deck, forward)
-        .Emoji => s.emoji.tones.is_none() && turn(mut s.emoji.deck, forward)
+        .Emoji => s.emoji.held.is_none() && turn(mut s.emoji.deck, forward)
         .Keys => turn(mut s.strip.slots.deck, forward) || turn(mut s.tools.deck, forward)
     }
 }
