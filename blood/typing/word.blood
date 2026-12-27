@@ -83,7 +83,7 @@ fn Word.is_it(w: Word, since: Vec<str>, ended: bool) -> Option<bool> {
     let en = w.readers[w.english("its", w.previous, "") ?? return .Some(false)].model
     let next = plain(since.get_cloned(0) ?? return .None)
     // "its API", "its 2nd version". But "its 10 am" and "its 2 batteries are dead" go on.
-    let number = digits(next)
+    let number = is_number(next)
     if !number && !is_ordinary(since[0]) && next != "ok" { return .Some(false) }
     if !number && choose(en, w.at.typed, w.previous, next, starts_sentence(w.at.before)).is_none() { return .Some(false) }
     // "just", "not" and "funny" are no nouns, whatever comes before.

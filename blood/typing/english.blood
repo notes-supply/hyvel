@@ -189,9 +189,13 @@ const VERBS: str = """
 
 const SUBJECTS: str = " i you he she it we they there who that "
 
-fn digits(word: str) -> bool {
-    for c in word.chars() { if c < '0' || c > '9' { return false } }
-    word != ""
+/// "10", "3.5", "100%" and "$5", but not "2nd".
+fn is_number(word: str) -> bool {
+    let any = false
+    for c in word.chars() {
+        if c >= '0' && c <= '9' { any = true } else if std.text.is_alphabetic(std.text.Char(c)) { return false }
+    }
+    any
 }
 
 /// A model and the words on either side.
