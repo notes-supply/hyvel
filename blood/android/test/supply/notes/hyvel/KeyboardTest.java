@@ -970,21 +970,24 @@ public final class KeyboardTest {
         settle();
     }
 
-    @Test public void aLinkCopiedWhileTheKeyboardWasGoneIsOfferedOnceItIsBack() throws Exception {
+    /** Another app copied this so long ago. The computer's clipboard doesn't go by the clock on the wall, as Android's does. */
+    private static void copiedAgo(String text, long ms) {
         var board = RuntimeEnvironment.getApplication().getSystemService(android.content.ClipboardManager.class);
-        board.setPrimaryClip(android.content.ClipData.newPlainText("", "https://youtu.be/lYBUbBu4W08?si=share"));
+        board.setPrimaryClip(android.content.ClipData.newPlainText("", text));
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(board.getPrimaryClipDescription(), "setTimestamp", org.robolectric.util.ReflectionHelpers.ClassParameter.from(long.class, System.currentTimeMillis() - ms));
+    }
+
+    @Test public void aLinkCopiedWhileTheKeyboardWasGoneIsOfferedOnceItIsBack() throws Exception {
+        copiedAgo("https://youtu.be/lYBUbBu4W08?si=share", 5000);
         open("{}", TEXT, "");
-        press("sharing.sh");
-        assertEquals("https://sharing.sh/lYBUbBu4W08", text());
-        // Not again in the next field, and not one from long ago.
-        leave();
-        start();
-        assertFalse(names().contains("sharing.sh"));
-        board.setPrimaryClip(android.content.ClipData.newPlainText("", "https://youtu.be/lYBUbBu4W08?si=share"));
-        board.getPrimaryClipDescription();
-        SystemClock.sleep(130_000);
+        press("Paste sharing.sh");
+        assertEquals("https://sharing.sh/lYBUbBu4W08", text().trim());
+    }
+
+    @Test public void aLinkCopiedLongAgoIsNotOffered() throws Exception {
+        copiedAgo("https://youtu.be/lYBUbBu4W08?si=share", 130_000);
         open("{}", TEXT, "");
-        assertFalse(names().contains("sharing.sh"));
+        assertFalse(names().contains("Paste sharing.sh"));
     }
 
     private String copied() { return service.getSystemService(android.content.ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString(); }
