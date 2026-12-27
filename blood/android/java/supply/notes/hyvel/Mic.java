@@ -24,7 +24,7 @@ final class Mic extends Thread {
     private static final int RATE = 16000, STEP = RATE / 25 * 2;
     private final Context context;
     private final AudioManager audio;
-    private final Dictation to;
+    final Dictation to;
     private final long job;
     private int files;
     private volatile AudioRecord in;
@@ -123,7 +123,7 @@ final class Mic extends Thread {
                     // Another app's recording doesn't fail this one; it fills it with silence.
                     AudioRecordingConfiguration now = in.getActiveRecordingConfiguration();
                     if (now != null && now.isClientSilenced() && (took || mode != AudioManager.MODE_IN_COMMUNICATION || !take())) {
-                        to.tell(Dictation.SILENCED, job, mode, "");
+                        to.tell(Dictation.SILENCED, job, audio.getMode(), "");
                         break;
                     }
                     // What stops for a dictation has done so by the second look. A game or a stream goes on.

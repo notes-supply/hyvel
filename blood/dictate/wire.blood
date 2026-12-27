@@ -41,7 +41,7 @@ pub fn Dictation.told(mut d: Dictation, what: u32, job: u64, n: u64, bytes: [u8]
     let answer: Answer = match what {
         // More than the longest there can be is a file that Android has misread.
         1 => .Open(std.num.min(n, LONGEST_MS))
-        // `n` is Android's number for the mode the phone was in.
+        // `n` is Android's number for the mode the phone is in.
         2 => .Silenced(if n == 2 { .Phone } else if n == 3 { .Call } else { .App })
         3 => .Failed(std.text.from_utf8_lossy(bytes))
         4 => .Empty
