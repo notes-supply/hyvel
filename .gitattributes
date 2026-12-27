@@ -1,3 +1,6 @@
+# GitHub doesn't know Blood: it would call this a Java project, and show Blood without colours. Rust's come closest.
+* -linguist-detectable
+*.blood linguist-language=Rust
 # Byte-for-byte model assets and generated word lists. Review changes via SHA256SUMS.
 data/typing/*.hextm binary linguist-generated=true
 data/typing/*.valid -text -diff linguist-generated=true

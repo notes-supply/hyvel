@@ -1,7 +1,7 @@
 <resources>
     <!-- What shows before Blood has said its colours. -->
     <color name="page">#F4F4F6</color>
-    <color name="launcher_background">#11111B</color>
+    <color name="launcher_background">#0E0E0E</color>
     <style name="Settings" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
