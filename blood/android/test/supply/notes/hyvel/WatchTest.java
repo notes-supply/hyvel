@@ -60,12 +60,15 @@ public final class WatchTest {
         var daily = new android.app.job.JobInfo.Builder(115, new android.content.ComponentName(c, "supply.notes.devkeyboard.UpdateJob")).setPeriodic(86_400_000).setPersisted(true).build();
         jobs.schedule(daily);
         org.robolectric.Robolectric.buildService(supply.notes.devkeyboard.KeyboardService.class).create();
+        Hand.settle();
         assertSame("nobody asked for it", daily, jobs.getPendingJob(115));
         kept.edit().putBoolean("alerts", true).commit();
         org.robolectric.Robolectric.buildService(supply.notes.devkeyboard.KeyboardService.class).create();
+        Hand.settle();
         var now = jobs.getPendingJob(115);
         assertEquals(3 * 3_600_000, now.getIntervalMillis());
         org.robolectric.Robolectric.buildService(supply.notes.devkeyboard.KeyboardService.class).create();
+        Hand.settle();
         assertSame("the time that passed still counts", now, jobs.getPendingJob(115));
     }
 

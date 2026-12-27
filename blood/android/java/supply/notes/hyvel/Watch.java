@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Looks for an update every few hours, for a person who asked for it, and tells them of each one once. It also keeps what any
- * look found, so that the settings app has it at once. Main thread only.
+ * look found, so that the settings app has it at once. Main thread only, but for `keep`.
  */
 public class Watch extends JobService {
     /** A person's choices in Android's settings hang on the channel's name. The number is the job's and the notification's. */
@@ -50,7 +50,7 @@ public class Watch extends JobService {
     }
 
     /** Null, or why nothing changed. */
-    static String turn(Context c, boolean on) {
+    static synchronized String turn(Context c, boolean on) {
         // Asked for and refused: the page then says where Android's own switch is.
         kept(c).edit().putBoolean("refused", on && !allowed(c)).apply();
         if (on && !allowed(c)) return null;
@@ -63,7 +63,7 @@ public class Watch extends JobService {
     }
 
     /** Plans the looks of a person who asked for them, when Android dropped the plan or it is from a build with another one. */
-    static void keep(Context c) {
+    static synchronized void keep(Context c) {
         if (!kept(c).getBoolean("alerts", false)) return;
         JobInfo now = c.getSystemService(JobScheduler.class).getPendingJob(ID);
         if (now == null || now.getIntervalMillis() != EVERY) schedule(c);
