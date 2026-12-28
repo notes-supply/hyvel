@@ -52,7 +52,6 @@ priv fn record(mut f: Field, move step: Step) {
     f.no_redo()
     if !add(mut f.done, step) { f.no_redo(); return }
     f.past = .None
-    f.mine = .None
     f.theirs = .No
     f.fresh = true
 }
@@ -429,7 +428,7 @@ priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
     if step.why == .Fixed && step.typed != "" {
         let near = f.before.floor_char_boundary(f.before.len().saturating_sub(64))
         f.back = .Some(Back {
-            typed: typing.plain(step.typed), near: f.before[near..].clone()
+            typed: changed_word(step.typed, step.gone), near: f.before[near..].clone()
             // Whoever goes on taking back what they wrote says nothing about this word.
             lesson: if is_open(f) && (by_backspace || f.fresh) { .Some(.Touch(.Undone { from: step.typed.clone(), to: step.gone.clone(), taps: step.taps.clone() })) } else { .None }
             own: if step.teaches { .Some(as_meant(step.typed, step.put, f.before)) } else { .None }
@@ -440,6 +439,13 @@ priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
     step.typed = ""
     f.undone.push(step)
     pick_up(mut f)
+}
+
+/// Of `typed`, the word that `put` has otherwise, or all of it if that isn't one word. Plain.
+priv fn changed_word(typed: str, put: str) -> str {
+    let (old, new) = (typing.plain(typed).split(" "), typing.plain(put.trim_view()).split(" "))
+    let other = [i for i in 0..old.len() if old.len() == new.len() && old[i] != new[i]]
+    if other.len() == 1 { old[other[0]].clone() } else { typing.plain(typed) }
 }
 
 /// The `reading` that ends the text can't be written on, so it's a step like any other word.
@@ -492,22 +498,14 @@ priv fn pick_up(mut f: Field, just_read: bool = false) {
     let goes_on = f.after is .None || f.after is .Some(after) && first(after) is .Some(c) && (in_word(c) || is_quote(c))
     if goes_on { if !just_read { f.changes.push(.Read) }; return }
     adopt(mut f, word, "")
-    if just_read && f.undone.is_empty() && f.mine is .Some(m) && m.word == f.word && m.start == f.at && f.after is .Some(after)
-        && (m.before.ends_with(f.before) || f.before.ends_with(m.before)) && goes_on_alike(m.after, m.ends, after, f.ends) { go_on(mut f) }
 }
 
-/// Keeps the word being written for when the app has done what it does.
-priv fn interrupt(mut f: Field) {
-    if f.word == "" || untouched(f) || f.draft.swiped != .No || f.draft.keys != "" { return }
-    f.mine = if f.after is .Some(after) { .Some(Mine { word: f.word.clone(), start: f.at, draft: f.draft.clone(), before: f.before.clone(), after: after.clone(), ends: f.ends }) } else { .None }
-}
-
-/// The word that was just picked up is the one that the person was writing, so nothing has happened. It is no step yet.
-priv fn go_on(mut f: Field) {
-    let mine = f.mine.take() ?? return
-    f.draft = mine.draft
-    let all = top(f.done) is .Some(s) && s.at == f.at + utf16(f.word) && s.put == f.word && s.gone == was(f)
-    if all { f.done.truncate(f.done.len() - 1) }
+/// An app that started its field again, or ended the word on its own, has left everything as it was. So the word that was just picked up is
+/// still being written, and is no step yet.
+priv fn go_on(mut f: Field, move draft: Draft) {
+    if !as_taken(f) || !(top(f.done) is .Some(s) && s.at == f.at + utf16(f.word) && s.put == f.word && s.gone == (draft.was ?? "")) { return }
+    f.done.truncate(f.done.len() - 1)
+    f.draft = draft
 }
 
 priv fn is_latin(word: str) -> bool {

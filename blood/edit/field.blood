@@ -119,9 +119,6 @@ pub struct Seen { start: u64, end: u64, word: Option<(u64, u64)> }
 @derive(Copy, Eq, Show)
 pub enum Moved { ByText, ByDelete, ByWords, ByKey, ByApp, ByPerson }
 
-/// The word that was being written when the app did something of its own, where it began, and the text around it.
-struct Mine { word: str, start: u64, draft: Draft, before: str, after: str, ends: bool }
-
 /// A word that a correction taken back put back, in small letters, and the text up to there. `lesson` is what that teaches of the correction,
 /// and `own` the word as one of the person's own, if it is that.
 struct Back { typed: str, near: str, lesson: Option<Lesson>, own: Option<str> }
@@ -165,8 +162,6 @@ pub struct Field {
     fresh: bool = false
     /// The text and the steps from before the app did something of its own. What it reads out next says what that was.
     past: Option<Past> = .None
-    /// The person goes on with it if all still stands as it did.
-    mine: Option<Mine> = .None
     theirs: Theirs = .Maybe
     again: Theirs = .Maybe
     trail: Vec<Seen> = []
@@ -202,7 +197,6 @@ pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool
     // A field that restarts mostly has the same text, so what we did there can still be undone.
     if place.private { scrub(mut f) }
     if place.private || !place.kind.is_readable() { f.back = .None }
-    interrupt(mut f)
     let past = if again && place.kind.is_readable() { all_known(mut f) } else { Option<Past>.None }
     if !place.kind.is_readable() { forget_steps(mut f) }
     if !again {
@@ -210,7 +204,6 @@ pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool
         f.kept.clear()
         f.refusals = 0
         f.back = .None
-        f.mine = .None
         forget_steps(mut f)
         f.theirs = .Maybe
         f.again = .Maybe
@@ -221,8 +214,9 @@ pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool
     f.trail.clear()
     if f.watched && f.word != "" { f.changes.push(.Did(.Lost("field_changed"))) }
     drop_word(mut f)
-    if move past is .Some(p) { explain(mut f, p, report) }
+    let draft = if move past is .Some(p) { explain(mut f, p, report) } else { Option<Draft>.None }
     look(mut f, report)
+    if move draft is .Some(d) { go_on(mut f, d) }
     // Of a long text we aren't told at first whether something follows.
     if f.known && !f.ends { f.changes.push(.Read) }
 }
@@ -238,7 +232,6 @@ pub fn Field.leave(mut f: Field) {
 priv fn forget(mut f: Field) {
     forget_steps(mut f)
     f.back = .None
-    f.mine = .None
     f.known = false
     f.before = ""
     f.unsee()
@@ -252,6 +245,7 @@ pub fn Field.follow(mut f: Field, move rules: Rules) {
     if rules.languages != f.rules.languages || rules.script != f.rules.script {
         f.settle()
         f.back = .None
+        f.forget_taps()
         close_readings(mut f)
     }
     f.rules = move rules
@@ -261,9 +255,8 @@ pub fn Field.follow(mut f: Field, move rules: Rules) {
 
 /// Nothing is learned from what was done so far.
 priv fn scrub(mut f: Field) {
-    f.mine = .None
     let past = f.past.take()
-    if move past is .Some(p) { for s in mut p.done { s.quiet() }; for s in mut p.undone { s.quiet() }; f.past = .Some(move p) }
+    if move past is .Some(p) { p.draft = .None; for s in mut p.done { s.quiet() }; for s in mut p.undone { s.quiet() }; f.past = .Some(move p) }
     for s in mut f.done { s.quiet() }
     for s in mut f.undone { s.quiet() }
 }
@@ -278,7 +271,6 @@ pub fn Field.saw(mut f: Field, start: u64, end: u64, word: Option<(u64, u64)>) -
     let sent = f.moved == .ByKey
     if f.watched { f.changes.push(.Did(.Lost("external_change"))) }
     // What it undid by itself is no step of ours, or the next undo would bring it back.
-    interrupt(mut f)
     let past = if f.moved == .ByApp { Option<Past>.None } else { all_known(mut f) }
     forget_steps(mut f, false)
     if past.is_some() { f.theirs = .Likely }
@@ -303,8 +295,9 @@ pub fn Field.read(mut f: Field, report: Report) {
     if f.word != "" { f.after = report.after.clone(); f.ends = report.ends; return }
     let moved = f.moved
     f.trail.clear()
-    if move past is .Some(p) { explain(mut f, p, report) }
+    let draft = if move past is .Some(p) { explain(mut f, p, report) } else { Option<Draft>.None }
     look(mut f, report)
+    if move draft is .Some(d) { go_on(mut f, d) }
     if f.word == "" { f.moved = moved }
     // What was deleted reached further back than we saw.
     let (n, end) = (f.done.len(), f.at + utf16(f.word))
@@ -359,7 +352,7 @@ priv fn look(mut f: Field, report: Report) {
     f.ends = report.ends
     f.held = .None
     // A message was sent, and the next one goes in the same field.
-    if f.at == 0 && f.selected == 0 && f.known && f.before == "" && f.after == Option<str>.Some("") { f.kept.clear() }
+    if f.at == 0 && f.selected == 0 && f.known && f.before == "" && f.after == Option<str>.Some("") { f.kept.clear(); f.refusals = 0 }
     changed(mut f)
     pick_up(mut f, true)
 }
@@ -493,5 +486,7 @@ pub fn Field.start_lower(mut f: Field) {
 /// The keys moved, so where the letters were touched means nothing any more.
 pub fn Field.forget_taps(mut f: Field) {
     for t in mut f.draft.taps { t = .None }
+    let past = f.past.take()
+    if move past is .Some(p) { p.draft = .None; f.past = .Some(move p) }
     ask(mut f)
 }

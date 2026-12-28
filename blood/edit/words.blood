@@ -151,9 +151,9 @@ pub fn Words.hide(mut w: Words, word: str, on: bool) -> bool {
 }
 
 /// What a person can do about a word, each by its name and in words.
-pub fn Words.choices(w: Words, word: str) -> Vec<(str, str)> {
+pub fn Words.choices(w: Words, word: str, slips: Slips) -> Vec<(str, str)> {
     let e = w.entries.lookup(typing.plain(word)) ?? Entry { form: word.clone() }
-    let out: Vec<(str, str)> = [if e.familiar == .Saved { ("forget", "Remove saved word") } else { ("accept", "Save in Hyvel") }]
+    let out: Vec<(str, str)> = [if e.familiar == .Saved && e.is_own(slips) { ("forget", "Remove saved word") } else { ("accept", "Save in Hyvel") }]
     if e.familiar is .Seen | .Learned { out.push(("forget_learning", "Forget learned usage")) }
     if e.preferred != "" { out.push(("clear_preferred", "Clear preferred spelling")) }
     out.push(if e.left { ("allow_correction", "Allow autocorrect again") } else { ("never_correct", "Never autocorrect") })
@@ -164,9 +164,14 @@ pub fn Words.choices(w: Words, word: str) -> Vec<(str, str)> {
 /// Does one of them. False if it can't be done.
 pub fn Words.act(mut w: Words, act: str, word: str, form: str = "") -> bool {
     match act {
-        // Of what may be a slip only that is enough to keep it as it is.
-        "accept" => w.save(word) && (!w.may_slip(word) || w.leave(word, true))
-        "forget" => w.forget(word) && (!w.may_slip(word) || w.leave(word, false))
+        "accept" => {
+            // Now they have said so, however it got here.
+            let key = typing.plain(word)
+            if w.undone.any({ u => u.from == key }) { w.undone.retain { u => u.from != key }; let _ = w.fresh.insert("") }
+            // Of an English slip only that is enough to keep it as it is.
+            w.save(word) && (!typing.is_slip(word) || w.leave(word, true))
+        }
+        "forget" => w.forget(word) && (!typing.is_slip(word) || w.leave(word, false))
         "forget_learning" => w.forget(word)
         "prefer" => w.prefer(word, form)
         "clear_preferred" => w.prefer(word, "")
@@ -177,8 +182,6 @@ pub fn Words.act(mut w: Words, act: str, word: str, form: str = "") -> bool {
         _ => false
     }
 }
-
-priv fn Words.may_slip(w: Words, word: str) -> bool { let key = typing.plain(word); typing.is_slip(word) || w.undone.any({ u => u.from == key }) }
 
 pub fn Words.learn(mut w: Words, lesson: Lesson) {
     match lesson {
@@ -223,10 +226,10 @@ pub fn Words.spellings(w: Words, slips: Slips) -> Vec<str> { [e.spelling().to_ow
 /// The same but for hidden ones, from A to Z.
 pub fn Words.saved(w: Words, slips: Slips) -> Vec<str> { [e.spelling().to_owned() for e in w.all() if !e.hidden && e.is_own(slips)] }
 
-/// What nobody means to write: English slips where `english` is typed, and `also` these, which are plain.
+/// What nobody means to write: English slips where `english` is typed, and `also` these in small letters.
 pub struct Slips { english: bool = false, also: Vec<str> = [] }
 
-pub fn Slips.has(s: Slips, word: str) -> bool { s.english && typing.is_slip(word) || !s.also.is_empty() && s.also.contains(typing.plain(word)) }
+pub fn Slips.has(s: Slips, word: str) -> bool { s.english && typing.is_slip(word) || s.also.contains(word) }
 
 /// A slip may be among their words only because they once put it back. It counts if they said more about it.
 pub fn Entry.is_own(e: Entry, slips: Slips) -> bool { e.spelling() != "" && (e.left || e.preferred != "" || !slips.has(e.form)) }

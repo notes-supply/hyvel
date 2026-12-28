@@ -57,7 +57,7 @@ fn Word.is_me(w: Word, before: str, next: str, starts: bool) -> bool {
     let en = w.readers.find_index { r => r.model.tongue.code == "en" } ?? return false
     if w.words.kept.contains("i") { return false }
     // Where the words so far, or the last message, were in another language, the next word has to say it.
-    let guesses = next != "" || w.readers[en].penalty == 0.0
+    let guesses = next != "" || w.readers[en].penalty == 0.0 && (w.at.in_use.any({ u => u.sure > 0.0 }) || w.at.lately is "" | "en")
     let (mine, other) = (std.f64.INFINITY, std.f64.INFINITY)
     for i in 0..w.readers.len() {
         let m: view Model = w.readers[i].model
@@ -195,6 +195,8 @@ fn Word.meant(w: Word, barred: bool) -> Option<str> {
     }
     if shouted { return .None }
     let .Some(meant) = w.decision.replace else { return if w.named == .No { w.written(w.at.typed) } else { .None } }
+    // "im" is French too, but where English is written and anything is to go in for it, that is "I'm".
+    if w.readers[0].model.tongue.code == "en" && beside(SLIPS, w.plain) is .Some(s) && !w.is_barred(s) { return .Some(cased_as(w.at.typed, s)) }
     let fix = if w.words.has(meant) { w.yours(meant) } else { cased_as(w.at.typed, meant) }
     if !fix.contains(" ") { return .Some(w.written(fix) ?? fix) }
     let parts = fix.split(" ")
@@ -236,8 +238,8 @@ fn Word.revised(w: Word, p: Previous, now: str) -> Option<str> {
     if m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
 }
 
-/// The word before, if the one after it shows that a language it isn't in is being typed: "fot the" is "for the". Its taps are read as if we had
-/// known that then, and how well each reading goes with what follows counts too.
+/// The word before, if the one after it shows that a language it isn't in is being written: "fot the" is "for the". What a space makes of it is
+/// asked again, as if we had known that then, and how well each reading goes with what follows counts too.
 fn Languages.reread(l: Languages, w: Word, last: Option<Previous>, meant: Option<str>, keys: Keys) -> Option<Fix> {
     if w.readers.len() < 2 { return .None }
     let .Some(p) = last else { return .None }
@@ -252,13 +254,20 @@ fn Languages.reread(l: Languages, w: Word, last: Option<Previous>, meant: Option
     let next = plain(now)
     if !w.readers.any({ r => !r.model.has(word) && r.model.has(next) }) { return .None }
     let words = [if i + 1 == n { next.clone() } else { w.at.words[i].clone() } for i in 0..n]
-    let tongues = l.tongues(l.in_use([u.language.clone() for u in w.at.in_use], words, w.at.lately), word_before(p.before)).0
+    let in_use = l.in_use([u.language.clone() for u in w.at.in_use], words)
+    let previous = word_before(p.before)
+    let tongues = l.tongues(in_use, previous).0
     if l.models[tongues[0].model].has(word) { return .None }
+    let m = Moment { typed: p.typed.to_owned(), before: p.before.to_owned(), in_use }
     let readers = l.readers(keys, tongues, word, p.taps)
-    for r in mut readers { r.next = r.model.word(next) }
-    let was = decide(word, readers, l.words, keys.gap, l.hits(p.typed, p.before).named != .No).replace?
-    if was.contains(" ") { return .None }
-    .Some(Fix { gone: "${p.text} ${w.at.typed}", put: "${cased_as(p.typed, was)} $now" })
+    readers[0].next = readers[0].model.word(next)
+    let named = l.hits(p.typed, p.before).named
+    let decision = decide(word, readers, l.words, keys.gap, named != .No)
+    let before = Word { at: m, plain: word, previous, readers, words: l.words, named, tapped: true, decision }
+    let put = before.meant(before.is_barred(p.typed))?
+    // "podia" is Portuguese for "podía", and one word after it doesn't say which was meant.
+    if put == p.text || put.contains(" ") || same_but_accents(before.readers[0], put) { return .None }
+    .Some(Fix { gone: "${p.text} ${w.at.typed}", put: "$put $now" })
 }
 
 /// `Guess` went in for it, and is weighed by itself.

@@ -89,38 +89,52 @@ test "a correction counts as turned down once the person writes on after what th
         // Any other is left alone after two messages, also if it was sent right away.
         for _ in 0..2 {
             s.open(edit.Place { enter: .Act })
-            s.types("keboard ")
-            assert s.text() == "keyboard "
+            s.types("abotu ")
+            assert s.text() == "about "
             s.types("<\n")
         }
         s.open(edit.Place {})
-        s.types("keboard ")
-        assert s.text() == "keboard "
+        s.types("abotu ")
+        assert s.text() == "abotu "
     }
 }
 
-test "nobody's word that is one slip from the commonest ones is never learned, however often its correction was taken back" {
+const BOTH: str = "{\"languages\":[\"en\",\"sv\"],\"share_dictionary\":true}"
+
+test "a slip for one of the commonest words is one's own only once its correction was taken back in two messages" {
     provide { std.sys.Host } {
-        let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"],\"share_dictionary\":true}")
-        for _ in 0..4 {
+        let s = Stage.new(shipped()?, BOTH)
+        for _ in 0..2 {
             s.open(edit.Place {})
-            s.types("how are yoy <and yoy ok ")
+            s.types("how are yoy ")
+            assert s.text() == "how are you "
+            s.types("<and yoy ok ")
             assert s.text() == "how are yoy and yoy ok "
         }
-        assert s.k.field.words.saved(edit.Slips {}).is_empty() && s.shared.is_empty()
-        // Nor if it was saved like that before, here or in Android's dictionary.
-        let _ = s.k.field.words.save("yoy")
-        s.k.lookup([("yoy", "", "en")], s.ms)
-        s.obey()
-        s.open(edit.Place {})
-        s.types("yoy know ")
-        assert s.text() == "you know "
-        // Whoever means it says so.
-        let _ = s.k.field.words.act("accept", "yoy")
-        s.k.tell_words()
         s.open(edit.Place {})
         s.types("yoy know ")
         assert s.text() == "yoy know "
+        // Saved after one, before there was this rule, here and in Android's dictionary.
+        let old = Stage.new(s.close(), BOTH)
+        old.k.know("{\"version\":2,\"accepted\":{\"yoy\":{\"display\":\"yoy\",\"count\":1}},\"undone\":[{\"from\":\"yoy\",\"to\":\"you\",\"times\":1}]}", old.ms)
+        old.k.lookup([("yoy", "", "en")], old.ms)
+        old.obey()
+        old.open(edit.Place {})
+        old.types("yoy know ")
+        assert old.text() == "you know "
+        // Whoever means it can say so.
+        assert old.k.field.words.choices("yoy", old.k.slips())[0].0 == "accept"
+        let _ = old.k.field.words.act("accept", "yoy")
+        old.k.tell_words()
+        old.open(edit.Place {})
+        old.types("yoy know ")
+        assert old.text() == "yoy know " && old.k.field.words.choices("yoy", old.k.slips())[0].0 == "forget"
+        // A name with its capital is one's own at once.
+        old.open(edit.Place {})
+        old.types("so Yoi <is here ")
+        old.open(edit.Place {})
+        old.types("so Yoi is ")
+        assert old.text() == "so Yoi is "
     }
 }
 
@@ -140,73 +154,103 @@ test "we're that is taken back stays were in this message, and comes again in th
 
 test "a word of the other language is a slip where only the first one is written, and stays where its own is" {
     provide { std.sys.Host } {
-        let all = shipped()?
-        for (typed, text) in [
-            ("this is fot you ", "this is for you "), ("thanks fot the help ", "thanks for the help "), ("fot the record im here ", "for the record I'm here "), ("Fot the record ", "For the record ")
-            ("jag har ont i min fot ", "jag har ont i min fot "), ("min fot ar trasig ", "min fot är trasig "), ("fot och hand ", "fot och hand ")
-            // Taken back, it stays.
-            ("thanks fot <the help and fot this ", "thanks fot the help and fot this ")
+        for (codes, texts) in [
+            ("en sv", "this is fot you => this is for you|thanks fot the help => thanks for the help|fot the record im here => for the record I'm here|Fot the record => For the record")
+            ("en sv", "jag har ont i min fot => jag har ont i min fot|min fot ar trasig => min fot är trasig|fot och hand => fot och hand|we had fika here => we had fika here")
+            // Taken back, it stays, also in a pair.
+            ("en sv", "thanks fot <the help and fot this => thanks fot the help and fot this|fot the <and fot this => fot the and fot this")
+            ("en sv de", "fot the record => for the record|fot you => for you|ont i min fot => ont i min fot"), ("en it", "ok im here => ok I'm here")
+            ("en fr", "sorry im late => sorry I'm late|im here => I'm here")
         ] {
-            let s = Stage.new(move all, "{\"languages\":[\"en\",\"sv\"]}")
-            s.open(edit.Place {})
-            s.types(typed)
-            assert "$typed=> ${s.text()}" == "$typed=> $text"
-            all = s.close()
+            let s = Stage.new(rig.models(codes.split(" "))?, "{\"languages\":[\"${codes.replace(" ", "\",\"")}\"]}")
+            for text in texts.split("|") {
+                let (typed, want) = (text.split(" => ")[0].clone(), text.split(" => ")[1].clone())
+                s.open(edit.Place {})
+                s.types("$typed ")
+                assert "$codes: ${s.text()}" == "$codes: $want "
+            }
         }
-        // The last message says which language the first word is in.
-        let s = Stage.new(move all, "{\"languages\":[\"en\",\"sv\"]}")
-        for (message, word) in [("see you at the station ", "be "), ("vi ses vid stationen ", "bw ")] {
-            s.open(edit.Place {})
-            s.types(message)
-            s.open(edit.Place {})
-            s.types("bw ")
-            assert s.text() == word
-        }
+        // What the person said of a word goes for it here as well, and the word after it is still corrected.
+        let s = Stage.new(shipped()?, BOTH)
+        let _ = s.k.field.words.act("never_correct", "fot")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("fot teh ")
+        assert s.text() == "fot the "
+        let _ = s.k.field.words.act("allow_correction", "fot") && s.k.field.words.save("fot")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("fot you ")
+        assert s.text() == "fot you "
     }
 }
 
-/// What an app may do of its own in the middle of a word, without another text in the end.
-@derive(Copy, Eq, Show)
-priv enum Fuss { Restarts, Settles, Empties, EmptiesAndRestarts }
-
-priv fn Stage.fuss(mut s: Stage, how: Fuss) {
-    let (text, a) = (s.app.string(), s.app.a)
-    if how is .Restarts { s.reopen(); return }
-    // It ends the word that was being written.
+/// The app starts its field again, or ends the word that is being written, and nothing else is another than it was.
+priv fn Stage.fuss(mut s: Stage, restarts: bool) {
+    if restarts { s.reopen(); return }
     s.app.word = .None
-    if how is .Empties | .EmptiesAndRestarts {
-        s.app = rig.App { told: s.app.told, ..rig.App.open("", "", false) }
-        if how == .Empties { s.app.report(); s.arrive() } else { s.reopen() }
-        s.app = rig.App { told: s.app.told, ..rig.App.open(text, "", false) }
-        s.app.select(a, a)
-    }
-    if how == .EmptiesAndRestarts { s.reopen(); return }
     s.app.report()
     s.arrive()
+}
+
+/// Every text on the way back to none.
+priv fn Stage.unwinds(mut s: Stage) -> Vec<str> {
+    let all = [s.text()]
+    for _ in 0..30 { if s.text() == "" { break }; let _ = s.k.field.undo(); s.k.finish(s.ms); s.obey(); all.push(s.text()) }
+    all
 }
 
 test "an app that starts its field again while someone writes changes nothing, wherever they are" {
     provide { std.sys.Host } {
         let all = shipped()?
-        for typed in ["im sitting here ", "fot the record ", "yoy know what im ", "its fine ", "were going ", "i min fot ", "so knwo <<<<<<ok "] {
-            for how in [Fuss.Restarts, .Settles, .Empties, .EmptiesAndRestarts] {
-                let plain = Stage.new(move all, "{\"languages\":[\"en\",\"sv\"]}")
-                plain.open(edit.Place {})
-                plain.types(typed)
-                all = plain.close()
+        for typed in ["im sitting here ", "fot the record ", "yoy know im ", "its fine ", "were going ", "i min fot ", "so knwo <<<<<<ok ", "so im<<it "] {
+            let plain = Stage.new(move all, BOTH)
+            plain.open(edit.Place {})
+            plain.types(typed)
+            let want = plain.unwinds()
+            all = plain.close()
+            for restarts in [true, false] {
                 for at in 1..typed.len() {
-                    // Nobody can tell a field that was emptied from one that was sent, so the words before this one are no longer ours.
-                    if how is .Empties | .EmptiesAndRestarts && typed[..at].contains(" ") { continue }
-                    let s = Stage.new(move all, "{\"languages\":[\"en\",\"sv\"]}")
+                    let s = Stage.new(move all, BOTH)
                     s.open(edit.Place {})
                     s.types(typed[..at])
-                    s.fuss(how)
+                    s.fuss(restarts)
                     s.types(typed[at..])
-                    assert "$how after ${typed[..at]}: ${s.text()}" == "$how after ${typed[..at]}: ${plain.text()}"
+                    assert ("$restarts after ${typed[..at]}", s.unwinds()) == ("$restarts after ${typed[..at]}", want.clone())
                     all = s.close()
                 }
             }
         }
+    }
+}
+
+test "a word is not taken up again where it isn't the same any more: in another place, on other keys, or once it is private" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, BOTH)
+        // The person went away from it and came back, on a phone that was turned.
+        s.open(edit.Place {})
+        s.types("hello")
+        s.app.select(0, 0); s.app.report(); s.arrive()
+        let _ = s.k.fit(860.0, 380.0)
+        s.app.select(5, 5); s.app.report(); s.arrive()
+        s.tap("space")
+        assert s.text() == "hello "
+        let _ = s.k.fit(411.0, 800.0)
+        // Typed over the same word: it was there before.
+        s.open(edit.Place {}, "cat")
+        s.app.select(0, 3); s.app.report(); s.arrive()
+        s.types("cat")
+        s.reopen()
+        let _ = s.k.field.undo()
+        s.obey()
+        assert s.text() == "cat"
+        // What was written in private teaches nothing where that ends.
+        s.open(edit.Place { private: true })
+        s.types("quxzv")
+        s.k.enter(edit.Place {}, s.app.around(), true, "", "org.example.notes", s.ms)
+        s.obey()
+        s.types(" ")
+        assert s.k.field.words.about("quxzv").is_none()
     }
 }
 

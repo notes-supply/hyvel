@@ -43,6 +43,18 @@ test "what the person says about a word outlives what typing taught" {
     assert w.entries.get("foo")?.familiar == .No && !w.prefer("foo", "bar") && !w.save("two words")
 }
 
+test "a correction taken back twice is refused everywhere, once only here" {
+    let f = Field.open(.Text, "")
+    let refused: Vec<bool> = []
+    for _ in 0u64..3 {
+        f.letter("t")
+        refused.push((f.question(false) ?? typing.Moment {}).refused.contains("tge"))
+        f.backspace()
+        f.words.learn(.Touch(.Undone { from: "Tge", to: "The ", taps: [] }))
+    }
+    assert refused == [false, false, true]
+}
+
 test "a guess that a long paste pushed out of sight is left alone" {
     let f = Field.open(.Text, "")
     f.letter("i")

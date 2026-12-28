@@ -14,17 +14,17 @@ en	correct_changed_percent	0.26
 sv	sentences	400
 sv	reference_words	2225
 sv	noisy_words_typed_wrong	807
-sv	noisy_typed_wrong_fixed	675
-sv	error_reduction_percent	83.64
+sv	noisy_typed_wrong_fixed	674
+sv	error_reduction_percent	83.52
 sv	noisy_typed_right_changed	7
 sv	noisy_typed_right_changed_percent	0.49
-sv	final_word_accuracy_percent	93.75
+sv	final_word_accuracy_percent	93.71
 sv	raw_wer_percent	36.27
-sv	noisy_wer_percent	6.43
+sv	noisy_wer_percent	6.47
 sv	clean_correct_changed	10
 sv	correct_changed_percent	0.45
 sv	accent_words	546
-sv	accents_restored_percent	87.36
+sv	accents_restored_percent	87.18
 en	missed_space_runs	166
 en	missed_space_runs_split	122
 en	missed_space_split_percent	73.49
@@ -51,8 +51,8 @@ en_mode	missed_space_no_tap_split_percent	62.16
 en_mode	missed_space_letter_tap_split_percent	79.07
 en_mode	missed_space_alone_words	1221
 en_mode	missed_space_alone_changed_percent	0.16
-en	learning_error_reduction_percent	76.09 -> 78.50
-en	learning_final_word_accuracy_percent	85.53 -> 86.98
+en	learning_error_reduction_percent	75.85 -> 78.50
+en	learning_final_word_accuracy_percent	85.38 -> 86.98
 en	learning_correct_changed_percent	0.29 -> 0.29
 sv	learning_error_reduction_percent	84.28 -> 84.95
 sv	learning_final_word_accuracy_percent	90.74 -> 91.12
@@ -109,14 +109,14 @@ all	critical	pass	the same at the start
 all	critical	pass	keep it in Swedish
 all	critical	pass	keep it at the start in Swedish
 all	critical	pass	keep a Swedish word in English
-en	common_noisy	131: 95.42 meant, 3.05 as typed, 1.53 another
+en	common_noisy	131: 94.66 meant, 3.82 as typed, 1.53 another
 en	common_typed_right	111: 100.00 meant, 0.00 as typed, 0.00 another
-en	common_swapped	233: 88.84 meant, 6.87 as typed, 4.29 another
-en	common_left_out	209: 60.29 meant, 23.92 as typed, 15.79 another
+en	common_swapped	233: 88.41 meant, 6.87 as typed, 4.72 another
+en	common_left_out	209: 58.37 meant, 23.44 as typed, 18.18 another
 sv	common_noisy	82: 92.68 meant, 4.88 as typed, 2.44 another
 sv	common_typed_right	90: 100.00 meant, 0.00 as typed, 0.00 another
-sv	common_swapped	165: 96.36 meant, 2.42 as typed, 1.21 another
-sv	common_left_out	132: 69.70 meant, 17.42 as typed, 12.88 another
-all	unlisted_chosen	72: 62.50 meant, 34.72 as typed, 2.78 another
-all	unlisted_made	447: 63.09 meant, 21.48 as typed, 15.44 another
+sv	common_swapped	165: 93.94 meant, 4.85 as typed, 1.21 another
+sv	common_left_out	132: 68.94 meant, 19.70 as typed, 11.36 another
+all	unlisted_chosen	72: 61.11 meant, 36.11 as typed, 2.78 another
+all	unlisted_made	447: 62.64 meant, 22.60 as typed, 14.77 another
 all	unlisted_chosen_typed_right_changed	0

@@ -131,7 +131,7 @@ pub fn Touch.meet(mut t: Touch, keys: Keys, density: f64) {
 
 /// Whether this person undid this correction twice in the app before Blood. The words' own list has those since.
 pub fn Touch.refuses(t: Touch, f: Fix) -> bool {
-    !t.known.refused.is_empty() && t.known.refused.contains(std.hash.fnv1a("${plain(f.gone)}\0${plain(f.put)}"))
+    !t.known.refused.is_empty() && !comes_back(plain(f.gone), plain(f.put)) && t.known.refused.contains(std.hash.fnv1a("${plain(f.gone)}\0${plain(f.put)}"))
 }
 
 priv const MARK: [u8; 4] = b"HYVT"

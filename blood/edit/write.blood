@@ -33,7 +33,6 @@ priv fn write(mut f: Field, t: str, tap: Option<typing.Tap>) {
     part(mut f)
     f.no_redo()
     f.past = .None
-    f.mine = .None
     f.draft.cut = ""
     // A script without spaces never ends its word. One that is rendered from its keys can't go on with a word that has none.
     if utf16(f.draft.keys) >= 128 || f.word != "" && f.draft.keys == "" && renders(f) { f.settle() }
@@ -124,7 +123,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
         at: f.at, put, gone: if fixed { "$from$after" } else { was }, typed: if code || untouched { "" } else { from }, taps: draft.taps, seen: new
         why: if phrase { .Phrase } else if fixed { .Fixed } else { .Typed }
         guess: fixed && earlier == 0 && after == " " && typing.is_guess(typed, put.trim())
-        teaches: said && fixed && earlier == 0 && !answer.known && !answer.returns && !(typing.is_slip(typed) && f.rules.languages.any({ l => l.starts_with("en") })) && is_wordlike(typed) && utf16(typed) > 1
+        teaches: said && fixed && earlier == 0 && !answer.known && !answer.slip && !(typing.is_slip(typed) && f.rules.languages.any({ l => l.starts_with("en") })) && is_wordlike(typed) && utf16(typed) > 1
             && ends_in(typed, { c => std.text.is_alphabetic(c) })
     })
 }
@@ -244,7 +243,6 @@ pub fn Field.swipe(mut f: Field, read: [typing.Reading], capital: bool = false) 
     cover(mut f, true)
     f.no_redo()
     f.past = .None
-    f.mine = .None
     f.word = words[0].clone()
     // Whoever writes on adds taps to a word that has none.
     f.draft = Draft { swiped: if spaced { .SpaceAndWord } else { .Word }, taps: [Option<typing.Tap>.None for _ in f.word.chars()] }

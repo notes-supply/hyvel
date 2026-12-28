@@ -18,7 +18,7 @@ fn Keyboard.did(mut k: Keyboard, did: shelf.Did, ms: u64) {
         .Hold(_) => k.menu(shelf.Did.Tool(.Language), "", k.languages())
         .Pick(i) => { k.field.pick(i); k.shelf.typed(ms) }
         .WordMenu(i) if !k.field.is_private() => if k.shelf.strip.words.get_cloned(i) is .Some(w) {
-            k.menu(shelf.Did.Pick(i), "“${w.text}”", [Item { id: "${c.0}$BY${w.text}", label: c.1.clone() } for c in k.field.words.choices(w.text)])
+            k.menu(shelf.Did.Pick(i), "“${w.text}”", [Item { id: "${c.0}$BY${w.text}", label: c.1.clone() } for c in k.field.words.choices(w.text, k.slips())])
         }
         // Like every button that can't, it shakes its head. Where dictation only isn't set up yet, it leads there.
         .Voice => if k.field.is_private() { k.shelf.answer("mic", .No, "Dictate, not in private fields", ms) } else { k.speak(ms) }
