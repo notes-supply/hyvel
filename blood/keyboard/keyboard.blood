@@ -486,7 +486,8 @@ fn Keyboard.now(k: Keyboard) -> shelf.Now {
 /// The end of every call.
 fn Keyboard.finish(mut k: Keyboard, ms: u64) {
     k.ms = std.num.max(k.ms, ms)
-    k.field.caps = k.board.caps()
+    // It was read in the other letters.
+    if k.field.caps != k.board.caps() { k.field.caps = k.board.caps(); k.field.review() }
     k.log.at(ms)
     k.learn(ms)
     k.listen(ms)

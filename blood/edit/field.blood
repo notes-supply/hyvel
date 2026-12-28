@@ -119,9 +119,9 @@ pub struct Seen { start: u64, end: u64, word: Option<(u64, u64)> }
 @derive(Copy, Eq, Show)
 pub enum Moved { ByText, ByDelete, ByWords, ByKey, ByApp, ByPerson }
 
-/// A word that a correction taken back put back, in small letters, and the text up to there. `lesson` is what that teaches of the correction,
+/// The words that a correction taken back put back, in small letters, and the text up to there. `lesson` is what that teaches of the correction,
 /// and `own` the word as one of the person's own, if it is that.
-struct Back { typed: str, near: str, lesson: Option<Lesson>, own: Option<str> }
+struct Back { typed: Vec<str>, near: str, lesson: Option<Lesson>, own: Option<str> }
 
 pub struct Field {
     place: Place = Place {}
@@ -444,14 +444,16 @@ priv fn expands(f: Field) -> bool {
 
 /// Whether the word being written is part of something that isn't prose, such as a path.
 priv fn in_code(f: Field) -> bool {
-    if f.converts() || is_code(f.word, f.caps) { return true }
+    // "DONT" is no abbreviation, with Caps Lock or without.
+    let loud = f.caps || utf16(f.word) > 2 && typing.lacks_apostrophe(f.word) && f.rules.languages.any({ l => l.starts_with("en") })
+    if f.converts() || is_code(f.word, loud) { return true }
     let start = without(f.before, { c => !is_space(c) })
     // Whatever comes before the text we know could be a slash.
     if start == 0 && !is_whole(f) { return true }
     while start < f.before.len() && is_in(std.text.decode_char(f.before, start).c, OPENERS) {
         start += std.text.decode_char(f.before, start).len
     }
-    start < f.before.len() && is_code("${f.before[start..]}${f.word}", f.caps)
+    start < f.before.len() && is_code("${f.before[start..]}${f.word}", loud)
 }
 
 @derive(Copy, Eq, Show)

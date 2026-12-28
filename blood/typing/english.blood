@@ -65,6 +65,9 @@ pub fn is_guess(typed: str, put: str) -> bool {
 /// never to be corrected. "hes" and "hed" are Swedish and Norwegian words too, which our lists lack.
 pub fn is_slip(word: str) -> bool { let w = plain(word); !(w is "hes" | "hed") && beside(SLIPS, w).is_some() }
 
+/// Whether `word` only lacks its apostrophe: "dont".
+pub fn lacks_apostrophe(word: str) -> bool { is_slip(word) && beside(SLIPS, plain(word)) is .Some(s) && s.contains("'") }
+
 /// Whether this correction is made again in the next message, however often it was taken back. Next to nobody who types "im" wants it to stay.
 /// Of two words, such as "were going", that goes for the one that changed.
 pub fn comes_back(typed: str, put: str) -> bool {

@@ -158,7 +158,7 @@ test "a word of the other language is a slip where only the first one is written
             ("en sv", "this is fot you => this is for you|thanks fot the help => thanks for the help|fot the record im here => for the record I'm here|Fot the record => For the record")
             ("en sv", "jag har ont i min fot => jag har ont i min fot|min fot ar trasig => min fot är trasig|fot och hand => fot och hand|we had fika here => we had fika here")
             // Taken back, it stays, also in a pair.
-            ("en sv", "thanks fot <the help and fot this => thanks fot the help and fot this|fot the <and fot this => fot the and fot this|fot the.< and fot this => fot the. and fot this")
+            ("en sv", "thanks fot <the help and fot this => thanks fot the help and fot this|fot the <and fot this => fot the and fot this|fot the.< and fot this => fot the. and fot this|fot teh <and fot this => fot teh and fot this|yes i <think i know => yes i think i know|github <on github => github on github")
             ("en es", "a im casa => a mi casa|im a casa => im a casa"), ("en pt", "im a casa => im a casa"), ("en de", "was hat biden gesagt => was hat Biden gesagt"), ("en it", "ho preso advil oggi => ho preso Advil oggi")
             ("en sv de", "fot the record => for the record|fot you => for you|ont i min fot => ont i min fot"), ("en it", "ok im here => ok I'm here")
             ("en fr", "sorry im late => sorry I'm late|im here => I'm here")
@@ -183,6 +183,116 @@ test "a word of the other language is a slip where only the first one is written
         s.open(edit.Place {})
         s.types("fot you ")
         assert s.text() == "fot you "
+    }
+}
+
+/// Types with Caps Lock on for the words that are in capitals. One letter alone is no reason to turn it on.
+priv fn Stage.shouts(mut s: Stage, text: str) {
+    for word in text.split(" ") {
+        let high = typing.is_high(word) && std.text.char_count(word) > 1
+        if high && !s.k.board.caps() { s.pass(1000); s.tap("shift"); s.tap("shift") } else if !typing.is_high(word) && s.k.board.caps() { s.pass(1000); s.tap("shift") }
+        for c in std.text.lower(word).chars() { let at = s.key(std.text.from_scalar(c)); s.tap_at((at.0 + 3.0, at.1 - 4.0)) }
+        s.tap("space")
+    }
+}
+
+test "in capitals everything is read as in small letters, and one word in capitals may be an abbreviation" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, BOTH)
+        for text in [
+            "im sitting here waiting", "yoy know what im", "its fine", "were going home", "were you there", "its battery died", "this is fot you", "fot the record", "wjat is tjis", "ok i cant belive it", "teh cat", "ive had enough"
+            "jag ar arg", "det ar inte sant", "jag har ont i min fot", "whyyyy", "i am so mad", "see you at the station", "i tjink so", "an sorry"
+            "i dont knwo", "im yoy", "were teh", "were hre", "no yoy", "its teh", "and were nothere", "nwo were you there", "i dont were", "sam kitchne", "pr were you there"
+        ] {
+            s.open(edit.Place {})
+            s.types("$text ")
+            let small = s.text()
+            s.open(edit.Place {})
+            s.shouts(std.text.upper(text))
+            assert s.text() == std.text.upper(small) && s.k.board.caps()
+            s.pass(1000)
+            s.tap("shift")
+        }
+        for text in ["use SSO for that ", "the KPI is low ", "my IBAN is long ", "can I SSO in ", "do NOT do that ", "NASA said so ", "HR said no ", "the SDK and the CLI ", "RIP my phone ", "use SSO I think ", "the KPI I saw ", "use IMU for it ", "use DNT now ", "use WHS now "] {
+            s.open(edit.Place {})
+            s.shouts(text.trim())
+            assert s.text() == text
+        }
+        // The strip is in capitals too, with the next words, and what is picked from it.
+        s.open(edit.Place {})
+        s.shouts("WHAT ARE YOU")
+        assert s.strip().len() == 3 && s.strip().all({ w => typing.is_high(w) })
+        s.press("Next word")
+        assert typing.is_high(s.text())
+        s.pass(1000)
+        s.tap("shift")
+        // With Shift for each letter only a missing apostrophe is put in.
+        for (typed, text) in [("DONT use ADN ", "DON'T use ADN "), ("I HATE SSO ", "I HATE SSO "), ("A HUGE KPI ", "A HUGE KPI ")] {
+            s.open(edit.Place {})
+            s.types(typed)
+            assert s.text() == text
+        }
+        // The word before an abbreviation is corrected all the same.
+        s.open(edit.Place {})
+        s.types("this is fot ")
+        s.shouts("YOU")
+        assert s.text() == "this is for YOU "
+        s.pass(1000)
+        s.tap("shift")
+        s.open(edit.Place {})
+        s.types("hello ")
+        s.shouts("IVE BEEN")
+        assert s.text() == "hello I'VE BEEN "
+        s.pass(1000)
+        s.tap("shift")
+        // However much space there is before it.
+        s.open(edit.Place {}, "so I${" ".repeat(700)}")
+        s.app.context = 2000
+        s.reopen()
+        s.shouts("KITCHNE")
+        assert s.text().ends_with("  KITCHEN ")
+        s.pass(1000)
+        s.tap("shift")
+        // A comma ends no shouting, and small words stay small.
+        s.open(edit.Place {})
+        s.shouts("NO")
+        s.tap("backspace")
+        s.types(",")
+        s.shouts(" YOY")
+        assert s.text() == "NO, YOU "
+        s.pass(1000)
+        s.tap("shift")
+        s.open(edit.Place {})
+        s.types("and were ")
+        s.shouts("NOTHERE")
+        assert s.text() == "and we're NOT HERE "
+        s.pass(1000)
+        s.tap("shift")
+        // Caps Lock counts as soon as it is on, and a word taken back after it went off is still learned in small letters.
+        s.open(edit.Place {})
+        s.types("hello ")
+        s.tap("shift"); s.tap("shift")
+        assert s.strip().all({ w => typing.is_high(w) })
+        s.shouts("SO KITCHNE")
+        assert s.text() == "hello SO KITCHEN "
+        s.pass(1000)
+        s.tap("shift")
+        s.types("<is here ")
+        assert s.text() == "hello SO KITCHNE is here " && s.k.field.words.about("kitchne") is .Some(e) && e.form == "kitchne"
+        // What is learned of it is in small letters.
+        s.open(edit.Place {})
+        s.shouts("SO MIRVEXO IS")
+        assert s.k.field.words.about("mirvexo") is .Some(e) && e.form == "mirvexo"
+        // British English in capitals is British.
+        let gb = Stage.new(s.close(), "{\"languages\":[\"en-GB\"]}")
+        gb.open(edit.Place {})
+        gb.shouts("GRY SKY")
+        assert gb.text() == "GREY SKY "
+        gb.pass(1000)
+        gb.tap("shift")
+        gb.open(edit.Place {})
+        gb.shouts("I COLR")
+        assert gb.text() == "I COLOUR "
     }
 }
 

@@ -103,7 +103,6 @@ fn Keyboard.think(mut k: Keyboard) -> bool {
         m.in_use = k.languages.in_use(k.models, m.words.view_of())
         k.note_language(m.in_use)
         m.lately = k.lately.clone()
-        m.caps = k.field.caps
         // Its words can take days to arrive, and nobody wants theirs turned into another language's until then.
         if m.in_use.any({ u => !k.has_words(u.language) }) { m.corrects = false }
         let keys = k.touch.keys(k.keys, k.learns())
@@ -167,7 +166,7 @@ fn Keyboard.tell_word(mut k: Keyboard, word: str) {
 
 /// By all the person's languages, whichever is on now. Changing that doesn't tell the engine their words again.
 fn Keyboard.slips(k: Keyboard) -> edit.Slips {
-    edit.Slips { english: k.config.list(.Languages).any({ l => l.starts_with("en") }), also: [u.from.clone() for u in k.field.words.undone if u.times < 2 && k.languages.is_slip(u.from, u.to)] }
+    edit.Slips { english: k.config.list(.Languages).any({ l => l.starts_with("en") }), also: [u.from.clone() for u in k.field.words.undone if k.field.words.undone_times(u.from) < 2 && k.languages.is_slip(u.from, u.to)] }
 }
 
 /// The engine learns all of the person's words again, and the strip follows them.
