@@ -124,12 +124,12 @@ fn Word.is_barred(w: Word, text: str) -> bool {
 
 /// Whether a dictionary has this spelling.
 fn Word.knows(w: Word, word: str) -> bool {
-    w.readers.any({ r => r.model.word(word).is_some() || r.model.listed(word) }) || w.is_shorthand(word) || w.words.has(word)
+    w.readers.any({ r => r.model.has(word) }) || w.is_shorthand(word) || w.words.has(word)
 }
 
 /// The languages in use that have it.
 fn Word.known_in(w: Word) -> Vec<str> {
-    [r.model.tongue.code.clone() for r in w.readers if r.model.word(w.plain).is_some() || r.model.listed(w.plain)]
+    [r.model.tongue.code.clone() for r in w.readers if r.model.has(w.plain)]
 }
 
 fn Word.is_shorthand(w: Word, word: str) -> bool {
@@ -195,6 +195,9 @@ fn Word.meant(w: Word, barred: bool) -> Option<str> {
     }
     if shouted { return .None }
     let .Some(meant) = w.decision.replace else { return if w.named == .No { w.written(w.at.typed) } else { .None } }
+    // "im" is French too, but where English is written and anything is to go in for it, that is "I'm".
+    let english = w.readers[0].model.tongue.code == "en" && w.readers.all { r => r.penalty > 0.0 || r.model.tongue.code == "en" || !r.model.has(w.plain) }
+    if english && beside(SLIPS, w.plain) is .Some(s) && !w.is_barred(s) { return .Some(cased_as(w.at.typed, s)) }
     let fix = if w.words.has(meant) { w.yours(meant) } else { cased_as(w.at.typed, meant) }
     if !fix.contains(" ") { return .Some(w.written(fix) ?? fix) }
     let parts = fix.split(" ")
@@ -210,8 +213,8 @@ struct Previous { text: str, typed: view str, before: view str, taps: [Option<Ta
 
 /// What a space or a closing mark does to the text: `fix`, this word's own, the word before revised now that this one follows
 /// ("its fine"), or both joined where the space between them was meant for a letter ("deli ate").
-fn Word.fix(w: Word, fix: Option<str>, keys: Keys) -> Option<Fix> {
-    if previous_of(w.at) is .Some(p) {
+fn Word.fix(w: Word, last: Option<Previous>, fix: Option<str>, keys: Keys) -> Option<Fix> {
+    if last is .Some(p) {
         if w.joined(keys, p) is .Some(word) { return .Some(Fix { gone: "${p.text} ${w.at.typed}", put: cased_as(p.typed, word) }) }
         let now: view str = if fix is .Some(put) { put } else { w.at.typed }
         // A word with an apostrophe of its own is left as it is.
@@ -234,6 +237,38 @@ fn Word.revised(w: Word, p: Previous, now: str) -> Option<str> {
     let m: view Model = w.readers[en].model
     let choice = choose(m, word, p.before, before, next)?
     if m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
+}
+
+/// The word before, if the one after it shows that a language it isn't in is being written: "fot the" is "for the". What a space makes of it is
+/// asked again, as if we had known that then, and how well each reading goes with what follows counts too.
+fn Languages.reread(l: Languages, w: Word, last: Option<Previous>, meant: Option<str>, keys: Keys) -> Option<Fix> {
+    if w.readers.len() < 2 { return .None }
+    let .Some(p) = last else { return .None }
+    let n = w.at.words.len()
+    if n == 0 || w.at.words[n - 1] != p.typed || p.text != p.typed || !is_ordinary(p.typed) || !starts_word(p.before) { return .None }
+    let word = std.text.lower(p.typed)
+    if w.readers.all({ r => r.model.has(word) }) || !w.readers.any({ r => r.model.has(word) }) || !is_tapped(keys, word, p.taps) { return .None }
+    // Only a language that has the next word and lacks this one can say so, and only if it isn't more than two words behind: this one counted
+    // for the other, and the next one is one more.
+    let now: view str = if meant is .Some(put) { put } else { w.at.typed }
+    if !w.readers.any({ r => r.penalty <= 2.0 * DOUBT * TELLS.to_f64() + 0.001 && !r.model.has(word) }) { return .None }
+    let next = plain(now)
+    if !w.readers.any({ r => !r.model.has(word) && r.model.has(next) }) { return .None }
+    let words = [if i + 1 == n { next.clone() } else { w.at.words[i].clone() } for i in 0..n]
+    let in_use = l.in_use([u.language.clone() for u in w.at.in_use], words)
+    let previous = word_before(p.before)
+    let tongues = l.tongues(in_use, previous).0
+    if tongues.any({ t => t.sure >= tongues[0].sure && l.models[t.model].has(word) }) { return .None }
+    let m = Moment { typed: p.typed.to_owned(), before: p.before.to_owned(), in_use }
+    let readers = l.readers(keys, tongues, word, p.taps)
+    readers[0].next = readers[0].model.word(next)
+    let named = l.hits(p.typed, p.before).named
+    let decision = decide(word, readers, l.words, keys.gap, named != .No)
+    let before = Word { at: m, plain: word, previous, readers, words: l.words, named, tapped: true, decision }
+    let put = before.meant(before.is_barred(p.typed))?
+    // "podia" is Portuguese for "podía", and one word after it doesn't say which was meant.
+    if put == p.text || put.contains(" ") || same_but_accents(before.readers[0], put) { return .None }
+    .Some(Fix { gone: "${p.text} ${w.at.typed}", put: "$put $now" })
 }
 
 /// `Guess` went in for it, and is weighed by itself.

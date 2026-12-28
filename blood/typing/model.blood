@@ -280,6 +280,9 @@ priv fn number(digits: [u8]) -> u64 {
 /// Whether a list knows a spelling the model lacks: a rare word or a name.
 pub fn Model.listed(m: Model, word: str) -> bool { entry(m.valid, word).is_some() || entry(m.capitals, word).is_some() }
 
+/// Whether this language has the word at all.
+pub fn Model.has(m: Model, word: str) -> bool { m.word(word).is_some() || m.listed(word) }
+
 /// What a rare word outside the model costs by its count, where the list has counts.
 pub fn Model.listed_cost(m: Model, word: str) -> Option<f64> {
     let cost = number(entry(m.valid, word)?)

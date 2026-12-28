@@ -98,7 +98,9 @@ fn Keyboard.think(mut k: Keyboard) -> bool {
     // Without a model there are still packs and your own words.
     else if move question is .Some(m) {
         m.english = if languages.len() > 1 { .None } else { typing.English.of(languages[0]) }
-        m.in_use = k.in_use()
+        // One language needs no telling, and this is asked for every key.
+        if k.models.len() > 1 { m.words = k.field.evidence() }
+        m.in_use = k.languages.in_use(k.models, m.words.view_of())
         k.note_language(m.in_use)
         m.lately = k.lately.clone()
         m.caps = k.field.caps
@@ -121,11 +123,7 @@ pub fn Keyboard.convert(mut k: Keyboard, dictionary: [u8], ms: u64) {
 }
 
 /// The languages being typed, and how sure the last words make us of each.
-fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> {
-    let all = [typing.InUse { language: m.clone() } for m in k.models]
-    if all.len() > 1 { for word in k.field.evidence() { k.languages.hear(mut all, word) } }
-    all
-}
+fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> { k.languages.in_use(k.models, k.field.evidence()) }
 
 /// Remembers which language the text so far is in, if that is clear and the text is nobody's secret.
 fn Keyboard.note_language(mut k: Keyboard, all: Vec<typing.InUse>) {
@@ -161,24 +159,26 @@ pub fn Keyboard.equip(mut k: Keyboard, move languages: typing.Languages, ms: u64
 /// between two frames.
 fn Keyboard.tell_word(mut k: Keyboard, word: str) {
     let .Some(entry) = k.field.words.about(word) else { return }
-    if !entry.is_own(k.knows_english()) { return }
+    if !entry.is_own(k.slips()) { return }
     if !k.ponders() { k.order(.Ponder) }
     k.languages.add(entry.spelling().to_owned())
     k.field.review()
 }
 
-/// English is one of the person's languages, whichever is on now. Changing that doesn't tell the engine their words again.
-fn Keyboard.knows_english(k: Keyboard) -> bool { k.config.list(.Languages).any({ l => l.starts_with("en") }) }
+/// By all the person's languages, whichever is on now. Changing that doesn't tell the engine their words again.
+fn Keyboard.slips(k: Keyboard) -> edit.Slips {
+    edit.Slips { english: k.config.list(.Languages).any({ l => l.starts_with("en") }), also: [u.from.clone() for u in k.field.words.undone if u.times < 2 && k.languages.is_slip(u.from, u.to)] }
+}
 
 /// The engine learns all of the person's words again, and the strip follows them.
 fn Keyboard.tell_words(mut k: Keyboard) {
     let (hidden, left) = k.field.words.barred()
     let lent = k.field.phrases.spellings(k.field.rules.languages)
-    let english = k.knows_english()
+    let slips = k.slips()
     // Another app may have learned "im" as it was typed.
-    if english { lent.retain { w => !typing.is_slip(w) } }
+    lent.retain { w => !slips.has(w) }
     if k.reads() { lent.append_move(std.text.split_whitespace(typing.TECH)) }
-    k.languages.keep(k.field.words.spellings(english), hidden, left, lent)
+    k.languages.keep(k.field.words.spellings(slips), hidden, left, lent)
     // What was read so far was read in the words before.
     if k.guess.from.is_some() { k.start_reading() }
     k.field.review()

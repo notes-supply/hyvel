@@ -192,9 +192,9 @@ priv fn App.look_over(mut a: App, now: edit.Words, before: str, move next: str, 
         a.words.swap = .Rest
         return a.say("Preview rejected: $why. Your words are unchanged.")
     }
-    // A file from elsewhere doesn't say which corrections were taken back here.
+    // A file from elsewhere doesn't say which corrections were taken back here. What it has saved is meant, whatever was.
     if new.undone.is_empty() && !now.undone.is_empty() {
-        new.undone = now.undone.clone()
+        new.undone = [u.clone() for u in now.undone if !(new.about(u.from) is .Some(e) && e.familiar == .Saved)]
         next = new.to_json()
     }
     a.compared(differ(now, new, before, next, restore))

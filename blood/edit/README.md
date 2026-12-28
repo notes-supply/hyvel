@@ -12,7 +12,7 @@ refuses the edit if we were wrong. That one rule replaces most of the old code.
 | `word`, `draft` | The word being written: its taps, its keys, and the app's text it began as. |
 | `answer`, `asked`, `shown` | What the engine said, whether it was asked about this text yet, and the last strip. |
 | `done`, `undone`, `fresh` | Edits, for undo, redo and taking back a correction, and whether the last one was right before this. |
-| `past` | What was known before the app did something of its own, until it reads out its text. |
+| `past` | What was known before the app did something of its own, until it reads out its text. If that is all as it was, the word goes on. |
 | `theirs`, `again` | Whether the app may have something to undo, or do again, where we have nothing. |
 | `trail`, `moved` | Where the app still has to say we are, and who moved the cursor. |
 | `kept`, `back`, `lower`, `spaced`, `refusals` | Choices made in this field, and what the app wouldn't do. |
@@ -48,7 +48,8 @@ Change nothing here without them: `--release --seeds 5000`.
 
 Backspace right after a correction puts back what was typed. That is only a word the person wants once they write on after it (`Back`, `keep_word`):
 most are just on their way through it. Then it stays in this message, and after two messages everywhere. A word nobody knows is one of their own from
-then on, but where English is typed never a slip such as "im" (`typing.is_slip`), which only "Never autocorrect" leaves alone for good.
+then on, but where English is typed never a slip such as "im" (`typing.is_slip`), which only "Never autocorrect" leaves alone for good. One that was
+read as one of the commonest words, such as "yoy" for "you" (`Languages.is_slip`), is theirs after two messages.
 
 ## What isn't here, on purpose
 

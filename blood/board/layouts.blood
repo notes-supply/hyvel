@@ -98,7 +98,7 @@ priv const COUNTRIES: [(str, str); 22] = [
 ]
 
 /// A language's own accents, before the rest of a letter's menu: the letter, then its accents (from hex).
-priv const ACCENTS: [(str, str); 15] = [
+priv const ACCENTS: [(str, str); 16] = [
     ("es", "aá eé ií oó uúü n¡ñ m¿"),
     ("pl", "aą cć eę lł nń oó sś zżź"),
     ("cs", "aáä cč dď eěé ií lľĺ nň oóô rřŕ sš tť uúů yý zž ˇ˚"),
@@ -114,4 +114,5 @@ priv const ACCENTS: [(str, str); 15] = [
     ("ar", "اأإآ يئ ىئ وؤ هة ءأإؤئ"),
     ("de", "aä oö uü sß"),
     ("nb", "aåæ oø"),
+    ("sv", "aåä oö"),
 ]

@@ -3,7 +3,7 @@ namespace edit
 /// Whether the typing engine is told to take a word as it is.
 priv fn knows(w: Words, word: str) -> bool {
     let plain = typing.plain(word)
-    w.spellings(false).any({ s => typing.plain(s) == plain }) || w.barred().1.contains(plain)
+    w.spellings(Slips {}).any({ s => typing.plain(s) == plain }) || w.barred().1.contains(plain)
 }
 
 test "the file of Hyvel up to 0.7 is read, and nothing is lost by writing it again" {
@@ -13,7 +13,7 @@ test "the file of Hyvel up to 0.7 is read, and nothing is lost by writing it aga
         """
     let w = Words.from_json(old)?
     assert knows(w, "GITHUB") && knows(w, "its") && knows(w, "don't") && !knows(w, "hyvel") && w.hides("a Foo")
-    let spelled = w.spellings(false)
+    let spelled = w.spellings(Slips {})
     spelled.sort()
     assert spelled == ["Don’t", "GitHub"]
     let again = Words.from_json(w.to_json())?

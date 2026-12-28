@@ -115,19 +115,19 @@ test "a correction taken back is one's own word from the next key on, and swiped
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
         s.open(edit.Place {})
         s.busy = true
-        s.types("wrold <")
-        assert s.text() == "wrold " && !s.ponders
+        s.types("kitchne <")
+        assert s.text() == "kitchne " && !s.ponders
         s.types("is ")
         assert s.ponders
         // Another field, where it wasn't taken back, and no frame yet.
         s.open(edit.Place {})
-        s.types("wrold ")
-        assert s.text() == "wrold "
+        s.types("kitchne ")
+        assert s.text() == "kitchne "
         s.busy = false
         s.obey()
         assert !s.k.ponder(s.ms)
-        let _ = s.swipes("wrold")
-        assert s.strip().contains("wrold")
+        let _ = s.swipes("kitchne")
+        assert s.strip().contains("kitchne")
     }
 }
 

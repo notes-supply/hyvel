@@ -60,7 +60,7 @@ pub fn Config.setup(c: Config) -> board.Setup {
     let shortcuts: Map<str, str> = Map.new()
     for s in c.map(.Shortcuts) { shortcuts.insert(s.0.clone(), s.1.clone()) }
     board.Setup {
-        language, arrangement: c.word(.Arrangement), numbers: c.on(.NumberRow), split: c.on(.SplitWide), kana: c.on(.KanaFlick)
+        language, languages: c.list(.Languages), arrangement: c.word(.Arrangement), numbers: c.on(.NumberRow), split: c.on(.SplitWide), kana: c.on(.KanaFlick)
         shortcuts: move shortcuts, height: c.number(.KeyboardHeight).to_u64(), hold_ms: c.number(.HoldMs).to_u64()
         delete_rate: c.number(.DeleteRate).to_u64(), cursor_speed: c.number(.CursorSpeed).to_u64()
     }

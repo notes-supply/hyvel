@@ -25,7 +25,7 @@ fn Reader.literal(r: Reader, typed: str, yours: bool) -> Literal {
     let word = m.list.find(r.typed)
     let listed: Option<f64> = if word.is_some() || yours { .None } else { m.listed_cost(typed) }
     let known = word.is_some() || yours || m.listed(typed)
-    let cost: f64 = if word is .Some(w) { m.cost(r.before, w) } else { listed ?? (if known { LISTED } else { UNKNOWN }) }
+    let cost: f64 = if word is .Some(w) { m.cost(r.before, w) - r.fits(w) } else { listed ?? (if known { LISTED } else { UNKNOWN }) }
     let words: f64 = 1.0
     if yours && YOURS < cost + r.penalty {
         cost = YOURS
@@ -121,6 +121,10 @@ fn Reader.pair(r: Reader, left: Vec<Found>, right: Vec<Found>, gap: f64, most: f
 /// What a reading must win by over a word that is known, and over one nobody knows.
 priv const OVER_KNOWN: f64 = 6.5
 priv const OVER_UNKNOWN: f64 = 2.0
+/// And over one that only a less likely language knows, for a word with as many letters: "fot" is Swedish, but hardly in "this is fot". Less is
+/// enough once the next word is there: "fot you".
+priv const OVER_FOREIGN: f64 = 3.5
+priv const OVER_FOREIGN_BETWEEN: f64 = 2.0
 
 /// What was meant by `typed` (plain), read by every language in `readers`, likeliest first. If anything goes in at all,
 /// `preferred` does where it is likely enough as well.
@@ -140,6 +144,8 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
     let inflected = inflects(typed, readers, words)
     let known = inflected || named || live.any({ x => x.1.known })
     let listed = !named && live.any({ x => x.1.listed }) && !live.any({ x => x.1.word.is_some() })
+    // A name belongs to no language: "Biden" is one in German too.
+    let name = live.any { x => x.1.known && (readers[x.0].model.is_name(typed) ?? false) }
     let all: Vec<(Reading, u64)> = []
     for k in 0..live.len() {
         let found: Vec<Reading> = []
@@ -152,11 +158,15 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
     let other: Option<u64> = if preferred == "" { .None } else { all.find_index { r => std.text.eq_fold(r.0.text, preferred) } }
     let prefers = false
     for i in 0..all.len() {
-        if i > 0 && other != .Some(i) { continue }
         let (r, k) = all[i]
-        let split = r.text.contains(" ")
-        // A known word is compared at its cheapest; one nobody knows is held to its own language when it's split.
         let in_it: view Reader = readers[live[k].0]
+        // Only less likely languages than this one know what was typed. If the likeliest reading is one of theirs and isn't enough, this may be.
+        let split = r.text.contains(" ")
+        let foreign = known && !name && !split && !inflected && !named && r.cost <= all[0].0.cost + 1.0 && std.text.char_count(r.text) == n
+            && !live.any({ x => x.1.known && readers[x.0].penalty <= in_it.penalty })
+        let first = i == 0 || foreign && d.replace.is_none() && readers[live[all[0].1].0].penalty > in_it.penalty
+        if !first && other != .Some(i) { continue }
+        // A known word is compared at its cheapest; one nobody knows is held to its own language when it's split.
         let against = if named {
             less(cost, in_it.weigh(LISTED, 1.0) + in_it.exact(0, in_it.typed))
         } else if known || !split {
@@ -164,9 +174,9 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
         } else {
             live[k].1.cost
         }
-        let margin = if known && (split || !listed) && !same_but_accents(in_it, r.text) { OVER_KNOWN } else { OVER_UNKNOWN }
+        let margin = if !known || listed && !split || same_but_accents(in_it, r.text) { OVER_UNKNOWN } else if !foreign { OVER_KNOWN } else if in_it.next.is_some() { OVER_FOREIGN_BETWEEN } else { OVER_FOREIGN }
         if against - r.cost < margin { continue }
-        if i == 0 { d.replace = .Some(r.text.clone()) }
+        if first { d.replace = .Some(r.text.clone()) }
         if other == .Some(i) { prefers = true }
     }
     for (r, _) in all {
@@ -200,7 +210,7 @@ fn Decision.take(mut d: Decision, move found: Option<Reading>) {
 }
 
 /// Whether two spellings differ in accents alone: putting those back is no correction.
-priv fn same_but_accents(r: Reader, text: str) -> bool {
+fn same_but_accents(r: Reader, text: str) -> bool {
     let m = r.model
     let i: u64 = 0
     for c in std.text.lower(text).chars() {
@@ -240,7 +250,7 @@ priv fn is_vowel(c: u32) -> bool {
 }
 
 priv fn known_stem(m: Model, words: Words, stem: str) -> bool {
-    std.text.char_count(stem) >= m.tongue.stem && (m.word(stem).is_some() || words.has(stem) || m.listed(stem))
+    std.text.char_count(stem) >= m.tongue.stem && (m.has(stem) || words.has(stem))
 }
 
 /// Whether `stem` is one that doubles its last letter: one group of vowels, then a single consonant.

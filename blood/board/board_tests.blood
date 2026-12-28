@@ -407,6 +407,19 @@ test "what people type most is nearest, and Spanish has its own marks" {
     }
 }
 
+test "the letters of every language that is typed are near, and nearest in the one that is on" {
+    for (language, others, word, first) in [
+        ("en", "en sv", "a", "@|å|ä|select-all|á"), ("en", "en sv", "o", "ö|{|ó"), ("sv", "en sv", "a", "@|å|ä|select-all|á"), ("en", "en", "o", "{|ö|ó")
+        ("en", "en", "a", "@|select-all|ä|å"), ("nb", "sv nb", "o", "ø|ö|{"), ("en", "en es", "m", "?|¿|/")
+    ] {
+        let b = phone(Setup { language: language.clone(), languages: others.split(" ") })
+        assert ("$language $word", std.text.join(b.keys()[b.keys().find_index({ k => k.word == word }) ?? 0].menu, "|").starts_with(first)) == ("$language $word", true)
+    }
+    // A letter with a key of its own needs no hold.
+    let b = phone(Setup { language: "sv", languages: ["sv"], arrangement: "auto" })
+    assert b.keys()[b.keys().find_index({ k => k.word == "o" }) ?? 0].menu[0] == "{"
+}
+
 test "the period ends an address where one is written, and nowhere else" {
     let b = phone(Setup { language: "sv" })
     for (comma, first) in [("/", ".com|.se|.org|.net|.io|…"), ("", "…|?|!|,"), ("@", ".com|.se|.org|.net|.io|…"), ("", "…|?|!|,")] {
