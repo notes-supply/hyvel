@@ -445,7 +445,7 @@ priv fn expands(f: Field) -> bool {
 /// Whether the word being written is part of something that isn't prose, such as a path.
 priv fn in_code(f: Field) -> bool {
     // "DONT" is no abbreviation, with Caps Lock or without.
-    let loud = f.caps || typing.lacks_apostrophe(f.word) && f.rules.languages.any({ l => l.starts_with("en") })
+    let loud = f.caps || utf16(f.word) > 2 && typing.lacks_apostrophe(f.word) && f.rules.languages.any({ l => l.starts_with("en") })
     if f.converts() || is_code(f.word, loud) { return true }
     let start = without(f.before, { c => !is_space(c) })
     // Whatever comes before the text we know could be a slash.

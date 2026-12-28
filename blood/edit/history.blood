@@ -441,10 +441,11 @@ priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
     pick_up(mut f)
 }
 
-/// The words of `typed` that `put` has otherwise, or all of them if it doesn't have as many. Plain.
+/// The words of `typed` that `put` has otherwise, plain. All of it is one if they were joined.
 priv fn changed_words(typed: str, put: str) -> Vec<str> {
-    let (old, new) = (typing.plain(typed).split(" "), typing.plain(without_marks(put)).split(" "))
-    [old[i].clone() for i in 0..old.len() if old.len() != new.len() || old[i] != new[i]]
+    let (old, new) = (typed.replace("’", "'").split(" "), without_marks(put).to_owned().replace("’", "'").split(" "))
+    if old.len() > new.len() { return [typing.plain(typed)] }
+    [typing.plain(old[i]) for i in 0..old.len() if old.len() != new.len() || old[i] != new[i]]
 }
 
 /// The `reading` that ends the text can't be written on, so it's a step like any other word.
@@ -491,7 +492,7 @@ priv fn pick_up(mut f: Field, just_read: bool = false) {
     let start = without(f.before, { c => std.text.is_alphabetic(c) || is_quote(c) })
     let word = f.before[start..].clone()
     let ends = first(word) is .Some(c) && !is_quote(c) && !ends_in(word, { c => is_quote(c) })
-    if !ends || utf16(word) > 48 || is_code(word, false) || !is_latin(word) { return }
+    if !ends || utf16(word) > 48 || is_code(word, f.caps) || !is_latin(word) { return }
     if start == 0 && !is_whole(f) { return }
     if start > 0 && !ends_in(f.before[..start], { c => is_space(c) || is_in(c, OPENERS) }) { return }
     let goes_on = f.after is .None || f.after is .Some(after) && first(after) is .Some(c) && (in_word(c) || is_quote(c))

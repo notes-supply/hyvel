@@ -154,8 +154,7 @@ pub struct Read { readings: Vec<Reading>, typed: f64, known: bool, known_in: Vec
 
 /// The one question: with these keys and this much typed, what does the strip show, and what would a space do?
 pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
-    // The Turkish "İ" comes back as another letter.
-    if m.caps && upper(std.text.lower(m.typed)) == upper(m.typed) { l.shouted(keys, m) } else { l.answer(keys, m) }
+    if m.caps && comes_back_same(m.typed) { l.shouted(keys, m) } else { l.answer(keys, m) }
 }
 
 fn Languages.answer(l: Languages, keys: Keys, m: Moment) -> Answer {
@@ -225,30 +224,18 @@ pub fn Languages.is_slip(l: Languages, typed: str, put: str) -> bool {
 /// Whoever writes in capitals means what they would in small letters. So it is read like that, and what comes of it raised.
 fn Languages.shouted(l: Languages, keys: Keys, m: Moment) -> Answer {
     let small = Moment {
-        tells: m.tells, typed: std.text.lower(m.typed), before: std.text.lower(end_of(m.before)), taps: m.taps.clone(), in_use: m.in_use.clone(), words: [std.text.lower(x) for x in m.words]
+        tells: m.tells, typed: std.text.lower(m.typed), before: lowered(m.before), taps: m.taps.clone(), in_use: m.in_use.clone(), words: [std.text.lower(x) for x in m.words]
         lately: m.lately.clone(), english: m.english, corrects: m.corrects, refused: m.refused.clone()
     }
-    if m.last is .Some(e) { small.last = .Some(Ended { typed: std.text.lower(e.typed), taps: e.taps.clone(), space: e.space, left: std.text.lower(end_of(e.left)) }) }
+    if m.last is .Some(e) && comes_back_same(e.typed) { small.last = .Some(Ended { typed: std.text.lower(e.typed), taps: e.taps.clone(), space: e.space, left: lowered(e.left) }) }
     let a = l.answer(keys, small)
-    // One short word in capitals can be an abbreviation. The next one in capitals tells.
-    if a.fix is .Some(f) && may_abbreviate(m.before, m.typed) && !f.put.contains("'") { a.fix = .None }
-    let both = a.fix is .Some(f) && f.gone != small.typed
-    let last = previous_of(small)
-    if small.corrects && !both && is_loud(m.typed) && last is .Some(p) && p.text == p.typed && is_loud(last_word(m.before)) && may_abbreviate(cut_word(m.before), p.typed) {
-        let one = l.answer(keys, Moment {
-            typed: p.typed.to_owned(), taps: p.taps.to_vec(), before: p.before.to_owned(), in_use: small.in_use.clone(), lately: small.lately.clone(), english: small.english, refused: small.refused.clone()
-        })
-        if one.fix is .Some(f) && f.gone == p.typed && !f.put.contains(" ") {
-            let gone = "${p.typed} ${small.typed}"
-            // This one is read beside what that was meant to be.
-            small.before = "${p.before}${f.put} "
-            small.last = .None
-            a = l.answer(keys, small)
-            a.fix = .Some(Fix { gone, put: "${f.put} ${if a.fix is .Some(own) { own.put.clone() } else { small.typed.clone() }}" })
-        }
+    // An abbreviation gets no more than its apostrophe. The word before may still be corrected by it.
+    if a.fix is .Some(f) && may_abbreviate(m.before, m.typed) {
+        let stays = if f.gone == small.typed { f.put.replace("'", "") == small.typed } else { f.put.ends_with(" ${small.typed}") }
+        if !stays { a.fix = .None }
     }
     if a.fix is .Some(f) {
-        // As it stands there. Every letter has one that is its small one.
+        // As it stands there: a letter has as many characters in small as in capitals.
         let all = "${end_of(m.before)}${m.typed}"
         let from = all.len()
         for _ in f.gone.chars() { if from > 0 { from = std.text.char_start_before(all, from) } }
@@ -268,16 +255,29 @@ fn Languages.shouted(l: Languages, keys: Keys, m: Moment) -> Answer {
 /// As much of a text as anyone here looks at.
 fn end_of(text: str) -> view str { text[text.floor_char_boundary(text.len().saturating_sub(512))..] }
 
-/// Whether `word`, in capitals, may be an abbreviation: it is short, and the one before it isn't in capitals too. "I" always is, so then the one
-/// before that counts. "my IBAN" is likelier one than four letters at the start.
+/// That in small letters, but for "I" at its end, which has nothing to be corrected.
+priv fn lowered(text: str) -> str {
+    let small = std.text.lower(end_of(text))
+    if last_word(text) != "I" { return small }
+    let at = trimmed(small).len() - 1
+    if small.byte(at) == 'i' { "${small[..at]}I${small[at + 1..]}" } else { small }
+}
+
+/// Whether capitals can be read as small letters and raised again. The Turkish "İ" comes back as another letter.
+fn comes_back_same(word: str) -> bool { upper(std.text.lower(word)) == upper(word) }
+
+/// Whether `word`, in capitals, may be an abbreviation: it is short, and the one before it is there and isn't in capitals too. "I" always is, so
+/// then the one before that counts. Whoever starts in capitals goes on with them.
 priv fn may_abbreviate(before: str, word: str) -> bool {
+    if std.text.char_count(word) > 4 { return false }
     let rest: view str = before
     loop {
         let end = rest.len()
-        while end > 0 && !is_word(last_char(rest[..end])) { end = std.text.char_start_before(rest, end) }
+        while end > 0 && !std.text.is_alphabetic(std.text.decode_char(rest, std.text.char_start_before(rest, end)).c) { end = std.text.char_start_before(rest, end) }
         let last = tail(rest[..end])
+        if last == "" { return false }
         if is_high(last) && !is_loud(last) { rest = rest[..end - last.len()]; continue }
-        return !is_loud(last) && std.text.char_count(word) < (if last == "" { 4 } else { 5 })
+        return !is_loud(last)
     }
 }
 
@@ -295,10 +295,11 @@ priv fn raised(gone: str, put: str) -> str {
 
 /// Capitals only. "I" is one too, and `is_loud` wants more than that.
 pub fn is_high(word: str) -> bool { word != "" && upper(word) == word && std.text.lower(word) != word }
-priv fn is_loud(word: str) -> bool { is_high(word) && std.text.char_count(word) > 1 }
-
-/// The text up to its last word.
-priv fn cut_word(text: str) -> view str { let end = trimmed(text).len(); text[..end - tail(text[..end]).len()] }
+priv fn is_loud(word: str) -> bool {
+    let letters: u64 = 0
+    for c in word.chars() { if std.text.is_alphabetic(c) { letters += 1 } }
+    is_high(word) && letters > 1
+}
 
 /// Whether "I", "it's" or "we're", which went in for `typed` after `before`, stands now that the words in `since` follow. `None` while they
 /// don't tell: "I 100%" may be followed by "agree", and "it's battery" by "is", unless that sentence has `ended`.
