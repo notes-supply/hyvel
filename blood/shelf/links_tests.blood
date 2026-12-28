@@ -21,7 +21,7 @@ test "shares keep where they lead and never use a proxy unasked" {
                 if !cols[0].contains(" ") { assert shortcut(cols[0]) == .Some(.Sharing(url.clone())) }
             }
         }
-        assert seen == 161
+        assert seen == 162
     }
 }
 

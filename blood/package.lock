@@ -5,8 +5,8 @@ Lock {
       url: "https://github.com/notes-supply/sharing-is-caring.git"
       version: "0.1.0"
       ref: "refs/heads/main"
-      commit: "d02076fcfe5eab75d8d3c8f950451a5df28497cb"
-      hash: "blake3:01d3bbcca20b85d7472bf91681f55f032d147c268307f71ffe09711429bce3d6"
+      commit: "8bc157a196baefda176fd39c0b1aa04b47433999"
+      hash: "blake3:db96587b98942af2221817a2dab9f0fd4a7dd9b58b5467687ca8551cf91a15cf"
       path: "links"
       deps: ["words"]
     }
@@ -14,16 +14,16 @@ Lock {
       name: "toml"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.25"
-      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
-      hash: "blake3:8544f6e7adf1b4ea304352f605ac062907ce7dd3cbe77fc09ad2acaf732c179c"
+      ref: "refs/tags/v0.0.26"
+      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+      hash: "blake3:8a6e9b4319d2960b54e8b4e28c98e7ed8ea0cc2a61a0a713363bc9de0174becc"
       path: "pkg/toml"
     }
     LockedDep {
       name: "words"
       url: "https://github.com/notes-supply/sharing-is-caring.git"
       version: "0.1.0"
-      commit: "d02076fcfe5eab75d8d3c8f950451a5df28497cb"
+      commit: "8bc157a196baefda176fd39c0b1aa04b47433999"
       hash: "blake3:8a13b8ec2b1bafc9322712ad80714a6379f77af4755830574cfd47f02b14ab28"
       path: "words"
     }
@@ -31,9 +31,9 @@ Lock {
       name: "zip"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.25"
-      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
-      hash: "blake3:951c1133ef0bbb5eb0bc53469f510a1b6b005c0ef0e2cbe7f255a96318cc5caa"
+      ref: "refs/tags/v0.0.26"
+      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+      hash: "blake3:da21d178ce2e4195d2d4568cb9867641c9646468cedfbefe612eede4fe2fe3e1"
       path: "pkg/zip"
     }
   ]
