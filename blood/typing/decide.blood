@@ -144,6 +144,8 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
     let inflected = inflects(typed, readers, words)
     let known = inflected || named || live.any({ x => x.1.known })
     let listed = !named && live.any({ x => x.1.listed }) && !live.any({ x => x.1.word.is_some() })
+    // A name belongs to no language: "Biden" is one in German too.
+    let name = live.any { x => x.1.known && (readers[x.0].model.is_name(typed) ?? false) }
     let all: Vec<(Reading, u64)> = []
     for k in 0..live.len() {
         let found: Vec<Reading> = []
@@ -158,12 +160,12 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
     for i in 0..all.len() {
         let (r, k) = all[i]
         let in_it: view Reader = readers[live[k].0]
-        // Only less likely languages than this one know what was typed. If the likeliest reading isn't enough, one of these about as likely may be.
-        let foreign = known && !inflected && !named && r.cost <= all[0].0.cost + 1.0 && std.text.char_count(r.text) == n
-            && !live.any({ x => x.1.known && readers[x.0].penalty <= in_it.penalty })
-        let first = i == 0 || foreign && d.replace.is_none()
-        if !first && other != .Some(i) { continue }
+        // Only less likely languages than this one know what was typed. If the likeliest reading is one of theirs and isn't enough, this may be.
         let split = r.text.contains(" ")
+        let foreign = known && !name && !split && !inflected && !named && r.cost <= all[0].0.cost + 1.0 && std.text.char_count(r.text) == n
+            && !live.any({ x => x.1.known && readers[x.0].penalty <= in_it.penalty })
+        let first = i == 0 || foreign && d.replace.is_none() && readers[live[all[0].1].0].penalty > in_it.penalty
+        if !first && other != .Some(i) { continue }
         // A known word is compared at its cheapest; one nobody knows is held to its own language when it's split.
         let against = if named {
             less(cost, in_it.weigh(LISTED, 1.0) + in_it.exact(0, in_it.typed))

@@ -443,7 +443,7 @@ priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
 
 /// Of `typed`, the word that `put` has otherwise, or all of it if that isn't one word. Plain.
 priv fn changed_word(typed: str, put: str) -> str {
-    let (old, new) = (typing.plain(typed).split(" "), typing.plain(put.trim_view()).split(" "))
+    let (old, new) = (typing.plain(typed).split(" "), typing.plain(without_marks(put)).split(" "))
     let other = [i for i in 0..old.len() if old.len() == new.len() && old[i] != new[i]]
     if other.len() == 1 { old[other[0]].clone() } else { typing.plain(typed) }
 }

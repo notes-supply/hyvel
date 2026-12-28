@@ -165,11 +165,12 @@ pub fn Words.choices(w: Words, word: str, slips: Slips) -> Vec<(str, str)> {
 pub fn Words.act(mut w: Words, act: str, word: str, form: str = "") -> bool {
     match act {
         "accept" => {
+            if !w.save(word) { return false }
             // Now they have said so, however it got here.
             let key = typing.plain(word)
             if w.undone.any({ u => u.from == key }) { w.undone.retain { u => u.from != key }; let _ = w.fresh.insert("") }
             // Of an English slip only that is enough to keep it as it is.
-            w.save(word) && (!typing.is_slip(word) || w.leave(word, true))
+            !typing.is_slip(word) || w.leave(word, true)
         }
         "forget" => w.forget(word) && (!typing.is_slip(word) || w.leave(word, false))
         "forget_learning" => w.forget(word)

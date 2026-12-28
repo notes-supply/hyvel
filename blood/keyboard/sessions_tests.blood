@@ -113,7 +113,7 @@ test "a slip for one of the commonest words is one's own only once its correctio
         }
         s.open(edit.Place {})
         s.types("yoy know ")
-        assert s.text() == "yoy know "
+        assert s.text() == "yoy know " && s.k.field.words.saved(s.k.slips()) == ["yoy"] && s.shared == ["yoy"]
         // Saved after one, before there was this rule, here and in Android's dictionary.
         let old = Stage.new(s.close(), BOTH)
         old.k.know("{\"version\":2,\"accepted\":{\"yoy\":{\"display\":\"yoy\",\"count\":1}},\"undone\":[{\"from\":\"yoy\",\"to\":\"you\",\"times\":1}]}", old.ms)
@@ -121,7 +121,7 @@ test "a slip for one of the commonest words is one's own only once its correctio
         old.obey()
         old.open(edit.Place {})
         old.types("yoy know ")
-        assert old.text() == "you know "
+        assert old.text() == "you know " && old.k.field.words.saved(old.k.slips()).is_empty()
         // Whoever means it can say so.
         assert old.k.field.words.choices("yoy", old.k.slips())[0].0 == "accept"
         let _ = old.k.field.words.act("accept", "yoy")
@@ -158,7 +158,8 @@ test "a word of the other language is a slip where only the first one is written
             ("en sv", "this is fot you => this is for you|thanks fot the help => thanks for the help|fot the record im here => for the record I'm here|Fot the record => For the record")
             ("en sv", "jag har ont i min fot => jag har ont i min fot|min fot ar trasig => min fot är trasig|fot och hand => fot och hand|we had fika here => we had fika here")
             // Taken back, it stays, also in a pair.
-            ("en sv", "thanks fot <the help and fot this => thanks fot the help and fot this|fot the <and fot this => fot the and fot this")
+            ("en sv", "thanks fot <the help and fot this => thanks fot the help and fot this|fot the <and fot this => fot the and fot this|fot the.< and fot this => fot the. and fot this")
+            ("en es", "a im casa => a mi casa|im a casa => im a casa"), ("en pt", "im a casa => im a casa"), ("en de", "was hat biden gesagt => was hat Biden gesagt"), ("en it", "ho preso advil oggi => ho preso Advil oggi")
             ("en sv de", "fot the record => for the record|fot you => for you|ont i min fot => ont i min fot"), ("en it", "ok im here => ok I'm here")
             ("en fr", "sorry im late => sorry I'm late|im here => I'm here")
         ] {

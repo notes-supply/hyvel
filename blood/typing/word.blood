@@ -196,7 +196,8 @@ fn Word.meant(w: Word, barred: bool) -> Option<str> {
     if shouted { return .None }
     let .Some(meant) = w.decision.replace else { return if w.named == .No { w.written(w.at.typed) } else { .None } }
     // "im" is French too, but where English is written and anything is to go in for it, that is "I'm".
-    if w.readers[0].model.tongue.code == "en" && beside(SLIPS, w.plain) is .Some(s) && !w.is_barred(s) { return .Some(cased_as(w.at.typed, s)) }
+    let english = w.readers[0].model.tongue.code == "en" && w.readers.all { r => r.penalty > 0.0 || r.model.tongue.code == "en" || !r.model.has(w.plain) }
+    if english && beside(SLIPS, w.plain) is .Some(s) && !w.is_barred(s) { return .Some(cased_as(w.at.typed, s)) }
     let fix = if w.words.has(meant) { w.yours(meant) } else { cased_as(w.at.typed, meant) }
     if !fix.contains(" ") { return .Some(w.written(fix) ?? fix) }
     let parts = fix.split(" ")
@@ -257,7 +258,7 @@ fn Languages.reread(l: Languages, w: Word, last: Option<Previous>, meant: Option
     let in_use = l.in_use([u.language.clone() for u in w.at.in_use], words)
     let previous = word_before(p.before)
     let tongues = l.tongues(in_use, previous).0
-    if l.models[tongues[0].model].has(word) { return .None }
+    if tongues.any({ t => t.sure >= tongues[0].sure && l.models[t.model].has(word) }) { return .None }
     let m = Moment { typed: p.typed.to_owned(), before: p.before.to_owned(), in_use }
     let readers = l.readers(keys, tongues, word, p.taps)
     readers[0].next = readers[0].model.word(next)

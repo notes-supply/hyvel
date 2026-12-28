@@ -195,7 +195,7 @@ pub fn Field.open(kind: Kind, before: str) -> Field {
 /// The person went to a field. `again` is true if the app only restarted the one we were in.
 pub fn Field.enter_field(mut f: Field, place: Place, report: Report, again: bool) {
     // A field that restarts mostly has the same text, so what we did there can still be undone.
-    if place.private { scrub(mut f) }
+    if place.private || f.place.private { scrub(mut f) }
     if place.private || !place.kind.is_readable() { f.back = .None }
     let past = if again && place.kind.is_readable() { all_known(mut f) } else { Option<Past>.None }
     if !place.kind.is_readable() { forget_steps(mut f) }
