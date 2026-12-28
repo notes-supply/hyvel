@@ -2,7 +2,7 @@
 Package {
     name: "android"
     caps: [.Fs]
-    deps: [Dep { name: "dataset", caps: [] }, Dep { name: "edit", caps: [] }, Dep { name: "keyboard", caps: [] }, Dep { name: "settings", caps: [] }, Dep { name: "screen", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "paint", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "dictate", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "convert", caps: [] }, Dep { name: "press", caps: [] }]
+    deps: [Dep { name: "dataset", caps: [] }, Dep { name: "edit", caps: [] }, Dep { name: "keyboard", caps: [] }, Dep { name: "settings", caps: [] }, Dep { name: "screen", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "paint", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "dictate", caps: [] }, Dep { name: "shelf", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "convert", caps: [] }, Dep { name: "press", caps: [] }]
     ffi: Ffi {
         symbols: ["hyvel_*", "JNI_OnLoad"]
         common: Link { c_sources: ["bridge.c"], c_flags: ["-std=c23"], libs: ["log"] }

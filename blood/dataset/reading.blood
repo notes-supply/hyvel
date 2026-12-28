@@ -155,7 +155,7 @@ pub fn Reading.read(mut r: Reading, line: [u8]) {
 }
 
 priv fn Reading.run(mut r: Reading, name: str) -> u64 {
-    if r.index.get_view_str(name) is .Some(i) { return i.to_owned() }
+    if r.index.get_view_str(name) is .Some(i) { return i }
     r.index.insert(name.clone(), r.runs.len())
     r.runs.push(Run {})
     r.summary.runs.push(RunLine { run: name.clone() })
@@ -182,7 +182,7 @@ fn Reading.begin(mut r: Reading, run: u64, field: Option<u64>, begins: str) -> u
 
 /// The place of a word in its passage.
 fn Passage.at(mut p: Passage, id: u64) -> u64 {
-    if p.index.get_view(id) is .Some(i) { return i.to_owned() }
+    if p.index.get_view(id) is .Some(i) { return i }
     p.index.insert(id, p.line.words.len())
     p.line.words.push(Told { word: id })
     p.asides.push(Aside {})
