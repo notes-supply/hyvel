@@ -227,6 +227,13 @@ pub fn Words.spellings(w: Words, slips: Slips) -> Vec<str> { [e.spelling().to_ow
 /// The same but for hidden ones, from A to Z.
 pub fn Words.saved(w: Words, slips: Slips) -> Vec<str> { [e.spelling().to_owned() for e in w.all() if !e.hidden && e.is_own(slips)] }
 
+/// How often a correction of this plain word was taken back, whatever it was.
+pub fn Words.undone_times(w: Words, word: str) -> u64 {
+    let n: u64 = 0
+    for u in w.undone { if u.from == word { n += u.times.to_u64() } }
+    n
+}
+
 /// What nobody means to write: English slips where `english` is typed, and `also` these in small letters.
 pub struct Slips { english: bool = false, also: Vec<str> = [] }
 

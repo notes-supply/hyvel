@@ -82,7 +82,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     let ends = without(after, { c => is_space(c) || is_in(c, ",.;:!?)]}\"'”’»›…") }) == 0
     let prose = ends && !code
     let fix = if may_fix && ends { fix_for(f, after, code) } else { Option<typing.Fix>.None }
-    let (untouched, was, loud) = (untouched(f), was(f), shouts(f))
+    let (untouched, was, loud) = (untouched(f), was(f), f.caps && f.rules.reads && typing.is_high(f.word))
     let typed = std.mem.take(mut f.word)
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
     let draft = std.mem.replace(mut f.draft, Draft {})
@@ -193,7 +193,7 @@ pub fn Field.pick(mut f: Field, i: u64) {
     }
     let kind = f.name(offer)
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
-    let (code, was, loud) = (in_code(f), was(f), shouts(f))
+    let (code, was, loud) = (in_code(f), was(f), f.caps && f.rules.reads && typing.is_high(f.word))
     let typed = std.mem.take(mut f.word)
     let draft = std.mem.replace(mut f.draft, Draft {})
     let as_typed = offer.kind is .Typed

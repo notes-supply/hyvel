@@ -166,7 +166,7 @@ fn Keyboard.tell_word(mut k: Keyboard, word: str) {
 
 /// By all the person's languages, whichever is on now. Changing that doesn't tell the engine their words again.
 fn Keyboard.slips(k: Keyboard) -> edit.Slips {
-    edit.Slips { english: k.config.list(.Languages).any({ l => l.starts_with("en") }), also: [u.from.clone() for u in k.field.words.undone if u.times < 2 && k.languages.is_slip(u.from, u.to)] }
+    edit.Slips { english: k.config.list(.Languages).any({ l => l.starts_with("en") }), also: [u.from.clone() for u in k.field.words.undone if k.field.words.undone_times(u.from) < 2 && k.languages.is_slip(u.from, u.to)] }
 }
 
 /// The engine learns all of the person's words again, and the strip follows them.

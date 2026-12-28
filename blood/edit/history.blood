@@ -428,10 +428,10 @@ priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
     if step.why == .Fixed && step.typed != "" {
         let near = f.before.floor_char_boundary(f.before.len().saturating_sub(64))
         f.back = .Some(Back {
-            typed: changed_word(step.typed, step.gone), near: f.before[near..].clone()
+            typed: changed_words(step.typed, step.gone), near: f.before[near..].clone()
             // Whoever goes on taking back what they wrote says nothing about this word.
             lesson: if is_open(f) && (by_backspace || f.fresh) { .Some(.Touch(.Undone { from: step.typed.clone(), to: step.gone.clone(), taps: step.taps.clone() })) } else { .None }
-            own: if step.teaches { .Some(if shouts(f) { std.text.lower(step.typed) } else { as_meant(step.typed, step.put, f.before) }) } else { .None }
+            own: if step.teaches { .Some(if typing.is_high(step.typed) { std.text.lower(step.typed) } else { as_meant(step.typed, step.put, f.before) }) } else { .None }
         })
     }
     if step.rest != "" && f.converts() && f.word == "" { close_reading(mut f, f.rules.script.render(step.rest)) }
@@ -441,11 +441,10 @@ priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
     pick_up(mut f)
 }
 
-/// Of `typed`, the word that `put` has otherwise, or all of it if that isn't one word. Plain.
-priv fn changed_word(typed: str, put: str) -> str {
+/// The words of `typed` that `put` has otherwise, or all of them if it doesn't have as many. Plain.
+priv fn changed_words(typed: str, put: str) -> Vec<str> {
     let (old, new) = (typing.plain(typed).split(" "), typing.plain(without_marks(put)).split(" "))
-    let other = [i for i in 0..old.len() if old.len() == new.len() && old[i] != new[i]]
-    if other.len() == 1 { old[other[0]].clone() } else { typing.plain(typed) }
+    [old[i].clone() for i in 0..old.len() if old.len() != new.len() || old[i] != new[i]]
 }
 
 /// The `reading` that ends the text can't be written on, so it's a step like any other word.
@@ -517,7 +516,7 @@ priv fn is_latin(word: str) -> bool {
 priv fn keep_word(mut f: Field) {
     let b = f.back.take() ?? return
     if !f.before.ends_with(b.near) { return }
-    f.kept.push(b.typed)
+    f.kept.append_move(b.typed.clone())
     if !is_open(f) { return }
     if b.lesson is .Some(l) { teach(mut f, l) }
     if b.own is .Some(word) && f.rules.learns { teach(mut f, .Kept(word)) }
