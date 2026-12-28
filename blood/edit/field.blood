@@ -444,15 +444,20 @@ priv fn expands(f: Field) -> bool {
 
 /// Whether the word being written is part of something that isn't prose, such as a path.
 priv fn in_code(f: Field) -> bool {
-    if f.converts() || is_code(f.word, f.caps) { return true }
+    // Without its apostrophe "DONT" is no abbreviation, whatever is around it.
+    let loud = shouts(f)
+    if f.converts() || is_code(f.word, loud || f.rules.english && typing.is_slip(f.word)) { return true }
     let start = without(f.before, { c => !is_space(c) })
     // Whatever comes before the text we know could be a slash.
     if start == 0 && !is_whole(f) { return true }
     while start < f.before.len() && is_in(std.text.decode_char(f.before, start).c, OPENERS) {
         start += std.text.decode_char(f.before, start).len
     }
-    start < f.before.len() && is_code("${f.before[start..]}${f.word}", f.caps)
+    start < f.before.len() && is_code("${f.before[start..]}${f.word}", loud || f.rules.english && typing.is_slip(f.word))
 }
+
+/// All is written in capitals here: with Caps Lock, or by the last two words.
+priv fn shouts(f: Field) -> bool { (f.word == "" || typing.is_high(f.word)) && (f.caps || typing.is_shouting(f.before)) }
 
 @derive(Copy, Eq, Show)
 pub enum Sentence {

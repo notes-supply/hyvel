@@ -38,11 +38,13 @@ fn tail(text: str) -> view str {
 }
 
 /// The last word of `before`, as the models spell it.
-pub fn word_before(before: str) -> str {
+pub fn word_before(before: str) -> str { plain(last_word(before)) }
+
+fn last_word(before: str) -> view str {
     let word = tail(trimmed(before))
     let end = word.len()
     while end > 0 && !is_letter(word, last(word[..end])) { end = last(word[..end]) }
-    plain(word[..end])
+    word[..end]
 }
 
 /// A small letter without its accent, for the languages we read.

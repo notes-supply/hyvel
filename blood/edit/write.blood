@@ -82,7 +82,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     let ends = without(after, { c => is_space(c) || is_in(c, ",.;:!?)]}\"'”’»›…") }) == 0
     let prose = ends && !code
     let fix = if may_fix && ends { fix_for(f, after, code) } else { Option<typing.Fix>.None }
-    let (untouched, was) = (untouched(f), was(f))
+    let (untouched, was, loud) = (untouched(f), was(f), shouts(f))
     let typed = std.mem.take(mut f.word)
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
     let draft = std.mem.replace(mut f.draft, Draft {})
@@ -109,7 +109,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     let phrase = fixed && is_phrase(answer)
     let said = prose && !untouched && !phrase && is_open(f)
     let new = said && !fixed && draft.was is .None && draft.swiped == .No && is_new(f, typed, answer) && !ends_in(typed, { c => is_quote(c) })
-    if new { teach(mut f, .Seen(typed.clone())) }
+    if new { teach(mut f, .Seen(if loud { std.text.lower(typed) } else { typed.clone() })) }
     if said && fixed { teach(mut f, .Wrong(typed.clone())) }
     if said {
         let end: typing.End = if fixed { .Fixed } else if answer.known { .Stood } else { .Unknown }
@@ -193,7 +193,7 @@ pub fn Field.pick(mut f: Field, i: u64) {
     }
     let kind = f.name(offer)
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
-    let (code, was) = (in_code(f), was(f))
+    let (code, was, loud) = (in_code(f), was(f), shouts(f))
     let typed = std.mem.take(mut f.word)
     let draft = std.mem.replace(mut f.draft, Draft {})
     let as_typed = offer.kind is .Typed
@@ -207,7 +207,7 @@ pub fn Field.pick(mut f: Field, i: u64) {
     f.changes.push(.Commit(put.clone()))
     if f.watched { f.changes.push(.Did(.Picked { i, typed: typed.clone(), text: offer.text.clone(), kind, put: put.clone(), more: tail.clone() })) }
     if as_typed { f.kept.push(typing.plain(typed)) }
-    if new { teach(mut f, if answer.fix is .Some(_) { .Chosen(typed.clone()) } else { .Seen(typed.clone()) }) }
+    if new { let word = if loud { std.text.lower(typed) } else { typed.clone() }; teach(mut f, if answer.fix is .Some(_) { .Chosen(word) } else { .Seen(word) }) }
     if !as_typed && teaches && typing.plain(offer.text) != typing.plain(typed) { teach(mut f, .Wrong(typed.clone())) }
     if said {
         let end: typing.End = if as_typed && answer.fix is .Some(_) { .Kept } else { .Picked(offer.text.clone()) }

@@ -431,7 +431,7 @@ priv fn take_back(mut f: Field, move step: Step, by_backspace: bool) {
             typed: changed_word(step.typed, step.gone), near: f.before[near..].clone()
             // Whoever goes on taking back what they wrote says nothing about this word.
             lesson: if is_open(f) && (by_backspace || f.fresh) { .Some(.Touch(.Undone { from: step.typed.clone(), to: step.gone.clone(), taps: step.taps.clone() })) } else { .None }
-            own: if step.teaches { .Some(as_meant(step.typed, step.put, f.before)) } else { .None }
+            own: if step.teaches { .Some(if shouts(f) { std.text.lower(step.typed) } else { as_meant(step.typed, step.put, f.before) }) } else { .None }
         })
     }
     if step.rest != "" && f.converts() && f.word == "" { close_reading(mut f, f.rules.script.render(step.rest)) }

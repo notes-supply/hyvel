@@ -103,7 +103,6 @@ fn Keyboard.think(mut k: Keyboard) -> bool {
         m.in_use = k.languages.in_use(k.models, m.words.view_of())
         k.note_language(m.in_use)
         m.lately = k.lately.clone()
-        m.caps = k.field.caps
         // Its words can take days to arrive, and nobody wants theirs turned into another language's until then.
         if m.in_use.any({ u => !k.has_words(u.language) }) { m.corrects = false }
         let keys = k.touch.keys(k.keys, k.learns())

@@ -15,7 +15,7 @@ pub fn Field.question(mut f: Field, capital: bool) -> Option<typing.Moment> {
     if f.back is .Some(b) && f.before.ends_with(b.near) { refused.push(b.typed.clone()) }
     for u in f.words.undone { if u.times > 1 && !typing.comes_back(u.from, u.to) { refused.push(u.from.clone()) } }
     .Some(typing.Moment {
-        tells: f.watched
+        tells: f.watched, caps: shouts(f)
         typed: f.word.clone(), before: f.before.clone(), taps: f.draft.taps.clone(), last: last_word(f), refused
         corrects: may_correct(f) && f.rules.corrects && !untouched(f) && !in_code(f)
         capital: capital || f.sentence() == .Start || f.rules.style == .Standard && starts && typing.ends_sentence(f.before, f.rules.english)
@@ -94,7 +94,8 @@ pub fn Field.evidence(f: Field) -> Vec<str> {
         words.push(word.trim_matches(",;:.!?\"“”«»‹›()[]{}"))
         end = without(f.before[..start], { c => is_space(c) })
     }
-    words.retain { w => is_wordlike(w) && !is_code(w, f.caps) && !ends_in(w, { c => is_quote(c) }) }
+    let loud = shouts(f)
+    words.retain { w => is_wordlike(w) && !is_code(w, loud) && !ends_in(w, { c => is_quote(c) }) }
     words.reverse()
     words
 }

@@ -125,7 +125,7 @@ pub struct Moment {
     corrects: bool = true
     /// Whether the next word starts with a capital.
     capital: bool = false
-    /// Caps Lock is on.
+    /// All is written in capitals here: Caps Lock is on, or the words before are so.
     caps: bool = false
     /// What was put back after a fix in this field. It isn't changed again.
     refused: Vec<str> = []
@@ -154,6 +154,11 @@ pub struct Read { readings: Vec<Reading>, typed: f64, known: bool, known_in: Vec
 
 /// The one question: with these keys and this much typed, what does the strip show, and what would a space do?
 pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
+    // The Turkish "İ" has no small letter of its own.
+    if m.caps && std.text.char_count(std.text.lower(m.typed)) == std.text.char_count(m.typed) { l.shouted(keys, m) } else { l.answer(keys, m) }
+}
+
+fn Languages.answer(l: Languages, keys: Keys, m: Moment) -> Answer {
     let typed = plain(m.typed)
     let previous = if typed == "" { "" } else { word_before(m.before) }
     // The books know what follows "its", and "it's" may only be a guess.
@@ -217,9 +222,75 @@ pub fn Languages.is_slip(l: Languages, typed: str, put: str) -> bool {
     !typed.contains(" ") && l.models.any({ m => m.word(put) is .Some(w) && m.rarity(w) <= COMMONEST }) && !l.models.any({ m => m.has(typed) })
 }
 
+/// Whoever writes in capitals means what they would in small letters. So it is read like that, and what comes of it raised.
+fn Languages.shouted(l: Languages, keys: Keys, m: Moment) -> Answer {
+    let small = Moment {
+        tells: m.tells, typed: std.text.lower(m.typed), before: std.text.lower(m.before), taps: m.taps.clone(), in_use: m.in_use.clone(), words: [std.text.lower(x) for x in m.words]
+        lately: m.lately.clone(), english: m.english, corrects: m.corrects, refused: m.refused.clone()
+    }
+    if m.last is .Some(e) { small.last = .Some(Ended { typed: std.text.lower(e.typed), taps: e.taps.clone(), space: e.space, left: std.text.lower(e.left) }) }
+    let a = l.answer(keys, small)
+    // One short word in capitals can be an abbreviation. The next one in capitals tells.
+    let last = previous_of(small)
+    if a.fix is .Some(f) && may_abbreviate(m.before, m.typed) && !f.put.contains("'") { a.fix = .None }
+    let both = a.fix is .Some(f) && f.gone != small.typed
+    if small.corrects && !both && last is .Some(p) && p.text == p.typed && is_shouted(last_word(m.before)) && may_abbreviate(cut_word(m.before), p.typed) {
+        let one = l.answer(keys, Moment { typed: p.typed.to_owned(), taps: p.taps.to_vec(), before: p.before.to_owned(), in_use: small.in_use.clone(), refused: small.refused.clone() })
+        if one.fix is .Some(f) && f.gone == p.typed && !f.put.contains(" ") {
+            let gone = "${p.typed} ${small.typed}"
+            // This one is read beside what that was meant to be.
+            small.before = "${p.before}${f.put} "
+            small.last = .None
+            a = l.answer(keys, small)
+            a.fix = .Some(Fix { gone, put: "${f.put} ${if a.fix is .Some(own) { own.put.clone() } else { small.typed.clone() }}" })
+        }
+    }
+    let all = "${m.before}${m.typed}"
+    if a.fix is .Some(f) {
+        let from = all.len()
+        for _ in f.gone.chars() { from = std.text.char_start_before(all, from) }
+        let gone = all[from..].clone()
+        let put = raised(gone, f.put)
+        a.fix = if put == gone { .None } else { .Some(Fix { gone, put }) }
+    }
+    let seen: Vec<str> = []
+    for c in mut a.strip {
+        c.text = if c.kind == .Typed { m.typed.clone() } else { upper(c.text) }
+        if c.kind == .Fix && a.fix is .None { c.kind = .Word }
+    }
+    a.strip.retain { c => if c.kind != .Typed && (seen.contains(c.text) || c.text == m.typed) { false } else { seen.push(c.text.clone()); true } }
+    a
+}
+
+/// Whether `word`, in capitals, may be an abbreviation: it is short, and the one before it isn't in capitals too. "I" always is, so then the one
+/// before that counts. "my IBAN" is likelier one than four letters at the start.
+priv fn may_abbreviate(before: str, word: str) -> bool {
+    let last = last_word(before)
+    if is_high(last) && !is_shouted(last) { last = last_word(cut_word(before)) }
+    !is_shouted(last) && std.text.char_count(word) < (if last == "" { 4 } else { 5 })
+}
+
+/// `put` in capitals, but for the words that weren't in `gone`.
+priv fn raised(gone: str, put: str) -> str {
+    let (old, new) = (gone.split(" "), put.split(" "))
+    if old.len() != new.len() { return upper(put) }
+    std.text.join([if is_high(old[i]) { upper(new[i]) } else if std.text.lower(old[i]) == new[i] { old[i].clone() } else { cased_as(old[i], new[i]) } for i in 0..old.len()], " ")
+}
+
+/// Capitals only, also one: "I" is no word in small letters.
+pub fn is_high(word: str) -> bool { word != "" && upper(word) == word && std.text.lower(word) != word }
+
+/// The text up to its last word.
+fn cut_word(text: str) -> view str { let end = trimmed(text).len(); text[..end - tail(text[..end]).len()] }
+
+/// Whether the last two words are in capitals: then the next one is no abbreviation either.
+pub fn is_shouting(before: str) -> bool { is_high(last_word(before)) && is_high(last_word(cut_word(before))) }
+
 /// Whether "I", "it's" or "we're", which went in for `typed` after `before`, stands now that the words in `since` follow. `None` while they
 /// don't tell: "I 100%" may be followed by "agree", and "it's battery" by "is", unless that sentence has `ended`.
 pub fn Languages.holds(l: Languages, keys: Keys, in_use: Vec<InUse>, before: str, typed: str, since: Vec<str>, ended: bool) -> Option<bool> {
+    // Whoever writes in capitals means "it's fine" with "IT'S FINE", and no abbreviation.
+    if is_shouted(typed) { return l.holds(keys, in_use, std.text.lower(before), std.text.lower(typed), [std.text.lower(x) for x in since], ended) }
     let m = Moment { typed: typed.clone(), before: before.clone(), in_use: in_use.clone() }
     let previous = word_before(before)
     let readers = l.readers(keys, l.tongues(in_use, previous).0, "", [])

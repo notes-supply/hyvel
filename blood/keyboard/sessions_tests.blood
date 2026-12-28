@@ -186,6 +186,56 @@ test "a word of the other language is a slip where only the first one is written
     }
 }
 
+/// Types with Caps Lock on for the words that are in capitals. One letter alone is no reason to turn it on.
+priv fn Stage.shouts(mut s: Stage, text: str) {
+    for word in text.split(" ") {
+        let high = typing.is_high(word) && std.text.char_count(word) > 1
+        if high && !s.k.board.caps() { s.tap("shift"); s.tap("shift") } else if !typing.is_high(word) && s.k.board.caps() { s.pass(1000); s.tap("shift") }
+        for c in std.text.lower(word).chars() { let at = s.key(std.text.from_scalar(c)); s.tap_at((at.0 + 3.0, at.1 - 4.0)) }
+        s.tap("space")
+    }
+}
+
+test "in capitals everything is read as in small letters, and one word in capitals may be an abbreviation" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, BOTH)
+        for text in [
+            "im sitting here waiting", "yoy know what im", "its fine", "were going home", "were you there", "its battery died", "this is fot you", "fot the record", "wjat is tjis", "ok i cant belive it", "teh cat", "ive had enough"
+            "jag ar arg", "det ar inte sant", "jag har ont i min fot", "whyyyy", "i am so mad", "see you at the station", "i tjink so", "an sorry"
+        ] {
+            s.open(edit.Place {})
+            s.types("$text ")
+            let small = s.text()
+            s.open(edit.Place {})
+            s.shouts(std.text.upper(text))
+            assert s.text() == std.text.upper(small) && s.k.board.caps()
+            s.pass(1000)
+            s.tap("shift")
+        }
+        for text in ["use SSO for that ", "the KPI is low ", "my IBAN is long ", "can I SSO in ", "do NOT do that ", "NASA said so ", "HR said no ", "the SDK and the CLI ", "RIP my phone "] {
+            s.open(edit.Place {})
+            s.shouts(text.trim())
+            assert s.text() == text
+        }
+        // The strip is in capitals too, with the next words, and what is picked from it.
+        s.open(edit.Place {})
+        s.shouts("WHAT ARE YOU")
+        assert s.strip().len() == 3 && s.strip().all({ w => typing.is_high(w) })
+        s.press("Next word")
+        assert typing.is_high(s.text())
+        s.pass(1000)
+        s.tap("shift")
+        // With Shift for each letter it shows after two words. A slip in an apostrophe always does.
+        s.open(edit.Place {})
+        s.types("DONT DO THST IM SERIOUS ")
+        assert s.text() == "DON'T DO THAT I'M SERIOUS "
+        // What is learned of it is in small letters.
+        s.open(edit.Place {})
+        s.shouts("SO MIRVEXO IS")
+        assert s.k.field.words.about("mirvexo") is .Some(e) && e.form == "mirvexo"
+    }
+}
+
 /// The app starts its field again, or ends the word that is being written, and nothing else is another than it was.
 priv fn Stage.fuss(mut s: Stage, restarts: bool) {
     if restarts { s.reopen(); return }
