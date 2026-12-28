@@ -239,6 +239,20 @@ test "in capitals everything is read as in small letters, and one word in capita
         assert s.text() == "this is for YOU "
         s.pass(1000)
         s.tap("shift")
+        s.open(edit.Place {})
+        s.types("hello ")
+        s.shouts("IVE BEEN")
+        assert s.text() == "hello I'VE BEEN "
+        s.pass(1000)
+        s.tap("shift")
+        // However much space there is before it.
+        s.open(edit.Place {}, "so I${" ".repeat(700)}")
+        s.app.context = 2000
+        s.reopen()
+        s.shouts("KITCHNE")
+        assert s.text().ends_with("  KITCHEN ")
+        s.pass(1000)
+        s.tap("shift")
         // A comma ends no shouting, and small words stay small.
         s.open(edit.Place {})
         s.shouts("NO")

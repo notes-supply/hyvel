@@ -231,7 +231,7 @@ fn Languages.shouted(l: Languages, keys: Keys, m: Moment) -> Answer {
     let a = l.answer(keys, small)
     // An abbreviation gets no more than its apostrophe. The word before may still be corrected by it.
     if a.fix is .Some(f) && may_abbreviate(m.before, m.typed) {
-        let stays = if f.gone == small.typed { f.put.replace("'", "") == small.typed } else { f.put.ends_with(" ${small.typed}") }
+        let stays = if f.gone == small.typed { std.text.lower(f.put).replace("'", "") == small.typed } else { f.put.ends_with(" ${small.typed}") }
         if !stays { a.fix = .None }
     }
     if a.fix is .Some(f) {
@@ -258,9 +258,10 @@ fn end_of(text: str) -> view str { text[text.floor_char_boundary(text.len().satu
 /// That in small letters, but for "I" at its end, which has nothing to be corrected.
 priv fn lowered(text: str) -> str {
     let small = std.text.lower(end_of(text))
-    if last_word(text) != "I" { return small }
-    let at = trimmed(small).len() - 1
-    if small.byte(at) == 'i' { "${small[..at]}I${small[at + 1..]}" } else { small }
+    let end = trimmed(small).len()
+    // After many spaces it is further back than anyone looks.
+    if end == 0 || small.byte(end - 1) != 'i' || last_word(text) != "I" { return small }
+    "${small[..end - 1]}I${small[end..]}"
 }
 
 /// Whether capitals can be read as small letters and raised again. The Turkish "İ" comes back as another letter.
