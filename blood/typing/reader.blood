@@ -31,14 +31,18 @@ struct Reader {
     /// The word as typed, in this alphabet, and a tap for each letter of it.
     typed: Vec<u8>
     aims: Vec<Aim>
-    /// The word before it.
+    /// The word before it, and the one after it where that is there already.
     before: u64
+    next: Option<u64> = .None
 }
 
 /// What words costing `cost` nats in all count for beside the taps.
 fn Reader.weigh(r: Reader, cost: f64, words: f64) -> f64 { r.model.tongue.weight * (cost + r.penalty * words) }
 
-fn Reader.word_cost(r: Reader, before: u64, word: u64) -> f64 { r.weigh(r.model.cost(before, word), 1.0) }
+/// How much likelier `word` makes the next one.
+fn Reader.fits(r: Reader, word: u64) -> f64 { if r.next is .Some(n) { r.model.alone(n) - r.model.cost(word, n) } else { 0.0 } }
+
+fn Reader.word_cost(r: Reader, before: u64, word: u64) -> f64 { r.weigh(r.model.cost(before, word) - r.fits(word), 1.0) }
 
 /// Whether this language has the word's letters and a tap for each.
 fn Reader.reads(r: Reader) -> bool {

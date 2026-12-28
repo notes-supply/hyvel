@@ -16,6 +16,7 @@ struct Past {
     undone: Vec<Step>
     theirs: Theirs
     again: Theirs
+    fresh: bool
 }
 
 /// Takes the steps along. None if we don't know what the text was. If the app has already done something that it didn't read out yet, this is
@@ -28,7 +29,7 @@ priv fn all_known(mut f: Field) -> Option<Past> {
     let after = if f.after.is_some() { f.after.clone() } else { f.held.clone() }
     let p = Past {
         before: "${f.before}${f.word}", at: f.at + utf16(f.word), chosen: f.chosen.clone() ?? "", ends: f.ends && after.is_some(), after
-        asked: f.moved == .ByKey, sure: f.trail.is_empty() || f.trail[0] == f.trail[f.trail.len() - 1], done: std.mem.take(mut f.done), undone: std.mem.take(mut f.undone), theirs: f.theirs, again: f.again
+        asked: f.moved == .ByKey, sure: f.trail.is_empty() || f.trail[0] == f.trail[f.trail.len() - 1], done: std.mem.take(mut f.done), undone: std.mem.take(mut f.undone), theirs: f.theirs, again: f.again, fresh: f.fresh
     }
     // The word that was being written stays as it is.
     if written {
@@ -91,6 +92,7 @@ priv fn explain(mut f: Field, move p: Past, now: Report) {
         f.undone = move p.undone
         f.theirs = p.theirs
         f.again = p.again
+        f.fresh = p.fresh && at == p.at && !ranged
         return
     }
     // A field that the app empties by itself was sent.
@@ -118,11 +120,13 @@ priv fn explain(mut f: Field, move p: Past, now: Report) {
     if put == gone { return }
     let start = before.len() - put.len()
     f.done = move p.done
+    let mine = f.mine.take()
     record(mut f, Step {
         at, put, gone, why: .Theirs, near: before[before.floor_char_boundary(start.saturating_sub(NEAR))..start].clone()
         loose: is_loose(now.chosen ?? "") && ranged || !ranged && is_loose(now.after ?? "")
     })
     f.fresh = false
+    f.mine = move mine
 }
 
 /// Whether what we know of both texts agrees, from where both begin, and nothing speaks for a change. Far from each other nothing can be seen

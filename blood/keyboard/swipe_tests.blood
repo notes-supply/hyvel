@@ -115,19 +115,19 @@ test "a correction taken back is one's own word from the next key on, and swiped
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
         s.open(edit.Place {})
         s.busy = true
-        s.types("wrold <")
-        assert s.text() == "wrold " && !s.ponders
+        s.types("kitchne <")
+        assert s.text() == "kitchne " && !s.ponders
         s.types("is ")
         assert s.ponders
         // Another field, where it wasn't taken back, and no frame yet.
         s.open(edit.Place {})
-        s.types("wrold ")
-        assert s.text() == "wrold "
+        s.types("kitchne ")
+        assert s.text() == "kitchne "
         s.busy = false
         s.obey()
         assert !s.k.ponder(s.ms)
-        let _ = s.swipes("wrold")
-        assert s.strip().contains("wrold")
+        let _ = s.swipes("kitchne")
+        assert s.strip().contains("kitchne")
     }
 }
 
@@ -212,10 +212,10 @@ test "what the app before Blood learned is found again on the same keys, also wh
             next.k.remember(s.touch, next.ms)
             next.phone(411.2)
             assert next.has_learned() && next.k.touch.standing(next.k.keys).1 == 916
-            // This correction was undone twice.
+            // "teh" was undone twice, which doesn't make it a word.
             next.open(edit.Place {})
             next.types("teh ")
-            assert next.text() == "teh "
+            assert next.text() == "the "
             all = next.close()
         }
         // A damaged file is no file, and those who learn no words want no such rules.

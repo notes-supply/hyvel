@@ -49,7 +49,7 @@ test "a correction counts as turned down once the person writes on after what th
                 assert s.text() == "so $word now $word ok "
             }
         }
-        assert s.k.field.words.saved(false).is_empty()
+        assert s.k.field.words.saved(edit.Slips {}).is_empty()
         // To write on is also a space, a mark, an emoji or a word from the strip, and then it holds for the rest of the message.
         for (keys, text) in [("i knwo,< so knwo ", "I knwo, so knwo "), ("is jsut < jsut ", "is jsut  jsut ")] {
             s.open(edit.Place {})
@@ -89,13 +89,124 @@ test "a correction counts as turned down once the person writes on after what th
         // Any other is left alone after two messages, also if it was sent right away.
         for _ in 0..2 {
             s.open(edit.Place { enter: .Act })
-            s.types("abotu ")
-            assert s.text() == "about "
+            s.types("keboard ")
+            assert s.text() == "keyboard "
             s.types("<\n")
         }
         s.open(edit.Place {})
-        s.types("abotu ")
-        assert s.text() == "abotu "
+        s.types("keboard ")
+        assert s.text() == "keboard "
+    }
+}
+
+test "nobody's word that is one slip from the commonest ones is never learned, however often its correction was taken back" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"],\"share_dictionary\":true}")
+        for _ in 0..4 {
+            s.open(edit.Place {})
+            s.types("how are yoy <and yoy ok ")
+            assert s.text() == "how are yoy and yoy ok "
+        }
+        assert s.k.field.words.saved(edit.Slips {}).is_empty() && s.shared.is_empty()
+        // Nor if it was saved like that before, here or in Android's dictionary.
+        let _ = s.k.field.words.save("yoy")
+        s.k.lookup([("yoy", "", "en")], s.ms)
+        s.obey()
+        s.open(edit.Place {})
+        s.types("yoy know ")
+        assert s.text() == "you know "
+        // Whoever means it says so.
+        let _ = s.k.field.words.act("accept", "yoy")
+        s.k.tell_words()
+        s.open(edit.Place {})
+        s.types("yoy know ")
+        assert s.text() == "yoy know "
+    }
+}
+
+test "we're that is taken back stays were in this message, and comes again in the next" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{}")
+        for _ in 0..3 {
+            s.open(edit.Place {})
+            s.types("were <ready ok were ready ")
+            assert s.text() == "were ready ok were ready "
+        }
+        s.open(edit.Place {})
+        s.types("were ready ")
+        assert s.text() == "we're ready "
+    }
+}
+
+test "a word of the other language is a slip where only the first one is written, and stays where its own is" {
+    provide { std.sys.Host } {
+        let all = shipped()?
+        for (typed, text) in [
+            ("this is fot you ", "this is for you "), ("thanks fot the help ", "thanks for the help "), ("fot the record im here ", "for the record I'm here "), ("Fot the record ", "For the record ")
+            ("jag har ont i min fot ", "jag har ont i min fot "), ("min fot ar trasig ", "min fot är trasig "), ("fot och hand ", "fot och hand ")
+            // Taken back, it stays.
+            ("thanks fot <the help and fot this ", "thanks fot the help and fot this ")
+        ] {
+            let s = Stage.new(move all, "{\"languages\":[\"en\",\"sv\"]}")
+            s.open(edit.Place {})
+            s.types(typed)
+            assert "$typed=> ${s.text()}" == "$typed=> $text"
+            all = s.close()
+        }
+        // The last message says which language the first word is in.
+        let s = Stage.new(move all, "{\"languages\":[\"en\",\"sv\"]}")
+        for (message, word) in [("see you at the station ", "be "), ("vi ses vid stationen ", "bw ")] {
+            s.open(edit.Place {})
+            s.types(message)
+            s.open(edit.Place {})
+            s.types("bw ")
+            assert s.text() == word
+        }
+    }
+}
+
+/// What an app may do of its own in the middle of a word, without another text in the end.
+@derive(Copy, Eq, Show)
+priv enum Fuss { Restarts, Settles, Empties, EmptiesAndRestarts }
+
+priv fn Stage.fuss(mut s: Stage, how: Fuss) {
+    let (text, a) = (s.app.string(), s.app.a)
+    if how is .Restarts { s.reopen(); return }
+    // It ends the word that was being written.
+    s.app.word = .None
+    if how is .Empties | .EmptiesAndRestarts {
+        s.app = rig.App { told: s.app.told, ..rig.App.open("", "", false) }
+        if how == .Empties { s.app.report(); s.arrive() } else { s.reopen() }
+        s.app = rig.App { told: s.app.told, ..rig.App.open(text, "", false) }
+        s.app.select(a, a)
+    }
+    if how == .EmptiesAndRestarts { s.reopen(); return }
+    s.app.report()
+    s.arrive()
+}
+
+test "an app that starts its field again while someone writes changes nothing, wherever they are" {
+    provide { std.sys.Host } {
+        let all = shipped()?
+        for typed in ["im sitting here ", "fot the record ", "yoy know what im ", "its fine ", "were going ", "i min fot ", "so knwo <<<<<<ok "] {
+            for how in [Fuss.Restarts, .Settles, .Empties, .EmptiesAndRestarts] {
+                let plain = Stage.new(move all, "{\"languages\":[\"en\",\"sv\"]}")
+                plain.open(edit.Place {})
+                plain.types(typed)
+                all = plain.close()
+                for at in 1..typed.len() {
+                    // Nobody can tell a field that was emptied from one that was sent, so the words before this one are no longer ours.
+                    if how is .Empties | .EmptiesAndRestarts && typed[..at].contains(" ") { continue }
+                    let s = Stage.new(move all, "{\"languages\":[\"en\",\"sv\"]}")
+                    s.open(edit.Place {})
+                    s.types(typed[..at])
+                    s.fuss(how)
+                    s.types(typed[at..])
+                    assert "$how after ${typed[..at]}: ${s.text()}" == "$how after ${typed[..at]}: ${plain.text()}"
+                    all = s.close()
+                }
+            }
+        }
     }
 }
 

@@ -4,6 +4,8 @@ namespace board
 /// What a person chose about the keys.
 pub struct Setup {
     language: str = "en"
+    /// All that the person types, whichever is on. Their letters are near on every keyboard.
+    languages: Vec<str> = []
     /// A name in `LETTERS`, "qwerty", or "auto" for the language's own.
     arrangement: str = "qwerty"
     numbers: bool = true
@@ -97,7 +99,14 @@ priv fn letters(mut rows: Vec<Vec<Key>>, s: Setup, split: bool) {
             rows[r] = move keys
         }
     }
-    for own in ACCENTS { if own.0 == s.language { for r in mut rows { for k in mut r { accent(mut k, own.1) } } } }
+    let keys: Vec<str> = []
+    for r in rows { for k in r { keys.push(k.word.clone()) } }
+    // The first language's in the end, so that they are nearest.
+    let all = s.languages.clone()
+    all.retain { l => l != s.language }
+    all.insert(0, s.language.clone()) ?? ()
+    all.reverse()
+    for code in all { for own in ACCENTS { if own.0 == code { for r in mut rows { for k in mut r { accent(mut k, own.1, keys) } } } } }
     if !s.numbers {
         let n = row(DIGITS)
         for i in 0..std.num.min(rows[0].len(), 10) { put(mut rows[0][i].menu, 0, n[i].word) }
@@ -116,13 +125,15 @@ priv fn put(mut list: Vec<str>, at: u64, word: str) { list.insert(at, word.clone
 
 priv fn double(mut keys: Vec<Key>, at: u64) { keys.insert(at, keys[at].clone()) ?? () }
 
-/// The language's own accents go right after the quick symbol, moved up if they were further down.
-priv fn accent(mut k: Key, own: str) {
+/// A language's own accents go right after the quick symbol, moved up if they were further down, unless one of the `keys` has them. Before the
+/// brace, though: that is on the symbol pages too, and "ö" is typed all the time.
+priv fn accent(mut k: Key, own: str, keys: Vec<str>) {
     if k.word == "ل" && own.starts_with("ا") { k.menu.push("لا") }
     for group in own.split(" ") {
         if !group.starts_with(k.word) { continue }
         let more = [std.text.from_scalar(c) for c in group[k.word.len()..].chars()]
-        let at = std.num.min(k.menu.len(), 1)
+        more.retain { m => !keys.contains(m) }
+        let at: u64 = if k.menu.is_empty() || k.menu[0] == "{" || std.text.is_alphabetic(std.text.decode_char(k.menu[0], 0).c) { 0 } else { 1 }
         k.menu.retain { m => !more.contains(m) }
         for i in 0..more.len() { put(mut k.menu, std.num.min(at + i, k.menu.len()), more[i]) }
     }

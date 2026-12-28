@@ -155,7 +155,7 @@ test "words are learned by use, forgotten when undone and kept after their corre
     types(mut h, "quxz Quxz ")
     assert h.field.words.entries.get("quxz")?.familiar == .Learned
     types(mut h, "frie <cat ")
-    assert h.field.words.spellings(true) == ["frie"]
+    assert h.field.words.spellings(edit.Slips { english: true }) == ["frie"]
     let _ = h.field.words.hide("friend", true)
     types(mut h, "frie")
     assert [o.text.clone() for o in h.field.offers()] == ["frie", "fries"]

@@ -389,15 +389,15 @@ public final class KeyboardTest {
         // On a phone of another size, so it can only be kept for now. A fresh start has room for these keys alone.
         Files.copy(java.nio.file.Path.of("moving/typing-learning"), old.toPath());
         open("{}", TEXT, "");
-        // It undid this twice.
+        // It undid this twice, which doesn't make it a word.
         type("teh ");
-        assertEquals("teh ", text().toLowerCase(java.util.Locale.ROOT));
+        assertEquals("the ", text().toLowerCase(java.util.Locale.ROOT));
         leave();
         assertFalse(old.exists());
         assertTrue("" + file.length(), file.length() > 3000);
         open("{}", TEXT, "");
         type("teh ");
-        assertEquals("teh ", text().toLowerCase(java.util.Locale.ROOT));
+        assertEquals("the ", text().toLowerCase(java.util.Locale.ROOT));
         // One that comes back, from a write that was cut short, goes as well.
         Files.copy(java.nio.file.Path.of("moving/typing-learning"), old.toPath());
         KeyboardService.DISK.submit(() -> Lexicon.forgetTouch(service)).get();

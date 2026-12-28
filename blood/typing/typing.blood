@@ -56,6 +56,18 @@ pub struct InUse { language: str, sure: f32 = 0.0 }
 /// Nats a language pays per word when another is surer by one: two bits, so a change of language still shows.
 const DOUBT: f64 = 1.3862943611198906
 
+/// How much surer one word makes us of its language.
+priv const TELLS: f32 = 0.2
+
+/// The languages with these codes, and how sure `words` make us of each. While those tell nothing, the last text counts as one word.
+pub fn Languages.in_use(l: Languages, codes: Vec<str>, words: [str], lately: str) -> Vec<InUse> {
+    let all = [InUse { language: c.clone() } for c in codes]
+    if all.len() < 2 { return all }
+    for word in words { l.hear(mut all, word) }
+    if all.all({ u => u.sure == 0.0 }) { for u in mut all { if u.language == lately { u.sure = TELLS } } }
+    all
+}
+
 /// Notes which language `word` was in, once it is written. Only a word of one language says anything.
 pub fn Languages.hear(l: Languages, mut in_use: Vec<InUse>, word: str) {
     let lower = plain(word)
@@ -74,8 +86,8 @@ pub fn Languages.hear(l: Languages, mut in_use: Vec<InUse>, word: str) {
     // Within 1.3 nats of another language, the word tells us nothing.
     if second <= least + 1.3 { return }
     for u in mut in_use {
-        u.sure *= 0.8
-        if u.language == l.models[best].tongue.code { u.sure = std.num.min(u.sure + 0.2, 1.0) }
+        u.sure *= 1.0 - TELLS
+        if u.language == l.models[best].tongue.code { u.sure = std.num.min(u.sure + TELLS, 1.0) }
     }
 }
 
@@ -105,7 +117,9 @@ pub struct Moment {
     before: str = ""
     last: Option<Ended> = .None
     in_use: Vec<InUse> = []
-    /// The language of the text before this one, such as the last message, where that was clear.
+    /// What says so: the words before it that tell of a language, the last one at the end, and the language of the text before this one, such as
+    /// the last message, where that was clear.
+    words: Vec<str> = []
     lately: str = ""
     /// Which English to spell, when no other language is in use beside it.
     english: Option<English> = .None
@@ -131,6 +145,8 @@ pub struct Answer {
     fix: Option<Fix> = .None
     /// A dictionary has the word, or it is never offered: either way there is nothing to learn.
     known: bool = false
+    /// `fix` is made again in the next message, however often it was taken back.
+    returns: bool = false
     read: Option<Read> = .None
 }
 
@@ -176,7 +192,12 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
         let meant = w.meant(barred)
         if meant is .Some(s) && s == m.typed { meant = .None }
         a.strip = w.strip(meant, corrects, if meant.is_some() || a.known { 3 } else { 4 })
-        if corrects && w.fix(meant, keys) is .Some(f) && l.words.allows(f, m) { a.fix = .Some(f) }
+        if corrects {
+            let last = previous_of(m)
+            let both = l.reread(w, last, meant, keys)
+            let fix = if both is .Some(_) { both } else { w.fix(last, meant, keys) }
+            if fix is .Some(f) && l.words.allows(f, m) { a.returns = l.comes_back(plain(f.gone), plain(f.put)); a.fix = .Some(f) }
+        }
         // Only a fix of this word alone is marked, not one that takes the word before along.
         for c in mut a.strip {
             if c.kind == .Fix && !(a.fix is .Some(f) && f.gone == m.typed && f.put == c.text) { c.kind = .Word }
@@ -188,6 +209,17 @@ pub fn Languages.read(l: Languages, keys: Keys, m: Moment) -> Answer {
     if m.typed != "" { w.rank(mut a) }
     a
 }
+
+/// The commonest two hundred words, in eighths of a nat.
+const COMMONEST: u64 = 62
+
+/// Whether `typed` is nobody's word, and `put` one that everybody types all the time: "yoy" for "you". Both are plain.
+pub fn Languages.is_slip(l: Languages, typed: str, put: str) -> bool {
+    !typed.contains(" ") && l.models.any({ m => m.word(put) is .Some(w) && m.rarity(w) <= COMMONEST }) && !l.models.any({ m => m.has(typed) })
+}
+
+/// Whether this correction, both plain, is made again in the next message, however often it was taken back.
+pub fn Languages.comes_back(l: Languages, typed: str, put: str) -> bool { comes_back(typed, put) || l.is_slip(typed, put) }
 
 /// Whether "I", "it's" or "we're", which went in for `typed` after `before`, stands now that the words in `since` follow. `None` while they
 /// don't tell: "I 100%" may be followed by "agree", and "it's battery" by "is", unless that sentence has `ended`.

@@ -52,6 +52,7 @@ priv fn record(mut f: Field, move step: Step) {
     f.no_redo()
     if !add(mut f.done, step) { f.no_redo(); return }
     f.past = .None
+    f.mine = .None
     f.theirs = .No
     f.fresh = true
 }
@@ -491,6 +492,22 @@ priv fn pick_up(mut f: Field, just_read: bool = false) {
     let goes_on = f.after is .None || f.after is .Some(after) && first(after) is .Some(c) && (in_word(c) || is_quote(c))
     if goes_on { if !just_read { f.changes.push(.Read) }; return }
     adopt(mut f, word, "")
+    if just_read && f.undone.is_empty() && f.mine is .Some(m) && m.word == f.word && m.start == f.at && f.after is .Some(after)
+        && (m.before.ends_with(f.before) || f.before.ends_with(m.before)) && goes_on_alike(m.after, m.ends, after, f.ends) { go_on(mut f) }
+}
+
+/// Keeps the word being written for when the app has done what it does.
+priv fn interrupt(mut f: Field) {
+    if f.word == "" || untouched(f) || f.draft.swiped != .No || f.draft.keys != "" { return }
+    f.mine = if f.after is .Some(after) { .Some(Mine { word: f.word.clone(), start: f.at, draft: f.draft.clone(), before: f.before.clone(), after: after.clone(), ends: f.ends }) } else { .None }
+}
+
+/// The word that was just picked up is the one that the person was writing, so nothing has happened. It is no step yet.
+priv fn go_on(mut f: Field) {
+    let mine = f.mine.take() ?? return
+    f.draft = mine.draft
+    let all = top(f.done) is .Some(s) && s.at == f.at + utf16(f.word) && s.put == f.word && s.gone == was(f)
+    if all { f.done.truncate(f.done.len() - 1) }
 }
 
 priv fn is_latin(word: str) -> bool {

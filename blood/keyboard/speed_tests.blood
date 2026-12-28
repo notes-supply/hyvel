@@ -199,9 +199,9 @@ priv fn kept(move languages: typing.Languages, words: u64) -> (typing.Languages,
     s.obey()
     s.busy = true
     s.open(edit.Place {}, "")
-    s.types("wrold <is")
+    s.types("kitchne <is")
     let (allocs, _) = cost(mut s) { mut s => s.types(" ") }
-    assert s.text() == "wrold is " && s.ponders
+    assert s.text() == "kitchne is " && s.ponders
     (s.close(), allocs)
 }
 

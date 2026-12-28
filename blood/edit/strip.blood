@@ -10,10 +10,9 @@ pub fn Field.question(mut f: Field, capital: bool) -> Option<typing.Moment> {
     }
     let starts = f.before == "" || ends_in(f.before, { c => is_space(c) })
     if f.word == "" && !(f.place.kind.is_prose() && sees(f) && starts) { return .None }
-    // What was put back here stays, and so does what was put back often enough anywhere.
+    // What was put back here stays.
     let refused = f.kept.clone()
     if f.back is .Some(b) && f.before.ends_with(b.near) { refused.push(b.typed.clone()) }
-    for u in f.words.undone { if u.times > 1 && !typing.comes_back(u.from, u.to) { refused.push(u.from.clone()) } }
     .Some(typing.Moment {
         tells: f.watched
         typed: f.word.clone(), before: f.before.clone(), taps: f.draft.taps.clone(), last: last_word(f), refused
