@@ -2,15 +2,15 @@
 en	sentences	400
 en	reference_words	2710
 en	noisy_words_typed_wrong	1014
-en	noisy_typed_wrong_fixed	830
-en	error_reduction_percent	81.85
+en	noisy_typed_wrong_fixed	821
+en	error_reduction_percent	80.97
 en	noisy_typed_right_changed	3
 en	noisy_typed_right_changed_percent	0.18
-en	final_word_accuracy_percent	93.10
+en	final_word_accuracy_percent	92.77
 en	raw_wer_percent	37.42
-en	noisy_wer_percent	6.90
-en	clean_correct_changed	7
-en	correct_changed_percent	0.26
+en	noisy_wer_percent	7.23
+en	clean_correct_changed	8
+en	correct_changed_percent	0.30
 sv	sentences	400
 sv	reference_words	2225
 sv	noisy_words_typed_wrong	807
@@ -24,12 +24,12 @@ sv	noisy_wer_percent	6.43
 sv	clean_correct_changed	10
 sv	correct_changed_percent	0.45
 sv	accent_words	546
-sv	accents_restored_percent	88.64
+sv	accents_restored_percent	88.46
 en	missed_space_runs	166
-en	missed_space_runs_split	123
-en	missed_space_split_percent	74.10
+en	missed_space_runs_split	122
+en	missed_space_split_percent	73.49
 en	missed_space_no_tap_split_percent	62.16
-en	missed_space_letter_tap_split_percent	77.52
+en	missed_space_letter_tap_split_percent	76.74
 en	missed_space_alone_words	1221
 en	missed_space_alone_changed_percent	0.25
 sv	missed_space_runs	114
@@ -51,8 +51,8 @@ en_mode	missed_space_no_tap_split_percent	62.16
 en_mode	missed_space_letter_tap_split_percent	79.07
 en_mode	missed_space_alone_words	1221
 en_mode	missed_space_alone_changed_percent	0.16
-en	learning_error_reduction_percent	78.99 -> 81.16
-en	learning_final_word_accuracy_percent	87.26 -> 88.57
+en	learning_error_reduction_percent	77.29 -> 80.92
+en	learning_final_word_accuracy_percent	86.25 -> 88.42
 en	learning_correct_changed_percent	0.29 -> 0.29
 sv	learning_error_reduction_percent	83.95 -> 84.62
 sv	learning_final_word_accuracy_percent	90.55 -> 90.93
@@ -116,14 +116,14 @@ all	critical	pass	the same for an abbreviation
 all	critical	pass	bring an accent back once the next word is Swedish
 all	critical	pass	the same for a word that English has
 all	critical	pass	I had in a sentence that is clearly English
-en	common_noisy	131: 96.95 meant, 3.05 as typed, 0.00 another
+en	common_noisy	131: 96.18 meant, 3.82 as typed, 0.00 another
 en	common_typed_right	111: 100.00 meant, 0.00 as typed, 0.00 another
 en	common_swapped	233: 88.84 meant, 6.87 as typed, 4.29 another
-en	common_left_out	209: 61.24 meant, 25.36 as typed, 13.40 another
+en	common_left_out	209: 61.24 meant, 24.88 as typed, 13.88 another
 sv	common_noisy	82: 92.68 meant, 4.88 as typed, 2.44 another
 sv	common_typed_right	90: 100.00 meant, 0.00 as typed, 0.00 another
-sv	common_swapped	165: 96.36 meant, 2.42 as typed, 1.21 another
-sv	common_left_out	132: 71.21 meant, 15.91 as typed, 12.88 another
-all	unlisted_chosen	72: 61.11 meant, 37.50 as typed, 1.39 another
-all	unlisted_made	447: 60.85 meant, 25.06 as typed, 14.09 another
+sv	common_swapped	165: 93.94 meant, 4.85 as typed, 1.21 another
+sv	common_left_out	132: 68.94 meant, 19.70 as typed, 11.36 another
+all	unlisted_chosen	72: 62.50 meant, 37.50 as typed, 0.00 another
+all	unlisted_made	447: 62.19 meant, 23.27 as typed, 14.54 another
 all	unlisted_chosen_typed_right_changed	0

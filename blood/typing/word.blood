@@ -237,16 +237,19 @@ fn Languages.reread(l: Languages, w: Word, last: Option<Previous>, meant: Option
     if n == 0 || w.at.words[n - 1] != p.typed || p.text != p.typed || !is_ordinary(p.typed) || !starts_word(p.before) { return .None }
     let word = std.text.lower(p.typed)
     if !w.readers.any({ r => r.model.has(word) }) || !is_tapped(keys, word, p.taps) { return .None }
-    // Only a language that has the next word can say so, and either lacks this one or is a likelier one for the next than what we took it for.
+    // Only a language can say so that is likelier for the next word than one that has this word, or than the one we took it for.
     let now: view str = if meant is .Some(put) { put } else { w.at.typed }
     let next = plain(now)
     let led: view str = w.readers[0].model.tongue.code
-    let most = l.cost_in(led, next) - DOUBTFUL
-    if !w.readers.any({ r => r.model.has(next) && (!r.model.has(word) || l.cost_in(r.model.tongue.code, next) < most) }) { return .None }
+    let most = l.cost_in(led, next)
+    for r in w.readers { if r.model.has(word) { most = std.f64.max(most, l.cost_in(r.model.tongue.code, next)) } }
+    if !w.readers.any({ r => l.cost_in(r.model.tongue.code, next) < most - DOUBTFUL }) { return .None }
     let in_use = l.in_use([u.language.clone() for u in w.at.in_use], w.at.words.view_of()[..n - 1], w.at.habit, next)
     let previous = word_before(p.before)
     let tongues = l.tongues(in_use, previous).0
-    let turned = l.models[tongues[0].model].tongue.code != led
+    let leads: view str = l.models[tongues[0].model].tongue.code
+    if !(l.cost_in(leads, next) < most - DOUBTFUL) { return .None }
+    let turned = leads != led
     if !turned && tongues.any({ t => t.sure >= tongues[0].sure && l.models[t.model].has(word) }) { return .None }
     let m = Moment { typed: p.typed.to_owned(), before: p.before.to_owned(), in_use, habit: w.at.habit.clone() }
     let readers = l.readers(keys, tongues, word, p.taps)
@@ -255,7 +258,7 @@ fn Languages.reread(l: Languages, w: Word, last: Option<Previous>, meant: Option
     let decision = decide(word, readers, l.words, keys.gap, named != .No)
     let before = Word { at: m, plain: word, previous, readers, words: l.words, named, tapped: true, decision }
     let put = before.meant(before.is_barred(p.typed))?
-    if put == p.text || put.contains(" ") { return .None }
+    if std.text.eq_fold(put, p.text) || put.contains(" ") { return .None }
     // Only the accents of a word that this language has too, and of any word only where the language changed: "podia" is Portuguese for "podía".
     let accents = same_but_accents(before.readers[0], put)
     if accents && !turned || !accents && before.readers[0].model.has(before.plain) { return .None }

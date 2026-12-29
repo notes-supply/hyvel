@@ -13,6 +13,8 @@ pub enum Lesson {
     Wrong(str)
     /// The person took back its correction and went on. Android's dictionary may have it.
     Kept(str)
+    /// The person wrote the last of these words, whatever it was corrected to. The others are before it.
+    Wrote(Vec<str>)
     /// A correction taken back teaches both the dictionary and the typing engine.
     Touch(typing.Lesson)
 }

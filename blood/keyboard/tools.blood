@@ -213,6 +213,7 @@ fn Keyboard.learn(mut k: Keyboard, ms: u64) {
             k.order(.Share { word: word.replace("’", "'"), language: k.field.rules.languages[0].clone() })
         }
         if lesson is .Kept(word) { k.tell_word(word) }
+        if lesson is .Wrote(words) { k.hear(words); continue }
         if lesson is .Touch(what) {
             k.aimed(what)
             if !(what is .Undone { .. }) { continue }

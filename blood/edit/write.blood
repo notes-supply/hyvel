@@ -117,6 +117,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     }
     append(mut f, put)
     changed(mut f)
+    if said && draft.was is .None { wrote(mut f, without_marks(put).to_owned()) }
     if untouched && after == "" { return }
     draft.taps.push(tap)
     record(mut f, Step {
@@ -188,6 +189,7 @@ pub fn Field.pick(mut f: Field, i: u64) {
     let put = if f.word != "" && f.converts() { offer.text.clone() } else { "${offer.text} " }
     if f.word == "" {
         insert_as(mut f, put, .Picked, .Typing)
+        if is_open(f) { wrote(mut f, offer.text) }
         if f.watched { f.changes.push(.Did(.Picked { i, typed: "", text: offer.text.clone(), kind: f.name(offer), put })) }
         return
     }
@@ -216,6 +218,7 @@ pub fn Field.pick(mut f: Field, i: u64) {
     // What was typed is a step below the pick. A reading is written on instead, once it is back.
     if !as_typed && !(f.converts() && draft.keys != "") && typed != was { let end = f.at + utf16(typed); record(mut f, Step { at: end, put: typed.clone(), gone: was.clone(), why: .Typed }) }
     append(mut f, put)
+    if said { wrote(mut f, offer.text) }
     record(mut f, Step {
         at: f.at + utf16(tail), put: "$put$tail", gone: if as_typed { was } else { typed.clone() }
         typed, why: .Picked, seen: new, keys: if as_typed { "" } else { draft.keys }, rest: rest.clone()

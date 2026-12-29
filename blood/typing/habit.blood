@@ -17,9 +17,8 @@ priv fn letters_of(code: str) -> u32 { code.byte(0).to_u32() << 8 | code.byte(1)
 
 /// So many words are remembered. A person who changes their language is known again after some messages.
 priv const MEMORY: f32 = 40.0
-/// What the order of the languages in the settings says, as if so many words had.
-priv const FIRST: f32 = 1.0
-priv const OTHER: f32 = 0.5
+/// Before anything is known each language is as likely, as if so many words had been written in it. So the habit alone never says much.
+priv const EACH: f32 = 10.0
 /// How often the next word is as if nothing had been written yet.
 priv const ANEW: f32 = 0.1
 /// What a word costs more in one language than in another says so much, and no more than that: the books it was counted in aren't chats.
@@ -27,17 +26,16 @@ const DOUBTFUL: f64 = 2.0
 priv const TRUST: f64 = 0.6
 priv const MOST: f64 = 5.0
 
-/// What a language pays for each word, in nats, for being less likely than the `first` one.
-priv const DEAR: f64 = 1.0
+/// What a language pays at most for each word, in nats, for being less likely than the `first` one.
 priv const DEAREST: f64 = 4.0
-fn penalty(sure: f32, first: f32) -> f64 { if sure >= first { 0.0 } else { less(DEAR * std.f64.ln((first / sure).to_f64()), DEAREST) } }
+fn penalty(sure: f32, first: f32) -> f64 { if sure >= first { 0.0 } else { less(std.f64.ln((first / sure).to_f64()), DEAREST) } }
 
 /// How likely a message is in each of these languages before its first word.
 pub fn Habit.share(h: Habit, codes: Vec<str>) -> Vec<InUse> {
     let all = Vec.with_capacity<InUse>(codes.len())
     for code in codes {
         let told = if h.told.find_index({ t => t.0 == letters_of(code) }) is .Some(i) { h.told[i].1 } else { 0.0 }
-        all.push(InUse { language: code.clone(), sure: told + (if all.is_empty() { FIRST } else { OTHER }), here: 1.0 })
+        all.push(InUse { language: code.clone(), sure: told + EACH, here: 1.0 })
     }
     even_out(mut all)
     all
@@ -69,8 +67,6 @@ pub fn Languages.in_use(l: Languages, codes: Vec<str>, words: [str], habit: Habi
 /// What `word` says against each of these languages, in nats. `None` if it could be in any of them, or in none.
 priv fn Languages.against(l: Languages, all: Vec<InUse>, word: str) -> Option<[f64; 8]> {
     let lower = plain(word)
-    // A name belongs to no language.
-    if l.models.any({ m => m.is_name(lower) ?? false }) { return .None }
     // No list, as this is asked of every word before the cursor for every key.
     let costs = [0.0f64; 8]
     let least = std.f64.INFINITY

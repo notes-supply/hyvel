@@ -19,9 +19,6 @@ pub struct Decision {
 /// On English's list of rare words, but not rare in chats.
 priv const USED: str = " aka lan nat "
 
-/// What a known word pays at most for being in a less likely language.
-priv const AS_TYPED: f64 = 1.4
-
 /// The word as typed, in one language.
 @derive(Copy)
 struct Literal { cost: f64, word: Option<u64>, known: bool, listed: bool }
@@ -37,8 +34,8 @@ fn Reader.literal(r: Reader, typed: str, yours: bool) -> Literal {
         cost = YOURS
         words = 0.0
     }
-    // A word that is there as typed was hardly meant for one of another language, and a name belongs to none.
-    let penalty = if !known { r.penalty } else if m.is_name(typed) ?? false { 0.0 } else { less(r.penalty, AS_TYPED) }
+    // For a word that is there as typed it doesn't count what the person usually writes, and a name belongs to no language.
+    let penalty = if !known { r.penalty } else if m.is_name(typed) ?? false { 0.0 } else { r.here }
     Literal { cost: m.tongue.weight * (cost + penalty * words) + r.exact(0, r.typed), word, known, listed: listed.is_some() }
 }
 
@@ -52,6 +49,8 @@ fn Reader.readings(
     for f in r.search(0, n, r.before, .Correction) {
         if literal == .Some(f.word) { continue }
         let cost = f.cost + r.word_cost(r.before, f.word)
+        // Nor for one that only lacks its accents.
+        if r.penalty > r.here && r.same_letters(f.word) { cost -= m.tongue.weight * (r.penalty - r.here) }
         if cost < most { out.push(Reading { text: m.text(f.word), cost }) }
     }
     if yours is .Some(w) {
@@ -171,8 +170,8 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
         // Only less likely languages than this one know what was typed. If the likeliest reading is one of theirs and isn't enough, this may be.
         let split = r.text.contains(" ")
         let foreign = known && !name && !split && !inflected && !named && r.cost <= all[0].0.cost + 1.0 && std.text.char_count(r.text) == n
-            && !live.any({ x => x.1.known && readers[x.0].penalty <= in_it.penalty })
-        let first = i == 0 || foreign && d.replace.is_none() && readers[live[all[0].1].0].penalty > in_it.penalty
+            && !live.any({ x => x.1.known && readers[x.0].here <= in_it.here })
+        let first = i == 0 || foreign && d.replace.is_none() && readers[live[all[0].1].0].here > in_it.here
         if !first && other != .Some(i) { continue }
         // A known word is compared at its cheapest; one nobody knows is held to its own language when it's split.
         let against = if named {
@@ -184,7 +183,7 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
         }
         // Someone who writes "lang" in English doesn't mean "lång". But "sa" is only on its list of rare words, and they do mean "så".
         let accents = same_but_accents(in_it, r.text)
-        if accents && live.any({ x => (x.1.word.is_some() || x.1.known && listed(USED, typed)) && readers[x.0].penalty < in_it.penalty }) { continue }
+        if accents && live.any({ x => (x.1.word.is_some() || x.1.known && listed(USED, typed)) && readers[x.0].penalty == 0.0 && in_it.penalty > 0.0 }) { continue }
         let margin = if !known || on_list && !split || accents { OVER_UNKNOWN } else if !foreign { OVER_KNOWN } else if in_it.next.is_some() { OVER_FOREIGN_BETWEEN } else { OVER_FOREIGN }
         if against - r.cost < margin { continue }
         if first { d.replace = .Some(r.text.clone()) }
@@ -218,6 +217,14 @@ fn Decision.take(mut d: Decision, move found: Option<Reading>) {
     d.replace = .Some(f.text.clone())
     d.readings.retain { s => !std.text.eq_fold(s.text, f.text) }
     d.readings.insert(0, f.clone()) ?? ()
+}
+
+/// Whether `word` has the letters that were tapped, but for their accents.
+priv fn Reader.same_letters(r: Reader, word: u64) -> bool {
+    let letters = r.model.list.spelled(word)
+    if letters.len() != r.typed.len() { return false }
+    for i in 0..letters.len() { if r.model.bases[letters[i].to_u64()] != r.model.bases[r.typed[i].to_u64()] { return false } }
+    true
 }
 
 /// Whether two spellings differ in accents alone: putting those back is no correction.

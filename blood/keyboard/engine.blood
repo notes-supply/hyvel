@@ -104,7 +104,6 @@ fn Keyboard.think(mut k: Keyboard) -> bool {
             m.habit = k.habit()
         }
         m.in_use = k.languages.in_use(k.models, m.words, m.habit)
-        k.hear(m.words, m.in_use)
         // Its words can take days to arrive, and nobody wants theirs turned into another language's until then.
         if m.in_use.any({ u => !k.has_words(u.language) }) { m.corrects = false }
         let keys = k.touch.keys(k.keys, k.learns())
@@ -126,29 +125,15 @@ pub fn Keyboard.convert(mut k: Keyboard, dictionary: [u8], ms: u64) {
 /// The languages being typed, and how sure the last words make us of each.
 fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> { k.languages.in_use(k.models, k.field.evidence(), k.habit()) }
 
-/// Counts a word towards the languages this person writes once it is there, however it got there: `words` has it and those before it.
-priv fn Keyboard.hear(mut k: Keyboard, words: Vec<str>, all: Vec<typing.InUse>) {
-    if k.field.is_private() { k.heard = .None; return }
-    if k.heard is .Some(old) {
-        if words.len() == old.len() && is_end(old, words) { return }
-        let last = words.len().saturating_sub(1)
-        if words.len() > 0 && is_end(old, words.view_of()[..last]) {
-            if k.config.on(.LearnTouch) { k.touch.note(k.languages, all, words[last]) } else { let _ = k.languages.note(mut k.passing, all, words[last]) }
-        }
-    }
-    k.heard = .Some([std.hash.fnv1a(w) for w in words])
+/// Counts the last of `words` towards the languages this person writes.
+fn Keyboard.hear(mut k: Keyboard, words: Vec<str>) {
+    if k.models.len() < 2 || words.is_empty() || !k.config.on(.LearnTouch) { return }
+    let all = k.languages.in_use(k.models, words, k.habit())
+    k.touch.note(k.languages, all, words[words.len() - 1])
 }
 
-/// Which languages this person writes.
-priv fn Keyboard.habit(k: Keyboard) -> typing.Habit { if k.config.on(.LearnTouch) { k.touch.habit().to_owned() } else { k.passing.clone() } }
-
-/// Whether the last of `heard` were these words.
-priv fn is_end(heard: Vec<u64>, words: [str]) -> bool {
-    if heard.len() < words.len() { return false }
-    let from = heard.len() - words.len()
-    for i in 0..words.len() { if heard[from + i] != std.hash.fnv1a(words[i]) { return false } }
-    true
-}
+/// Which languages this person writes, as far as they let us learn that.
+priv fn Keyboard.habit(k: Keyboard) -> typing.Habit { if k.config.on(.LearnTouch) { k.touch.habit().to_owned() } else { typing.Habit.new() } }
 
 /// Whether the engine has a model for one of the languages being typed.
 fn Keyboard.reads(k: Keyboard) -> bool { k.models.any { m => k.has_words(m) } }

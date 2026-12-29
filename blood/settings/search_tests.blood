@@ -168,11 +168,11 @@ test "the privacy page says what is true" {
     assert a.find("Privacy") is .Some(r) && r.about == "Typing log off · learns on this phone"
     a.press("Privacy")
     let says = [r.about.clone() for r in a.show().rows if r.id.starts_with("my ")]
-    assert says == ["Learning", "Not learning · 0 so far", "Off", "Sent to example.com", "Stay on this phone without a GIPHY key"]
+    assert says == ["Learning", "Not learning", "Not learning · 0 so far", "Off", "Sent to example.com", "Stay on this phone without a GIPHY key"]
     a.hear(.Found { name: "gif key", is: .Secret, text: "" })
     assert a.shows("Sent to GIPHY")
     // Each leads to the one place where it is set, and back.
-    a.press("How you type, and in which languages")
+    a.press("Where you hit the keys")
     assert a.page == .Typing && a.show().lit == "learn_touch"
     a.press("Auto-correct")
     assert a.find("Forgive fast taps") is .None

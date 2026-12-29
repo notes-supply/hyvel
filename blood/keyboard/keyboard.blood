@@ -104,11 +104,6 @@ pub struct Keyboard {
     guess: Guess = Guess {}
     /// The models for the languages being typed, in their order.
     models: Vec<str> = []
-    /// The words before the cursor when we last looked at them, hashed: nothing of what was typed stays here. `None` in a field that was just
-    /// opened, as what it has already is nothing that was written now.
-    heard: Option<Vec<u64>> = .None
-    /// The languages someone writes who lets us learn nothing. It ends with the app.
-    passing: typing.Habit = typing.Habit.new()
     /// The models that Android was last asked for.
     asked: Vec<str> = []
     shelf: shelf.Shelf = shelf.Shelf {}
@@ -205,7 +200,7 @@ pub fn Keyboard.fit(mut k: Keyboard, width: f32, height: f32) -> f32 {
 
 /// The person went to a field, or the app started the one they were in `again`. `takes` has the kinds of content it takes.
 pub fn Keyboard.enter(mut k: Keyboard, place: edit.Place, report: edit.Report, again: bool, takes: str, app: str, ms: u64) {
-    if !again { k.close(ms); k.visits += 1; k.fills = false; k.heard = .None }
+    if !again { k.close(ms); k.visits += 1; k.fills = false }
     k.here = true
     k.app = app.clone()
     // Whether the log may hear of this field is only known once it is entered, and it asks before it listens.
