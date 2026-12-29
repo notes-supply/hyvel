@@ -121,6 +121,15 @@ test "the last words tell the language, without what isn't prose" {
     assert f.evidence() == ["jag", "bor", "i", "en", "stad", "don't"]
 }
 
+test "each word that was finished is told once, with those before it, and what is no word isn't" {
+    for (typed, told) in [("en bilen… ", "en bilen"), ("¿hola? ", "hola"), ("kommer 12 7kommer ", "kommer"), ("jag (bor) i: ", "jag bor i"), ("a/jag ", ""), ("don't ", "don't")] {
+        let f = Field.open(.Text, "")
+        for c in typed.chars() { if c == ' ' { f.space(0) } else { f.letter(std.text.from_scalar(c)) } }
+        let last = [words[words.len() - 1].clone() for lesson in f.lessons if lesson is .Wrote(words)]
+        assert "$typed${std.text.join(last, " ")}" == "$typed$told"
+    }
+}
+
 /// The example in `vocabulary-format.txt`, as an old export has it.
 const EXPORTED: str = """
     {

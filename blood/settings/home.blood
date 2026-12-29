@@ -130,7 +130,7 @@ fn App.remembers(a: App, mut out: Vec<Row>) {
     out.push(note("remembers", "All of this stays on this phone, unless it says otherwise."))
     card(mut out, "", "remembers")
     out.push(link("my taps", "Where you hit the keys", if learns_taps(c) { "Learning" } else { "Not learning" }, .Lead(.Typing, "learn_touch")))
-    out.push(link("my languages", "Which languages you write", if c.on(.LearnTouch) { "Learning" } else { "Not learning" }, .Lead(.Typing, "learn_touch")))
+    if c.automatic().len() > 1 { out.push(link("my languages", "Which languages you write", if c.on(.LearnTouch) { "Learning" } else { "Not learning" }, .Lead(.Typing, "learn_touch"))) }
     out.push(link("my words", "Words you use", "$words · ${a.words.all.len()} so far", .Lead(.Words, "learn_words")))
     out.push(link("my copies", "What you copy", a.state(.Clips), .Lead(.Clips, "clipboard_history")))
     out.push(link("my voice", "What you dictate", voice, .Lead(.Voice, "voice.engine")))

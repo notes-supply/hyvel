@@ -117,7 +117,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     }
     append(mut f, put)
     changed(mut f)
-    if said && draft.was is .None { wrote(mut f, without_marks(put).to_owned()) }
+    if said && draft.was is .None { wrote(mut f, put.trim()) }
     if untouched && after == "" { return }
     draft.taps.push(tap)
     record(mut f, Step {

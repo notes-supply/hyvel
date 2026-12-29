@@ -184,7 +184,7 @@ fn Word.meant(w: Word, barred: bool) -> Option<str> {
     if shouted { return .None }
     let .Some(meant) = w.decision.replace else { return if w.named == .No { w.written(w.at.typed) } else { .None } }
     // "im" is French too, but where English is written and anything is to go in for it, that is "I'm".
-    let english = w.readers[0].model.tongue.code == "en" && w.readers.all { r => r.penalty > 0.0 || r.model.tongue.code == "en" || !r.model.has(w.plain) }
+    let english = w.readers.any({ r => r.model.tongue.code == "en" && r.here == 0.0 }) && w.readers.all { r => r.here > 0.0 || r.penalty > 0.0 || r.model.tongue.code == "en" || !r.model.has(w.plain) }
     if english && beside(SLIPS, w.plain) is .Some(s) && !w.is_barred(s) { return .Some(cased_as(w.at.typed, s)) }
     let fix = if w.words.has(meant) { w.yours(meant) } else { cased_as(w.at.typed, meant) }
     if !fix.contains(" ") { return .Some(w.written(fix) ?? fix) }
@@ -221,7 +221,7 @@ fn Word.revised(w: Word, p: Previous, now: str) -> Option<str> {
     if std.text.char_count(p.text) < 2 || w.words.has(p.text) { return .None }
     let word = p.text.replace("’", "'")
     if word == upper(word) && word != std.text.lower(word) && !word.starts_with("I'") { return .None }
-    let en = w.english(std.text.lower(word), before, "")?
+    let en = w.english(std.text.lower(word), before, plain(next))?
     let m: view Model = w.readers[en].model
     let choice = choose(m, word, p.before, before, next)?
     if m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
@@ -244,12 +244,17 @@ fn Languages.reread(l: Languages, w: Word, last: Option<Previous>, meant: Option
     let most = l.cost_in(led, next)
     for r in w.readers { if r.model.has(word) { most = std.f64.max(most, l.cost_in(r.model.tongue.code, next)) } }
     if !w.readers.any({ r => l.cost_in(r.model.tongue.code, next) < most - DOUBTFUL }) { return .None }
-    let in_use = l.in_use([u.language.clone() for u in w.at.in_use], w.at.words.view_of()[..n - 1], w.at.habit, next)
+    let codes = [u.language.clone() for u in w.at.in_use]
+    let in_use = l.in_use(codes, w.at.words.view_of()[..n - 1], w.at.habit, next)
     let previous = word_before(p.before)
     let tongues = l.tongues(in_use, previous).0
-    let leads: view str = l.models[tongues[0].model].tongue.code
-    if !(l.cost_in(leads, next) < most - DOUBTFUL) { return .None }
-    let turned = leads != led
+    let turned = l.models[tongues[0].model].tongue.code != led
+    if !turned && l.models[tongues[0].model].has(word) {
+        // What the person usually writes keeps no slip: "fot the" is "for the" also right after Swedish.
+        in_use = l.in_use(codes, w.at.words.view_of()[..n - 1], Habit {}, next)
+        tongues = l.tongues(in_use, previous).0
+    }
+    if !(l.cost_in(l.models[tongues[0].model].tongue.code, next) < most - DOUBTFUL) { return .None }
     if !turned && tongues.any({ t => t.sure >= tongues[0].sure && l.models[t.model].has(word) }) { return .None }
     let m = Moment { typed: p.typed.to_owned(), before: p.before.to_owned(), in_use, habit: w.at.habit.clone() }
     let readers = l.readers(keys, tongues, word, p.taps)

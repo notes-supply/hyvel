@@ -25,6 +25,8 @@ priv const ANEW: f32 = 0.1
 const DOUBTFUL: f64 = 2.0
 priv const TRUST: f64 = 0.6
 priv const MOST: f64 = 5.0
+/// Parts of an address are in no language.
+priv const ADDRESS: str = " com http https www "
 
 /// What a language pays at most for each word, in nats, for being less likely than the `first` one.
 priv const DEAREST: f64 = 4.0
@@ -67,6 +69,7 @@ pub fn Languages.in_use(l: Languages, codes: Vec<str>, words: [str], habit: Habi
 /// What `word` says against each of these languages, in nats. `None` if it could be in any of them, or in none.
 priv fn Languages.against(l: Languages, all: Vec<InUse>, word: str) -> Option<[f64; 8]> {
     let lower = plain(word)
+    if listed(ADDRESS, lower) { return .None }
     // No list, as this is asked of every word before the cursor for every key.
     let costs = [0.0f64; 8]
     let least = std.f64.INFINITY

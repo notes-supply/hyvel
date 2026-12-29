@@ -221,6 +221,34 @@ test "whoever writes English gets no Swedish from words that both have, and Swed
     }
 }
 
+/// What someone may write in this language, five messages between bars.
+priv fn said(language: str) -> str {
+    match language {
+        "nb" => "jeg vet ikke enna|hun har bursdag i morgen|jeg er der snart|hva gjor du i kveld|toget er for sent"
+        "es" => "hoy no tengo tiempo|esto es muy bueno|cuando vienes a casa|tenemos que comprar algo|me puedes mandar eso"
+        "sv" => "vad gor du idag|vi borde aka dit|skicka den nar du ar klar|hon har aldrig sett det|hur mycket kostar det"
+        "en" => "what are you doing|this is the best one|they said it was fine|which one do you want|she has never seen that"
+        "de" => "ich habe heute keine zeit|das ist wirklich gut|wann kommst du nach hause|das war ein guter film|er ist im garten"
+        _ => ""
+    }
+}
+
+test "a change of language finds its own words again, in other languages too" {
+    provide { std.sys.Host } {
+        for (codes, before, typed, text) in [
+            ("sv nb", "nb", "han er pa kontoret", "han er på kontoret"), ("en es", "es", "ok im here", "ok I'm here"), ("en es", "en", "mi mama", "mi mamá"), ("en es", "en", "buenos dias", "buenos días")
+            ("en de", "de", "zeit fur kaffee", "Zeit für Kaffee"), ("en de", "en", "ok id like that", "ok I'd like that"), ("en sv", "sv", "fot the record", "for the record"), ("en sv", "en", "dot com", "dot com")
+            ("en sv", "en", "bat man", "bat man"), ("en sv", "en", "gar i skolan", "gar i skolan"), ("en sv de", "sv", "the gang is here", "the gang is here")
+        ] {
+            let s = Stage.new(rig.models(codes.split(" "))?, "{\"languages\":[\"${codes.replace(" ", "\",\"")}\"]}")
+            for line in said(before).split("|") { s.open(edit.Place {}); s.types("$line ") }
+            s.open(edit.Place {})
+            s.types("$typed ")
+            assert "$codes: ${s.text()}" == "$codes: $text "
+        }
+    }
+}
+
 /// How likely the person is to write Swedish, by what was learned.
 priv fn Stage.swedish(s: Stage) -> f32 { s.k.touch.habit().share(["en", "sv"])[1].sure }
 

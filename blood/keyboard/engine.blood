@@ -25,7 +25,7 @@ priv fn Keyboard.start_reading(mut k: Keyboard) {
         english = typing.English.of(code)
         if english.is_some() { break }
     }
-    let m = typing.Moment { before: "${k.field.before}${k.field.word}", in_use: k.in_use(), english }
+    let m = typing.Moment { before: "${k.field.before}${k.field.word}", in_use: k.languages.in_use(k.models, k.field.evidence(), k.habit(), k.field.word), english }
     k.languages.start(mut k.guess.swipe, k.keys, path, m)
 }
 

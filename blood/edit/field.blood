@@ -389,7 +389,8 @@ priv fn teach(mut f: Field, move lesson: Lesson) {
 /// The person wrote `word`, which now stands before the cursor. A number or a path isn't among the words, and then nothing is said.
 priv fn wrote(mut f: Field, word: str) {
     let words = f.evidence()
-    if words.len() > 0 && word.ends_with(words[words.len() - 1]) { teach(mut f, .Wrote(move words)) }
+    let last = without_ends(word[(word.rfind(" ") ?? 0)..].trim())
+    if words.len() > 0 && last == words[words.len() - 1] { teach(mut f, .Wrote(move words)) }
 }
 
 /// `t` now comes before the cursor.
