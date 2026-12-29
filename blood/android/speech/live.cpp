@@ -19,7 +19,7 @@ struct Live {
     std::vector<std::string> terms;
     std::string before, now;
     std::vector<float> heard;
-    size_t still = 0;
+    size_t still = 0, fed = 0;
 } live;
 
 bool start(transcribe_session *session) {
@@ -46,8 +46,21 @@ bool hear(transcribe_session *session, const float *pcm, size_t n) {
     transcribe_stream_text_init(&text);
     if (transcribe_stream_get_text(session, &text) != TRANSCRIBE_OK) return false;
     std::string now = std::string(text.committed_text ? text.committed_text : "") + (text.tentative_text ? text.tentative_text : "");
+    live.fed += n;
     live.still = now == live.now ? live.still + n : 0;
     live.now = now;
+    return true;
+}
+
+bool end(transcribe_session *session, size_t until, std::string &stands) {
+    if (transcribe_stream_finalize(session, nullptr) != TRANSCRIBE_OK) return false;
+    for (int i = 0, n = transcribe_n_tokens(session); i < n; ++i) {
+        transcribe_token token;
+        transcribe_token_init(&token);
+        if (transcribe_get_token(session, i, &token) != TRANSCRIBE_OK) return false;
+        if (token.t0_ms * 16 >= static_cast<int64_t>(until)) return true;
+    }
+    stands = transcribe_full_text(session);
     return true;
 }
 
@@ -56,8 +69,11 @@ bool follow(transcribe_session *session, const float *pcm, size_t n) {
     live.heard.insert(live.heard.end(), pcm, pcm + n);
     if (live.heard.size() > AGAIN) live.heard.erase(live.heard.begin(), live.heard.end() - AGAIN);
     if (live.now.empty() || live.still < STILL) return true;
-    live.before = joined(live.now);
+    std::string stands = live.now;
+    if (!end(session, live.fed - AGAIN, stands)) return false;
+    live.before = joined(stands);
     live.now.clear();
+    live.fed = 0;
     live.still = 0;
     return start(session) && hear(session, live.heard.data(), live.heard.size());
 }

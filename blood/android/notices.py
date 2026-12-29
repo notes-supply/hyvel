@@ -141,6 +141,8 @@ Cactus and Whistle
 Other dictation models
 {read("speech-models.txt")}
 
+{read("nvidia-open-model-license.txt")}
+
 {read("hex/rla-LICENSE.md")}
 
 {read("hex/rla-README_hunspell_es.txt")}

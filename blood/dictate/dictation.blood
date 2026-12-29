@@ -287,9 +287,18 @@ priv fn Dictation.forsake(mut d: Dictation) {
 priv fn Dictation.write(mut d: Dictation, text: str, open: str) {
     let all = [w.clone() for p in d.parts if p.words is .Some(w) && w != ""]
     if text != "" { all.push(text.clone()) }
-    d.written = std.text.join(all, " ")
-    d.open = open.clone()
+    let stands = std.text.join(all, " ")
+    let whole = shaped(if open == "" { stands.clone() } else if stands == "" { open.clone() } else { "$stands $open" }, d.options)
+    let end = whole.floor_char_boundary(std.num.min<u64>(stands.len(), whole.len()))
+    d.written = whole[..end].trim()
+    d.open = whole[end..].trim()
     d.drafts += 1
+}
+
+priv fn Dictation.doubt(mut d: Dictation) {
+    let shown = "${d.written} ${d.open}".trim()
+    d.parts.clear()
+    d.write("", shown)
 }
 
 pub fn Dictation.writes(d: Dictation, here: Here) -> bool {
@@ -345,7 +354,7 @@ priv fn Dictation.join(mut d: Dictation, here: Here) {
         d.heard("$whole$last", here)
         return
     }
-    d.parts.clear()
+    if d.follows() { d.doubt() } else { d.parts.clear() }
     d.job = d.fresh()
     d.decode(d.job, d.options.engine.clone(), 0, std.u64.MAX)
 }
@@ -366,6 +375,7 @@ priv fn Dictation.transcribe(mut d: Dictation, here: Here) {
         let (p, all): (view Part, u64) = (d.parts[d.parts.len() - 1], d.spoken ?? 0)
         if p.words.is_some() || all.saturating_sub(p.until) <= BEHIND_MS + all / 4 { d.rest = .Some(""); d.join(here); return }
         d.forsake()
+        d.doubt()
     }
     // Less than a second left over is too little to decode alone.
     while !d.parts.is_empty() && (d.spoken ?? 0) < d.parts[d.parts.len() - 1].until + 1000 { d.parts.truncate(d.parts.len() - 1) }
@@ -383,10 +393,10 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
             return
         }
         let text = if answer is .Words(t) { t.trim() } else { "" }
-        let next: Option<u64> = if answer is .Words(_) { d.ask_again(job, text, i, d.parts[i].until) } else { .None }
+        let next: Option<u64> = if answer is .Words(_) && !d.parts[i].live { d.ask_again(job, text, i, d.parts[i].until) } else { .None }
         if next is .Some(n) { d.parts[i].job = n; return }
         d.parts[i].words = .Some(text)
-        if d.parts[i].live { d.write("", "") }
+        if d.parts[i].live && d.parts[i].words != .Some("") { d.write("", "") }
         d.join(here)
         return
     }
@@ -466,6 +476,7 @@ priv fn clause(why: str) -> str { (try why.trim().strip_suffix(".")).ok() ?? why
 priv fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
     if text.trim_view().is_empty() { d.state = .Unheard; return }
     let id = d.fresh()
+    if d.written != "" || d.open != "" { d.parts.clear(); d.write(text.trim(), "") }
     d.add(Transcript { id, at: .Some(here.ms), original: shaped(text, d.options) })
     d.keep(id, if d.options.cloud() && d.options.clean { .Clean } else { .Insert })
 }

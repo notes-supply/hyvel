@@ -14,7 +14,7 @@ https://huggingface.co/handy-computer/parakeet-ultra-gguf (revision a1539be1b849
 file parakeet-ultra-Q4_K_M.gguf).
 
 Parakeet Unified EN 0.6B, by NVIDIA.
-Licensed by NVIDIA Corporation under the NVIDIA Open Model License:
+Licensed by NVIDIA Corporation under the NVIDIA Open Model License (text below):
 https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
 https://huggingface.co/nvidia/parakeet-unified-en-0.6b
 Changes: converted to GGUF and quantized (Q4_K_M) by the transcribe.cpp authors:
