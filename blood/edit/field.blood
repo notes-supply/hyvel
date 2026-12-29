@@ -381,9 +381,16 @@ priv fn ask(mut f: Field) {
 priv fn is_open(f: Field) -> bool { f.place.kind.is_prose() && !f.is_private() }
 
 priv fn teach(mut f: Field, move lesson: Lesson) {
-    // Where someone lands on the keys is learned also by those who want no words learned.
-    if f.rules.learns { f.words.learn(lesson) } else if !(lesson is .Touch(_)) { return }
+    // Where someone lands on the keys, and in what language, is learned also by those who want no words learned.
+    if f.rules.learns { f.words.learn(lesson) } else if !(lesson is .Touch(_) | .Wrote(_)) { return }
     f.lessons.push(lesson)
+}
+
+/// The person wrote `word`, which now stands before the cursor. A number or a path isn't among the words, and then nothing is said.
+priv fn wrote(mut f: Field, word: str) {
+    let words = f.evidence()
+    let last = without_ends(word[(word.rfind(" ") ?? 0)..].trim())
+    if words.len() > 0 && last == words[words.len() - 1] { teach(mut f, .Wrote(move words)) }
 }
 
 /// `t` now comes before the cursor.

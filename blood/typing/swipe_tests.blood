@@ -62,9 +62,9 @@ test "swipes in two languages" {
     assert t.reads("think")[0] == "think" && t.reads("stad")[0] == "stad" && t.reads("liten")[0] == "liten"
     // The surer language's word is first, unless the other is much commoner.
     let both = Typist.new([made("en", "far:28 the:16", "the+far:40"), made("sv", "får:30 jag:20", "jag+får:40")])?
-    both.in_use[1].sure = 0.5
+    both.in_use = [InUse { language: "en", sure: 0.3 }, InUse { language: "sv", sure: 0.7 }]
     assert both.reads("far") == ["får", "far"]
-    both.in_use[1].sure = 0.1
+    both.in_use = [InUse { language: "en", sure: 0.5 }, InUse { language: "sv", sure: 0.5 }]
     assert both.reads("far") == ["far", "får"]
 }
 

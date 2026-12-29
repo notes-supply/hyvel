@@ -81,6 +81,9 @@ priv fn last_word(f: Field) -> Option<typing.Ended> {
     .Some(typing.Ended { typed: s.typed.clone(), taps: s.taps[..n].to_vec(), space: s.taps[n], left: f.before.clone() })
 }
 
+/// A word without the marks around it.
+fn without_ends(word: str) -> str { word.trim_matches(",;:.!?…¿¡\"“”«»‹›()[]{}") }
+
 /// The words before the cursor that tell which language this is, oldest first.
 pub fn Field.evidence(f: Field) -> Vec<str> {
     let words: Vec<str> = []
@@ -91,7 +94,7 @@ pub fn Field.evidence(f: Field) -> Vec<str> {
         // The first word we know may be cut.
         if start == 0 && !is_whole(f) { break }
         let word = f.before[start..end].clone()
-        words.push(word.trim_matches(",;:.!?\"“”«»‹›()[]{}"))
+        words.push(without_ends(word))
         end = without(f.before[..start], { c => is_space(c) })
     }
     words.retain { w => is_wordlike(w) && !is_code(w, f.caps) && !ends_in(w, { c => is_quote(c) }) }

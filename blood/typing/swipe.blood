@@ -34,9 +34,9 @@ pub struct Swipe {
 
 /// A language in use, its share of the evidence and the word before.
 @derive(Copy)
-struct Spoken { model: u64, sure: f32, before: u64 }
+struct Spoken { model: u64, sure: f32, here: f32, before: u64 }
 
-fn Spoken.penalty(s: Spoken, first: Spoken) -> f64 { DOUBT * (first.sure - s.sure).to_f64() }
+fn Spoken.penalty(s: Spoken, first: Spoken) -> f64 { penalty(s.sure, first.sure) }
 
 @derive(Copy, Eq)
 enum Stage {

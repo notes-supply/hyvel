@@ -40,7 +40,8 @@ const APART: str = " ill:I'll id:I'd were:we're wed:we'd well:we'll its:it's let
 const SHORTHAND: str = """
      ok okay ty thx pls plz tmrw tbh idk imo imho lol lmao omg brb btw afaik fyi nvm rn irl jk np yw smh ikr ngl fr
      gg dm pr prs ci ui ux ios macos api apis url urls json sql ssh cli gpu cpu ram sdk hex wisp seer rune kit gonna
-     wanna gotta kinda sorta yeah yep nope nah hey yo cuz coz bc tho
+     wanna gotta kinda sorta yeah yep nope nah hey yo cuz coz bc tho finna hbu hella idc iirc istg lmfao ofc ong ppl rly
+     smth tryna wdym wyd wym yeet
     """
 
 /// A period after these makes an abbreviation, never a slip.

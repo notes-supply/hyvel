@@ -165,8 +165,8 @@ test "both languages read every word, and the one before it tells them apart" {
     assert typed([swedish()], "jag är")? == "jag är "
     // Words of one language make it surer; "i" is both's.
     let t = Typist.new(both)?
-    for word in ["bor", "liten", "i"] { t.languages.hear(mut t.in_use, word) }
-    assert t.in_use[0].sure == 0.0 && t.in_use[1].sure > 0.3
+    t.in_use = t.languages.in_use(["en", "sv"], ["bor", "liten", "i"], Habit {})
+    assert t.in_use[0].sure < 0.3 && t.in_use[1].sure > 0.7
     // A language that isn't loaded but likelier keeps its words.
     let t = Typist.new([english()])?
     t.in_use.push(InUse { language: "fi", sure: 0.2 })

@@ -159,7 +159,7 @@ test "a word of the other language is a slip where only the first one is written
             ("en sv", "jag har ont i min fot => jag har ont i min fot|min fot ar trasig => min fot är trasig|fot och hand => fot och hand|we had fika here => we had fika here")
             // Taken back, it stays, also in a pair.
             ("en sv", "thanks fot <the help and fot this => thanks fot the help and fot this|fot the <and fot this => fot the and fot this|fot the.< and fot this => fot the. and fot this|fot teh <and fot this => fot teh and fot this|yes i <think i know => yes i think i know|github <on github => github on github")
-            ("en es", "a im casa => a mi casa|im a casa => im a casa"), ("en pt", "im a casa => im a casa"), ("en de", "was hat biden gesagt => was hat Biden gesagt"), ("en it", "ho preso advil oggi => ho preso Advil oggi")
+            ("en es", "voy a im casa => voy a mi casa|im a casa => im a casa"), ("en pt", "hoje im a casa => hoje im a casa"), ("en de", "was hat biden gesagt => was hat Biden gesagt"), ("en it", "ho preso advil oggi => ho preso Advil oggi")
             ("en sv de", "fot the record => for the record|fot you => for you|ont i min fot => ont i min fot"), ("en it", "ok im here => ok I'm here")
             ("en fr", "sorry im late => sorry I'm late|im here => I'm here")
         ] {
@@ -183,6 +183,140 @@ test "a word of the other language is a slip where only the first one is written
         s.open(edit.Place {})
         s.types("fot you ")
         assert s.text() == "fot you "
+    }
+}
+
+test "whoever writes English gets no Swedish from words that both have, and Swedish again as soon as they write that" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, BOTH)
+        for text in ["what are you doing", "this is the best one", "they said it was fine", "which one do you want", "she has never seen that"] { s.open(edit.Place {}); s.types("$text ") }
+        for text in ["lang", "which lang do you use", "the gang is here", "star the repo", "an app for this", "far away", "manga is good", "aka the best one", "bat signal", "haha that lang", "man this is so bad"] {
+            s.open(edit.Place {})
+            s.types("$text ")
+            assert s.text() == "$text "
+        }
+        // Nor are Swedish words offered.
+        s.open(edit.Place {})
+        s.types("man ")
+        assert !s.strip().any({ w => w is "kan" | "inte" | "är" })
+        let both = [("i like this", "I like this"), ("ar du hemma", "är du hemma"), ("lang tid sen", "lång tid sen"), ("tack sa mycket", "tack så mycket"), ("sa klart", "så klart"), ("gor du det", "gör du det"), ("star du dar", "står du där"), ("manga manniskor", "många människor")]
+        for (typed, text) in both {
+            s.open(edit.Place {})
+            s.types("$typed ")
+            assert s.text() == "$text "
+        }
+        // From someone who writes Swedish, English words stay too, also the first one.
+        let sv = Stage.new(s.close(), BOTH)
+        for text in ["vad gor du idag", "vi borde aka dit", "skicka den nar du ar klar", "hon har aldrig sett det", "hur mycket kostar det"] { sv.open(edit.Place {}); sv.types("$text ") }
+        for text in ["for the record", "for you", "pet dog", "jam session", "lad from work", "so good", "which lang do you use"] {
+            sv.open(edit.Place {})
+            sv.types("$text ")
+            assert sv.text() == "$text "
+        }
+        for (typed, text) in both {
+            sv.open(edit.Place {})
+            sv.types("$typed ")
+            assert sv.text() == "$text "
+        }
+    }
+}
+
+/// What someone may write in this language, five messages between bars.
+priv fn said(language: str) -> str {
+    match language {
+        "nb" => "jeg vet ikke enna|hun har bursdag i morgen|jeg er der snart|hva gjor du i kveld|toget er for sent"
+        "es" => "hoy no tengo tiempo|esto es muy bueno|cuando vienes a casa|tenemos que comprar algo|me puedes mandar eso"
+        "sv" => "vad gor du idag|vi borde aka dit|skicka den nar du ar klar|hon har aldrig sett det|hur mycket kostar det"
+        "en" => "what are you doing|this is the best one|they said it was fine|which one do you want|she has never seen that"
+        "de" => "ich habe heute keine zeit|das ist wirklich gut|wann kommst du nach hause|das war ein guter film|er ist im garten"
+        _ => ""
+    }
+}
+
+test "a change of language finds its own words again, in other languages too" {
+    provide { std.sys.Host } {
+        for (codes, before, typed, text) in [
+            ("sv nb", "nb", "han er pa kontoret", "han er på kontoret"), ("en es", "es", "ok im here", "ok I'm here"), ("en es", "en", "mi mama", "mi mamá"), ("en es", "en", "buenos dias", "buenos días")
+            ("en de", "de", "zeit fur kaffee", "Zeit für Kaffee"), ("en de", "en", "ok id like that", "ok I'd like that"), ("en sv", "sv", "fot the record", "for the record"), ("en sv", "en", "dot com", "dot com")
+            ("en sv", "en", "bat man", "bat man"), ("en sv", "en", "gar i skolan", "gar i skolan"), ("en sv de", "sv", "the gang is here", "the gang is here")
+        ] {
+            let s = Stage.new(rig.models(codes.split(" "))?, "{\"languages\":[\"${codes.replace(" ", "\",\"")}\"]}")
+            for line in said(before).split("|") { s.open(edit.Place {}); s.types("$line ") }
+            s.open(edit.Place {})
+            s.types("$typed ")
+            assert "$codes: ${s.text()}" == "$codes: $text "
+        }
+    }
+}
+
+/// How likely the person is to write Swedish, by what was learned.
+priv fn Stage.swedish(s: Stage) -> f32 { s.k.touch.habit().share(["en", "sv"])[1].sure }
+
+test "a language is learned from the words that the person wrote there, and from nothing else" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, BOTH)
+        let last: f32 = 0.5
+        assert s.swedish() == last
+        // Typed, sent without a space after it, swiped one after another, picked.
+        s.open(edit.Place {})
+        s.types("jag ")
+        assert s.swedish() > last
+        last = s.swedish()
+        s.open(edit.Place { enter: .Act })
+        s.types("tack")
+        s.tap("enter")
+        assert s.swedish() > last
+        last = s.swedish()
+        s.open(edit.Place {})
+        for word in ["jag", "kommer", "hem"] { let _ = s.swipes(word) }
+        assert s.swedish() > last
+        last = s.swedish()
+        s.k.leave(s.ms)
+        s.obey()
+        assert s.swedish() > last
+        s.open(edit.Place {})
+        s.types("komme")
+        last = s.swedish()
+        s.press("Auto-correction kommer")
+        assert s.swedish() > last
+        // Neither where the cursor goes, nor what goes away or was there.
+        last = s.swedish()
+        s.open(edit.Place {}, "jag har ")
+        for at in [4u64, 0, 8, 0, 4, 8] { s.app.select(at, at); s.app.report(); s.arrive() }
+        s.types("<<<<")
+        assert s.swedish() == last
+        // Nor a word of which a part is private, and nothing that is pasted.
+        s.open(edit.Place {})
+        s.press("Private mode")
+        s.types("jag hem")
+        s.press("Private mode")
+        s.types("ma ")
+        assert s.swedish() == last
+        s.open(edit.Place {})
+        s.press("Private mode")
+        s.types("hemma")
+        s.press("Private mode")
+        s.types(" ")
+        s.open(edit.Place { private: true })
+        s.types("vad gor du ")
+        s.open(edit.Place {})
+        s.k.field.insert("hej ")
+        s.k.finish(s.ms)
+        s.obey()
+        assert s.swedish() == last
+        // It is kept, and read again when the keyboard starts anew, until it is to be forgotten.
+        s.k.leave(s.ms)
+        s.obey()
+        let stored = s.touch.clone()
+        let next = Stage.new(s.close(), BOTH)
+        next.k.remember(stored, next.ms)
+        assert next.swedish() == last
+        next.k.remember([], next.ms)
+        assert next.swedish() == 0.5
+        let quiet = Stage.new(next.close(), "{\"languages\":[\"en\",\"sv\"],\"learn_touch\":false}")
+        quiet.open(edit.Place {})
+        quiet.types("vad gor du idag ")
+        assert quiet.swedish() == 0.5 && quiet.k.touch.store(true).is_none()
     }
 }
 

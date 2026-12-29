@@ -25,7 +25,7 @@ priv fn Keyboard.start_reading(mut k: Keyboard) {
         english = typing.English.of(code)
         if english.is_some() { break }
     }
-    let m = typing.Moment { before: "${k.field.before}${k.field.word}", in_use: k.in_use(), english }
+    let m = typing.Moment { before: "${k.field.before}${k.field.word}", in_use: k.languages.in_use(k.models, k.field.evidence(), k.habit(), k.field.word), english }
     k.languages.start(mut k.guess.swipe, k.keys, path, m)
 }
 
@@ -99,10 +99,11 @@ fn Keyboard.think(mut k: Keyboard) -> bool {
     else if move question is .Some(m) {
         m.english = if languages.len() > 1 { .None } else { typing.English.of(languages[0]) }
         // One language needs no telling, and this is asked for every key.
-        if k.models.len() > 1 { m.words = k.field.evidence() }
-        m.in_use = k.languages.in_use(k.models, m.words.view_of())
-        k.note_language(m.in_use)
-        m.lately = k.lately.clone()
+        if k.models.len() > 1 {
+            m.words = k.field.evidence()
+            m.habit = k.habit()
+        }
+        m.in_use = k.languages.in_use(k.models, m.words, m.habit)
         // Its words can take days to arrive, and nobody wants theirs turned into another language's until then.
         if m.in_use.any({ u => !k.has_words(u.language) }) { m.corrects = false }
         let keys = k.touch.keys(k.keys, k.learns())
@@ -122,15 +123,17 @@ pub fn Keyboard.convert(mut k: Keyboard, dictionary: [u8], ms: u64) {
 }
 
 /// The languages being typed, and how sure the last words make us of each.
-fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> { k.languages.in_use(k.models, k.field.evidence()) }
+fn Keyboard.in_use(k: Keyboard) -> Vec<typing.InUse> { k.languages.in_use(k.models, k.field.evidence(), k.habit()) }
 
-/// Remembers which language the text so far is in, if that is clear and the text is nobody's secret.
-fn Keyboard.note_language(mut k: Keyboard, all: Vec<typing.InUse>) {
-    if all.len() < 2 || k.field.is_private() { return }
-    for a in all {
-        if a.language != k.lately && all.all({ b => b.language == a.language || a.sure >= b.sure + 0.2 }) { k.lately = a.language.clone() }
-    }
+/// Counts the last of `words` towards the languages this person writes.
+fn Keyboard.hear(mut k: Keyboard, words: Vec<str>) {
+    if k.models.len() < 2 || words.is_empty() || !k.config.on(.LearnTouch) { return }
+    let all = k.languages.in_use(k.models, words, k.habit())
+    k.touch.note(k.languages, all, words[words.len() - 1])
 }
+
+/// Which languages this person writes, as far as they let us learn that.
+priv fn Keyboard.habit(k: Keyboard) -> typing.Habit { if k.config.on(.LearnTouch) { k.touch.habit().to_owned() } else { typing.Habit.new() } }
 
 /// Whether the engine has a model for one of the languages being typed.
 fn Keyboard.reads(k: Keyboard) -> bool { k.models.any { m => k.has_words(m) } }

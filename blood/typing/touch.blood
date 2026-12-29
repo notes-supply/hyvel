@@ -1,5 +1,5 @@
-/// Where someone really lands on each key, and how much further when in haste: learned from words that stood, on this
-/// phone only. What is kept is sums of distances, never a word, a letter or a time.
+/// Where someone really lands on each key, how much further when in haste, and which languages they write: learned from words
+/// that stood, on this phone only. What is kept is sums of distances and of words, never a word, a letter or a time.
 /// Method and numbers from hex (`AdaptiveTouch.kt`, `AdaptiveTouchModel.kt` and `AdaptiveTouchLabels.kt` at b174c41f,
 /// `FastTaps.kt` at f6c628d5), MIT, (c) 2026 Christopher Langton and the hex authors: licenses/hex/LICENSE.txt.
 namespace typing
@@ -60,6 +60,7 @@ struct Known {
     boards: Vec<Learned> = []
     /// Corrections that were undone twice before there were words to keep of them: a hash of what was typed and what went in.
     refused: Vec<u64> = []
+    habit: Habit = Habit {}
 }
 
 /// One set of keys, by its `Keys.id`. Someone may hold the phone in two ways, and then it has two grips.
@@ -129,22 +130,34 @@ pub fn Touch.meet(mut t: Touch, keys: Keys, density: f64) {
     }
 }
 
+/// Which languages this person writes.
+pub fn Touch.habit(t: Touch) -> view Habit { t.known.habit }
+
+/// `Languages.note`, to be kept.
+pub fn Touch.note(mut t: Touch, l: Languages, all: Vec<InUse>, word: str) { if l.note(mut t.known.habit, all, word) { t.unsaved += 1 } }
+
 /// Whether this person undid this correction twice in the app before Blood. The words' own list has those since.
 pub fn Touch.refuses(t: Touch, f: Fix) -> bool {
     !t.known.refused.is_empty() && !comes_back(plain(f.gone), plain(f.put)) && t.known.refused.contains(std.hash.fnv1a("${plain(f.gone)}\0${plain(f.put)}"))
 }
 
 priv const MARK: [u8; 4] = b"HYVT"
-priv const VERSION: u8 = 1
+priv const VERSION: u8 = 2
+/// It had no habit yet, which comes last.
+priv const BEFORE_HABIT: u8 = 1
 
 priv fn try_read(bytes: [u8]) -> Known fails { bind.TooLarge, std.Malformed } {
     let r = bind.reader(bytes)?
-    bind.expect_header(bytes, mut r, MARK, VERSION)?
+    let old = bytes.len() > MARK.len() && bytes[MARK.len()] == BEFORE_HABIT
+    bind.expect_header(bytes, mut r, MARK, if old { BEFORE_HABIT } else { VERSION })?
     let sum = bind.Pack.unpack<u64>(bytes, mut r)?
     // The rest is then exactly what was stored.
-    if std.hash.xxh64(bytes[r.at..], 0) != sum { fail std.Malformed { at: r.at } }
-    let k = bind.Pack.unpack<Known>(bytes, mut r)?
-    bind.finished(bytes, r)?
+    let body = bytes[r.at..].to_vec()
+    if std.hash.xxh64(body, 0) != sum { fail std.Malformed { at: r.at } }
+    if old { bind.Pack.pack(Habit {}, mut body.items) }
+    let r = bind.reader(body)?
+    let k = bind.Pack.unpack<Known>(body, mut r)?
+    bind.finished(body, r)?
     k
 }
 

@@ -49,52 +49,6 @@ pub fn Languages.catch_up(mut l: Languages) -> bool {
     l.behind > 0
 }
 
-/// A language in use, by its model's code, and how surely the words so far are in it: from 0 to 1.
-@derive(Eq, Show)
-pub struct InUse { language: str, sure: f32 = 0.0 }
-
-/// Nats a language pays per word when another is surer by one: two bits, so a change of language still shows.
-const DOUBT: f64 = 1.3862943611198906
-
-/// The languages with these codes, and how sure `words` make us of each.
-pub fn Languages.in_use(l: Languages, codes: Vec<str>, words: [str]) -> Vec<InUse> {
-    let all = [InUse { language: c.clone() } for c in codes]
-    if all.len() > 1 { for word in words { l.hear(mut all, word) } }
-    all
-}
-
-/// How much surer one word makes us of its language.
-priv const TELLS: f32 = 0.2
-
-/// Notes which language `word` was in, once it is written. Only a word of one language says anything.
-pub fn Languages.hear(l: Languages, mut in_use: Vec<InUse>, word: str) {
-    let lower = plain(word)
-    let (least, second) = (std.f64.INFINITY, std.f64.INFINITY)
-    let best: u64 = 0
-    for i in 0..l.models.len() {
-        let m: view Model = l.models[i]
-        if !in_use.any({ u => u.language == m.tongue.code }) { continue }
-        let cost = m.cost_alone(lower)
-        if cost < least {
-            second = least
-            least = cost
-            best = i
-        } else if cost < second { second = cost }
-    }
-    // Within 1.3 nats of another language, the word tells us nothing.
-    if second <= least + 1.3 { return }
-    for u in mut in_use {
-        u.sure *= 1.0 - TELLS
-        if u.language == l.models[best].tongue.code { u.sure = std.num.min(u.sure + TELLS, 1.0) }
-    }
-}
-
-/// What a word costs with nothing before it, in nats. Infinite for one the language doesn't have.
-priv fn Model.cost_alone(m: Model, lower: str) -> f64 {
-    if m.word(lower) is .Some(w) { return m.alone(w) }
-    m.listed_cost(lower) ?? if entry(m.valid, lower).is_some() { UNCOUNTED } else { std.f64.INFINITY }
-}
-
 /// A word a space ended, kept while the next one is typed: it may still show what the first one was.
 pub struct Ended {
     typed: str
@@ -117,8 +71,8 @@ pub struct Moment {
     in_use: Vec<InUse> = []
     /// The words before it that tell of a language, the last one at the end.
     words: Vec<str> = []
-    /// The language of the text before this one, such as the last message, where that was clear.
-    lately: str = ""
+    /// What `in_use` began with.
+    habit: Habit = Habit {}
     /// Which English to spell, when no other language is in use beside it.
     english: Option<English> = .None
     /// Whether a space may change the text here.
@@ -225,7 +179,7 @@ pub fn Languages.is_slip(l: Languages, typed: str, put: str) -> bool {
 fn Languages.shouted(l: Languages, keys: Keys, m: Moment) -> Answer {
     let small = Moment {
         tells: m.tells, typed: std.text.lower(m.typed), before: lowered(m.before), taps: m.taps.clone(), in_use: m.in_use.clone(), words: [std.text.lower(x) for x in m.words]
-        lately: m.lately.clone(), english: m.english, corrects: m.corrects, refused: m.refused.clone()
+        habit: m.habit.clone(), english: m.english, corrects: m.corrects, refused: m.refused.clone()
     }
     if m.last is .Some(e) && comes_back_same(e.typed) { small.last = .Some(Ended { typed: std.text.lower(e.typed), taps: e.taps.clone(), space: e.space, left: lowered(e.left) }) }
     let a = l.answer(keys, small)
@@ -334,7 +288,7 @@ fn Languages.tongues(l: Languages, in_use: Vec<InUse>, previous: str) -> (Vec<Sp
     for u in in_use {
         if l.models.find_index({ m => m.tongue.code == u.language }) is .Some(i) {
             loaded = std.num.max(loaded, u.sure)
-            if !use.any({ o => o.model == i }) { use.push(Spoken { model: i, sure: u.sure, before: l.models[i].before(previous) }) }
+            if !use.any({ o => o.model == i }) { use.push(Spoken { model: i, sure: u.sure, here: u.here, before: l.models[i].before(previous) }) }
         } else { missing = std.num.max(missing, u.sure) }
     }
     use.sort_by { a, b => b.sure.cmp(a.sure) }
@@ -342,8 +296,10 @@ fn Languages.tongues(l: Languages, in_use: Vec<InUse>, previous: str) -> (Vec<Sp
 }
 
 fn Languages.readers(l: Languages, keys: Keys, tongues: Vec<Spoken>, word: str, taps: [Option<Tap>], own: bool = false) -> Vec<Reader> {
+    let here: f32 = 0.0
+    for t in tongues { here = here.max(t.here) }
     [Reader {
-        model: l.models[t.model], penalty: t.penalty(tongues[0]), typed: l.models[t.model].encode(word), before: t.before
+        model: l.models[t.model], penalty: t.penalty(tongues[0]), here: less(penalty(t.here, here), HERE), typed: l.models[t.model].encode(word), before: t.before
         aims: if taps.is_empty() { [] } else { keys.aims(l.models[t.model], word, taps, own) }
     } for t in tongues]
 }

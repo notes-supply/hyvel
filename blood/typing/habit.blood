@@ -1,0 +1,109 @@
+/// Which language is being written: what this person usually writes, and what the words so far say.
+namespace typing
+
+/// A language in use, by its model's code, and how likely the next word is in it, from 0 to 1. `here` is that by the words of this text alone,
+/// whatever the person usually writes.
+@derive(Eq, Show)
+pub struct InUse { language: str, sure: f32 = 0.0, here: f32 = 0.0 }
+
+/// How many words told of each language, of late, by the two letters of its code. Nothing else about them is kept.
+@derive(Eq, Show, bind.Pack)
+pub struct Habit { priv told: Vec<(u32, f32)> = [] }
+
+/// Nothing is known yet.
+pub fn Habit.new() -> Habit { Habit {} }
+
+priv fn letters_of(code: str) -> u32 { code.byte(0).to_u32() << 8 | code.byte(1).to_u32() }
+
+/// So many words are remembered. A person who changes their language is known again after some messages.
+priv const MEMORY: f32 = 40.0
+/// Before anything is known each language is as likely, as if so many words had been written in it. So the habit alone never says much.
+priv const EACH: f32 = 10.0
+/// How often the next word is as if nothing had been written yet.
+priv const ANEW: f32 = 0.1
+/// What a word costs more in one language than in another says so much, and no more than that: the books it was counted in aren't chats.
+const DOUBTFUL: f64 = 2.0
+priv const TRUST: f64 = 0.6
+priv const MOST: f64 = 5.0
+/// Parts of an address are in no language.
+priv const ADDRESS: str = " com http https www "
+
+/// What a language pays at most for each word, in nats, for being less likely than the `first` one.
+priv const DEAREST: f64 = 4.0
+fn penalty(sure: f32, first: f32) -> f64 { if sure >= first { 0.0 } else { less(std.f64.ln((first / sure).to_f64()), DEAREST) } }
+
+/// How likely a message is in each of these languages before its first word.
+pub fn Habit.share(h: Habit, codes: Vec<str>) -> Vec<InUse> {
+    let all = Vec.with_capacity<InUse>(codes.len())
+    for code in codes {
+        let told = if h.told.find_index({ t => t.0 == letters_of(code) }) is .Some(i) { h.told[i].1 } else { 0.0 }
+        all.push(InUse { language: code.clone(), sure: told + EACH, here: 1.0 })
+    }
+    even_out(mut all)
+    all
+}
+
+priv fn even_out(mut all: Vec<InUse>) {
+    let (sum, here): (f32, f32) = (0.0, 0.0)
+    for u in all { sum += u.sure; here += u.here }
+    for u in mut all { u.sure /= sum; u.here /= here }
+}
+
+/// The languages with these codes, and how likely each is after `words`, and after `next` if there is one more.
+pub fn Languages.in_use(l: Languages, codes: Vec<str>, words: [str], habit: Habit, next: str = "") -> Vec<InUse> {
+    let all = habit.share(codes)
+    let usual = [0.0f32; 8]
+    if all.len() < 2 || all.len() > usual.len() { return all }
+    for i in 0..all.len() { usual[i] = all[i].sure }
+    for at in 0..words.len() + (if next == "" { 0 } else { 1 }) {
+        let word: view str = if at < words.len() { words[at] } else { next }
+        if l.against(all, word) is .Some(cost) {
+            for i in 0..all.len() { let share = std.f64.exp(-cost[i]).to_f32(); all[i].sure *= share; all[i].here *= share }
+            even_out(mut all)
+        }
+        for i in 0..all.len() { all[i].sure += ANEW * (usual[i] - all[i].sure); all[i].here += ANEW * (1.0 / all.len().to_f32() - all[i].here) }
+    }
+    all
+}
+
+/// What `word` says against each of these languages, in nats. `None` if it could be in any of them, or in none.
+priv fn Languages.against(l: Languages, all: Vec<InUse>, word: str) -> Option<[f64; 8]> {
+    let lower = plain(word)
+    if listed(ADDRESS, lower) { return .None }
+    // No list, as this is asked of every word before the cursor for every key.
+    let costs = [0.0f64; 8]
+    let least = std.f64.INFINITY
+    for i in 0..all.len() {
+        costs[i] = l.cost_in(all[i].language, lower)
+        least = less(least, costs[i])
+    }
+    if least == std.f64.INFINITY { return .None }
+    let tells = false
+    for i in 0..all.len() {
+        let more = costs[i] - least - DOUBTFUL
+        costs[i] = if more > 0.0 { less(more * TRUST, MOST) } else { 0.0 }
+        tells = tells || more > 0.0
+    }
+    if tells { .Some(costs) } else { .None }
+}
+
+/// Counts `word`, which was just written, if it tells of a language. `all` is how likely each is after it.
+pub fn Languages.note(l: Languages, mut habit: Habit, all: Vec<InUse>, word: str) -> bool {
+    if all.len() < 2 || all.len() > 8 || l.against(all, word).is_none() { return false }
+    let sum: f32 = 1.0
+    for t in habit.told { sum += t.1 }
+    for t in mut habit.told { t.1 *= std.num.min(MEMORY / sum, 1.0) }
+    for u in all {
+        let code = letters_of(u.language)
+        if habit.told.find_index({ t => t.0 == code }) is .Some(i) { habit.told[i].1 += u.sure } else { habit.told.push((code, u.sure)) }
+    }
+    true
+}
+
+/// What a word costs with nothing before it, in nats. Infinite for one the language doesn't have.
+fn Languages.cost_in(l: Languages, language: str, lower: str) -> f64 {
+    let .Some(i) = l.models.find_index({ m => m.tongue.code == language }) else { return std.f64.INFINITY }
+    let m: view Model = l.models[i]
+    if m.word(lower) is .Some(w) { return m.alone(w) }
+    m.listed_cost(lower) ?? if entry(m.valid, lower).is_some() { UNCOUNTED } else { std.f64.INFINITY }
+}

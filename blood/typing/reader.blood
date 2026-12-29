@@ -14,6 +14,8 @@ priv const YOURS: f64 = 11.0
 /// A spelling the model lacks: on a word list, and nowhere.
 priv const LISTED: f64 = 15.0
 priv const UNKNOWN: f64 = 22.0
+/// What the words of a text say at most of the language of another one in it, which its neighbours show better.
+const HERE: f64 = 1.0
 /// One on a list without counts: rarer than the 100,000 commonest.
 const UNCOUNTED: f64 = 17.795
 /// A regular ending on a known word.
@@ -26,8 +28,9 @@ struct Found { word: u64, cost: f64 }
 
 struct Reader {
     model: view Model
-    /// Nats this language pays per word for being less likely than another.
+    /// Nats this language pays per word for being less likely than another, and by the words of this text alone.
     penalty: f64
+    here: f64 = 0.0
     /// The word as typed, in this alphabet, and a tap for each letter of it.
     typed: Vec<u8>
     aims: Vec<Aim>

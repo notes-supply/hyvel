@@ -104,8 +104,6 @@ pub struct Keyboard {
     guess: Guess = Guess {}
     /// The models for the languages being typed, in their order.
     models: Vec<str> = []
-    /// The language of the last text that was clearly in one of them.
-    lately: str = ""
     /// The models that Android was last asked for.
     asked: Vec<str> = []
     shelf: shelf.Shelf = shelf.Shelf {}
@@ -407,7 +405,7 @@ priv fn Keyboard.press(mut k: Keyboard, p: board.Press, ms: u64) {
         .Delete => k.field.press(.Delete, meta)
         .Enter => {
             // The last word before a message goes may still settle the one before it.
-            if !k.field.converts() { k.field.settle(); k.pass_edits(); k.settle_guess(); k.note_language(k.in_use()) }
+            if !k.field.converts() { k.field.settle(); k.pass_edits(); k.settle_guess() }
             k.field.enter(meta)
         }
         .Tab => k.field.press(.Tab, meta)

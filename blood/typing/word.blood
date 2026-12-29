@@ -17,6 +17,9 @@ struct Word {
     decision: Decision
 }
 
+/// How many words there are with these around one.
+priv fn words(before: str, next: str) -> f64 { 1.0 + (if before != "" { 1.0 } else { 0.0 }) + (if next != "" { 1.0 } else { 0.0 }) }
+
 /// The language that reads `word` cheapest between its neighbours ("and i" is English, "bor i" Swedish); else the
 /// likeliest one whose lists know it.
 fn Word.claimed(w: Word, word: str, before: str, next: str) -> Option<u64> {
@@ -25,18 +28,10 @@ fn Word.claimed(w: Word, word: str, before: str, next: str) -> Option<u64> {
     for i in 0..w.readers.len() {
         let m: view Model = w.readers[i].model
         let .Some(id) = m.word(word) else { continue }
-        let cost: f64 = 0.0
-        let count: f64 = 1.0
-        if before != "" {
-            cost = m.outright(before)
-            count += 1.0
-        }
-        cost += m.cost(m.before(before), id)
-        if next != "" {
-            cost += if m.word(next) is .Some(n) { m.cost(id, n) } else { m.outright(next) }
-            count += 1.0
-        }
-        let all = w.readers[i].weigh(cost, count)
+        let cost = m.cost(m.before(before), id)
+        if before != "" { cost += m.outright(before) }
+        if next != "" { cost += if m.word(next) is .Some(n) { m.cost(id, n) } else { m.outright(next) } }
+        let all = m.tongue.weight * (cost + w.readers[i].here * words(before, next))
         if all < least {
             least = all
             best = .Some(i)
@@ -57,22 +52,15 @@ fn Word.is_me(w: Word, before: str, next: str, starts: bool) -> bool {
     let en = w.readers.find_index { r => r.model.tongue.code == "en" } ?? return false
     if w.words.kept.contains("i") { return false }
     // Where the words so far, or the last message, were in another language, the next word has to say it.
-    let guesses = next != "" || w.readers[en].penalty == 0.0 && (w.at.in_use.any({ u => u.sure > 0.0 }) || w.at.lately is "" | "en")
+    let guesses = next != "" || w.readers[en].penalty == 0.0
     let (mine, other) = (std.f64.INFINITY, std.f64.INFINITY)
     for i in 0..w.readers.len() {
         let m: view Model = w.readers[i].model
         let .Some(id) = m.word("i") else { continue }
         let cost = m.alone(id)
-        let count: f64 = 1.0
-        if before != "" {
-            cost = m.outright(before) + m.cost(m.before(before), id)
-            count += 1.0
-        } else if starts && i == en && guesses { cost = if next == "" { ME_FIRST } else { ME_BEFORE } }
-        if next != "" {
-            cost += if m.word(next) is .Some(n) { m.cost(id, n) + if m.follows("i", next) { 0.0 } else { STRANGE } } else { m.outright(next) }
-            count += 1.0
-        }
-        cost += w.readers[i].penalty * count
+        if before != "" { cost = m.outright(before) + m.cost(m.before(before), id) } else if starts && i == en && guesses { cost = if next == "" { ME_FIRST } else { ME_BEFORE } }
+        if next != "" { cost += if m.word(next) is .Some(n) { m.cost(id, n) + if m.follows("i", next) { 0.0 } else { STRANGE } } else { m.outright(next) } }
+        cost += w.readers[i].here * words(before, next)
         if i == en { mine = cost } else { other = less(other, cost) }
     }
     mine < other
@@ -196,7 +184,7 @@ fn Word.meant(w: Word, barred: bool) -> Option<str> {
     if shouted { return .None }
     let .Some(meant) = w.decision.replace else { return if w.named == .No { w.written(w.at.typed) } else { .None } }
     // "im" is French too, but where English is written and anything is to go in for it, that is "I'm".
-    let english = w.readers[0].model.tongue.code == "en" && w.readers.all { r => r.penalty > 0.0 || r.model.tongue.code == "en" || !r.model.has(w.plain) }
+    let english = w.readers.any({ r => r.model.tongue.code == "en" && r.here == 0.0 }) && w.readers.all { r => r.here > 0.0 || r.penalty > 0.0 || r.model.tongue.code == "en" || !r.model.has(w.plain) }
     if english && beside(SLIPS, w.plain) is .Some(s) && !w.is_barred(s) { return .Some(cased_as(w.at.typed, s)) }
     let fix = if w.words.has(meant) { w.yours(meant) } else { cased_as(w.at.typed, meant) }
     if !fix.contains(" ") { return .Some(w.written(fix) ?? fix) }
@@ -233,41 +221,52 @@ fn Word.revised(w: Word, p: Previous, now: str) -> Option<str> {
     if std.text.char_count(p.text) < 2 || w.words.has(p.text) { return .None }
     let word = p.text.replace("’", "'")
     if word == upper(word) && word != std.text.lower(word) && !word.starts_with("I'") { return .None }
-    let en = w.english(std.text.lower(word), before, "")?
+    let en = w.english(std.text.lower(word), before, plain(next))?
     let m: view Model = w.readers[en].model
     let choice = choose(m, word, p.before, before, next)?
     if m.bars_text(m.before(before), std.text.lower(choice)) { .None } else { .Some(choice) }
 }
 
-/// The word before, if the one after it shows that a language it isn't in is being written: "fot the" is "for the". What a space makes of it is
-/// asked again, as if we had known that then, and how well each reading goes with what follows counts too.
+/// The word before, if the one after it shows that another language is being written: "fot the" is "for the", and "ar du" is "är du" from someone
+/// who wrote English until now. What a space makes of it is asked again, as if we had known that then, and how well each reading goes with what
+/// follows counts too.
 fn Languages.reread(l: Languages, w: Word, last: Option<Previous>, meant: Option<str>, keys: Keys) -> Option<Fix> {
     if w.readers.len() < 2 { return .None }
     let .Some(p) = last else { return .None }
     let n = w.at.words.len()
     if n == 0 || w.at.words[n - 1] != p.typed || p.text != p.typed || !is_ordinary(p.typed) || !starts_word(p.before) { return .None }
     let word = std.text.lower(p.typed)
-    if w.readers.all({ r => r.model.has(word) }) || !w.readers.any({ r => r.model.has(word) }) || !is_tapped(keys, word, p.taps) { return .None }
-    // Only a language that has the next word and lacks this one can say so, and only if it isn't more than two words behind: this one counted
-    // for the other, and the next one is one more.
+    if !w.readers.any({ r => r.model.has(word) }) || !is_tapped(keys, word, p.taps) { return .None }
+    // Only a language can say so that is likelier for the next word than one that has this word, or than the one we took it for.
     let now: view str = if meant is .Some(put) { put } else { w.at.typed }
-    if !w.readers.any({ r => r.penalty <= 2.0 * DOUBT * TELLS.to_f64() + 0.001 && !r.model.has(word) }) { return .None }
     let next = plain(now)
-    if !w.readers.any({ r => !r.model.has(word) && r.model.has(next) }) { return .None }
-    let words = [if i + 1 == n { next.clone() } else { w.at.words[i].clone() } for i in 0..n]
-    let in_use = l.in_use([u.language.clone() for u in w.at.in_use], words)
+    let led: view str = w.readers[0].model.tongue.code
+    let most = l.cost_in(led, next)
+    for r in w.readers { if r.model.has(word) { most = std.f64.max(most, l.cost_in(r.model.tongue.code, next)) } }
+    if !w.readers.any({ r => l.cost_in(r.model.tongue.code, next) < most - DOUBTFUL }) { return .None }
+    let codes = [u.language.clone() for u in w.at.in_use]
+    let in_use = l.in_use(codes, w.at.words.view_of()[..n - 1], w.at.habit, next)
     let previous = word_before(p.before)
     let tongues = l.tongues(in_use, previous).0
-    if tongues.any({ t => t.sure >= tongues[0].sure && l.models[t.model].has(word) }) { return .None }
-    let m = Moment { typed: p.typed.to_owned(), before: p.before.to_owned(), in_use }
+    let turned = l.models[tongues[0].model].tongue.code != led
+    if !turned && l.models[tongues[0].model].has(word) {
+        // What the person usually writes keeps no slip: "fot the" is "for the" also right after Swedish.
+        in_use = l.in_use(codes, w.at.words.view_of()[..n - 1], Habit {}, next)
+        tongues = l.tongues(in_use, previous).0
+    }
+    if !(l.cost_in(l.models[tongues[0].model].tongue.code, next) < most - DOUBTFUL) { return .None }
+    if !turned && tongues.any({ t => t.sure >= tongues[0].sure && l.models[t.model].has(word) }) { return .None }
+    let m = Moment { typed: p.typed.to_owned(), before: p.before.to_owned(), in_use, habit: w.at.habit.clone() }
     let readers = l.readers(keys, tongues, word, p.taps)
     readers[0].next = readers[0].model.word(next)
     let named = l.hits(p.typed, p.before).named
     let decision = decide(word, readers, l.words, keys.gap, named != .No)
     let before = Word { at: m, plain: word, previous, readers, words: l.words, named, tapped: true, decision }
     let put = before.meant(before.is_barred(p.typed))?
-    // "podia" is Portuguese for "podía", and one word after it doesn't say which was meant.
-    if put == p.text || put.contains(" ") || same_but_accents(before.readers[0], put) { return .None }
+    if std.text.eq_fold(put, p.text) || put.contains(" ") { return .None }
+    // Only the accents of a word that this language has too, and of any word only where the language changed: "podia" is Portuguese for "podía".
+    let accents = same_but_accents(before.readers[0], put)
+    if accents && !turned || !accents && before.readers[0].model.has(before.plain) { return .None }
     .Some(Fix { gone: "${p.text} ${w.at.typed}", put: "$put $now" })
 }
 
@@ -295,7 +294,7 @@ fn Word.joined(w: Word, keys: Keys, p: Previous) -> Option<str> {
         aims.append_cloned(r.aims)
         typed.push(0)
         typed.push_bytes(r.typed)
-        let both = Reader { model: r.model, penalty: r.penalty, typed: move typed, aims: move aims, before: m.before(before) }
+        let both = Reader { model: r.model, penalty: r.penalty, here: r.here, typed: move typed, aims: move aims, before: m.before(before) }
         if both.join(n, reach, known) is .Some(f) && f.cost < least {
             least = f.cost
             best = .Some(m.text(f.word))

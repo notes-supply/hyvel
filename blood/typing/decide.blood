@@ -16,6 +16,9 @@ pub struct Decision {
     typed: f64 = std.f64.INFINITY
 }
 
+/// On English's list of rare words, but not rare in chats.
+priv const USED: str = " aka lan nat "
+
 /// The word as typed, in one language.
 @derive(Copy)
 struct Literal { cost: f64, word: Option<u64>, known: bool, listed: bool }
@@ -31,7 +34,9 @@ fn Reader.literal(r: Reader, typed: str, yours: bool) -> Literal {
         cost = YOURS
         words = 0.0
     }
-    Literal { cost: r.weigh(cost, words) + r.exact(0, r.typed), word, known, listed: listed.is_some() }
+    // For a word that is there as typed it doesn't count what the person usually writes, and a name belongs to no language.
+    let penalty = if !known { r.penalty } else if m.is_name(typed) ?? false { 0.0 } else { r.here }
+    Literal { cost: m.tongue.weight * (cost + penalty * words) + r.exact(0, r.typed), word, known, listed: listed.is_some() }
 }
 
 /// Every reading that competes: one word, one of your own, a known word with an ending, and two words with a space
@@ -44,6 +49,8 @@ fn Reader.readings(
     for f in r.search(0, n, r.before, .Correction) {
         if literal == .Some(f.word) { continue }
         let cost = f.cost + r.word_cost(r.before, f.word)
+        // Nor for one that only lacks its accents.
+        if r.penalty > r.here && r.same_letters(f.word) { cost -= m.tongue.weight * (r.penalty - r.here) }
         if cost < most { out.push(Reading { text: m.text(f.word), cost }) }
     }
     if yours is .Some(w) {
@@ -143,7 +150,7 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
     if cost == std.f64.INFINITY { return Decision {} }
     let inflected = inflects(typed, readers, words)
     let known = inflected || named || live.any({ x => x.1.known })
-    let listed = !named && live.any({ x => x.1.listed }) && !live.any({ x => x.1.word.is_some() })
+    let on_list = !named && live.any({ x => x.1.listed }) && !live.any({ x => x.1.word.is_some() })
     // A name belongs to no language: "Biden" is one in German too.
     let name = live.any { x => x.1.known && (readers[x.0].model.is_name(typed) ?? false) }
     let all: Vec<(Reading, u64)> = []
@@ -157,14 +164,16 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
     let d = Decision { typed: cost }
     let other: Option<u64> = if preferred == "" { .None } else { all.find_index { r => std.text.eq_fold(r.0.text, preferred) } }
     let prefers = false
+    let top = all.find_index({ a => !borrows(typed, live, readers, a.0, a.1) }) ?? all.len()
     for i in 0..all.len() {
         let (r, k) = all[i]
+        if i < top || borrows(typed, live, readers, r, k) { continue }
         let in_it: view Reader = readers[live[k].0]
         // Only less likely languages than this one know what was typed. If the likeliest reading is one of theirs and isn't enough, this may be.
         let split = r.text.contains(" ")
-        let foreign = known && !name && !split && !inflected && !named && r.cost <= all[0].0.cost + 1.0 && std.text.char_count(r.text) == n
-            && !live.any({ x => x.1.known && readers[x.0].penalty <= in_it.penalty })
-        let first = i == 0 || foreign && d.replace.is_none() && readers[live[all[0].1].0].penalty > in_it.penalty
+        let foreign = known && !name && !split && !inflected && !named && r.cost <= all[top].0.cost + 1.0 && std.text.char_count(r.text) == n
+            && !live.any({ x => x.1.known && readers[x.0].here <= in_it.here })
+        let first = i == top || foreign && d.replace.is_none() && readers[live[all[top].1].0].here > in_it.here
         if !first && other != .Some(i) { continue }
         // A known word is compared at its cheapest; one nobody knows is held to its own language when it's split.
         let against = if named {
@@ -174,7 +183,10 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
         } else {
             live[k].1.cost
         }
-        let margin = if !known || listed && !split || same_but_accents(in_it, r.text) { OVER_UNKNOWN } else if !foreign { OVER_KNOWN } else if in_it.next.is_some() { OVER_FOREIGN_BETWEEN } else { OVER_FOREIGN }
+        let accents = same_but_accents(in_it, r.text)
+        // What was held back is no reason to put in the next best, but for the same letters in the language that has the word.
+        if top > 0 && !accents { continue }
+        let margin = if !known || on_list && !split || accents { OVER_UNKNOWN } else if !foreign { OVER_KNOWN } else if in_it.next.is_some() { OVER_FOREIGN_BETWEEN } else { OVER_FOREIGN }
         if against - r.cost < margin { continue }
         if first { d.replace = .Some(r.text.clone()) }
         if other == .Some(i) { prefers = true }
@@ -207,6 +219,25 @@ fn Decision.take(mut d: Decision, move found: Option<Reading>) {
     d.replace = .Some(f.text.clone())
     d.readings.retain { s => !std.text.eq_fold(s.text, f.text) }
     d.readings.insert(0, f.clone()) ?? ()
+}
+
+/// Whether a reading in language `k` only borrows its accents for a word that is one of the likeliest language. Someone who writes "lang" in
+/// English doesn't mean "lång". But "sa" is only on English's list of rare words, and they do mean "så".
+priv fn borrows(typed: str, live: Vec<(u64, Literal)>, readers: Vec<Reader>, reading: Reading, k: u64) -> bool {
+    let other: view Reader = readers[live[k].0]
+    live.any({ x => (x.1.word.is_some() || x.1.known && listed(USED, typed)) && readers[x.0].leads(other) }) && same_but_accents(other, reading.text)
+}
+
+/// Whether this language is the likeliest here and likelier than `other`: by the words of this text, or where they don't say, by what the person
+/// usually writes.
+priv fn Reader.leads(r: Reader, other: Reader) -> bool { r.here == 0.0 && (other.here > 0.0 || r.penalty == 0.0 && other.penalty > 0.0) }
+
+/// Whether `word` has the letters that were tapped, but for their accents.
+priv fn Reader.same_letters(r: Reader, word: u64) -> bool {
+    let letters = r.model.list.spelled(word)
+    if letters.len() != r.typed.len() { return false }
+    for i in 0..letters.len() { if r.model.bases[letters[i].to_u64()] != r.model.bases[r.typed[i].to_u64()] { return false } }
+    true
 }
 
 /// Whether two spellings differ in accents alone: putting those back is no correction.
