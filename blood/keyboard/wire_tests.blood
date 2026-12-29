@@ -82,9 +82,9 @@ priv fn Vandal.use(mut v: Vandal, ms: u64) {
             v.k.told(1, kind | 1 << 18, 0, ms, b"\0\0image/gif\0org.example")
         }
         2 => {
-            let engine = ["parakeet", "tiny"][v.rng.below(2)]
+            let engine = ["parakeet", "tiny", "unified"][v.rng.below(3)]
             v.k.config = config.read("{\"voice\":{\"enabled\":true,\"engine\":\"$engine\"}}")
-            v.k.phone.files = ["parakeet-7dd44c74a331=135373280", "tiny-818710568da3=32152673"]
+            v.k.phone.files = ["parakeet-7dd44c74a331=135373280", "tiny-818710568da3=32152673", "unified-a8bf3de2b393=477274496"]
             v.k.speak(ms)
         }
         3 => {
@@ -92,6 +92,7 @@ priv fn Vandal.use(mut v: Vandal, ms: u64) {
             let sound = std.bytes.Bytes.zeroed(v.rng.below(3) * 640 + v.rng.below(3))
             for i in 0..sound.len() { sound.set(i, v.rng.below(256).to_u8()) }
             v.k.dictated(what, v.k.dictation.job, n, sound, ms)
+            for job in [p.job for p in v.k.dictation.parts] { v.k.dictated([6u32, 14, 14, 3][v.rng.below(4)], job, n, sound, ms) }
         }
         _ => {
             let keys = v.k.board.keys()

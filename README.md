@@ -42,7 +42,9 @@ preserve your data. Android requires the same signing key for upgrades.
   **Toolbar → Compact toolbar**. Tap the arrow for tools and type to bring
   suggestions back.
 - Tap the microphone to dictate, then the same spot to finish. Tap the
-  waveform to pause. List names it gets wrong under **Dictation → Names and
+  waveform to pause. With **Parakeet Unified** (English) or **Whistle**, your
+  words appear in place of the tools as you speak, unless the toolbar is
+  compact. List names it gets wrong under **Dictation → Names and
   words**. The words you saved for typing count too.
 - Turn on **GIF search** in **Toolbar** and tap **GIF** in the tools. Search
   the offline reactions or switch to GIPHY. Tap a result to preview it,

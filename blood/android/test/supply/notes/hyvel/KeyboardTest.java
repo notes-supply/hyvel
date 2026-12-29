@@ -890,6 +890,31 @@ public final class KeyboardTest {
 
     private void speak(int steps) throws Exception { for (int i = 0; i < steps; i++) { Thread.sleep(5); pass(40); settle(); } }
 
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void wordsAreWrittenWhileSomeoneSpeaksAndGoIntoTheFieldAtTheEnd() throws Exception {
+        try (var f = new java.io.RandomAccessFile(new File(RuntimeEnvironment.getApplication().getNoBackupFilesDir(), "unified-a8bf3de2b393"), "rw")) { f.setLength(477274496); }
+        openToDictate();
+        open("{\"voice\":{\"enabled\":true,\"engine\":\"unified\"}}", TEXT, "");
+        press("Dictate");
+        until(() -> { pass(40); return says("Recording. Pause"); });
+        assertTrue(says("Undo, nothing to undo"));
+        until(() -> { pass(40); return says("Hello from"); });
+        assertFalse(names().toString(), says("Undo, nothing to undo"));
+        assertEquals("", text());
+        press("Recording. Pause");
+        until(() -> { pass(40); return says("Hello from a stream."); });
+        press("Paused. Continue recording");
+        until(() -> { pass(40); return says("Hello from a stream. Hello from"); });
+        press("Finish and transcribe");
+        until(() -> { pass(40); return text().trim().equals("Hello from a stream. Hello from a stream."); });
+        until(() -> { pass(40); return says("Dictate"); });
+        press("Dictate");
+        until(() -> { pass(40); return says("Hello from"); });
+        press("Discard recording");
+        until(() -> { pass(40); return says("Dictate") && !kept(service).contains("sound"); });
+        assertEquals("Hello from a stream. Hello from a stream.", text().trim());
+    }
+
     @Config(shadows = {Call.class, OneIsHeard.class, Voice.class})
     @Test public void aCallHasItsMicrophoneBackHoweverADictationEnds() throws Exception {
         Call.begin(false);

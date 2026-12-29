@@ -7,15 +7,15 @@ const NEXT: str = "\0"
 /// A model's file and what runs it; nothing for the cloud, which needs no model.
 priv fn runs(engine: str) -> str { if config.model(engine) is .Some(m) { "${m.file()}$NEXT${m.runs}" } else { NEXT.clone() } }
 
+priv fn listens_for(engine: str, languages: str) -> str { if config.model(engine) is .Some(m) && !m.asks { m.tongues.split("|")[0].clone() } else { std.text.replace(languages, "_", ",") } }
+
 pub fn Order.sent(o: Order) -> (u32, u64, str) {
     match o {
         .Record { job, engine, more } => (if more { 2 } else { 1 }, job, runs(engine))
         .Stop(job) => (3, job, "")
         .Cancel(job) => (4, job, "")
-        .Decode { job, engine, languages, hints, from, until } => {
-            let spoken = if config.model(engine) is .Some(m) && !m.asks { m.tongues.split("|")[0].clone() } else { std.text.replace(languages, "_", ",") }
-            (5, job, std.text.join([runs(engine), spoken, hints.clone(), "$from", if until == std.u64.MAX { "" } else { "$until" }], NEXT))
-        }
+        .Decode { job, engine, languages, hints, from, until } => (5, job, std.text.join([runs(engine), listens_for(engine, languages), hints.clone(), "$from", if until == std.u64.MAX { "" } else { "$until" }], NEXT))
+        .Follow { job, engine, languages, hints } => (12, job, std.text.join([runs(engine), listens_for(engine, languages), hints.clone()], NEXT))
         .Send { job, post } => (6, job, std.text.join([post.url.clone(), post.endpoint.clone(), post.kind.clone(), if post.sound { "sound" } else { "" }, post.head.clone(), post.tail.clone()], NEXT))
         .Keep(draft) => (7, 0, draft.clone())
         .Drop => (8, 0, "")
@@ -51,6 +51,10 @@ pub fn Dictation.told(mut d: Dictation, what: u32, job: u64, n: u64, bytes: [u8]
         8 => .Saved
         9 => .Inserted
         10 => .Refused
+        14 => {
+            let text = std.text.from_utf8_lossy(bytes).split(NEXT)
+            .Heard { ms: n, text: text[0].clone(), open: if text.len() > 1 { text[1].clone() } else { "" } }
+        }
         _ => .Nowhere
     }
     d.answer(job, answer, here)

@@ -764,6 +764,46 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
     }
 }
 
+test "what is heard is written where the tools were, and they are back once it is in the field" {
+    provide { std.sys.Host } {
+        let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"unified\"}}")
+        let phone = Phone { smallest: 411.0, files: ["unified-a8bf3de2b393=477274496"] }
+        s.k.meet(phone, s.ms)
+        s.open(edit.Place {}, "")
+        s.press("Dictate")
+        let (follow, record) = (s.work[0].0, s.work[1].0)
+        s.k.dictated(1, record, 0, [], s.ms)
+        for _ in 0u64..50 { s.pass(40); s.k.dictated(12, record, 0, sound(true), s.ms); s.obey() }
+        s.frame()
+        let tall = s.k.height()
+        assert s.k.nodes(s.ms).any({ n => n.say.starts_with("Undo") }) && !s.k.shelf.written
+        s.k.dictated(14, follow, 2000, b"See you\0at fine", s.ms)
+        s.obey()
+        s.frame()
+        let nodes = s.k.nodes(s.ms)
+        assert nodes.any({ n => n.say == "See you at fine" && n.at == s.k.shelf.top }) && !nodes.any({ n => n.say.starts_with("Undo") })
+        assert s.k.height() == tall && s.text() == ""
+        // A finger there does nothing: the tools can't be seen.
+        s.tap_at((30.0, s.k.shelf.top.mid_y()))
+        assert s.k.shelf.open == .Keys && s.k.dictation.state is .Recording { .. }
+        // A panel has its way out among the tools, so they are back while one is open.
+        s.tap("emoji")
+        assert s.k.shelf.open == .Emoji && !s.k.shelf.written && s.k.shelf.covered
+        s.k.shelf.show(.Keys)
+        s.k.dictated(14, follow, 2000, b"See you at five\0", s.ms)
+        s.obey()
+        s.frame()
+        assert s.k.shelf.written
+        s.tap_at((400.0, s.k.shelf.row.mid_y()))
+        s.k.dictated(6, follow, 0, b"See you at five.", s.ms)
+        s.obey()
+        s.k.dictated(8, s.saves[s.saves.len() - 1].0, 0, [], s.ms)
+        s.obey()
+        assert s.text() == "See you at five. " || s.text() == "See you at five."
+        assert !s.k.shelf.written && s.k.nodes(s.ms).any({ n => n.say.starts_with("Undo") })
+    }
+}
+
 test "a provider gets a person's names only while they allow it, also once the recording has begun" {
     provide { std.sys.Host } {
         let languages = shipped()?

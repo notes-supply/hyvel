@@ -103,18 +103,18 @@ test "a person is offered few models, and the best for their languages and their
     let strong = Strength { memory: 11_000, fast: true, room: std.u64.MAX }
     let plain = Strength { memory: 5500, fast: true, room: std.u64.MAX }
     let old = Strength { memory: 2800, fast: false, room: std.u64.MAX }
-    assert offered("\"en\"", strong) == ["ultra", "parakeet"] && offered("\"en\"", old) == ["parakeet"]
+    assert offered("\"en\"", strong) == ["ultra", "unified", "parakeet"] && offered("\"en\"", old) == ["parakeet"]
     assert offered("\"sv\"", strong) == ["pianissimo", "ultra", "kb"] && offered("\"sv\"", old) == ["kb-base"]
-    assert offered("\"de\",\"en\"", strong) == ["ultra", "small", "parakeet"] && offered("\"de\",\"en\"", old) == ["whistle", "parakeet"]
-    assert offered("\"ja\",\"en\"", strong) == ["small", "parakeet"] && offered("\"ja\",\"en\"", old) == ["base", "parakeet"]
+    assert offered("\"de\",\"en\"", strong) == ["ultra", "small", "unified", "parakeet"] && offered("\"de\",\"en\"", old) == ["whistle", "parakeet"]
+    assert offered("\"ja\",\"en\"", strong) == ["small", "unified", "parakeet"] && offered("\"ja\",\"en\"", old) == ["base", "parakeet"]
     // The one for Swedish brings the one for English.
-    assert offered("\"en\",\"sv\"", strong) == ["pianissimo", "ultra", "small", "parakeet", "kb"] && MODELS[0].languages(["en", "sv"]) == "English and Swedish" && MODELS[0].bytes() == 620_798_592
+    assert offered("\"en\",\"sv\"", strong) == ["pianissimo", "ultra", "small", "unified", "parakeet", "kb"] && MODELS[0].languages(["en", "sv"]) == "English and Swedish" && MODELS[0].bytes() == 620_798_592
     // Without room for the best, one that fits comes first.
-    assert offered("\"en\"", Strength { room: 200_000_000, ..strong }) == ["parakeet", "ultra"]
+    assert offered("\"en\"", Strength { room: 200_000_000, ..strong }) == ["parakeet", "ultra", "unified"]
     for l in LANGUAGES {
         for p in [strong, plain, old, Strength { memory: 0, fast: false, room: 0 }] {
             let offers = fresh(l.code).offers(p)
-            assert !offers.is_empty() && offers.len() <= 5 && offers[0].hears(tongue(l.code))
+            assert !offers.is_empty() && offers.len() <= 6 && offers[0].hears(tongue(l.code))
         }
         assert tongue_name(tongue(l.code)) != tongue(l.code)
     }

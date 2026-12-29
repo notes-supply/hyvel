@@ -140,6 +140,31 @@ test "a finished text stands in up to two lines, none of them empty" {
     }
 }
 
+/// The lines in the tools' place, each with how much of it stands.
+priv fn shown(d: Dictation) -> str {
+    let (bar, pen, theme) = (Bar {}, paint.Pen.new(), paint.Theme.of(paint.Look {}, true))
+    bar.write(mut pen, AT, d, theme)
+    let out: Vec<str> = []
+    for m in pen.marks() {
+        if m is .Words { text, x, y, ink, .. } {
+            assert x == 16.0 && y > 100.0 && y < 148.0
+            out.push("${if ink.argb == theme.strip_text { "+" } else { "-" }}$text")
+        }
+    }
+    std.text.join(out, "|")
+}
+
+test "what is written shows its last two lines, and what may still change is paler" {
+    assert shown(Dictation { written: "See you at", open: "" }) == "+See you at"
+    assert shown(Dictation { written: "", open: "See" }) == "-See"
+    assert shown(Dictation { written: "See you at", open: "fine" }) == "-See you at fine|+See you at"
+    let long = "The meeting moved to Thursday at ten, so please bring the drawings and the list of what is still missing from the last"
+    assert shown(Dictation { written: long, open: "delivery and" }) == "+bring the drawings and the list of what is still missing|-from the last delivery and|+from the last"
+    // The same words again and again are told apart by their place.
+    let same = shown(Dictation { written: "no ".repeat(60).trim(), open: "no no" }).split("|")
+    assert same.len() == 3 && same[0].starts_with("+") && same[1] == "-${same[2][1..].trim_view()} no no"
+}
+
 test "a paused bar comes to rest, and asks for no more frames until it goes on" {
     let d = ready()
     d.start(Options {}, Place {}, HERE)

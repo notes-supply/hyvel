@@ -25,10 +25,13 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntConsumer;
 
 import ly.anoma.hex.speech.Parakeet;
 import ly.anoma.hex.speech.Whisper;
+
+import org.json.JSONObject;
 
 /**
  * Runs a model on the phone. Hyvel's own Whisper and Parakeet run here, and two at most stay loaded until `rest`. Whistle, and a file
@@ -104,8 +107,11 @@ public final class Speech extends Service {
         } finally { Arrays.fill(pcm, (short) 0); }
     }
 
-    /** In the other process, which ends when this lets go of it: at the end, or when the job is given up. */
-    private static byte[] apart(Context c, Dictation to, long job, File file, String how, String languages, String hints, byte[] sound) {
+    private interface Talk { byte[] with(IBinder other) throws Exception; }
+    private interface Fill { void in(Parcel p); }
+
+    /** With the other process, which ends when this lets go of it: at the end, or when the job is given up. */
+    private static byte[] there(Context c, Dictation to, long job, Runnable last, Talk talk) {
         CompletableFuture<IBinder> there = new CompletableFuture<>();
         ServiceConnection line = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName n, IBinder b) { there.complete(b); }
@@ -113,45 +119,132 @@ public final class Speech extends Service {
             @Override public void onNullBinding(ComponentName n) { there.complete(null); }
         };
         // Android holds on to a connection that it refused, too, until it is told to let go.
-        java.util.concurrent.atomic.AtomicBoolean bound = new java.util.concurrent.atomic.AtomicBoolean(true);
+        AtomicBoolean bound = new AtomicBoolean(true);
         Runnable stop = () -> {
             there.complete(null);
             if (bound.getAndSet(false)) c.unbindService(line);
+            last.run();
         };
-        Parcel in = Parcel.obtain(), out = Parcel.obtain();
         if (!c.bindIsolatedService(new Intent(c, Speech.class), BIND_AUTO_CREATE, UUID.randomUUID().toString().replace("-", ""), Runnable::run, line)) there.complete(null);
-        try (ParcelFileDescriptor weights = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-             SharedMemory shared = SharedMemory.create(null, sound.length)) {
+        try {
             if (to != null && !to.stoppable(job, stop)) return null;
             IBinder other = there.get(10, TimeUnit.SECONDS);
-            if (other == null) return null;
-            ByteBuffer map = shared.mapReadWrite();
-            map.put(sound);
-            SharedMemory.unmap(map);
-            shared.setProtect(OsConstants.PROT_READ);
-            in.writeStrongBinder(new Binder() {
-                @Override protected boolean onTransact(int percent, Parcel a, Parcel b, int flags) {
-                    if (to != null) to.tell(Dictation.PROGRESS, job, percent, "");
-                    return true;
-                }
-            });
-            for (String s : new String[] {how, languages, hints}) in.writeString(s);
-            in.writeTypedObject(weights, 0);
-            in.writeTypedObject(shared, 0);
-            byte[] said = other.transact(1, in, out, 0) ? out.createByteArray() : null;
+            byte[] said = other == null ? null : talk.with(other);
             return said != null && said.length <= 1 << 16 ? said : null;
         } catch (Exception e) { return null; // Whatever it did, it did over there.
+        } finally { stop.run(); }
+    }
+
+    private static byte[] ask(IBinder other, int what, Fill fill) throws RemoteException {
+        Parcel in = Parcel.obtain(), out = Parcel.obtain();
+        try {
+            fill.in(in);
+            return other.transact(what, in, out, 0) ? out.createByteArray() : null;
         } finally {
-            stop.run();
             in.recycle();
             out.recycle();
         }
     }
 
+    private static byte[] apart(Context c, Dictation to, long job, File file, String how, String languages, String hints, byte[] sound) {
+        return there(c, to, job, () -> {}, other -> {
+            try (ParcelFileDescriptor weights = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                 SharedMemory shared = SharedMemory.create(null, sound.length)) {
+                ByteBuffer map = shared.mapReadWrite();
+                map.put(sound);
+                SharedMemory.unmap(map);
+                shared.setProtect(OsConstants.PROT_READ);
+                return ask(other, WHOLE, in -> {
+                    in.writeStrongBinder(new Binder() {
+                        @Override protected boolean onTransact(int percent, Parcel a, Parcel b, int flags) {
+                            if (to != null) to.tell(Dictation.PROGRESS, job, percent, "");
+                            return true;
+                        }
+                    });
+                    for (String s : new String[] {how, languages, hints}) in.writeString(s);
+                    in.writeTypedObject(weights, 0);
+                    in.writeTypedObject(shared, 0);
+                });
+            }
+        });
+    }
+
+    private static final int WHOLE = 1, BEGIN = 2, FEED = 3;
+
+    static byte[] follow(Context c, Dictation to, long job, File file, String how, String languages, String hints, Sound sound) {
+        return apart(how) ? followThere(c, to, job, file, languages, hints, sound) : followHere(to, job, file, how, hints, sound);
+    }
+
+    private static final int STEP = Sound.SECOND / 25 * 26;
+
+    private static synchronized byte[] followHere(Dictation to, long job, File file, String how, String hints, Sound sound) {
+        try {
+            if (!load(file, how)) return null;
+            long model = loaded.get(file.getPath()).handle, fed = 0, worked = 0;
+            AtomicBoolean wanted = new AtomicBoolean(true);
+            if (!to.stoppable(job, () -> { wanted.set(false); sound.end(); })) return null;
+            try {
+                if (!begin(model, hints.isEmpty() ? new String[0] : hints.split(", "))) return null;
+                while (wanted.get()) {
+                    byte[] some = sound.take(STEP, 2 * STEP);
+                    short[] pcm = shorts(ByteBuffer.wrap(some));
+                    long began = System.nanoTime();
+                    byte[] said = feed(model, pcm, some.length == 0);
+                    worked += System.nanoTime() - began;
+                    Arrays.fill(pcm, (short) 0);
+                    if (said == null) return null;
+                    if (some.length == 0) {
+                        Times.followed(fed, worked, sound.endedAt());
+                        return said;
+                    }
+                    fed += some.length;
+                    to.tell(Dictation.HEARD, job, fed * 1000 / Sound.SECOND, said);
+                }
+                return null;
+            } finally { leave(model); }
+        } catch (LinkageError | InterruptedException e) { return null; }
+    }
+
+    private static byte[] followThere(Context c, Dictation to, long job, File file, String languages, String hints, Sound sound) {
+        return there(c, to, job, sound::end, other -> {
+            try (ParcelFileDescriptor weights = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
+                if (ask(other, BEGIN, in -> { in.writeString(languages); in.writeString(hints); in.writeTypedObject(weights, 0); }) == null) return null;
+            }
+            StringBuilder all = new StringBuilder();
+            long fed = 0, worked = 0;
+            for (long least = 2 * Sound.SECOND;;) {
+                byte[] some = sound.take((int) least, 8 * Sound.SECOND);
+                long began = System.nanoTime();
+                byte[] said = ask(other, FEED, in -> in.writeByteArray(some));
+                long took = System.nanoTime() - began;
+                if (said == null) return null;
+                worked += took;
+                JSONObject heard = new JSONObject(new String(said, StandardCharsets.UTF_8));
+                String text = heard.optString("text");
+                if (!text.isEmpty()) all.append(all.length() == 0 ? "" : " ").append(text);
+                if (some.length == 0) {
+                    Times.followed(fed, worked, sound.endedAt());
+                    return Errands.bytes(all.toString());
+                }
+                fed += some.length;
+                least = Math.min(8 * Sound.SECOND, Math.max(Sound.SECOND, 2 * took * Sound.SECOND / 1_000_000_000));
+                to.tell(Dictation.HEARD, job, fed * 1000 / Sound.SECOND, all + "\0" + heard.optString("pending"));
+            }
+        });
+    }
+
+    private static native boolean begin(long model, String[] words);
+    private static native byte[] feed(long model, short[] sound, boolean last);
+    private static native void leave(long model);
+
     @Override public IBinder onBind(Intent intent) {
         return !Process.isIsolated() ? null : new Binder() {
             @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags) throws RemoteException {
-                if (code != 1) return super.onTransact(code, in, out, flags);
+                if (code == BEGIN || code == FEED) {
+                    out.writeByteArray(code == BEGIN ? begin(in.readString(), in.readString(), in.readTypedObject(ParcelFileDescriptor.CREATOR)) : feed(in.createByteArray()));
+                    return true;
+                }
+                if (code != WHOLE) return super.onTransact(code, in, out, flags);
                 IBinder progress = in.readStrongBinder();
                 String how = in.readString(), languages = in.readString(), hints = in.readString();
                 byte[] said = null;
@@ -160,7 +253,7 @@ public final class Speech extends Service {
                     ByteBuffer weights = file.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, file.getChannel().size()), sound = shared.mapReadOnly();
                     if (how.equals("whistle")) {
                         System.loadLibrary("whistle");
-                        said = whistle(weights, sound, languages.equals("auto") ? null : languages, hints.isEmpty() ? null : hints.replace(", ", "\n").getBytes(StandardCharsets.UTF_8));
+                        said = ready(weights) ? whistle(sound, spoken(languages), terms(hints), false) : null;
                     } else {
                         long model = Whisper.load(weights, null);
                         if (model != 0) said = whisper(model, how, languages, hints, sound, 1, percent -> {
@@ -177,7 +270,32 @@ public final class Speech extends Service {
         };
     }
 
-    private static native byte[] whistle(ByteBuffer model, ByteBuffer sound, String language, byte[] hints);
+    private static String spoken(String languages) { return languages.equals("auto") ? null : languages; }
+    private static byte[] terms(String hints) { return hints.isEmpty() ? null : hints.replace(", ", "\n").getBytes(StandardCharsets.UTF_8); }
+
+    private ByteBuffer weights;
+    private String language;
+    private byte[] known;
+
+    private byte[] begin(String languages, String hints, ParcelFileDescriptor file) {
+        language = spoken(languages);
+        known = terms(hints);
+        try (var in = new ParcelFileDescriptor.AutoCloseInputStream(file)) {
+            System.loadLibrary("whistle");
+            weights = in.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, in.getChannel().size());
+            return ready(weights) ? new byte[0] : null;
+        } catch (Exception | LinkageError e) { return null; }
+    }
+
+    private byte[] feed(byte[] sound) {
+        ByteBuffer some = ByteBuffer.allocateDirect(sound.length);
+        some.put(sound);
+        try { return whistle(some, language, known, true); }
+        catch (LinkageError e) { return null; }
+    }
+
+    private static native boolean ready(ByteBuffer model);
+    private static native byte[] whistle(ByteBuffer sound, String language, byte[] hints, boolean live);
 
     @Override public void onDestroy() {
         super.onDestroy();

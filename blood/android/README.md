@@ -116,6 +116,7 @@ memory beside the mapped file. A phone is slower; what it takes is on its diagno
 |---|---|---|---|---|---|---|
 | `pianissimo` with `parakeet` | 621 MB | 7.6 / 16.0 / 9.6 | 7.4 / 5.3 / 7.7 | | 0.05, English 0.07 | 0.6 GB |
 | `ultra` | 486 MB | 6.2 / 9.8 / 7.4 | 15.0 / 21.9 / 26.5 | 6.0 | 0.05 | 0.5 GB |
+| `unified` | 477 MB | see below | | | 0.04, live 0.2 | |
 | `parakeet` | 135 MB | 7.6 / 15.0 / 9.6 | | | 0.014 | 0.2 GB |
 | `kb` | 175 MB | | 9.8 / 5.9 / 9.0 | | 0.16 | 0.35 GB |
 | `kb-base` | 55 MB | | 11.5 / 9.2 / 14.7 | | 0.06 | 0.16 GB |
@@ -127,6 +128,13 @@ memory beside the mapped file. A phone is slower; what it takes is on its diagno
 
 The recordings: FLEURS (CC BY 4.0), AMI (CC BY 4.0), Klang Dialects (CC BY 4.0), noise from DEMAND (CC BY 4.0); 1,100 of them, 2.9 hours.
 Whisper that must find the language itself makes many more mistakes and takes twice as long, so a new phone tells it what its person types.
+
+`unified` and `whistle` are `live`: they write while someone speaks (`dictate.Order.Follow`), and what they wrote is the dictation. A recording
+that a phone falls too far behind with is read at once when it ends. Word error rates in percent for English read aloud (FLEURS), all on the
+same recordings: `unified` 4.8 live and 4.7 at once, `ultra` 5.2 (120 recordings); `whistle` 13.5 live and 14.7 at once (68). `unified` hears
+the last 5.6 s again with every second, so live it takes five times as long. After five quiet seconds its stream loses the next
+words, so `speech/live.cpp` begins a new one after three without a word, with the last two again. Whistle reads up to half a minute again each time, so it rests as
+long as it worked. Neither has been timed on a phone: the diagnostics page says how long each second took.
 
 Pianissimo hears English too, but drops sentences of it. So what it writes in English, or not at all, is heard again by Parakeet:
 `dictate.english` tells them apart, and was wrong for 7 of 1,000 recordings.

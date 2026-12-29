@@ -26,17 +26,19 @@ final class Mic extends Thread {
     private final AudioManager audio;
     final Dictation to;
     private final long job;
+    private final Sound sound;
     private int files;
     private volatile AudioRecord in;
     private boolean took;
 
-    Mic(Context context, Dictation to, long job, int files) {
+    Mic(Context context, Dictation to, long job, int files, Sound sound) {
         super("hyvel-mic");
         this.context = context;
         audio = context.getSystemService(AudioManager.class);
         this.to = to;
         this.job = job;
         this.files = files;
+        this.sound = sound;
     }
 
     /** Ends a read that is stuck. Android then waits until the microphone's own thread has let go, which takes a frame or several. */
@@ -104,6 +106,7 @@ final class Mic extends Thread {
 
     @Override public void run() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            sound.end();
             to.tell(Dictation.FAILED, job, 0, "Hyvel may not use the microphone");
             return;
         }
@@ -137,6 +140,7 @@ final class Mic extends Thread {
                     to.vault.write(name(files++), "", second, filled);
                     filled = 0;
                 }
+                sound.add(step);
                 to.tell(Dictation.SOUND, job, 0, step);
             }
         } catch (IOException e) {
@@ -144,6 +148,7 @@ final class Mic extends Thread {
         } catch (RuntimeException e) {
             to.tell(Dictation.FAILED, job, 0, "Microphone unavailable");
         } finally {
+            sound.end();
             if (in != null) in.release();
             if (took) give(audio, to.vault);
             audio.abandonAudioFocusRequest(focus);

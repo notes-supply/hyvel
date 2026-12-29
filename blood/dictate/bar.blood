@@ -10,6 +10,9 @@ pub struct Bar {
     finger: Option<Finger> = .None
     /// When its button was asked for last by someone who has to finish here first.
     beat: u64 = 0
+    lines: Vec<str> = []
+    draft: u64 = 0
+    room: f32 = 0.0
 }
 
 /// A finger does what its place meant when it came down, whatever that has become since.
@@ -154,6 +157,35 @@ pub fn Bar.draw(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, he
         pen.layer(.None, paint.Shift { x: middle.x, y: middle.y + top }, LIVELY)
         b.dots(mut pen, theme)
         pen.top = top
+    }
+}
+
+const WRITTEN: f32 = 15.0
+const LINE: f32 = 19.0
+
+pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, theme: paint.Theme) {
+    let room = at.w - 32.0
+    let text = if d.open == "" { d.written.clone() } else if d.written == "" { d.open.clone() } else { "${d.written} ${d.open}" }
+    if b.draft != d.drafts || b.room != room {
+        b.draft = d.drafts
+        b.room = room
+        b.lines = paint.wrap(text, WRITTEN, room, text.len() + 1)
+    }
+    pen.layer()
+    pen.fill(at, theme.background, 0.0)
+    let first = b.lines.len().saturating_sub(2)
+    let (from, y): (u64, f32) = (0, at.mid_y() - LINE / 2.0)
+    for i in 0..b.lines.len() {
+        let line: view str = b.lines[i]
+        from = text.find_from(line, from) ?? from
+        if i >= first {
+            let stands = std.num.min<u64>(d.written.len().saturating_sub(from), line.len())
+            let ink = paint.Ink { argb: theme.strip_text, size: WRITTEN, align: .Left }
+            if stands < line.len() { pen.words(paint.Ink { argb: theme.strip_hint, ..ink }, at.x + 16.0, y, line) }
+            if stands > 0 { pen.words(ink, at.x + 16.0, y, line[..stands]) }
+            y += LINE
+        }
+        from += line.len()
     }
 }
 

@@ -110,7 +110,7 @@ endfunction()
 name_apart(ggml-cpu any)
 name_apart(ggml-cpu-dot dot)
 
-add_library(speech SHARED ${hex}/hexspeech.cpp ${hex}/hexenglish.cpp pick.cpp any.a dot.a)
+add_library(speech SHARED ${hex}/hexspeech.cpp ${hex}/hexenglish.cpp live.cpp pick.cpp any.a dot.a)
 target_compile_features(speech PRIVATE cxx_std_17)
 foreach(t whisper transcribe ggml ggml-base ggml-cpu)
     target_include_directories(speech PRIVATE $<TARGET_PROPERTY:${t},INTERFACE_INCLUDE_DIRECTORIES>)

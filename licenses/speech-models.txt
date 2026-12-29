@@ -13,6 +13,14 @@ Changes: converted to GGUF and quantized (Q4_K_M) by the transcribe.cpp authors:
 https://huggingface.co/handy-computer/parakeet-ultra-gguf (revision a1539be1b849ea7463b88343e5277b373d0c4ea9,
 file parakeet-ultra-Q4_K_M.gguf).
 
+Parakeet Unified EN 0.6B, by NVIDIA.
+Licensed by NVIDIA Corporation under the NVIDIA Open Model License:
+https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+https://huggingface.co/nvidia/parakeet-unified-en-0.6b
+Changes: converted to GGUF and quantized (Q4_K_M) by the transcribe.cpp authors:
+https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf (revision 843b1b175ace04f5a89d379c79e2518c0d065b25,
+file parakeet-unified-en-0.6b-Q4_K_M.gguf).
+
 Klang Pianissimo, by Klang, trained further from Parakeet TDT 0.6B v3 by NVIDIA. CC BY 4.0 (text above).
 https://huggingface.co/KlangAI/pianissimo-sv
 Changes: converted to GGUF and quantized (Q4_K_M) by Klang:

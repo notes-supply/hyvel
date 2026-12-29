@@ -75,6 +75,99 @@ test "a model for Swedish leaves the parts in English to another, and they come 
     assert d.state == .Unheard
 }
 
+priv fn speak(mut d: Dictation, seconds: u64) { for _ in 0..seconds * 25 { d.hear(d.job, tone(2000), HERE) } }
+priv fn follower(d: Dictation) -> u64 { d.parts[d.parts.len() - 1].job }
+priv fn following(seconds: u64) -> Dictation {
+    let d = ready()
+    d.start(Options { engine: "unified", hints: "Hyvel" }, Place {}, HERE)
+    speak(mut d, seconds)
+    d
+}
+
+test "a model that can writes while someone speaks, and what it wrote is the dictation" {
+    let d = following(5)
+    assert d.orders[1] is .Follow { job, engine, hints, .. } && job == follower(d) && engine == "unified" && hints == "Hyvel" && d.orders[2] is .Record { .. }
+    assert taken(mut d) == "keep follow record" && !d.writes(HERE)
+    d.answer(follower(d), .Heard { ms: 4000, text: "See you", open: "at fine" }, HERE)
+    assert d.writes(HERE) && d.written == "See you" && d.open == "at fine"
+    assert !d.writes(Here { private: true, ..HERE })
+    d.act(.Transcribe, HERE)
+    assert taken(mut d) == "stop" && d.look(HERE).shows == .Working && d.writes(HERE)
+    d.answer(follower(d), .Words("See you at five."), HERE)
+    assert d.recent[0].original == "See you at five." && taken(mut d) == "keep save" && d.written == "See you at five."
+    saved(mut d)
+    assert inserts(d) == ["See you at five."]
+    d.answer(d.job, .Inserted, HERE)
+    assert d.state == .Idle && !d.writes(HERE)
+}
+
+test "what was written before a pause stays, and goes on after it" {
+    let d = following(5)
+    let first = follower(d)
+    d.act(.Pause, HERE)
+    d.answer(first, .Words("Before."), HERE)
+    assert d.writes(HERE) && d.written == "Before."
+    d.act(.Resume, HERE)
+    let second = follower(d)
+    assert second != first && d.orders[d.orders.len() - 2] is .Follow { .. }
+    speak(mut d, 5)
+    d.answer(second, .Heard { ms: 5000, text: "Af", open: "" }, HERE)
+    assert d.written == "Before. Af"
+    d.orders.clear()
+    d.act(.Transcribe, HERE)
+    d.answer(second, .Words("After."), HERE)
+    assert d.recent[0].original == "Before. After." && !d.orders.any({ o => o is .Decode { .. } })
+    // Whoever paused and has all the words already need not wait.
+    let d = following(5)
+    d.act(.Pause, HERE)
+    d.answer(follower(d), .Words("All of it."), HERE)
+    d.act(.Transcribe, HERE)
+    assert d.recent[0].original == "All of it."
+}
+
+test "a model that fails, or can't keep up, reads the recording as others do" {
+    for how in 0u64..4 {
+        let d = following(20)
+        let job = follower(d)
+        d.answer(job, .Heard { ms: if how == 0 { 2000 } else { 19_000 }, text: "Some", open: "" }, HERE)
+        d.orders.clear()
+        if how == 1 { d.answer(job, .Failed("broken"), HERE) }
+        d.act(.Transcribe, HERE)
+        if how == 2 { d.answer(job, .Words(" "), HERE) }
+        if how == 3 { d.tick(Here { ms: d.due() ?? 0, ..HERE }); d.act(.Retry, HERE) }
+        assert d.orders.contains(.Cancel(job)) == (how == 0 || how == 3)
+        assert d.orders[d.orders.len() - 1] is .Decode { job, engine, from: 0, until, .. } && job == d.job && engine == "unified" && until == std.u64.MAX
+        d.answer(job, .Words("Late."), HERE)
+        d.answer(d.job, .Words("All of it."), HERE)
+        assert (how, d.recent[0].original.clone()) == (how, "All of it.")
+    }
+}
+
+test "nothing is followed that a model hasn't heard from its start" {
+    let old = following(5)
+    let d = Dictation {}
+    d.load("", old.draft(), 1000, "unified", HERE)
+    d.act(.Resume, HERE)
+    d.answer(d.job, .Open(5000), HERE)
+    speak(mut d, 2)
+    d.act(.Transcribe, HERE)
+    assert !d.orders.any({ o => o is .Follow { .. } }) && d.orders[d.orders.len() - 1] is .Decode { from: 0, .. }
+    // Another model starts over.
+    let d = following(5)
+    let job = follower(d)
+    d.answer(job, .Heard { ms: 4000, text: "Some", open: "" }, HERE)
+    d.left()
+    assert !d.writes(HERE)
+    d.changed("tiny", HERE)
+    assert d.orders.contains(.Cancel(job)) && d.parts.is_empty()
+    d.act(.Transcribe, HERE)
+    assert d.orders[d.orders.len() - 1] is .Decode { engine, from: 0, .. } && engine == "tiny"
+    let d = following(5)
+    let job = follower(d)
+    d.act(.Discard, HERE)
+    assert d.orders.contains(.Cancel(job)) && !d.writes(HERE)
+}
+
 test "Android's numbers reach the same dictation" {
     let d = Dictation {}
     d.told(13, 0, 0, "[{\"original\":\"kept\"}]\0", "cloud", HERE)

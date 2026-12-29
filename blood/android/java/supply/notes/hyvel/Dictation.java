@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 /** Does what dictation orders and says what came of it. It decides nothing; `dictate/wire.blood` has the numbers. */
 final class Dictation {
     static final int OPEN = 1, SILENCED = 2, FAILED = 3, EMPTY = 4, PROGRESS = 5, WORDS = 6, REPLY = 7, SAVED = 8, INSERTED = 9,
-            REFUSED = 10, NOWHERE = 11, SOUND = 12, FILES = 13;
+            REFUSED = 10, NOWHERE = 11, SOUND = 12, FILES = 13, HEARD = 14;
     /** Added to these numbers where all of the keyboard's orders cross, as `DICTATION` in `wire.blood`. */
     static final int FIRST = 100;
 
@@ -37,6 +37,7 @@ final class Dictation {
     /** The job the microphone is open for. */
     volatile long recording;
     private static volatile Mic mic;
+    private Sound followed;
 
     Dictation(Context keyboard, Keys keys) {
         this.keyboard = keyboard;
@@ -68,8 +69,10 @@ final class Dictation {
             case 1, 2 -> {
                 recording = job;
                 String[] model = text.split("\0", -1);
-                work.execute(() -> Speech.load(new File(keyboard.getNoBackupFilesDir(), model[0]), model[1]));
-                disk.execute(() -> record(job, what == 2));
+                Sound sound = followed == null ? new Sound(false) : followed;
+                if (followed == null) work.execute(() -> Speech.load(new File(keyboard.getNoBackupFilesDir(), model[0]), model[1]));
+                followed = null;
+                disk.execute(() -> record(job, what == 2, sound));
             }
             case 3 -> close();
             case 4 -> {
@@ -101,6 +104,10 @@ final class Dictation {
             });
             case 10 -> tell(went == null ? NOWHERE : went ? INSERTED : REFUSED, job, 0, "");
             case 11 -> Clips.copy(keyboard, "Hyvel transcript", text, Clips.OWN, true);
+            case 12 -> {
+                Sound sound = followed = new Sound(true);
+                start(job, () -> follow(job, text.split("\0", -1), sound));
+            }
             default -> throw new IllegalStateException("dictation order " + what);
         }
     }
@@ -117,6 +124,7 @@ final class Dictation {
         work.execute(() -> {
             if (wanted.containsKey(job)) task.run();
             wanted.remove(job);
+            if (wanted.isEmpty() && recording == 0) Speech.rest();
         });
     }
 
@@ -143,14 +151,14 @@ final class Dictation {
     /** The same for a recording of this keyboard's. What is left to do for an old one must not stop the next one's. */
     private void quiet() throws IOException { if (mic != null && mic.to == this) still(); }
 
-    private void record(long job, boolean more) {
+    private void record(long job, boolean more, Sound sound) {
         try {
             still();
-            if (recording != job) return;
+            if (recording != job) { sound.end(); return; }
             if (!more) vault.drop("sound");
-            mic = new Mic(keyboard, this, job, vault.all("sound").length);
+            mic = new Mic(keyboard, this, job, vault.all("sound").length, sound);
             mic.start();
-        } catch (IOException e) { tell(FAILED, job, 0, "The recording couldn't start"); }
+        } catch (IOException e) { sound.end(); tell(FAILED, job, 0, "The recording couldn't start"); }
     }
 
     /** Milliseconds of sound on disk. A sealed file is 28 bytes longer than what is in it. */
@@ -191,11 +199,16 @@ final class Dictation {
         long began = System.nanoTime();
         byte[] words = Speech.decode(keyboard, this, job, new File(keyboard.getNoBackupFilesDir(), f[0]), f[1], f[2], f[3], sound);
         Arrays.fill(sound, (byte) 0);
-        if (f[5].isEmpty()) Speech.rest();
         Times.dictated(false, words != null, System.nanoTime() - began);
         if (words == null) tell(FAILED, job, 0, "Offline transcription failed");
         else if (f[1].equals("whistle")) tell(REPLY, job, 200, words);
         else tell(WORDS, job, 0, words);
+    }
+
+    private void follow(long job, String[] f, Sound sound) {
+        byte[] words = Speech.follow(keyboard, this, job, new File(keyboard.getNoBackupFilesDir(), f[0]), f[1], f[2], f[3], sound);
+        sound.end();
+        if (words == null) tell(FAILED, job, 0, "Offline transcription failed"); else tell(WORDS, job, 0, words);
     }
 
     /** One POST: no redirects, no retries. Below 100 the status says why there is no answer. */
