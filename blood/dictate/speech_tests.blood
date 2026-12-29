@@ -162,6 +162,22 @@ test "nothing is followed that a model hasn't heard from its start" {
     assert d.orders.contains(.Cancel(job)) && d.parts.is_empty()
     d.act(.Transcribe, HERE)
     assert d.orders[d.orders.len() - 1] is .Decode { engine, from: 0, .. } && engine == "tiny"
+    // Once all is spoken, the one that heard it finishes.
+    for words in ["All of it.", ""] {
+        let d = following(5)
+        let job = follower(d)
+        d.answer(job, .Heard { ms: 4500, text: "All of", open: "" }, HERE)
+        d.act(.Transcribe, HERE)
+        d.orders.clear()
+        d.changed("tiny", HERE)
+        assert d.orders.is_empty()
+        d.answer(job, .Words(words.clone()), HERE)
+        if words == "" {
+            assert d.orders.len() == 1 && d.orders[0] is .Decode { engine, from: 0, .. } && engine == "tiny"
+            d.answer(d.job, .Words("All of it."), HERE)
+        }
+        assert d.recent[0].original == "All of it."
+    }
     let d = following(5)
     let job = follower(d)
     d.act(.Discard, HERE)

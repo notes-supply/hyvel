@@ -554,7 +554,7 @@ pub fn Dictation.changed(mut d: Dictation, engine: str, here: Here) {
     d.engine = engine.clone()
     if here.voice == .Off { d.forget() } else if engine != d.options.engine {
         if engine == "cloud" { d.end(); return }
-        if d.follows() { d.forsake(); d.write("", "") }
+        if d.follows() && !(d.state is .Transcribing { .. }) { d.forsake(); d.write("", "") }
         d.options.engine = engine.clone()
     }
 }

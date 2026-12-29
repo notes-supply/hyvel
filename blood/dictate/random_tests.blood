@@ -152,7 +152,7 @@ priv fn Host.step(mut h: Host) {
         20 => { let private = h.rng.below(3) == 0; h.open(private) }
         21 => { h.d.left(); h.obey() }
         22 => h.pick()
-        23 => h.restart()
+        23 => if h.rng.below(2) == 0 { h.restart() } else if h.engine != "cloud" { h.d.changed(["unified", "tiny", "parakeet"][h.rng.below(3)], h.here); h.obey() }
         24 => { h.here.ms += 60_000; h.d.tick(h.here); h.obey() }
         _ => h.here.locked = !h.here.locked
     }
