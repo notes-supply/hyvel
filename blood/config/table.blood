@@ -157,7 +157,7 @@ pub const ROWS: [Row; 132] = [
     Row { page: .Typing, key: .WritingStyle, path: "writing_style", kind: .Choice { is: "standard", of: "standard=Standard|casual=Casual|sentences=Sentence case" } }
     Row { page: .Typing, kind: .Own("styles"), words: "writing style capitals uppercase lowercase period double space sentence" }
     Row { page: .Typing, kind: .Card }
-    Row { page: .Typing, key: .LearnTouch, path: "learn_touch", kind: .Switch(true), title: "Learn from my typing", about: "Adapts to where you hit each key", words: "adapt personalize taps accuracy" }
+    Row { page: .Typing, key: .LearnTouch, path: "learn_touch", kind: .Switch(true), title: "Learn from my typing", about: "Adapts to where you hit each key and which language you write", words: "adapt personalize taps accuracy" }
     Row { page: .Typing, key: .FastTaps, path: "fast_taps", kind: .Switch(false), when: .On(.Autocorrect), title: "Forgive fast taps", about: "More room for slips at speed. Learns from what you correct.", words: "drift speed sloppy accuracy" }
     Row { page: .Typing, kind: .Go { to: .Shortcuts }, words: "symbol shortcuts hold long press punctuation arrow brackets code ->" }
     Row { page: .Shortcuts, key: .Shortcuts, path: "shortcuts", kind: .Map }
@@ -173,7 +173,7 @@ pub const ROWS: [Row; 132] = [
     Row { page: .Words, kind: .Do("dictionary"), title: "Manage Android’s dictionary", words: "personal add remove shortcuts" }
     Row { page: .Words, kind: .Card }
     Row { page: .Words, kind: .Go { to: .Files }, words: "backup files vocabulary" }
-    Row { page: .Words, kind: .Do("forget"), title: "Forget what I taught it", about: "Your words, their rules, and where you hit the keys", words: "clear reset delete erase all vocabulary" }
+    Row { page: .Words, kind: .Do("forget"), title: "Forget what I taught it", about: "Your words, their rules, where you hit the keys and which languages you write", words: "clear reset delete erase all vocabulary" }
     Row { page: .Files, kind: .Do("export"), title: "Export my words", about: "All of them with their rules, as a file", words: "backup save vocabulary share" }
     Row { page: .Files, kind: .Do("import"), title: "Import words…", about: "You see what would change first", words: "load vocabulary file" }
     Row { page: .Files, kind: .Do("restore"), title: "Undo the last import…", words: "restore previous vocabulary backup" }
@@ -246,7 +246,7 @@ pub const ROWS: [Row; 132] = [
     Row { page: .Privacy, kind: .Aside, about: "The words of a language other than English, and Hyvel’s own GIFs, are fetched once from GitHub when you choose them. It sees a download like any other, and nothing you type." }
     Row { page: .Privacy, kind: .Card }
     Row { page: .Privacy, kind: .Go { to: .Log }, words: "dataset record recording history training hex" }
-    Row { page: .Privacy, kind: .Do("forget"), title: "Forget what I taught it", about: "Your words, their rules, and where you hit the keys" }
+    Row { page: .Privacy, kind: .Do("forget"), title: "Forget what I taught it", about: "Your words, their rules, where you hit the keys and which languages you write" }
     Row { page: .Log, kind: .Own("log"), words: "dataset recording history" }
     Row { page: .Log, kind: .Do("log"), title: "Export typing log", about: "What you typed and where you touched, with a guide", words: "dataset jsonl json lines save" }
     Row { page: .Log, kind: .Do("hex"), title: "Export for hex", about: "Daily logs, a scorecard and your own words", words: "typing log dataset zip save" }

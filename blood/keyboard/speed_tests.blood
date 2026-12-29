@@ -123,8 +123,8 @@ test "a swipe costs little" {
 
 // Counted, not timed, so they are the same on every machine: two allocations less without `--guard`. Lower them when you
 // make something cheaper.
-const KEY_ALLOCS: u64 = 44
-const KEY_COPIES: u64 = 4
+const KEY_ALLOCS: u64 = 46
+const KEY_COPIES: u64 = 6
 const FRAME_ALLOCS: u64 = 0
 
 /// What some work allocates and copies.

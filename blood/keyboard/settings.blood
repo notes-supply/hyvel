@@ -52,7 +52,6 @@ fn Keyboard.dress(mut k: Keyboard) {
 priv fn Keyboard.apply(mut k: Keyboard, move setup: board.Setup, preview: bool) {
     k.space = k.config.space()
     k.models = k.config.models()
-    if !k.models.contains(k.lately) { k.lately = "" }
     k.shelf.compact = k.config.on(.CompactToolbar)
     k.shelf.want(k.config.tools())
     k.field.follow(edit.Rules.of(k.config, !preview && k.reads()))

@@ -172,7 +172,7 @@ test "the privacy page says what is true" {
     a.hear(.Found { name: "gif key", is: .Secret, text: "" })
     assert a.shows("Sent to GIPHY")
     // Each leads to the one place where it is set, and back.
-    a.press("Where you hit the keys")
+    a.press("How you type, and in which languages")
     assert a.page == .Typing && a.show().lit == "learn_touch"
     a.press("Auto-correct")
     assert a.find("Forgive fast taps") is .None

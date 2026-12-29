@@ -16,6 +16,12 @@ pub struct Decision {
     typed: f64 = std.f64.INFINITY
 }
 
+/// On English's list of rare words, but not rare in chats.
+priv const USED: str = " aka lan nat "
+
+/// What a known word pays at most for being in a less likely language.
+priv const AS_TYPED: f64 = 1.4
+
 /// The word as typed, in one language.
 @derive(Copy)
 struct Literal { cost: f64, word: Option<u64>, known: bool, listed: bool }
@@ -31,7 +37,9 @@ fn Reader.literal(r: Reader, typed: str, yours: bool) -> Literal {
         cost = YOURS
         words = 0.0
     }
-    Literal { cost: r.weigh(cost, words) + r.exact(0, r.typed), word, known, listed: listed.is_some() }
+    // A word that is there as typed was hardly meant for one of another language, and a name belongs to none.
+    let penalty = if !known { r.penalty } else if m.is_name(typed) ?? false { 0.0 } else { less(r.penalty, AS_TYPED) }
+    Literal { cost: m.tongue.weight * (cost + penalty * words) + r.exact(0, r.typed), word, known, listed: listed.is_some() }
 }
 
 /// Every reading that competes: one word, one of your own, a known word with an ending, and two words with a space
@@ -143,7 +151,7 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
     if cost == std.f64.INFINITY { return Decision {} }
     let inflected = inflects(typed, readers, words)
     let known = inflected || named || live.any({ x => x.1.known })
-    let listed = !named && live.any({ x => x.1.listed }) && !live.any({ x => x.1.word.is_some() })
+    let on_list = !named && live.any({ x => x.1.listed }) && !live.any({ x => x.1.word.is_some() })
     // A name belongs to no language: "Biden" is one in German too.
     let name = live.any { x => x.1.known && (readers[x.0].model.is_name(typed) ?? false) }
     let all: Vec<(Reading, u64)> = []
@@ -174,7 +182,10 @@ priv fn decide(typed: str, readers: Vec<Reader>, words: Words, gap: f64, named: 
         } else {
             live[k].1.cost
         }
-        let margin = if !known || listed && !split || same_but_accents(in_it, r.text) { OVER_UNKNOWN } else if !foreign { OVER_KNOWN } else if in_it.next.is_some() { OVER_FOREIGN_BETWEEN } else { OVER_FOREIGN }
+        // Someone who writes "lang" in English doesn't mean "lång". But "sa" is only on its list of rare words, and they do mean "så".
+        let accents = same_but_accents(in_it, r.text)
+        if accents && live.any({ x => (x.1.word.is_some() || x.1.known && listed(USED, typed)) && readers[x.0].penalty < in_it.penalty }) { continue }
+        let margin = if !known || on_list && !split || accents { OVER_UNKNOWN } else if !foreign { OVER_KNOWN } else if in_it.next.is_some() { OVER_FOREIGN_BETWEEN } else { OVER_FOREIGN }
         if against - r.cost < margin { continue }
         if first { d.replace = .Some(r.text.clone()) }
         if other == .Some(i) { prefers = true }

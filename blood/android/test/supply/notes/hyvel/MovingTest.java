@@ -322,14 +322,14 @@ public final class MovingTest {
             keyboard.bare = true;
             keyboard.open(null, KeyboardTest.TEXT, "");
             Hand.settle();
-            keyboard.type("ocg ihc ");
-            assertEquals(how, "ocg ihc ", keyboard.text().toLowerCase(java.util.Locale.ROOT));
+            keyboard.type("ocg nciht ");
+            assertEquals(how, "ocg nciht ", keyboard.text().toLowerCase(java.util.Locale.ROOT));
             if (full) { assertTrue("it tries again", FetchTest.run()); Files.delete(Fetch.dir(c).toPath()); Fetch.look(c); Hand.settle(); }
             FetchTest.network(a -> Phoney.github(a, asked));
             assertFalse(how, FetchTest.run());
             keyboard.read();
-            keyboard.type("ocg ihc ");
-            assertEquals(how, "ocg ihc och ich ", keyboard.text().toLowerCase(java.util.Locale.ROOT));
+            keyboard.type("ocg nciht ");
+            assertEquals(how, "ocg nciht och nicht ", keyboard.text().toLowerCase(java.util.Locale.ROOT));
             assertNull(how, ShadowToast.getTextOfLatestToast());
             assertEquals(how + ": theirs is still theirs", "synthetic-gif-key", kept("gif key", GIPHY));
             keyboard.service.onDestroy();

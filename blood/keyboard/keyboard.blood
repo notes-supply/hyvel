@@ -104,8 +104,11 @@ pub struct Keyboard {
     guess: Guess = Guess {}
     /// The models for the languages being typed, in their order.
     models: Vec<str> = []
-    /// The language of the last text that was clearly in one of them.
-    lately: str = ""
+    /// The words before the cursor when we last looked at them, hashed: nothing of what was typed stays here. `None` in a field that was just
+    /// opened, as what it has already is nothing that was written now.
+    heard: Option<Vec<u64>> = .None
+    /// The languages someone writes who lets us learn nothing. It ends with the app.
+    passing: typing.Habit = typing.Habit.new()
     /// The models that Android was last asked for.
     asked: Vec<str> = []
     shelf: shelf.Shelf = shelf.Shelf {}
@@ -202,7 +205,7 @@ pub fn Keyboard.fit(mut k: Keyboard, width: f32, height: f32) -> f32 {
 
 /// The person went to a field, or the app started the one they were in `again`. `takes` has the kinds of content it takes.
 pub fn Keyboard.enter(mut k: Keyboard, place: edit.Place, report: edit.Report, again: bool, takes: str, app: str, ms: u64) {
-    if !again { k.close(ms); k.visits += 1; k.fills = false }
+    if !again { k.close(ms); k.visits += 1; k.fills = false; k.heard = .None }
     k.here = true
     k.app = app.clone()
     // Whether the log may hear of this field is only known once it is entered, and it asks before it listens.
@@ -407,7 +410,7 @@ priv fn Keyboard.press(mut k: Keyboard, p: board.Press, ms: u64) {
         .Delete => k.field.press(.Delete, meta)
         .Enter => {
             // The last word before a message goes may still settle the one before it.
-            if !k.field.converts() { k.field.settle(); k.pass_edits(); k.settle_guess(); k.note_language(k.in_use()) }
+            if !k.field.converts() { k.field.settle(); k.pass_edits(); k.settle_guess() }
             k.field.enter(meta)
         }
         .Tab => k.field.press(.Tab, meta)

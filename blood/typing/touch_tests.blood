@@ -202,3 +202,42 @@ test "what the app before Blood stored of touch is taken whatever numbers it has
     }
     assert k.centres.len() == keys.centres.len() && t.store(true).is_some()
 }
+
+test "the languages are kept with it, and what was stored before there were any is read as it was" {
+    let h = hand()?
+    h.field()
+    h.types(150)
+    for _ in 0..2 {
+        h.field()
+        h.types(6)
+    }
+    let stored = h.touch.store(true) ?? []
+    let l = Languages {}
+    l.load(made("en", "cat:60 the:16", "the+cat:20"), "")?
+    l.load(made("sv", "jag:20 stad:50", "jag+stad:20"), "")?
+    let both: Vec<str> = ["en", "sv"]
+    assert h.touch.habit().share(both)[0].sure > 0.5
+    for word in ["jag", "stad", "jag", "stad"] { h.touch.note(l, l.in_use(both, [word.clone()], h.touch.habit()), word) }
+    let now = h.touch.store(true) ?? []
+    let again = Touch.read(now)
+    assert again.habit().share(both)[1].sure > 0.7 && again.habit().share(both) == h.touch.habit().share(both)
+    // The first version ended before them.
+    let none: Vec<u8> = []
+    bind.Pack.pack(Habit.new(), mut none.items)
+    // After the name, the version and a sum of all the rest.
+    let from: u64 = 5
+    loop {
+        let sum: Vec<u8> = []
+        bind.Pack.pack(std.hash.xxh64(stored[from..], 0), mut sum.items)
+        if stored[5..from] == sum.view_of() { break }
+        from += 1
+    }
+    let body = stored[from..stored.len() - none.len()].to_vec()
+    let old: Vec<u8> = []
+    old.push_bytes(stored[..4])
+    old.push(1)
+    bind.Pack.pack(std.hash.xxh64(body, 0), mut old.items)
+    old.push_bytes(body)
+    let was = Touch.read(old)
+    assert was.keys(h.keys, BOTH).learned && was.standing(h.keys) == h.touch.standing(h.keys) && was.habit().share(both)[0].sure > 0.5
+}
