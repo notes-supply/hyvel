@@ -6,22 +6,23 @@ pub struct Share {
     text: str = ""
     /// Which of two addresses is meant: said, or never a question.
     sure: bool = false
-    /// Chosen for the preview: languages in order, or its first and last line. Until then it has what the link says.
-    codes: Option<Vec<str>> = .None
-    lines: Option<(str, str)> = .None
+    page: Option<shelf.Sheet> = .None
+}
+
+fn Share.of(move text: str) -> Share {
+    let page = shelf.sheet(text, .None, .None)
+    Share { text: move text, page }
 }
 
 pub enum ShareMsg { Only(str), Whole, Mark(str), Codes(Vec<str>), Lines, File }
 
 const TWO: str = "Choose up to 2 languages in order. When a chat requests a translation, sharing.sh sends public preview text to Google Translate."
 
-priv fn App.shared(a: App) -> Option<shelf.Sheet> { shelf.sheet(a.share.text, a.share.codes, a.share.lines) }
-
 /// `edit` goes straight to what can be chosen.
-fn App.take(mut a: App, text: str, edit: bool) {
+fn App.take(mut a: App, move link: Share, edit: bool) {
     a.go(.Link)
-    a.share = Share { text: text.clone() }
-    let .Some(s) = a.shared() else {
+    a.share = move link
+    let .Some(s) = a.share.page else {
         a.orders.push(.Close("Share one web link at a time"))
         return
     }
@@ -35,7 +36,7 @@ fn App.take(mut a: App, text: str, edit: bool) {
 }
 
 fn App.share_page(a: App, mut out: Vec<Row>) {
-    let .Some(s) = a.shared() else { return }
+    let .Some(s) = a.share.page else { return }
     card(mut out)
     if !a.share.sure && s.bare is .Some(only) {
         // The words after an address may belong to its file's name. Both are shown whole.
@@ -43,7 +44,7 @@ fn App.share_page(a: App, mut out: Vec<Row>) {
         out.push(link("whole", "Use filename with spaces", s.clean, .Share(.Whole)))
         return
     }
-    let both = [("clean link", s.clean.clone()), ("public preview", s.embed ?? "")]
+    let both = [("clean link", s.clean.clone()), ("public preview", s.embed.clone() ?? "")]
     // Whoever shares a preview has the preview in mind.
     if s.wrapped { both.swap(0, 1) }
     for (name, url) in both {
@@ -73,28 +74,27 @@ priv fn spoken(codes: Vec<str>) -> str {
 
 fn App.share_did(mut a: App, m: ShareMsg) {
     match m {
-        .Only(url) => a.take(url, false)
+        .Only(url) => a.take(Share.of(url.clone()), false)
         .Whole => a.share.sure = true
         .Mark(code) => if a.sheet is .Some(.Preview(chosen)) {
             if chosen.len() >= 2 && !chosen.contains(code) { return a.say("Deselect a language first") }
             a.sheet = .Some(.Preview(toggled(chosen.clone(), code)))
         }
         .Codes(codes) => {
-            a.share.codes = .Some(codes.clone())
+            a.share.page = shelf.sheet(a.share.text, .Some(codes.clone()), .None)
             a.shut()
         }
         .File => {
-            a.share.lines = .Some(("", ""))
+            a.share.page = shelf.sheet(a.share.text, .None, .Some(("", "")))
             a.shut()
         }
         .Lines => {
-            let before = a.share.lines.clone()
-            a.share.lines = .Some((a.draft("from"), a.draft("to")))
-            if a.shared().is_none() {
-                a.share.lines = before
+            let page = shelf.sheet(a.share.text, .None, .Some((a.draft("from"), a.draft("to"))))
+            if page.is_none() {
                 a.refused = .Some(("to", "Start at line 1 or higher. End on that line or later."))
                 return
             }
+            a.share.page = move page
             a.refused = .None
             a.shut()
         }

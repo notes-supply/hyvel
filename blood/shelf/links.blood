@@ -178,7 +178,7 @@ priv fn incoming(text: str) -> Option<(str, Option<str>)> {
         let line = std.text.lines(text[text.find(one) ?? 0..])[0].clone()
         if cut(line, "#") is .Some(at) {
             let named = "${at.before}#${(std.text.split_whitespace(at.after).get(0)) ?? ""}"
-            if named.contains(" ") && !at.after.starts_with(" ") && picks_lines(named) && preview(named).map_or(false, { move p => p.file }) { return .Some((named, .Some(one))) }
+            if named.contains(" ") && !at.after.starts_with(" ") && picks_lines(named) && preview(named).map_or(false, { move p => p.kind is .File }) { return .Some((named, .Some(one))) }
         }
     }
     .Some((one, .None))
@@ -188,33 +188,42 @@ priv fn incoming(text: str) -> Option<(str, Option<str>)> {
 @derive(Eq, Show)
 pub enum Edit { Nothing, Languages(Vec<str>), Lines(Option<links.Lines>) }
 
+@derive(Copy)
+priv enum Address {
+    Ordinary
+    /// Its address as copied says nothing that `original` doesn't.
+    Plain
+    /// A file or folder in a repository: the only names that may hold raw brackets and spaces.
+    Repository
+    File
+}
+
 priv struct Preview {
     /// The page itself, spelled the one way.
     original: str
     path: str
     edit: Edit = .Nothing
-    /// A file or folder in a repository: the only names that may hold raw brackets and spaces.
-    stored: bool = false
-    file: bool = false
-    /// Its address as copied says nothing that `original` doesn't.
-    plain: bool = false
+    kind: Address = .Ordinary
 }
 
 /// Reads a full address, one without its scheme, or a sharing.sh path.
 priv fn preview(input: str) -> Option<Preview> {
     let link = (try links.Link.parse(input)).ok()?
-    let p = Preview { original: link.original.clone(), path: link.share_path.clone(), plain: link.post is .Google(_, _) | .TikTok(_) }
+    let p = Preview { original: link.original.clone(), path: link.share_path.clone() }
     if link.post.can_translate() { p.edit = .Languages([l.code.clone() for l in link.languages]) }
     match link.post {
-        .GitHub(.File, _) => { p.stored = true; p.file = true; p.edit = .Lines(link.lines) }
-        .GitHub(.Directory, _) => p.stored = true
+        .Google(_, _) | .TikTok(_) => p.kind = .Plain
+        .GitHub(.File, _) => { p.kind = .File; p.edit = .Lines(link.lines) }
+        .GitHub(.Directory, _) => p.kind = .Repository
         .HuggingFace(hub, _) => {
-            p.stored = true
+            p.kind = .Repository
             // https://huggingface.co/datasets/owner/name/blob/..
             let page = p.original.split("/")
             let what = page.get_cloned(if hub is .Dataset | .Space { 6 } else { 5 }) ?? ""
-            p.file = hub.repository() && among(what, "blob raw resolve")
-            if p.file && what == "blob" { p.edit = .Lines(link.lines) }
+            if hub.repository() && among(what, "blob raw resolve") {
+                p.kind = .File
+                if what == "blob" { p.edit = .Lines(link.lines) }
+            }
         }
         _ => {}
     }
@@ -272,7 +281,7 @@ priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
         let path = url.find_from("/", std.num.min<u64>(start + 3, url.len())) ?? url.len()
         let end = url.find_byte_from(path, { b => b == '?' || b == '#' }) ?? url.len()
         let name = url[path..end].clone()
-        if name.contains("://") || name.contains(" ") && !picks_lines(url) || !preview(url)?.stored { return .None }
+        if name.contains("://") || name.contains(" ") && !picks_lines(url) || !(preview(url)?.kind is .Repository | .File) { return .None }
         let strict = "${url[..path]}${name.replace("[", "%5B").replace("]", "%5D").replace(" ", "%20")}${url[end..]}"
         address(strict)?
     }
@@ -297,7 +306,7 @@ priv fn resolve(url: str, existing: bool) -> Option<(str, Option<Preview>)> {
     if pairs.any({ p => among(parameter(p), SIGNATURES) || parameter(p) == "token" && among(host, "github.com raw.githubusercontent.com gist.github.com") }) {
         return .Some((url.clone(), .None))
     }
-    if found is .Some(p) && p.plain { return .Some((p.original.clone(), found)) }
+    if found is .Some(p) && p.kind is .Plain { return .Some((p.original.clone(), found)) }
     // A short is the same video as on the normal player, which also keeps a playlist and a time.
     if among(place, "youtube.com www.youtube.com m.youtube.com") && fits(past(clean, "://").split("/"), "*/shorts/*") is .Some(m)
         && m[1].len() == 11 && handle(m[1], 11, "-_") && !pairs.any({ p => parameter(p) == "v" }) {
