@@ -21,6 +21,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -40,6 +41,32 @@ public class Watch extends JobService {
     private JobParameters running;
 
     private static SharedPreferences kept(Context c) { return c.getSharedPreferences("hyvel-updates", MODE_PRIVATE); }
+
+    static String releases(Context c, String url) {
+        File cache = new File(c.getCacheDir(), "releases");
+        String saved = Errands.read(cache);
+        int end = saved.indexOf('\n');
+        try {
+            var line = Errands.line(url, 15_000, 30_000);
+            line.setRequestProperty("User-Agent", "Hyvel");
+            if (end > 0) line.setRequestProperty("If-None-Match", saved.substring(0, end));
+            int code = line.getResponseCode();
+            if (code == 304 && end > 0) return saved.substring(end + 1);
+            if (code != 200) return "";
+            try (var in = line.getInputStream()) {
+                String text = Errands.text(in, 2 << 20);
+                String tag = line.getHeaderField("ETag");
+                if (tag != null && tag.matches("(W/)?\"[!-~]{1,256}\"")) Errands.replace(cache, tag + '\n' + text);
+                else cache.delete();
+                return text;
+            }
+        } catch (IOException e) { return ""; }
+    }
+
+    /** The patch of this offer was of no use, so the next try goes on with the whole app. A new look may find another. */
+    static synchronized void whole(Context c, String[] offer) {
+        if (kept(c).getString("offer", "").equals(String.join(" ", offer))) kept(c).edit().putString("offer", String.join(" ", offer[0], offer[1], offer[2])).apply();
+    }
 
     static boolean mustAsk(Context c) { return Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED; }
 
@@ -100,7 +127,12 @@ public class Watch extends JobService {
         SharedPreferences kept = kept(c);
         if (!offer.equals(kept.getString("offer", ""))) dismiss(c);
         kept.edit().putLong("checked", at).putLong("installed", build(c)).putString("offer", offer).putString("notes", notes).apply();
-        for (File f : Errands.files(new File(c.getCacheDir(), "updates"))) if (!offer.startsWith(f.getName().replace(".part", "") + " ")) f.delete();
+        Errands.UPDATES.execute(() -> {
+            String apk = kept.getString("offer", "").split(" ", 2)[0];
+            for (File f : Errands.files(new File(c.getCacheDir(), "updates"))) {
+                if (apk.isEmpty() || !(f.getName().equals(apk) || f.getName().startsWith(apk + "."))) f.delete();
+            }
+        });
     }
 
     /** The person has the offer in front of them. */

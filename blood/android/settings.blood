@@ -46,6 +46,10 @@ pub fn to_measure(desk: u64, mut out: [u8]) -> u64 { with<Desk>(desk) { mut d =>
 @export("hyvel_place")
 pub fn place(desk: u64, mut out: [u8]) -> u64 { with<Desk>(desk) { mut d => give(d.app.place(), mut out) } ?? 0 }
 
+/// Packets of Opus as a file for a provider. Any thread.
+@export("hyvel_ogg")
+pub fn ogg(packets: [u8], samples: u64, mut out: [u8]) -> u64 { give(dictate.ogg(packets, samples), mut out) }
+
 /// What a file a person picked can be called as a dictation model; nothing if it is none.
 @export("hyvel_imported")
 pub fn imported(file: [u8], digest: [u8], mut out: [u8]) -> u64 { give(dictate.imported(file, std.text.from_utf8_lossy(digest)) ?? "", mut out) }

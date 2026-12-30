@@ -1,6 +1,9 @@
 package supply.notes.hyvel;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -11,17 +14,23 @@ import java.net.HttpURLConnection;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Does what dictation orders and says what came of it. It decides nothing; `dictate/wire.blood` has the numbers. */
 final class Dictation {
     static final int OPEN = 1, SILENCED = 2, FAILED = 3, EMPTY = 4, PROGRESS = 5, WORDS = 6, REPLY = 7, SAVED = 8, INSERTED = 9,
-            REFUSED = 10, NOWHERE = 11, SOUND = 12, FILES = 13, HEARD = 14;
+            REFUSED = 10, NOWHERE = 11, SOUND = 12, FILES = 13, HEARD = 14, LINE = 15;
     /** Added to these numbers where all of the keyboard's orders cross, as `DICTATION` in `wire.blood`. */
     static final int FIRST = 100;
 
@@ -29,15 +38,21 @@ final class Dictation {
     final Keys keys;
     /** Files, in the order they were asked for, also by the keyboard before this one, whose microphone may still be stopping. */
     private static final ExecutorService disk = Executors.newSingleThreadExecutor();
-    /** One model or request at a time. */
-    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    /** One model or request at a time; and the hello to a provider, which nobody waits behind. */
+    private final ExecutorService work = one(), hello = one();
     /** What stops each wanted job. One that isn't here was given up. */
     private final Map<Long, Runnable> wanted = new ConcurrentHashMap<>();
     final Vault vault;
     /** The job the microphone is open for. */
     volatile long recording;
     private static volatile Mic mic;
+    /** Whoever gets the sound of the next recording while it is made. */
     private Sound followed;
+    /** The recording packed for a provider. Only the worker touches it, so what is left to do for the last recording can't reach the next one's. */
+    private Opus packed;
+    /** The hello of the last recording that began for a provider. */
+    private volatile Hello first;
+    private static final long QUICK = 300_000_000;
 
     Dictation(Context keyboard, Keys keys) {
         this.keyboard = keyboard;
@@ -77,8 +92,7 @@ final class Dictation {
             case 3 -> close();
             case 4 -> {
                 if (recording == job) close();
-                Runnable stop = wanted.remove(job);
-                if (stop != null) stop.run();
+                giveUp(job);
             }
             case 5 -> start(job, () -> decode(job, text.split("\0", -1)));
             case 6 -> start(job, () -> post(job, text.split("\0", -1)));
@@ -86,6 +100,8 @@ final class Dictation {
                 try { vault.write("draft", "", text); } catch (IOException e) { keys.sayLater("Dictation recovery could not be saved"); }
             });
             case 8 -> {
+                hush();
+                work.execute(() -> packed = null);
                 close();
                 disk.execute(() -> {
                     try {
@@ -108,6 +124,14 @@ final class Dictation {
                 Sound sound = followed = new Sound(true);
                 start(job, () -> follow(job, text.split("\0", -1), sound));
             }
+            case 17 -> {
+                String[] f = text.split("\0", -1);
+                hush();
+                hello.execute(first = new Hello(f[0]));
+                if (f[1].isEmpty()) return;
+                Sound sound = followed = new Sound(true);
+                work.execute(() -> (packed = new Opus()).follow(sound, this::bits));
+            }
             default -> throw new IllegalStateException("dictation order " + what);
         }
     }
@@ -126,6 +150,24 @@ final class Dictation {
             wanted.remove(job);
             if (wanted.isEmpty() && recording == 0) Speech.rest();
         });
+    }
+
+    private void giveUp(long job) {
+        Runnable stop = wanted.remove(job);
+        if (stop != null) stop.run();
+    }
+
+    /** The keyboard has ended. What was spoken waits on the disk for the next one, and nothing of it goes anywhere without that. */
+    void end() {
+        hush();
+        for (long job : wanted.keySet()) giveUp(job);
+    }
+
+    /** A thread that goes when it has had nothing to do for a while. */
+    private static ExecutorService one() {
+        ThreadPoolExecutor one = new ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+        one.allowCoreThreadTimeOut(true);
+        return one;
     }
 
     /** Leaves a way to stop `job`; false if it was given up already. */
@@ -161,12 +203,15 @@ final class Dictation {
         } catch (IOException e) { sound.end(); tell(FAILED, job, 0, "The recording couldn't start"); }
     }
 
-    /** Milliseconds of sound on disk. A sealed file is 28 bytes longer than what is in it. */
-    long kept() {
+    /** Bytes of sound on disk. A sealed file is 28 bytes longer than what is in it. */
+    private long size() {
         long bytes = 0;
         for (File f : vault.all("sound")) bytes += f.length() - 28;
-        return bytes / 32;
+        return bytes;
     }
+
+    /** The same in milliseconds. */
+    long kept() { return size() / 32; }
 
     /** The kept sound between two moments; all of the rest when `until` is empty. */
     private byte[] sound(long from, String until) throws IOException {
@@ -186,7 +231,8 @@ final class Dictation {
     /** Null, once told why, when there is nothing to work on. */
     private byte[] sound(long job, long from, String until) {
         try {
-            byte[] sound = disk.submit(() -> sound(from, until)).get();
+            // Of a job that was given up, nobody may wait for the microphone: it is the next one's.
+            byte[] sound = disk.submit(() -> wanted.containsKey(job) ? sound(from, until) : new byte[0]).get();
             if (sound.length > 0) return sound;
             tell(EMPTY, job, 0, "");
         } catch (ExecutionException | InterruptedException e) { tell(FAILED, job, 0, "Saved recording could not be read"); }
@@ -199,7 +245,7 @@ final class Dictation {
         long began = System.nanoTime();
         byte[] words = Speech.decode(keyboard, this, job, new File(keyboard.getNoBackupFilesDir(), f[0]), f[1], f[2], f[3], sound);
         Arrays.fill(sound, (byte) 0);
-        Times.dictated(false, words != null, System.nanoTime() - began);
+        Times.dictated(false, words != null, System.nanoTime() - began, 0);
         if (words == null) tell(FAILED, job, 0, "Offline transcription failed");
         else if (f[1].equals("whistle")) tell(REPLY, job, 200, words);
         else tell(WORDS, job, 0, words);
@@ -211,15 +257,119 @@ final class Dictation {
         if (words == null) tell(FAILED, job, 0, "Offline transcription failed"); else tell(WORDS, job, 0, words);
     }
 
-    /** One POST: no redirects, no retries. Below 100 the status says why there is no answer. */
+    /** The recording as a provider can read it. Null, once told why, when there is none or it can't be packed. */
+    private byte[][] body(long job, String how) {
+        if (how.isEmpty()) return new byte[0][];
+        if (how.equals("wave")) {
+            byte[] sound = sound(job, 0, "");
+            return sound == null ? null : new byte[][] {wav(sound.length), sound};
+        }
+        try {
+            long size = disk.submit(() -> { if (!wanted.containsKey(job)) return 0L; quiet(); return size(); }).get();
+            Opus one = packed;
+            boolean fits = one != null && (how.equals("opus") || one.bits == Opus.LEAST);
+            if (!fits || one.file(size) == null) {
+                byte[] sound = sound(job, 0, "");
+                if (sound == null) return null;
+                try { (one = new Opus()).whole(sound, how.equals("opus") ? this::bits : () -> Opus.LEAST); }
+                finally { Arrays.fill(sound, (byte) 0); }
+                size = sound.length;
+                packed = one;
+            }
+            return new byte[][] {one.file(size)};
+        } catch (IOException e) { tell(REPLY, job, 5, "");
+        } catch (ExecutionException | InterruptedException e) { tell(FAILED, job, 0, "Saved recording could not be read"); }
+        return null;
+    }
+
+    /** What the network does while something is on its way. Android calls it on a thread of its own. */
+    private final class Line extends ConnectivityManager.NetworkCallback implements AutoCloseable {
+        private final ConnectivityManager all = keyboard.getSystemService(ConnectivityManager.class);
+        private Network now;
+        private HttpURLConnection on;
+        private boolean stopped;
+
+        Line() {
+            all.registerDefaultNetworkCallback(this);
+            Network first = all.getActiveNetwork();
+            synchronized (this) { if (now == null) now = first; }
+        }
+
+        @Override public synchronized void onAvailable(Network n) {
+            if (now != null) return;
+            now = n;
+            notifyAll();
+        }
+        /**
+         * Android calls this after the other, and here says what the network is. What is on its way still goes over the one before. That one goes on
+         * working when Wi-Fi takes over from mobile data; the other way round it is what stopped working.
+         */
+        @Override public synchronized void onCapabilitiesChanged(Network n, NetworkCapabilities how) {
+            if (n.equals(now)) return;
+            if (how.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) drop();
+            now = n;
+        }
+        /** There is no other yet, and nothing comes back over one that is gone. */
+        @Override public synchronized void onLost(Network n) {
+            if (!n.equals(now)) return;
+            now = null;
+            drop();
+        }
+
+        synchronized boolean there() { return now != null; }
+        /** Waits for a network. False if it was stopped meanwhile. */
+        synchronized boolean comes() throws InterruptedException { while (now == null && !stopped) wait(); return !stopped; }
+        /** From now on this goes with the network. False if it was stopped already. */
+        synchronized boolean carries(HttpURLConnection c) { on = c; return !stopped; }
+        synchronized void stop() { stopped = true; drop(); notifyAll(); }
+        /** The main thread asks for this too, and Android's, and neither may wait for a line to close. */
+        private void drop() { if (on != null) new Thread(on::disconnect).start(); }
+        @Override public void close() { all.unregisterNetworkCallback(this); }
+    }
+
+    /** A hello to a provider while someone still speaks, so that the recording finds the line open. It has no key and no sound. */
+    private final class Hello implements Runnable {
+        private final String url;
+        final CountDownLatch over = new CountDownLatch(1);
+        /** It took as little as it does over a good line. */
+        volatile boolean quick;
+        private volatile boolean stopped;
+        private volatile Line line;
+
+        Hello(String url) { this.url = url; }
+
+        @Override public void run() {
+            if (stopped) return;
+            long began = System.nanoTime();
+            try (Line line = this.line = new Line()) {
+                HttpURLConnection c = Errands.line(url, 8_000, 5_000);
+                c.setRequestMethod("HEAD");
+                if (!stopped && line.there() && line.carries(c) && c.getResponseCode() > 0) quick = System.nanoTime() - began < QUICK;
+            } catch (IOException e) { /* Then the recording opens its own. */ }
+            finally { line = null; over.countDown(); }
+        }
+
+        void stop() {
+            stopped = true;
+            Line now = line;
+            if (now != null) now.stop();
+            over.countDown();
+        }
+    }
+
+    private void hush() { if (first != null) first.stop(); }
+
+    private int bits() { Hello one = first; return Opus.fitting(keyboard, one == null || !one.quick); }
+
+    /** One POST: no redirects, and Blood decides whether there is another. Below 100 the status says why there is no answer. */
     private void post(long job, String[] f) {
-        byte[] sound = f[3].isEmpty() ? null : sound(job, 0, "");
-        if (sound == null && !f[3].isEmpty()) return;
+        byte[][] body = body(job, f[3]);
+        if (body == null) return;
         int status = 0;
-        long began = System.nanoTime();
+        long began = System.nanoTime(), size = 0;
         ByteArrayOutputStream answer = new ByteArrayOutputStream();
         HttpURLConnection c = null;
-        try {
+        try (Line line = new Line()) {
             byte[] key = null;
             try { key = vault.key(f[6], f[1]); }
             catch (IOException another) { /* It was saved for another endpoint. */ }
@@ -227,20 +377,33 @@ final class Dictation {
                 tell(REPLY, job, 4, "");
                 return;
             }
+            if (!stoppable(job, line::stop)) return;
+            if (!line.there()) {
+                // What was said is already there, so nobody waits for it to be tidied.
+                if (f[3].isEmpty()) {
+                    tell(REPLY, job, 1, "");
+                    return;
+                }
+                tell(LINE, job, 0, "");
+                if (!line.comes()) return;
+                tell(LINE, job, 1, "");
+                began = System.nanoTime();
+            }
+            // A hello that is almost through is worth a moment. One that hangs isn't.
+            Hello one = first;
+            if (one != null && !one.over.await(1, TimeUnit.SECONDS)) one.stop();
+            List<byte[]> all = new ArrayList<>(Arrays.asList(body));
+            all.add(0, Errands.bytes(f[4]));
+            all.add(Errands.bytes(f[5]));
+            for (byte[] part : all) size += part.length;
             c = Errands.line(f[0], 15_000, 60_000);
-            if (!stoppable(job, c::disconnect)) return;
-            byte[] head = Errands.bytes(f[4]), tail = Errands.bytes(f[5]), wav = sound == null ? new byte[0] : wav(sound.length);
+            if (!line.carries(c)) return;
             c.setDoOutput(true);
-            c.setFixedLengthStreamingMode(head.length + wav.length + (sound == null ? 0 : sound.length) + tail.length);
+            c.setFixedLengthStreamingMode(size);
             c.setRequestProperty("Content-Type", f[2]);
             String[] shows = f[7].split(": ", 2);
             c.setRequestProperty(shows[0], shows[1] + new String(key, StandardCharsets.US_ASCII));
-            try (OutputStream out = c.getOutputStream()) {
-                out.write(head);
-                out.write(wav);
-                if (sound != null) out.write(sound);
-                out.write(tail);
-            }
+            try (OutputStream out = c.getOutputStream()) { for (byte[] part : all) out.write(part); }
             status = c.getResponseCode();
             if (status == 200) try (InputStream in = c.getInputStream()) {
                 byte[] some = new byte[8192];
@@ -249,12 +412,12 @@ final class Dictation {
         } catch (java.net.UnknownHostException | java.net.ConnectException | java.net.NoRouteToHostException e) { status = 1;
         } catch (java.net.SocketTimeoutException e) { status = 2;
         } catch (javax.net.ssl.SSLException e) { status = 3;
-        } catch (IOException e) { status = 0;
+        } catch (IOException | InterruptedException e) { status = 0;
         } finally {
-            if (sound != null) Arrays.fill(sound, (byte) 0);
+            if (f[3].equals("wave")) Arrays.fill(body[1], (byte) 0);
             if (c != null && status != 200) c.disconnect();
         }
-        Times.dictated(f[3].isEmpty(), status == 200, System.nanoTime() - began);
+        Times.dictated(f[3].isEmpty(), status == 200, System.nanoTime() - began, size);
         tell(REPLY, job, status, answer.toByteArray());
     }
 

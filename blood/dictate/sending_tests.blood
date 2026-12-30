@@ -1,0 +1,248 @@
+namespace dictate
+
+const NOW: Here = Here { ms: 1000, field: .Some(1) }
+priv fn later(ms: u64) -> Here { Here { ms: 1000 + ms, ..NOW } }
+
+/// Ten seconds are spoken, and now they are on their way.
+priv fn sending(o: Options) -> Dictation {
+    let d = Dictation {}
+    d.load("", "", 0, "cloud", NOW)
+    d.start(o, Place {}, NOW)
+    let loud = std.bytes.Bytes.new()
+    for i in 0u64..160_000 { loud.push_u16_le(if i % 2 == 0 { 8000 } else { 57_536 }) }
+    d.hear(d.job, loud, NOW)
+    d.orders.clear()
+    d.act(.Transcribe, NOW)
+    d
+}
+priv fn status(n: u32) -> Answer { .Reply { status: n, body: [] } }
+priv fn text(words: str) -> Answer { .Reply { status: 200, body: std.bytes.of_str("{\"text\":\"$words\"}") } }
+/// How each request since the last look was packed.
+priv fn went(mut d: Dictation) -> Vec<Sound> {
+    let out: Vec<Sound> = []
+    for o in std.mem.take(mut d.orders) { if o is .Send { post, .. } { out.push(post.sound) } }
+    out
+}
+
+test "while someone speaks the provider is reached, and what goes on after a pause isn't packed along" {
+    for (at, first) in [("https://api.openai.com/v1", true), ("https://example.com/v1", false)] {
+        let d = Dictation {}
+        d.load("", "", 0, "cloud", NOW)
+        d.start(Options { endpoint: at.clone() }, Place {}, NOW)
+        assert d.orders[1] == .Reach { to: at.clone(), packs: first } && d.orders[2] is .Record { .. }
+        d.act(.Pause, NOW)
+        d.orders.clear()
+        d.act(.Resume, NOW)
+        assert d.orders[0] == .Reach { to: at.clone(), packs: false }
+    }
+    let d = Dictation {}
+    d.load("", "", 0, "tiny", NOW)
+    d.start(Options { engine: "tiny" }, Place {}, NOW)
+    assert !d.orders.any({ o => o is .Reach { .. } })
+}
+
+test "a line that breaks is tried again, smaller and further apart, and the words still come" {
+    let d = sending(Options {})
+    assert went(mut d) == [Sound.Opus]
+    let ms: u64 = 0
+    for wait in [500u64, 1000, 2000, 4000] {
+        let old = d.job
+        d.answer(old, status(0), later(ms))
+        assert went(mut d).is_empty() && d.look(later(ms)) == Look { shows: .Working, back: .Stop, ring: 0.0 }
+        assert d.due() == .Some(1000 + ms + wait)
+        d.tick(later(ms + wait - 1))
+        assert went(mut d).is_empty()
+        ms += wait
+        d.tick(later(ms))
+        assert went(mut d) == [Sound.Small]
+        d.answer(old, text("late"), later(ms))
+    }
+    d.answer(d.job, text("Still here."), later(ms))
+    assert d.recent[0].original == "Still here."
+}
+
+test "a try that hangs makes way for the next, and in the end it says so and keeps the recording" {
+    let d = sending(Options {})
+    d.orders.clear()
+    let tries: u64 = 1
+    while d.due() is .Some(at) {
+        let was = d.job
+        d.tick(Here { ms: at, ..NOW })
+        if d.state is .Sending { out: false, .. } { assert d.orders == [.Cancel(was)] }
+        tries += went(mut d).len()
+    }
+    assert tries == 3 && d.look(NOW).shows == .Words("Couldn't transcribe: the provider did not answer in time.") && d.look(NOW).button == .Retry
+    d.act(.Retry, NOW)
+    assert went(mut d) == [Sound.Opus]
+}
+
+test "without a network it waits for one, and says so" {
+    let d = sending(Options {})
+    d.orders.clear()
+    let job = d.job
+    d.answer(job, .Line(false), NOW)
+    assert d.look(NOW) == Look { shows: .Words("No connection. Waiting to send."), back: .Stop }
+    d.tick(later(300_000))
+    assert d.orders.is_empty()
+    d.answer(job, .Line(true), later(400_000))
+    assert d.look(later(400_000)).shows == .Working && d.orders.is_empty()
+    let there = d.clone()
+    there.answer(job, text("At last."), later(401_000))
+    assert there.recent[0].original == "At last."
+    // As if it had only begun: the wait took nothing from it.
+    d.answer(job, status(0), later(401_000))
+    d.tick(later(401_500))
+    assert went(mut d) == [Sound.Small]
+    // Nobody waits forever.
+    d.answer(d.job, .Line(false), later(401_500))
+    d.tick(later(1_001_500))
+    assert d.look(NOW).shows == .Words("Couldn't transcribe: no network connection.") && d.look(NOW).button == .Retry
+}
+
+test "a provider that doesn't take packed sound gets it as it is, now and next time" {
+    for refused in [5u32, 400, 415, 422] {
+        let d = sending(Options {})
+        d.orders.clear()
+        d.answer(d.job, status(refused), NOW)
+        assert went(mut d) == [Sound.Wave] && d.due() == .Some(71_000)
+        let next = d.clone()
+        d.answer(d.job, text("Yes."), NOW)
+        assert d.recent[0].original == "Yes." && d.packs(0) == .Wave
+        // Something else was wrong with it: then packing isn't to blame.
+        next.answer(next.job, status(400), NOW)
+        assert next.look(NOW).button == .Retry && next.packs(0) == .Opus && went(mut next).is_empty()
+    }
+}
+
+test "a provider in trouble is asked four times, and a line that breaks for as long as there is time" {
+    for (status_is, most) in [(503u32, 4u64), (0, 8)] {
+        let d = sending(Options {})
+        let (tries, ms): (u64, u64) = (0, 0)
+        loop {
+            tries += went(mut d).len()
+            d.answer(d.job, status(status_is), later(ms))
+            let .Some(at) = d.due() else { break }
+            ms = at - 1000
+            d.tick(later(ms))
+        }
+        assert tries == most && d.look(NOW).button == .Retry && ms < 70_000
+    }
+    // The phone slept through the time for the next one.
+    let d = sending(Options {})
+    d.answer(d.job, status(0), later(60_000))
+    d.orders.clear()
+    d.tick(later(69_800))
+    assert d.orders.is_empty() && d.look(NOW).button == .Retry
+}
+
+test "a recording that goes as it is has all the time there is, also after a wait for a network" {
+    let d = sending(Options { endpoint: "https://example.com/v1" })
+    assert d.due() == .Some(71_000)
+    d.answer(d.job, .Line(false), later(5000))
+    d.answer(d.job, .Line(true), later(6000))
+    assert d.due() == .Some(77_000)
+}
+
+test "what a provider refuses isn't asked for again" {
+    for refused in [4u32, 401, 402, 403, 404, 413, 429] {
+        let d = sending(Options {})
+        d.orders.clear()
+        d.answer(d.job, status(refused), NOW)
+        assert d.orders.is_empty() && d.look(NOW).button == .Retry && d.due() is .None
+    }
+}
+
+test "a model on the phone steps in when the provider can't be reached, and nothing more goes out" {
+    for how in 0u64..4 {
+        let d = sending(Options { spare: "pianissimo", clean: true, languages: "sv" })
+        d.orders.clear()
+        let ms: u64 = 0
+        match how {
+            0 => d.answer(d.job, .Line(false), NOW)
+            1 => {
+                d.answer(d.job, status(1), NOW)
+                d.tick(later(500))
+                assert went(mut d) == [Sound.Small]
+                d.answer(d.job, status(1), later(500))
+            }
+            2 => { ms = (d.due() ?? 0) - 1000; d.tick(later(ms)) }
+            _ => { d.answer(d.job, status(401), NOW); assert d.look(NOW).button == .Retry; continue }
+        }
+        assert ms < 15_000 && d.orders[d.orders.len() - 1] is .Decode { engine: "pianissimo", languages: "sv", from: 0, until: std.u64.MAX, .. }
+        // The one that leaves English to another still does.
+        d.answer(d.job, .Words("this is what I said and then the rest of it"), later(ms))
+        assert d.orders[d.orders.len() - 1] is .Decode { engine: "parakeet", .. }
+        d.answer(d.job, .Words("From the phone."), later(ms))
+        d.answer(d.job, .Saved, later(ms))
+        assert d.orders[d.orders.len() - 1] is .Insert { text: "From the phone.", .. } && went(mut d).is_empty()
+    }
+    // Asked for again, the provider comes first again.
+    let d = sending(Options { spare: "tiny" })
+    d.answer(d.job, .Line(false), NOW)
+    d.answer(d.job, .Failed("offline transcription failed"), NOW)
+    d.orders.clear()
+    d.act(.Retry, NOW)
+    assert went(mut d) == [Sound.Opus]
+}
+
+const PAGE: str = "4f676753000200000000000000007a2554db0000000095b6d5ac01134f7075734865616401013801803e0000000000"
+
+test "a page sums up as others sum it" {
+    let blank = [0u8; 47]
+    assert std.enc.hex_decode(PAGE, mut blank)? == 47
+    for i in 22u64..26 { blank[i] = 0 }
+    assert check(0, blank) == 0xACD5B695
+}
+
+test "packets become a file with a head, tags and pages that add up" {
+    let packets = std.bytes.Bytes.new()
+    let say = std.bytes.Bytes.new()
+    say.push_str("AOPUSHDR........OpusHead")
+    for b in [1u8, 1, 0x68, 1, 0x80, 0x3E, 0, 0, 0, 0, 0] { say.push_byte(b) }
+    packets.push_u16_le(say.len().to_u16())
+    packets.push_bytes(say)
+    // 20 ms each, some so long that they take two lengths: 260 of them are more than one page holds.
+    for i in 0u64..260 {
+        let n: u64 = if i % 100 == 7 { 255 } else { 60 }
+        packets.push_u16_le(n.to_u16())
+        packets.push_byte(0x48)
+        for _ in 1..n { packets.push_byte(i.to_u8()) }
+    }
+    let file = ogg(packets, 260 * 320 - 200)
+    let (at, page, sound): (u64, u32, u64) = (0, 0, 0)
+    let heard: Vec<u64> = []
+    while at < file.len() {
+        let one: view [u8] = file[at..]
+        assert std.bytes.eq(one[..4], std.bytes.of_str("OggS")) && one[18] == page.to_u8() && one[14] == 1
+        assert one[5] == (if page == 0 { 2u8 } else if page == 3 { 4 } else { 0 })
+        let size: u64 = 27 + one[26].to_u64()
+        let body: u64 = 0
+        for i in 27..size { body += one[i].to_u64() }
+        if page == 0 { assert std.bytes.eq(one[size..size + 8], std.bytes.of_str("OpusHead")) && one[size + 10] == 0x68 && one[size + 11] == 1 }
+        if page > 1 { sound += body }
+        let whole = one[..size + body].to_vec()
+        for i in 22u64..26 { whole[i] = 0 }
+        let sum = check(0, whole)
+        for i in 0u64..4 { assert one[22 + i] == (sum >> (8 * i).to_u32() & 255).to_u8() }
+        heard.push(one[6].to_u64() + 256 * one[7].to_u64() + 65_536 * one[8].to_u64())
+        at += size + body
+        page += 1
+    }
+    assert page == 4 && sound == 257 * 60 + 3 * 255 && heard[1] == 0 && heard[2] % 960 == 0
+    // The last page says where the sound ends, not where the last packet does.
+    assert heard[3] == 0x168 + 3 * (260 * 320 - 200)
+}
+
+@tag("edge")
+test "what isn't Opus is no file, and ends nothing" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let bytes = std.bytes.Bytes.new()
+    for _ in 0..rng.below(2000) {
+        let n = rng.below(300)
+        bytes.push_u16_le(n.to_u16())
+        for _ in 0..rng.below(8) + n - std.num.min(n, 3) { bytes.push_byte(rng.below(256).to_u8()) }
+    }
+    let file = ogg(bytes, rng.below(100_000))
+    assert file.is_empty() || std.bytes.eq(file[..4], std.bytes.of_str("OggS"))
+    assert ogg([], 0).is_empty() && ogg([5, 0, 1, 2], 0).is_empty() && ogg([1, 0, 1, 0, 0], 0).is_empty()
+}

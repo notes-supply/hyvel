@@ -239,3 +239,16 @@ test "a model gets the names it has room for, each once" {
     let all = read(r#"{"voice": {"enabled": true, "engine": "kb"}}"#).names(long, ["0${"N".repeat(39)}", "Sigrid"])
     assert all.len() == 5 && all[4] == "Sigrid"
 }
+
+test "the model that stands in for a provider hears all that someone speaks" {
+    let here = ["${m.file()}=${m.size}" for m in MODELS if m.id is "unified" | "whistle" | "ultra" | "base"]
+    assert here[1].starts_with("unified") && here[2].starts_with("whistle")
+    for (settings, files, best) in [
+        ("\"languages\":[\"en\"]", here.clone(), "ultra"), ("\"languages\":[\"en\",\"sv\"]", here.clone(), "ultra")
+        ("\"languages\":[\"en\"]", here[1..3].to_vec(), "unified"), ("\"languages\":[\"en\",\"sv\"]", here[1..3].to_vec(), "")
+        ("\"languages\":[\"en\",\"de\"]", here[2..3].to_vec(), ""), ("\"languages\":[\"de\"]", here[2..3].to_vec(), "whistle"), ("\"languages\":[\"en\"]", [], "")
+    ] {
+        assert read("{$settings,\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1}}").spare(files) == best
+    }
+    assert read("{\"languages\":[\"en\"],\"voice\":{\"enabled\":true,\"engine\":\"unified\"}}").spare(here) == ""
+}

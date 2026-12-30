@@ -5,7 +5,10 @@ const FEED: str = "https://api.github.com/repos/notes-supply/hyvel/releases?per_
 const REPO: str = "https://github.com/notes-supply/hyvel/releases/"
 
 @derive(Eq, Show)
-pub struct Offer { version: str, build: u64, size: u64, digest: str }
+pub struct Patch { name: str, size: u64, digest: str }
+
+@derive(Eq, Show)
+pub struct Offer { version: str, build: u64, size: u64, digest: str, patch: Option<Patch> = .None }
 
 @derive(Copy, Eq, Show)
 pub enum Step { Rest, Checking, Proving, Downloading, Verifying }
@@ -16,8 +19,22 @@ pub struct Updates { step: Step = .Rest, offer: Option<Offer> = .None, notes: st
 }
 
 pub fn Offer.name(o: Offer) -> str { "hyvel-${o.version}-${o.build}.apk" }
-pub fn Offer.saved(o: Offer) -> str { "${o.name()} ${o.size} ${o.digest}" }
-pub fn Offer.url(o: Offer) -> str { "${REPO}download/v${o.version}/${o.name()}" }
+priv fn Offer.signed(o: Offer) -> str { "${o.name()} ${o.size} ${o.digest}" }
+pub fn Offer.saved(o: Offer) -> str {
+    if o.patch is .Some(p) { "${o.signed()} ${p.name} ${p.size} ${p.digest}" } else { o.signed() }
+}
+pub fn Offer.folder(o: Offer) -> str { "${REPO}download/v${o.version}/" }
+priv fn Offer.download(o: Offer) -> u64 { if o.patch is .Some(p) { p.size } else { o.size } }
+
+priv fn Offer.transfer(o: Offer, phone: Phone) -> (u64, u64) {
+    let full = o.size - phone.part(o.name(), o.size)
+    if o.patch is .Some(p) {
+        let left = p.size - phone.part("${o.name()}.patch", p.size)
+        if left < full { return (p.size, left) }
+    }
+    (o.size, full)
+}
+
 pub fn release_page(version: str) -> str { "${REPO}tag/v$version" }
 
 /// The version and build in "hyvel-0.7.66-alpha-126.apk".
@@ -33,19 +50,34 @@ priv fn named(file: str) -> Option<(str, u64)> {
     .Some((version, build))
 }
 
+priv fn digest_valid(d: str) -> bool {
+    d.starts_with("sha256:") && d.len() == 71 && std.bytes.of_str(d[7..]).all({ b => std.text.is_ascii_hexdigit(b) })
+}
+
 priv fn Offer.whole(o: Offer) -> bool {
-    o.size > 0 && o.size <= 256 * 1024 * 1024 && o.digest.starts_with("sha256:") && o.digest.len() == 71
+    o.size > 0 && o.size <= 256 * 1024 * 1024 && digest_valid(o.digest)
+}
+
+priv fn Patch.fits(p: Patch, installed: u64, size: u64) -> bool {
+    (p.name == "from-$installed.patch" || p.name == "full.patch") &&
+        p.size > 0 && p.size < size && digest_valid(p.digest)
 }
 
 /// What Android kept of the last look, as `Found` said it. An offer that was installed since is none.
 pub fn Updates.recall(mut u: Updates, saved: str, notes: str, installed: u64) {
     if u.step != .Rest { return }
+    // The same app without its patch is no other offer.
+    if u.offer is .Some(old) && !saved.starts_with(old.signed()) { u.problem = "" }
     u.offer = .None
     u.notes = notes.clone()
     let part = saved.split(" ")
-    if part.len() != 3 { return }
+    if part.len() != 3 && part.len() != 6 { return }
     let .Some((version, build)) = named(part[0]) else { return }
     let o = Offer { version, build, size: std.num.parse_u64(part[1]) ?? 0, digest: part[2].clone() }
+    if part.len() == 6 {
+        let p = Patch { name: part[3].clone(), size: std.num.parse_u64(part[4]) ?? 0, digest: part[5].clone() }
+        if p.fits(installed, o.size) { o.patch = .Some(move p) }
+    }
     if o.whole() && o.build > installed { u.offer = .Some(o) }
 }
 
@@ -91,7 +123,7 @@ pub fn Updates.weigh(mut u: Updates, text: str, installed: u64, mut orders: Vec<
     if end - from > 1100 || best.2[from..].contains(mark) { return u.fail_with(NO_PROOF) }
     u.step = .Proving
     orders.push(.Prove {
-        text: "Hyvel Android release v1\nsupply.notes.devkeyboard.dev\n${o.saved()}\n"
+        text: "Hyvel Android release v1\nsupply.notes.devkeyboard.dev\n${o.signed()}\n"
         signature: best.2[from..end].clone()
     })
     u.offer = .Some(o.clone())
@@ -114,6 +146,17 @@ struct Release { tag_name: str, draft: bool, body: Option<str> = .None, assets: 
 
 priv fn Release.said(r: Release) -> str { if r.body is .Some(b) { b.clone() } else { "" } }
 
+priv fn Offer.choose(mut o: Offer, assets: Vec<Asset>, installed: u64) {
+    for asset in assets {
+        if !asset.name.ends_with(".patch") || asset.state != "uploaded" { continue }
+        let .Some(digest) = asset.digest else { continue }
+        let p = Patch { name: asset.name.clone(), size: asset.size, digest: digest.clone() }
+        if p.fits(installed, o.download()) && asset.browser_download_url == "${o.folder()}${p.name}" {
+            o.patch = .Some(move p)
+        }
+    }
+}
+
 @derive(Copy)
 struct NoRelease {}
 
@@ -130,11 +173,14 @@ priv fn newest(text: str, installed: u64) -> (Option<Offer>, str, str) fails { N
         for x in r.assets {
             let .Some(n) = named(x.name) else { continue }
             let o = Offer { version: n.0.clone(), build: n.1, size: x.size, digest: if x.digest is .Some(d) { d.clone() } else { "" } }
-            let whole = o.whole() && r.tag_name == "v${o.version}" && x.browser_download_url == o.url() && x.state == "uploaded"
-            if whole { newer = std.num.max(newer, o.build) }
+            let whole = o.whole() && r.tag_name == "v${o.version}" && x.browser_download_url == "${o.folder()}${o.name()}" && x.state == "uploaded"
+            if whole {
+                newer = std.num.max(newer, o.build)
+                o.choose(r.assets, installed)
+            }
             if best is .Some(b) {
                 if o.build < b.build { continue }
-                if o.build == b.build { sure = sure && whole && o == b } else { sure = whole }
+                if o.build == b.build { sure = sure && whole && o.signed() == b.signed() } else { sure = whole }
             } else { sure = whole }
             best = .Some(move o)
             body = r.said()
@@ -171,7 +217,7 @@ pub fn App.update_step(mut a: App) {
     if a.has_update() {
         if a.phone.installs {
             a.updates.step = .Verifying
-            a.orders.push(.Install(o.saved()))
+            a.orders.push(.Install(o.signed()))
         } else {
             a.orders.push(settings_page("android.settings.MANAGE_UNKNOWN_APP_SOURCES"))
         }
@@ -179,7 +225,10 @@ pub fn App.update_step(mut a: App) {
     }
     a.updates.step = .Downloading
     a.fetched = 0
-    a.orders.push(.Fetch { url: o.url(), name: o.name(), size: o.size, digest: o.digest[7..].clone() })
+    a.transfer = o.transfer(a.phone).0
+    let choice = o.clone()
+    if a.transfer == o.size { choice.patch = .None }
+    a.orders.push(.Fetch(move choice))
 }
 
 pub fn App.recheck(mut a: App) {
@@ -193,7 +242,8 @@ pub fn App.recheck(mut a: App) {
 /// Title, what it means, and the button's words (empty while there is nothing to press).
 pub fn App.update_words(a: App) -> (str, str, str) {
     let u = a.updates
-    let size = if u.offer is .Some(o) { megabytes(o.size) } else { "" }
+    let bytes = if u.step == .Downloading { a.transfer } else if u.offer is .Some(o) { o.transfer(a.phone).1 } else { 0 }
+    let size = if bytes < 50000 { "under 0.1 MB" } else { megabytes(bytes) }
     let (version, build) = if u.offer is .Some(o) { (o.version.clone(), "${o.build}") } else { ("", "") }
     match u.step {
         .Checking | .Proving => ("Checking for updates…", "Looking for public releases on GitHub.", "")
@@ -202,7 +252,7 @@ pub fn App.update_words(a: App) -> (str, str, str) {
         .Rest => if u.offer is .None {
             if u.last != "" && u.problem == "" { ("You’re up to date", "Last checked ${u.last}", "Check for updates") }
             else { ("App updates", "Check GitHub for new public releases, including alphas.", "Check for updates") }
-        } else if !a.has_update() { ("Update to $version", "Build $build is available on GitHub.", "Download · $size") }
+        } else if !a.has_update() { ("Update to $version", "Build $build is available on GitHub.", if bytes == 0 { "Verify download" } else { "Download · $size" }) }
         else if !a.phone.installs {
             ("Update to $version", "Build $build downloaded. Allow this source in Android settings, then return to install.", "Allow updates from Hyvel")
         }

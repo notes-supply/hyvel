@@ -11,7 +11,15 @@ call=()
 for a in "$@"; do
     case $a in
         *.ll)
-            sed -E "/^define .*@\"?blood[$]($cold)/{s/ (inlinehint|alwaysinline) / /g;s/ #0 / minsize #0 /}" "$a" > "$a.small.ll"
+            sed -E "/^define .*@\"?blood[$]($cold)/{s/ (inlinehint|alwaysinline) / /g;s/ #0 / minsize #0 /}" "$a" | awk '
+                /section "\.blood_loc"/ && /\.blood:[0-9]+/ {
+                    sub(/c"\.blood\/pkgs\//, "c\"")
+                    sub(/\.blood:/, ":")
+                    split($0, parts, "\"")
+                    sub(/\[[0-9]+ x i8\]/, "[" length(parts[2]) - 2 " x i8]")
+                }
+                {print}
+            ' > "$a.small.ll"
             a=$a.small.ll ;;
         # Android reads packed relocations since version 11.
         -shared) call+=(-Xlinker "-Map=${0%/*}/link.map" -Wl,--pack-dyn-relocs=android+relr) ;;

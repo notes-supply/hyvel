@@ -64,11 +64,12 @@ def public_manifest(candidate, signed, signer=None):
                 versionCode=int(package[2]), versionName=package[3])
 
 
-def prepare(candidate, signed, signer=None):
-    manifest = public_manifest(candidate, signed, signer)
+def write(signed, manifest, patches=()):
+    for name in patches:
+        manifest["files"][name] = sha256(signed.with_name(name))
     outputs = {
         signed.with_name("manifest.json"): json.dumps(manifest, indent=2) + "\n",
-        signed.with_name("SHA256SUMS"): f'{manifest["files"][signed.name]}  {signed.name}\n',
+        signed.with_name("SHA256SUMS"): "".join(f"{digest}  {name}\n" for name, digest in manifest["files"].items()),
     }
     for path, content in outputs.items():
         if path.exists() and path.read_text() != content:
@@ -80,4 +81,5 @@ def prepare(candidate, signed, signer=None):
 
 
 if __name__ == "__main__":
-    prepare(Path(".reports/release"), Path(sys.argv[1]).resolve(strict=True))
+    apk = Path(sys.argv[1]).resolve(strict=True)
+    write(apk, public_manifest(Path(".reports/release"), apk))

@@ -46,11 +46,14 @@ pub fn own_gifs(query: str, here: Vec<str>) -> (Vec<Gif>, u64) {
     (found, coming)
 }
 
+/// Of each GIF only what is read below: a third of what GIPHY says without being asked for less.
+const FIELDS: str = "&fields=title,url,images.fixed_height_small,images.fixed_width_small,images.fixed_height,images.fixed_width,images.downsized"
+
 /// The question for GIPHY, for Android to add the key to.
 pub fn giphy_address(query: str, page: u64) -> str {
     let out = "https://api.giphy.com/v1/gifs/search?rating=pg&limit=$PAGE&offset=${page * PAGE}&q="
     std.url.encode_form(mut out, query.trim())
-    out
+    "$out$FIELDS"
 }
 
 /// What GIPHY answered. One address that leads elsewhere spoils the lot; a size that is missing only loses that size.
@@ -64,15 +67,17 @@ priv fn giphy(json: str) -> Vec<Gif> fails { std.json.Bad, Strange } {
     let data = std.json.Cursor.new(json).field("data")?
     while data.next_elem()? is .Some(item) {
         let images = item.field("images")?
-        let small = size_of(images, "fixed_height_small fixed_width_small fixed_height downsized")?
-        if small == "" || found.len() == PAGE { fail Strange {} }
-        let full = size_of(images, "downsized fixed_height fixed_width")?
+        // As WebP a preview moves the same and is half as large. What an app is given stays a GIF.
+        let webp = size_of(images, "fixed_height_small fixed_width_small fixed_height", "webp")?
+        let small = if webp != "" { webp } else { size_of(images, "fixed_height_small fixed_width_small fixed_height downsized", "url")? }
+                let full = size_of(images, "downsized fixed_height fixed_width fixed_height_small fixed_width_small", "url")?
+        if small == "" || full == "" || found.len() == PAGE { fail Strange {} }
         let link = item.field("url")?.as_str()?
         if !leads_to(link, "giphy.com") { fail Strange {} }
         let title = item.str_or("title", "")?
         found.push(Gif {
             title: if title.trim() == "" { "GIPHY result ${found.len() + 1}" } else { title }
-            full: if full == "" { small.clone() } else { full }
+            full
             small
             link
         })
@@ -80,10 +85,10 @@ priv fn giphy(json: str) -> Vec<Gif> fails { std.json.Bad, Strange } {
     found
 }
 
-priv fn size_of(images: std.json.Cursor, names: str) -> str fails { std.json.Bad, Strange } {
+priv fn size_of(images: std.json.Cursor, names: str, kind: str) -> str fails { std.json.Bad, Strange } {
     for name in names.split(" ") {
         let .Some(image) = images.opt_field(name)? else { continue }
-        let url = image.opt_str("url")? ?? ""
+        let url = image.opt_str(kind)? ?? ""
         if url.trim() == "" { continue }
         if !leads_to(url, "media") { fail Strange {} }
         return url

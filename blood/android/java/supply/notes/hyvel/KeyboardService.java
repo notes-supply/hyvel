@@ -102,6 +102,7 @@ public class KeyboardService extends InputMethodService {
         clips.close();
         gifs.close();
         lexicon.close();
+        dictation.end();
         super.onDestroy();
         keys.end();
     }

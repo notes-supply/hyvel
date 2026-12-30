@@ -223,7 +223,7 @@ test "Android's numbers reach the same dictation" {
     d.act(.Transcribe, HERE)
     let (what, job, text) = d.orders[d.orders.len() - 1].sent()
     let fields = std.text.split(text, "\0")
-    assert (what, job, fields.len()) == (6, d.job, 8) && fields[3] == "sound" && fields[5].starts_with("\r\n--Hyvel") && fields[6] == "key" && fields[7] == "Authorization: Bearer "
+    assert (what, job, fields.len()) == (6, d.job, 8) && fields[3] == "opus" && fields[5].starts_with("\r\n--Hyvel") && fields[6] == "key" && fields[7] == "Authorization: Bearer "
     d.told(7, job, 200, "{\"text\":\"hej då\"}", "cloud", HERE)
     d.told(8, d.job, 0, "", "cloud", HERE)
     assert d.orders[d.orders.len() - 1].sent() == (10, d.job, "hej då")

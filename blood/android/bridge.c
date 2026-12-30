@@ -24,6 +24,7 @@ uint64_t hyvel_nodes(uint64_t host, uint64_t ms, uint8_t *out, size_t cap);
 uint64_t hyvel_stage(uint64_t app, uint64_t keys, uint64_t ms, uint8_t *out, size_t cap);
 uint64_t hyvel_words(uint64_t app, uint8_t *out, size_t cap);
 uint64_t hyvel_place(uint64_t app, uint8_t *out, size_t cap);
+uint64_t hyvel_ogg(const uint8_t *packets, size_t size, uint64_t samples, uint8_t *out, size_t cap);
 uint64_t hyvel_imported(const uint8_t *file, size_t size, const uint8_t *digest, size_t length, uint8_t *out, size_t cap);
 uint32_t hyvel_ink(uint64_t host, uint32_t which);
 uint64_t hyvel_models(void);
@@ -108,6 +109,10 @@ static jboolean quick(JNIEnv *, jclass) { return dot(); }
 
 static jint place(JNIEnv *e, jclass, jlong app, jobject out) { return sound(hyvel_place(app, at(e, out), size(e, out))); }
 
+static jint ogg(JNIEnv *e, jclass, jbyteArray packets, jint samples, jobject out) {
+    [[gnu::cleanup(let_go)]] Bytes p = bytes(e, packets);
+    return sound(hyvel_ogg(p.at, p.size, samples, at(e, out), size(e, out)));
+}
 static jint imported(JNIEnv *e, jclass, jobject file, jbyteArray digest, jobject out) {
     [[gnu::cleanup(let_go)]] Bytes sum = bytes(e, digest);
     return sound(hyvel_imported(at(e, file), size(e, file), sum.at, sum.size, at(e, out), size(e, out)));
@@ -195,6 +200,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"words", "(JLjava/nio/ByteBuffer;)I", words},
         {"quick", "()Z", quick},
         {"place", "(JLjava/nio/ByteBuffer;)I", place},
+        {"ogg", "([BILjava/nio/ByteBuffer;)I", ogg},
         {"imported", "(Ljava/nio/ByteBuffer;[BLjava/nio/ByteBuffer;)I", imported},
         {"models", "()J", models},
         {"read", "(Ljava/nio/ByteBuffer;)J", read_},

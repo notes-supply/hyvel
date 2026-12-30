@@ -338,7 +338,7 @@ fn App.choices(a: App, mut f: Front) {
         }
     }
     f.rows.push(Row {
-        about: "OpenAI, ElevenLabs, Groq and others, with your own key. Your recordings are sent to it."
+        about: "OpenAI, ElevenLabs, Groq and others, with your own key. Your recordings are sent to it.${if a.config.spare(a.phone.files) is "" { "" } else { " Without a connection, a model on your phone steps in." }}"
         ..radio("= cloud", "Online provider", mine == "cloud", .Then([.Hear("cloud")]))
     })
     f.rows.push(action("import", "plus", "Use a Whisper file", .Then([.Send(.PickModel)])))

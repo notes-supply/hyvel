@@ -70,6 +70,20 @@ public final class VoiceTest {
         assertTrue(told.toString(), told.contains("27 3000000"));
     }
 
+    @Test public void aMissingModelKeepsItsBytesAndRetriesTheRange() throws Exception {
+        String whole = "abcdefghij".repeat(100);
+        assertEquals(Errands.WORKS, get(whole, Phoney.broken(whole.substring(0, 400)), Phoney.MISSING, Phoney.GONE, whole.substring(400)));
+        assertEquals(List.of("", "bytes=400-", "bytes=400-", "bytes=400-"), asked);
+    }
+
+    @Test public void aRefusedRangeStartsOverAndAnIgnoredRangeResetsProgress() throws Exception {
+        String whole = "abcdefghij".repeat(100);
+        assertEquals(Errands.WORKS, get(whole, Phoney.broken(whole.substring(0, 400)), Phoney.RANGE, whole));
+        assertEquals(List.of("", "bytes=400-", ""), asked);
+        assertEquals(Errands.WORKS, get(whole, Phoney.broken(whole.substring(0, 400)), Phoney.WHOLE + whole));
+        assertEquals("27 0", told.get(told.indexOf("27 400") + 1));
+    }
+
     @Test public void whatIsHereStaysWhenTheConnectionIsLostForGood() throws Exception {
         String whole = "abcdefghij".repeat(100);
         assertEquals(1, get(whole, Phoney.broken(whole.substring(0, 400))));

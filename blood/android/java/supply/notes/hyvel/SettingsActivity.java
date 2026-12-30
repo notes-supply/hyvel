@@ -46,7 +46,7 @@ import java.time.LocalDate;
 /** The window the settings app is drawn in, and the doors to Android that it asks for. Android makes this again when the phone turns, unfolds or goes dark. */
 public final class SettingsActivity extends Activity {
     /** What `App.told` calls these. */
-    private static final int SAY = 0, BACK = 2, PHONE = 3, STORED = 4, OPEN = 5, RETURN = 6, PASTED = 7, UNSAVED = 8, FETCHING = 12, WORDS_ARE = 20, PLACE = 21, SHARED = 22, IMPORTING = 25, GETTING = 27, LOG = 40, EXPORTED = 41;
+    private static final int SAY = 0, BACK = 2, PHONE = 3, STORED = 4, OPEN = 5, RETURN = 6, PASTED = 7, UNSAVED = 8, FETCHING = 12, FETCHED = 13, WORDS_ARE = 20, PLACE = 21, SHARED = 22, IMPORTING = 25, GETTING = 27, LOG = 40, EXPORTED = 41;
     private static final int MODEL = 1, WORDS = 2, EXPORT = 3, ALERTS = 4, RIGHT = 5, LOG_FILE = 40, LOG_FOR_HEX = 41;
 
     /** The app's state, and the keyboard to try. Both outlive this screen. Every test has an app of its own. */
@@ -77,7 +77,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         shown = this;
-        errands = new Errands(this, (what, n, text) -> getMainExecutor().execute(() -> tell(what, n, text)));
+        errands = new Errands(this, (what, n, text) -> runOnUiThread(() -> tell(what, n, text)));
         log = TypingLog.of(this);
         lay();
         IntentFilter answers = new IntentFilter(Errands.INSTALL);
@@ -162,11 +162,16 @@ public final class SettingsActivity extends Activity {
 
     // ---- what Blood is told ----
 
+    static void stopped() {
+        if (shown != null) { shown.phone(); shown.refresh(); }
+    }
+
     /** From any errand, whichever screen asked for it. */
     private void tell(int what, long n, String text) {
         // The first three say often how far they are. The last two answer the phone's own news.
-        if (shown != null && what != FETCHING && what != IMPORTING && what != GETTING && what != WORDS_ARE && what != LOG) shown.phone();
+        if (shown != null && what != FETCHED && what != FETCHING && what != IMPORTING && what != GETTING && what != WORDS_ARE && what != LOG) shown.phone();
         Core.told(app, what, n, text);
+        if (shown != null && what == FETCHED) shown.phone();
         if (shown != null) { shown.refresh(); return; }
         // Nobody is looking any more. A model that arrived is in use all the same.
         Errands.asks(app, (order, k, words) -> { if (order == 2) save(words); else errands.run(order, k, words.split("\0", -1)); });

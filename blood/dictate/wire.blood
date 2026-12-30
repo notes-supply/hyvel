@@ -16,7 +16,7 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Cancel(job) => (4, job, "")
         .Decode { job, engine, languages, hints, from, until } => (5, job, std.text.join([runs(engine), listens_for(engine, languages), hints.clone(), "$from", if until == std.u64.MAX { "" } else { "$until" }], NEXT))
         .Follow { job, engine, languages, hints } => (12, job, std.text.join([runs(engine), listens_for(engine, languages), hints.clone()], NEXT))
-        .Send { job, post } => (6, job, std.text.join([post.url.clone(), post.endpoint.clone(), post.kind.clone(), if post.sound { "sound" } else { "" }, post.head.clone(), post.tail.clone(), post.key.clone(), post.shows.clone()], NEXT))
+        .Send { job, post } => (6, job, std.text.join([post.url.clone(), post.endpoint.clone(), post.kind.clone(), match post.sound { .Nothing => "", .Wave => "wave", .Opus => "opus", .Small => "small" }, post.head.clone(), post.tail.clone(), post.key.clone(), post.shows.clone()], NEXT))
         .Keep(draft) => (7, 0, draft.clone())
         .Drop => (8, 0, "")
         .Save { job, list } => (9, job, list.clone())
@@ -26,6 +26,7 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Recent => (14, 0, "")
         .Busy => (15, 0, "")
         .Warn(text) => (16, 0, text.clone())
+        .Reach { to, packs } => (17, 0, "$to$NEXT${if packs { "packs" } else { "" }}")
     }
 }
 
@@ -51,6 +52,7 @@ pub fn Dictation.told(mut d: Dictation, what: u32, job: u64, n: u64, bytes: [u8]
         8 => .Saved
         9 => .Inserted
         10 => .Refused
+        15 => .Line(n == 1)
         14 => {
             let text = std.text.from_utf8_lossy(bytes).split(NEXT)
             .Heard { ms: n, text: text[0].clone(), open: if text.len() > 1 { text[1].clone() } else { "" } }

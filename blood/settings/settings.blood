@@ -39,7 +39,7 @@ pub enum News {
     Wrote(bool)
     Releases(str)
     Proven(bool)
-    Fetching(u64)
+    Fetching { percent: u64, size: u64 }
     Fetched(bool)
     /// So many bytes of a model, or of one of `config.FILES`, are here, and how getting a model ended.
     Getting { name: str, bytes: u64 }
@@ -146,7 +146,7 @@ pub struct App {
     keys: Map<str, Kept> = Map.new()
     updates: Updates = Updates {}
     /// How much of an update is here, in percent.
-    fetched: u64 = 0
+    fetched: u64 = 0, transfer: u64 = 0
     hearing: Hearing = Hearing {}
     /// Models that turned out not to run on this phone.
     unfit: Vec<str> = []
@@ -299,7 +299,10 @@ pub fn App.hear(mut a: App, move news: News) {
         .Wrote(ok) => a.wrote(ok)
         .Releases(text) => a.updates.weigh(text, a.phone.build, mut a.orders)
         .Proven(ok) => a.updates.proven(ok, mut a.orders)
-        .Fetching(percent) => a.fetched = percent
+        .Fetching { percent, size } => {
+            a.fetched = percent
+            a.transfer = size
+        }
         .Fetched(ok) => a.updates.fetched(ok)
         .Getting { name, bytes } => if config.FILES.any({ f => f.file() == name }) { a.phone.gets(name, bytes) } else { a.getting(name, bytes) }
         .Got { name, how } => a.got(name, how)

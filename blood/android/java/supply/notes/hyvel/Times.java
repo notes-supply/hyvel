@@ -233,8 +233,8 @@ final class Times {
 
     private static volatile String spoken = "not measured", tidied = "not measured";
 
-    static void dictated(boolean cleanup, boolean ok, long nanos) {
-        String took = text("%.2f s%s", nanos / 1e9, ok ? "" : ", failed");
+    static void dictated(boolean cleanup, boolean ok, long nanos, long sent) {
+        String took = text("%.2f s%s%s", nanos / 1e9, sent == 0 ? "" : text(", %d kB sent", (sent + 500) / 1000), ok ? "" : ", failed");
         if (cleanup) tidied = took; else spoken = took;
     }
 

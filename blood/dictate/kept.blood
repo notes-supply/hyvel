@@ -21,14 +21,17 @@ pub struct Options {
     period: bool = true
     /// What to spell right, as `Config.names` allows it.
     hints: str = ""
+    /// The model on the phone that steps in when a provider can't be reached, or none.
+    spare: str = ""
 }
 
 /// `names` are kept apart from the settings, sealed. `saved` are the person's own words.
-pub fn Options.of(c: config.Config, names: str, saved: Vec<str>) -> Options {
+/// `files` are the models that are here.
+pub fn Options.of(c: config.Config, names: str, saved: Vec<str>, files: Vec<str>) -> Options {
     Options {
         engine: c.word(.VoiceEngine), endpoint: c.word(.Endpoint), model: c.word(.VoiceModel), languages: c.expects()
         clean: c.on(.CleanUp) && c.tidies(), cleanup_model: c.word(.CleanupModel), fast: c.on(.FastCleanup), prompt: c.word(.CleanupPrompt)
-        capitals: c.on(.SentenceCapitals), period: c.on(.FinalPeriod), hints: std.text.join(c.names(names, saved), ", ")
+        capitals: c.on(.SentenceCapitals), period: c.on(.FinalPeriod), hints: std.text.join(c.names(names, saved), ", "), spare: c.spare(files)
     }
 }
 
