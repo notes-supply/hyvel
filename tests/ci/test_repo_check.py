@@ -17,7 +17,7 @@ class PlanTest(unittest.TestCase):
         self.base = {"sha": "base", "repo": repo, "ref": "main"}
         self.pr = {"merge_commit_sha": "merge", "merged_at": "today", "base": self.base,
                    "head": {"repo": repo, "sha": "head"}}
-        self.payload = {"repository": repo, "pull_request": self.pr, "ref": "refs/heads/main"}
+        self.payload = {"before": "base", "repository": repo, "pull_request": self.pr, "ref": "refs/heads/main"}
         self.run = {"id": 2, "path": ".github/workflows/ci.yml", "repository": repo, "head_repository": repo,
                     "event": "pull_request", "conclusion": "success", "head_sha": "head"}
         self.artifact = {"id": 3, "name": f"native-tree-{self.tag}-" + "b" * 64, "expired": False, "digest": "sha256:" + "a" * 64}
@@ -30,6 +30,7 @@ class PlanTest(unittest.TestCase):
             ]},
             "actions/runs/2/artifacts": {"artifacts": [self.artifact]},
         }
+        self.enterContext(patch.object(ci, "git", return_value="unproven"))
         self.api = self.enterContext(patch.object(ci, "api", side_effect=self.responses.__getitem__))
 
     def mode(self, event="push"):
@@ -73,6 +74,13 @@ class PlanTest(unittest.TestCase):
         self.api.side_effect = None
         with patch.object(ci, "git", side_effect=["base\n", "README.md\0"]):
             self.assertEqual(self.mode("pull_request"), "all")
+
+    def test_non_app_push_still_builds_an_official_apk(self):
+        self.responses["commits/merge/pulls"] = []
+        with patch.object(ci, "git", side_effect=["base\n", "docs/new\0"]):
+            self.assertEqual(self.mode(), "package")
+        with patch.object(ci, "git", side_effect=["base\n", "releases/new.md\0"]):
+            self.assertEqual(self.mode(), "all")
 
     def test_removed_renamed_and_unfamiliar_inputs_are_built(self):
         for name in ["releases/version.md", "licenses/README.md", "blood/keyboard/key.blood", "mise.toml",

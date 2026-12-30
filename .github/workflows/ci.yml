@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -42,7 +42,7 @@ jobs:
 
   plan:
     name: Select checks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions:
       contents: read
@@ -56,7 +56,7 @@ jobs:
       artifact: ${{ steps.plan.outputs.artifact }}
       digest: ${{ steps.plan.outputs.digest }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -82,7 +82,7 @@ jobs:
       MISE_DISABLE_TOOLS: ${{ matrix.lane == 'Blood' && 'java' || '' }}
       SAVE_CACHE: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - id: blood
@@ -115,14 +115,14 @@ jobs:
         with:
           path: ~/.blood/toolchains
           key: ${{ steps.compiler.outputs.cache-primary-key }}
-      - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+      - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca
         with:
           version: 2026.10.3
           install_args: ${{ matrix.lane == 'Blood' && '--locked python' || '--locked python java' }}
           cache_key_prefix: ${{ matrix.lane == 'Blood' && 'mise-repository-v1' || 'mise-android-v2' }}
           cache_save: ${{ github.event_name == 'push' && matrix.lane == 'APK' }}
           cache_save_post: true
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: store
         with:
           path: &store |
@@ -143,24 +143,7 @@ jobs:
       - if: matrix.lane == 'Blood'
         working-directory: blood
         run: blood test
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: sdk
-        if: matrix.lane == 'APK'
-        with:
-          path: &sdk |
-            /usr/local/lib/android/sdk/ndk/28.2.13676358
-            /usr/local/lib/android/sdk/cmake/3.22.1
-          key: sdk-linux-x64-${{ hashFiles('tools/ci/android_sdk.py') }}
-      - if: matrix.lane != 'Blood'
-        env:
-          HYVEL_SDK: ${{ matrix.lane == 'APK' && 'native' || 'platform' }}
-        run: mise run setup:android
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.SAVE_CACHE == 'true' && matrix.lane == 'APK' && steps.sdk.outputs.cache-hit != 'true'
-        with:
-          path: *sdk
-          key: ${{ steps.sdk.outputs.cache-primary-key }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: fetched
         if: matrix.lane != 'Blood'
         with:
@@ -180,13 +163,13 @@ jobs:
             native=$(blood/android/build.sh key)
             if [[ $native =~ ^[0-9a-f]{64}$ ]]; then echo "native=$native" >> "$GITHUB_OUTPUT"; fi
           fi
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: speech
         if: steps.libraries.outputs.speech != ''
         with:
-          path: &speech ~/.cache/hyvel/speech/${{ steps.libraries.outputs.speech }}
+          path: ~/.cache/hyvel/speech/${{ steps.libraries.outputs.speech }}
           key: speech-${{ steps.libraries.outputs.speech }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: native
         if: steps.libraries.outputs.native != ''
         with:
@@ -195,7 +178,7 @@ jobs:
       - name: Verify the native library from the same repository and tested tree
         if: >-
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          needs.plan.outputs.mode == 'package' && steps.native.outputs.cache-hit != 'true' &&
+          needs.plan.outputs.artifact != '' && steps.native.outputs.cache-hit != 'true' &&
           steps.libraries.outputs.native == needs.plan.outputs.native
         env:
           GH_TOKEN: ${{ github.token }}
@@ -203,6 +186,64 @@ jobs:
           DIGEST: ${{ needs.plan.outputs.digest }}
           NATIVE: ${{ needs.plan.outputs.native }}
         run: python tools/ci/repo_check.py restore-native
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: readelf
+        if: steps.libraries.outputs.native != ''
+        with:
+          path: .reports/llvm-readelf
+          key: readelf-linux-x64-${{ hashFiles('tools/ci/android_sdk.py') }}
+      - name: Check whether both native builds are already complete
+        id: ready
+        if: steps.readelf.outputs.cache-hit == 'true' && steps.speech.outputs.cache-hit == 'true'
+        env:
+          NATIVE: ${{ steps.libraries.outputs.native }}
+          SPEECH: ${{ steps.libraries.outputs.speech }}
+        run: |
+          source blood/android/env.sh
+          if [[ -x .reports/llvm-readelf && -f "$cache/native/$NATIVE/.sums" ]] &&
+             (cd "$cache/native/$NATIVE" && sha256sum -- * | cmp -s .sums -) &&
+             (cd "$cache/speech/$SPEECH" && sha256sum -- * | cmp -s .sums -); then
+            mkdir -p "$llvm"
+            if [[ ! -x "$llvm/llvm-readelf" ]]; then cp .reports/llvm-readelf "$llvm/"; fi
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: sdk
+        if: matrix.lane == 'APK' && steps.ready.outputs.ready != 'true'
+        with:
+          path: &sdk |
+            /usr/local/lib/android/sdk/ndk/28.2.13676358
+            /usr/local/lib/android/sdk/cmake/3.22.1
+          key: sdk-linux-x64-${{ hashFiles('tools/ci/android_sdk.py') }}
+      - if: matrix.lane != 'Blood'
+        env:
+          HYVEL_SDK: ${{ matrix.lane == 'APK' && steps.ready.outputs.ready != 'true' && 'native' || 'platform' }}
+        run: |
+          mise run setup:android
+          if [[ "$HYVEL_SDK" == native ]]; then
+            source blood/android/env.sh
+            mkdir -p .reports
+            cp -L "$llvm/llvm-readelf" .reports/
+          fi
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: env.SAVE_CACHE == 'true' && steps.sdk.outcome == 'success' && steps.sdk.outputs.cache-hit != 'true'
+        with:
+          path: *sdk
+          key: ${{ steps.sdk.outputs.cache-primary-key }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: matrix.lane == 'Robolectric' && env.SAVE_CACHE == 'true' && hashFiles('blood/android/test/inputs.py') != ''
+        with:
+          path: |
+            blood/android/out/test/*.sum
+            blood/android/out/test/lib*.so
+            blood/android/out/test/app.apk
+            blood/android/out/test/assets
+            blood/android/out/test/pressed
+            blood/android/out/test/gen
+            blood/android/out/test/classes
+            blood/android/out/test/passed
+          key: robolectric-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-${{ needs.plan.outputs.tree }}
+          restore-keys: robolectric-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-
       - if: matrix.lane == 'Robolectric'
         run: blood/android/test.sh
       - name: Build and check the unsigned APK
@@ -222,7 +263,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.libraries.outputs.native != ''
         with:
           name: native-${{ needs.plan.outputs.tree }}-${{ needs.plan.outputs.tag }}-${{ steps.libraries.outputs.native }}
@@ -231,25 +272,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         if: env.SAVE_CACHE == 'true' && matrix.lane != 'Blood' && steps.fetched.outputs.cache-hit != 'true'
         with:
           path: *fetched
           key: ${{ steps.fetched.outputs.cache-primary-key }}
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.libraries.outputs.speech != '' && steps.speech.outputs.cache-hit != 'true'
-        with:
-          path: *speech
-          key: ${{ steps.speech.outputs.cache-primary-key }}
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.libraries.outputs.native != '' && steps.native.outputs.cache-hit != 'true'
-        with:
-          path: *native
-          key: ${{ steps.native.outputs.cache-primary-key }}
       - if: env.SAVE_CACHE == 'true' && steps.store.outputs.cache-hit != 'true'
         working-directory: blood
         run: blood cache prune --max-gb 1
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         if: env.SAVE_CACHE == 'true' && steps.store.outputs.cache-hit != 'true'
         with:
           path: *store
@@ -259,7 +290,7 @@ jobs:
     name: CI gate
     if: ${{ always() }}
     needs: [repository, plan, app]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
       - name: Require every lane

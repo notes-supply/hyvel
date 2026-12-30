@@ -100,16 +100,21 @@ def plan(event, payload, sha, tree, tag):
     repo = payload["repository"]["id"]
     if f'refs/tags/{tag}"' not in (root / "blood/package.lock").read_text():
         return "all", None
-    if event == "pull_request":
-        base = payload["pull_request"]["base"]
-        if base["ref"] == "main" and base["sha"] == git("rev-parse", "HEAD^1").strip():
-            paths = git("diff", "--no-renames", "--name-only", "-z", base["sha"], "HEAD").split("\0")[:-1]
-            if outside_app(paths) and any(successful_runs(repo, "push", base["sha"])):
-                return "repository", None
-    if event == "push" and payload["ref"] == "refs/heads/main":
+    if event == "pull_request" and payload["pull_request"]["base"]["ref"] == "main":
+        base = payload["pull_request"]["base"]["sha"]
+        mode = "repository"
+    elif event == "push" and payload["ref"] == "refs/heads/main":
         artifact = tested_build(repo, sha, tree, tag)
         if artifact:
             return "package", artifact
+        base = payload["before"]
+        mode = "package"
+    else:
+        return "all", None
+    if base == git("rev-parse", "HEAD^1").strip():
+        paths = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0")[:-1]
+        if outside_app(paths) and any(successful_runs(repo, "push", base)):
+            return mode, None
     return "all", None
 
 
