@@ -332,6 +332,11 @@ test "a provider is picked from a list, with its models, where to get a key, and
     a.press("Provider")
     a.press("OpenAI")
     assert a.hears() && a.saved().word(.VoiceModel) == "gpt-transcribe"
+    a.press("Provider")
+    a.press("Another address")
+    a.did("sheet", "https://api.mistral.ai/v1/", true)
+    a.press("Save")
+    assert a.saved().word(.VoiceModel) == "voxtral-mini-transcribe-3" && a.show().sheet is .None && a.find("Provider") is .Some(r) && r.about == "Mistral"
 }
 
 priv fn asks_microphone(a: App) -> u64 { a.orders.count { o => o is .Allow { .. } } }

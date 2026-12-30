@@ -223,9 +223,9 @@ pub const ROWS: [Row; 135] = [
     Row { page: .Voice, key: .FinalPeriod, path: "voice.final_period", kind: .Switch(true), title: "Keep final periods", about: "Question marks and exclamation marks stay", words: "voice full stop dot punctuation" }
     Row { page: .Voice, kind: .Card, when: .Cloud, title: "Online provider" }
     Row { page: .Voice, key: .Endpoint, path: "voice.endpoint", was: "voice.endpoint", kind: .Text { is: "https://api.openai.com/v1" } }
-    Row { page: .Voice, kind: .Own("provider"), title: "Provider", words: "voice online cloud openai elevenlabs groq mistral grok xai deepgram address url endpoint" }
+    Row { page: .Voice, kind: .Own("voice.endpoint"), title: "Provider", words: "voice online cloud openai elevenlabs groq mistral grok xai deepgram address url endpoint" }
     Row { page: .Voice, key: .VoiceModel, path: "voice.model", was: "voice.model", kind: .Text { is: "gpt-transcribe" } }
-    Row { page: .Voice, kind: .Own("provider model"), title: "Model", words: "voice online cloud openai gpt transcribe scribe whisper voxtral nova" }
+    Row { page: .Voice, kind: .Own("voice.model"), title: "Model", words: "voice online cloud openai gpt transcribe scribe whisper voxtral nova" }
     Row { page: .Voice, key: .SendNames, path: "voice.send_names", kind: .Switch(false), title: "Send your names and words", about: "With each recording, to get them spelled right. The words you saved too", words: "voice online cloud openai vocabulary dictionary keywords spelling" }
     Row { page: .Voice, kind: .Own("key"), title: "API key", words: "voice online cloud openai provider secret token" }
     Row { page: .Voice, kind: .Card, when: .Tidies }

@@ -99,27 +99,36 @@ test "what people type leads to what they mean, whatever its case and accents" {
 }
 
 @tag("hosted")
-test "what the app makes itself is on its page under the name that the search leads to, with any provider" {
+test "whatever a search result leads to is on that page, with any provider or model and with or without a key" {
     let lost: Vec<str> = []
     let places = [p.at.clone() for p in config.PROVIDERS]
     places.push("https://example.com/v1")
+    let ways: Vec<(str, Kept)> = []
     for at in places {
         let json = FULL.replace("\"voice\": {", "\"voice\": {\"endpoint\": \"$at\", ")
-        for kept in [Kept.Secret, .Nothing] {
-            let a = phone(json)
-            assert a.config.word(.Endpoint) == at
-            a.hear(.Found { name: a.config.key_name(), is: kept, text: "" })
-            for i in 0..config.ROWS.len() {
-                let r: view config.Row = config.ROWS[i]
-                if !(r.kind is .Own(_)) || r.title == "" || a.needs(i).is_some() { continue }
-                a.looks_for(r.title)
-                if !a.show().rows.any({ x => x.does is .Lead(to, id) && to == r.page && id == id_of(i) }) { continue }
-                a.lead(r.page, id_of(i))
-                if !a.show().rows.any({ y => y.id == a.lit }) { lost.push("${id_of(i)} at $at") }
+        ways.push((json.replace(", \"mode\": \"clean\"", ""), .Secret))
+        for kept in [Kept.Secret, .Nothing] { ways.push((json.clone(), kept)) }
+    }
+    ways.push((r#"{"voice": {"enabled": true, "engine": "tiny"}}"#, .Nothing))
+    ways.push(("{}", .Nothing))
+    for (json, kept) in ways {
+        let a = phone(json)
+        a.hear(.Found { name: a.config.key_name(), is: kept, text: "" })
+        let seen: Set<str> = Set.new()
+        for r in config.ROWS {
+            if r.title == "" || r.kind is .Card { continue }
+            a.looks_for(r.title)
+            for x in a.show().rows {
+                let .Lead(to, id) = x.does else { continue }
+                if id == "" || x.id.starts_with("on ") || !seen.insert("$to $id") { continue }
+                a.lead(to, id)
+                if !a.show().rows.any({ y => y.id == id }) { lost.push("${x.title} to $id at $json") }
+                a.go(.Search)
+                a.does(.Find, "query", r.title, true)
             }
         }
     }
-    assert std.text.join(lost, ", ") == ""
+    for l in lost { assert l == "" }
 }
 
 @tag("hosted")

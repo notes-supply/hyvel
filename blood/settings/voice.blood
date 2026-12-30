@@ -344,10 +344,10 @@ fn App.choices(a: App, mut f: Front) {
     f.rows.push(action("import", "plus", "Use a Whisper file", .Then([.Send(.PickModel)])))
 }
 
-fn App.provider_row(a: App) -> Row { link("provider", "Provider", a.config.provider_name(), .Ask(.Providers)) }
+fn App.provider_row(a: App) -> Row { link("voice.endpoint", "Provider", a.config.provider_name(), .Ask(.Providers)) }
 
 fn App.model_row(a: App) -> Row {
-    link("provider model", "Model", a.config.model_called(), .Ask(if a.config.provider_models().is_empty() { .Write(.VoiceModel) } else { .Models }))
+    link("voice.model", "Model", a.config.model_called(), .Ask(if a.config.provider_models().is_empty() { .Write(.VoiceModel) } else { .Models }))
 }
 
 fn App.providers(a: App, mut f: Front) {
@@ -376,14 +376,19 @@ fn App.provider_models(a: App, mut f: Front) {
 }
 
 fn App.provide(mut a: App, at: str) {
-    if config.base(a.config.word(.Endpoint)) == at { return }
-    a.config.use_provider(at) catch { config.Refused { why } => return a.say("Not saved: $why") }
+    if a.config.word(.Endpoint) == at { return a.shut() }
+    a.config.use_provider(at) catch { config.Refused { why } => {
+        a.refused = .Some(("sheet", why.clone()))
+        return a.say("Not saved: $why")
+    } }
+    a.shut()
     let _ = a.drafts.remove(KEY_ROW)
     a.save()
     a.find_keys()
 }
 
 fn App.written(mut a: App, key: config.Key) {
+    if key == .Endpoint { return a.provide(a.draft("sheet")) }
     if a.change(key, .Word(a.draft("sheet"))) { return a.shut() }
     if a.refused is .Some(r) { a.refused = .Some(("sheet", r.1.clone())) }
 }

@@ -10,6 +10,7 @@ pub struct Provider {
     models: str
     key: str
     keys: str
+    room: u64 = std.u64.MAX
 }
 
 pub const PROVIDERS: [Provider; 6] = [
@@ -30,7 +31,7 @@ pub const PROVIDERS: [Provider; 6] = [
     }
     // https://docs.mistral.ai/studio/audio/speech-to-text/transcribe-files
     Provider {
-        name: "Mistral", at: "https://api.mistral.ai/v1", speaks: .Mistral, key: "mistral key", keys: "https://console.mistral.ai/api-keys"
+        name: "Mistral", at: "https://api.mistral.ai/v1", speaks: .Mistral, room: 2000, key: "mistral key", keys: "https://console.mistral.ai/api-keys"
         models: "voxtral-mini-transcribe-3=Voxtral Mini 3|voxtral-small-transcribe-3=Voxtral Small 3"
     }
     // https://docs.grok.com/developers/model-capabilities/audio/speech-to-text
@@ -39,8 +40,9 @@ pub const PROVIDERS: [Provider; 6] = [
         models: "grok-voice-transcribe-2.0=Grok Voice Transcribe 2"
     }
     // https://developers.deepgram.com/docs/pre-recorded-audio
+    // https://developers.deepgram.com/docs/keyterm
     Provider {
-        name: "Deepgram", at: "https://api.deepgram.com/v1", speaks: .Deepgram, key: "deepgram key", keys: "https://console.deepgram.com"
+        name: "Deepgram", at: "https://api.deepgram.com/v1", speaks: .Deepgram, room: 500, key: "deepgram key", keys: "https://console.deepgram.com"
         models: "nova-3=Nova-3"
     }
 ]

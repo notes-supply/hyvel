@@ -150,7 +150,7 @@ pub fn Config.lacks(c: Config, w: When) -> Option<(Key, str)> {
             .Languages, "a language with word suggestions")
         .Asks => (if model(c.word(.VoiceEngine)) is .Some(m) { m.asks } else { true }, .VoiceEngine, "a model that can’t tell by itself")
         .Cloud => (c.word(.VoiceEngine) == "cloud", .VoiceEngine, "an online provider")
-        .Tidies => (c.word(.VoiceEngine) == "cloud" && c.tidies(), .VoiceEngine, "a provider that can tidy words")
+        .Tidies => if c.word(.VoiceEngine) == "cloud" { (c.tidies(), .Endpoint, "a provider that can tidy words") } else { (false, .VoiceEngine, "an online provider") }
         .Named => (c.word(.VoiceEngine) != "cloud" || c.on(.SendNames), .SendNames, "")
     }
     if there { .None } else { .Some((key, why)) }
