@@ -6,18 +6,19 @@ const LAYERS: [(board.Page, str); 3] = [(.Letters, "Letter holds"), (.Symbols, "
 fn App.shortcuts(a: App, mut out: Vec<Row>) {
     let t = a.theme
     let holds = a.layer == .Letters
-    let own = a.config.map(.Shortcuts)
+    let (own, menus) = (a.config.map(.Shortcuts), a.config.map(.Menus))
     let layer = LAYERS.find_index({ l => l.0 == a.layer }) ?? 0
     card(mut out)
     pills(mut out, "layer", "Which keys", [("$i", LAYERS[i].1.clone(), .Layer(LAYERS[i].0)) for i in 0..LAYERS.len()], "$layer")
-    aside(mut out, "how", if holds { "Tap a letter to change its first hold. Its other options stay in the menu." } else { "Tap a symbol to replace it. Hold the new key to type the original." })
+    if holds { pills(mut out, "accents", "Accents", [(c.0.clone(), c.1.clone(), .Set(.Accents, .Word(c.0.clone()))) for c in a.config.choices(.Accents)], a.config.word(.Accents)) }
+    aside(mut out, "how", if holds { "Tap a letter to choose what holding it gives." } else { "Tap a symbol to replace it. Hold the new key to type the original." })
     out.push(Row { id: "card keys", kind: .Card, fill: t.background })
     for row in board.editable(a.config.setup(), a.layer) {
         for i in 0..row.len() {
-            let (id, original) = (row[i].0.clone(), row[i].1.clone())
+            let (id, original) = (row[i].name.clone(), row[i].was.clone())
             let key: view str = id[(id.find(":") ?? 0) + 1..]
             let mine = config.find(own, id)
-            let (fill, ink) = if mine.is_some() { (t.accent, t.on_accent) } else { (t.key, t.text) }
+            let (fill, ink) = if mine.is_some() || config.find(menus, id).is_some() { (t.accent, t.on_accent) } else { (t.key, t.text) }
             let now = mine ?? original.clone()
             out.push(Row {
                 id
@@ -28,23 +29,39 @@ fn App.shortcuts(a: App, mut out: Vec<Row>) {
                 under: true
                 fill
                 ink
-                does: .Ask(.Shortcut { id: id.clone(), original })
+                does: .Ask(.Shortcut { id: id.clone(), original, menu: row[i].menu.clone() })
             })
         }
     }
-    if own.is_empty() { return }
+    if own.is_empty() && menus.is_empty() { return }
     out.push(Row { id: "end", kind: .Open })
-    out.push(action("reset", "undo", "Reset all shortcuts", .Ask(asks("Reset all three layers?", "Your letter layout stays the same.", "Reset", .Set(.Shortcuts, .Map([]))))))
+    out.push(action("reset", "undo", "Reset all shortcuts", .Ask(asks("Reset all three layers?", "Your letter layout stays the same.", "Reset", .Then([.Set(.Shortcuts, .Map([])), .Set(.Menus, .Map([]))])))))
 }
 
 fn App.shortcut(mut a: App, save: bool) {
-    let .Some(.Shortcut { id, original }) = a.sheet else { return }
+    let .Some(.Shortcut { id, original, menu }) = a.sheet else { return }
     let text = a.draft("sheet")
     let all = [s.clone() for s in a.config.map(.Shortcuts) if s.0 != id]
+    let menus = [m.clone() for m in a.config.map(.Menus) if m.0 != id]
     if save && text != original {
         if !board.may_bind(text) { return a.say("Not saved: use 1 to 3 ASCII punctuation marks, like ->") }
-        all.push((id.clone(), text))
+        all.push((id.clone(), text.clone()))
+    }
+    if save && a.layer == .Letters {
+        let choices = a.config.setup().choices(id)
+        choices.retain { c => c.0 != text }
+        if choices.any({ c => c.1 != menu.contains(c.0) }) { menus.push((id.clone(), std.text.join([c.0.clone() for c in choices if menu.contains(c.0)], " "))) }
     }
     a.shut()
     let _ = a.change(.Shortcuts, .Map(move all))
+    let _ = a.change(.Menus, .Map(move menus))
+}
+
+fn App.menu_of(a: App, id: str, menu: Vec<str>, mut f: Front) {
+    f.rows.push(Row { id: "also", kind: .Words, title: "Also in its menu" })
+    let first = a.draft("sheet")
+    for c in a.config.setup().choices(id) {
+        if c.0 == first { continue }
+        f.rows.push(Row { id: "= ${c.0}", kind: .Pill, title: board.says(c.0), on: menu.contains(c.0), beside: f.rows[f.rows.len() - 1].kind == .Pill, under: true, does: .Mark(c.0.clone()) })
+    }
 }

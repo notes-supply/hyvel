@@ -82,7 +82,11 @@ fn App.state(a: App, of: config.Page) -> str {
             } }
             "$does$style"
         }
-        .Shortcuts => if c.map(.Shortcuts).is_empty() { "The usual ones" } else { "${c.map(.Shortcuts).len()} of your own" }
+        .Shortcuts => {
+            let (own, menus) = (c.map(.Shortcuts), c.map(.Menus))
+            let n = own.len() + menus.count({ m => config.find(own, m.0).is_none() })
+            if n == 0 { "The usual ones" } else { "$n of your own" }
+        }
         .Words => {
             let mine = if a.words.broken { "Can’t be read" } else if a.words.all.is_empty() { "None of your own yet" } else { "${a.words.all.len()} of your own" }
             if c.list(.WordPacks).is_empty() { mine } else { "$mine · ${counted(c.list(.WordPacks).len(), "pack", "packs")}" }

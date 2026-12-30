@@ -196,7 +196,7 @@ public final class SettingsTest {
     @Test public void turningOrUnfoldingKeepsThePageItsDialogAndWhatIsBeingWritten() throws Exception {
         Hand h = new Hand("{}");
         h.press("Typing");
-        h.press("Symbols on the keys");
+        h.press("Holds and symbols");
         h.press("Hold q, now %");
         h.write("One to three punctuation marks", "=>");
         RuntimeEnvironment.setQualifiers("w884dp-h840dp-night");

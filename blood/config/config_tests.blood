@@ -224,8 +224,9 @@ test "only signs become shortcuts, and only on keys that can have one" {
 }
 
 test "the keyboard gets what was chosen" {
-    let c = read(r#"{"languages": ["sv", "ja"], "theme": "nord", "theme_custom": {"accent": "89b4fa"}, "keyboard_height": 110, "wide_layout": "full", "shortcuts": {"base:q": "=>"}}"#)
+    let c = read(r#"{"languages": ["sv", "ja"], "theme": "nord", "theme_custom": {"accent": "89b4fa"}, "keyboard_height": 110, "wide_layout": "full", "shortcuts": {"base:q": "=>"}, "accents": "all", "hold_menus": {"base:a": "á à", "base:o": "", "sym:@": "x", "base:qq": "x"}}"#)
     let s = c.setup()
+    assert s.accents == .All && c.map(.Menus) == [("base:a", "á à"), ("base:o", "")] && s.menus.get_cloned_str("base:a") == .Some("á à")
     assert s.language == "sv" && s.height == 110 && !s.split && s.shortcuts.get_cloned_str("base:q") == .Some("=>")
     assert theme(c.look(), true, []).accent == 0xFF89B4FA
     c.wear(paint.Look { theme: "purple" })

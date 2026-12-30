@@ -423,8 +423,10 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
             let _ = a.change(key, if config.ROWS[config.row(key)].kind is .Stops { .. } { .Number(std.num.parse_i64(choice) ?? 0) } else { .Word(choice.clone()) })
         }
         .Set(key, to) => { let _ = a.change(key, to.clone()) }
-        .Mark(code) => if a.sheet is .Some(.Languages(picked)) {
-            a.sheet = .Some(.Languages(toggled(picked.clone(), code)))
+        .Mark(code) => match a.sheet {
+            .Some(.Languages(picked)) => a.sheet = .Some(.Languages(toggled(picked.clone(), code)))
+            .Some(.Shortcut { id: key, original, menu }) => a.sheet = .Some(.Shortcut { id: key.clone(), original: original.clone(), menu: toggled(menu.clone(), code) })
+            _ => {}
         }
         .Carry(key, what) => a.carry(key, what, value)
         .Toggle(.Tools, "gif") => a.flip(.GifSearch)
