@@ -55,7 +55,7 @@ if ! stamp "$classes" "$out"/{gen,classes} 2>/dev/null | cmp -s - "$out/java.sum
 fi
 
 if [[ $# == 0 ]]; then
-    suite=$( { echo "$suite"; cat "$out"/{app,native,java}.sum; stat -c '%s %y %z' "$out/signer.p12"; } | sha256sum)
+    suite=$( { echo "$suite"; cat "$out"/{app,native,java}.sum; } | sha256sum)
 fi
 if [[ $# == 0 && ! ${HYVEL_RETEST:-} && -s $out/passed && $(head -n 1 "$out/passed") == "$suite" ]]; then
     echo "OK ($(($(wc -l < "$out/passed") - 1)) tests, cached)"
