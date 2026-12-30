@@ -109,6 +109,8 @@ pub enum Msg {
     /// Let this hear me: a model's id, or `cloud`, which a person agrees to first.
     Hear(str)
     Agree
+    Provide(str)
+    Written(config.Key)
     /// Gives up the model on its way.
     Quit
     Hints
@@ -448,6 +450,8 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
         .Silence => a.silence()
         .Hear(engine) => a.choose(engine)
         .Agree => a.agree()
+        .Provide(at) => a.provide(at)
+        .Written(key) => a.written(key)
         .Quit => a.quit()
         .Hints => a.save_hints()
         .SaveKey(name) => a.save_key(name)
@@ -469,6 +473,7 @@ priv fn toggled(move all: Vec<str>, id: str, tool: bool = false) -> Vec<str> {
 
 fn App.shut(mut a: App) {
     a.sheet = .None
+    a.accept("sheet")
     let _ = a.drafts.remove("sheet")
 }
 

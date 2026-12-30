@@ -81,21 +81,21 @@ public final class SettingsTest {
     @Test public void aFieldIsWrittenInAndStoredOnceItIsLeft() throws Exception {
         Phoney.keystore(true);
         new Vault(RuntimeEnvironment.getApplication()).write("key", "https://api.openai.com/v1", "synthetic-key");
-        Hand h = new Hand(CLOUD);
+        Hand h = new Hand(CLOUD.replace("}}", ",\"mode\":\"clean\"}}"));
         h.press("Dictation");
-        EditText field = h.write("Provider", "http://example.com");
+        EditText field = h.write("Cleanup model", "no model");
         assertTrue(field.hasFocus() && Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
-        assertFalse("nothing is stored while someone writes", Hand.saved().contains("example"));
+        assertFalse("nothing is stored while someone writes", Hand.saved().contains("no model"));
         field.onEditorAction(EditorInfo.IME_ACTION_DONE);
         Hand.settle();
         assertNull(h.field());
         assertFalse(Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
-        assertTrue(h.all().toString(), h.find("Provider").state().equals("http://example.com") && !Hand.saved().contains("example"));
-        h.write("Provider", "https://example.com/v1");
+        assertTrue(h.all().toString(), h.find("Cleanup model").state().equals("no model") && !Hand.saved().contains("no model"));
+        h.write("Cleanup model", "another-model");
         // Going on to something else leaves it.
         h.press("Keep final periods");
         Phoney.keystore(false);
-        assertTrue(Hand.saved().contains("https://example.com/v1") && Hand.saved().contains("\"final_period\":false"));
+        assertTrue(Hand.saved().contains("another-model") && Hand.saved().contains("\"final_period\":false"));
     }
 
     @Test public void aScreenReaderMovesASliderAndHearsWhereItIs() throws Exception {
@@ -158,11 +158,17 @@ public final class SettingsTest {
     @Test public void tabLeavesAFieldAndGoesOnFromThere() throws Exception {
         Hand h = new Hand(CLOUD);
         h.press("Dictation");
-        h.write("Provider", "https://example.com/v1");
+        h.press("Provider");
+        h.press("Another address");
+        h.field().setText("https://example.com/v1");
+        h.press("Save");
+        assertTrue(Hand.saved(), Hand.saved().contains("https://example.com/v1"));
+        h.press("Model");
+        h.press("Cancel");
+        h.write("API key", "synthetic-key");
         for (int phase : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) h.screen.get().dispatchKeyEvent(new KeyEvent(phase, KeyEvent.KEYCODE_TAB));
         Hand.settle();
         assertNull(h.field());
-        assertTrue(Hand.saved(), Hand.saved().contains("https://example.com/v1"));
     }
 
     @Test public void theKeyboardToTryTypesIntoItsLine() throws Exception {

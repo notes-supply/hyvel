@@ -94,8 +94,7 @@ fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
             })
         }
         .Text { lines, .. } => {
-            let writes: Writes = if lines > 1 { .Lines } else if r.key == .Endpoint { .Address } else { .Plain }
-            out.push(a.field(id, r.title, writes, a.config.word(r.key), .Enter(r.key)))
+            out.push(a.field(id, r.title, if lines > 1 { .Lines } else { .Plain }, a.config.word(r.key), .Enter(r.key)))
         }
         .Note => out.push(note(id, r.about))
         .Aside => aside(mut out, id, r.about)
@@ -124,7 +123,9 @@ priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
         "gif key" => a.giphy(mut out)
         "voice.engine" => a.voice(mut out)
         "aside" => a.set_aside(mut out)
-        "key" => a.key_field(mut out, VOICE_KEY)
+        "provider" => out.push(a.provider_row())
+        "provider model" => out.push(a.model_row())
+        "key" => a.key_field(mut out, a.config.key_name())
         "example" => out.push(Row {
             id: "example"
             kind: .Sample

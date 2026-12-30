@@ -16,7 +16,7 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Cancel(job) => (4, job, "")
         .Decode { job, engine, languages, hints, from, until } => (5, job, std.text.join([runs(engine), listens_for(engine, languages), hints.clone(), "$from", if until == std.u64.MAX { "" } else { "$until" }], NEXT))
         .Follow { job, engine, languages, hints } => (12, job, std.text.join([runs(engine), listens_for(engine, languages), hints.clone()], NEXT))
-        .Send { job, post } => (6, job, std.text.join([post.url.clone(), post.endpoint.clone(), post.kind.clone(), if post.sound { "sound" } else { "" }, post.head.clone(), post.tail.clone()], NEXT))
+        .Send { job, post } => (6, job, std.text.join([post.url.clone(), post.endpoint.clone(), post.kind.clone(), if post.sound { "sound" } else { "" }, post.head.clone(), post.tail.clone(), post.key.clone(), post.shows.clone()], NEXT))
         .Keep(draft) => (7, 0, draft.clone())
         .Drop => (8, 0, "")
         .Save { job, list } => (9, job, list.clone())

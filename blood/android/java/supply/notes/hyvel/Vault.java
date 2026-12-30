@@ -73,6 +73,17 @@ final class Vault {
         catch (GeneralSecurityException | IllegalArgumentException e) { throw new IOException(e); }
     }
 
+    byte[] key(String name, String with) throws IOException {
+        synchronized (Vault.class) {
+            byte[] mine = read(name, with);
+            if (mine != null || !name.endsWith(" key") || !file("key").exists()) return mine;
+            try { mine = read("key", with); } catch (IOException another) { return null; }
+            write(name, with, mine, mine.length);
+            Files.delete(file("key").toPath());
+            return mine;
+        }
+    }
+
     String text(String name, String with, String none) throws IOException {
         byte[] plain = read(name, with);
         return plain == null ? none : new String(plain, StandardCharsets.UTF_8);

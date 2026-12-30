@@ -40,6 +40,34 @@ test "an endpoint is HTTPS, or this machine, and nothing but a path" {
     }
 }
 
+priv fn asked(at: str, model: str, languages: str) -> Post { listen(Options { endpoint: at.clone(), model: model.clone(), languages: languages.clone(), hints: "Hyvel, Côte d’Azur" }, true) }
+priv fn has(p: Post, name: str, value: str) -> bool { p.head.contains("name=\"$name\"\r\n\r\n$value\r\n") }
+
+test "each provider is asked in its own way, at its own address and with its own key" {
+    let e = asked("https://api.elevenlabs.io/v1", "scribe_v3", "en_sv")
+    assert e.url == "https://api.elevenlabs.io/v1/speech-to-text" && e.key == "elevenlabs key" && e.shows == "xi-api-key: "
+    assert has(e, "model_id", "scribe_v3") && has(e, "language_code", "en") && has(e, "secondary_language_codes", "sv") && has(e, "keyterms", "Hyvel") && has(e, "tag_audio_events", "false") && !e.head.contains("name=\"model\"")
+    assert !asked("https://api.elevenlabs.io/v1", "scribe_v2", "en_sv").head.contains("secondary")
+    let m = asked("https://api.mistral.ai/v1/", "voxtral-mini-transcribe-3", "en_sv")
+    assert m.url == "https://api.mistral.ai/v1/audio/transcriptions" && m.key == "mistral key" && has(m, "languages", "en") && has(m, "languages", "sv") && has(m, "context_bias", "Côte d’Azur")
+    assert has(asked("https://api.mistral.ai/v1", "voxtral-mini-transcribe-3", "sv"), "language", "sv") && !asked("https://api.mistral.ai/v1", "voxtral-mini-transcribe-3", "en_hi").head.contains("language")
+    let g = asked("https://api.grok.com/v1", "grok-voice-transcribe-2.0", "no")
+    assert g.url == "https://api.grok.com/v1/stt" && has(g, "language", "nb") && has(g, "keyterm", "Hyvel") && !asked("https://api.grok.com/v1", "grok-voice-transcribe-2.0", "en_sv").head.contains("language")
+    let d = asked("https://api.deepgram.com/v1", "nova-3", "auto")
+    assert d.url == "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&language=multi&keyterm=Hyvel&keyterm=C%c3%b4te%20d%e2%80%99Azur" && d.kind == "audio/wav" && d.head == "" && d.tail == "" && d.sound && d.shows == "Authorization: Token "
+    assert asked("https://api.deepgram.com/v1", "nova-3", "sv").url.contains("&language=sv&")
+    let w = asked("https://api.groq.com/openai/v1", "whisper-large-v3-turbo", "en_sv")
+    assert w.url == "https://api.groq.com/openai/v1/audio/transcriptions" && has(w, "prompt", "Hyvel, Côte d’Azur.") && !w.head.contains("name=\"language\"")
+    let own = asked("https://example.com/v1", "mine", "en")
+    assert own.key == "own key" && own.shows == "Authorization: Bearer " && has(own, "model", "mine") && has(own, "language", "en")
+    assert asked("https://api.openai.com/v1", "gpt-transcribe", "en").key == "key"
+}
+
+test "what Deepgram heard is where it puts it" {
+    assert heard_by(200, "{\"metadata\":{\"channels\":1},\"results\":{\"channels\":[{\"alternatives\":[{\"transcript\":\"Hej.\",\"confidence\":0.9}]}]}}")? == "Hej."
+    for bad in ["{\"results\":{\"channels\":[]}}", "{\"results\":{\"channels\":[{\"alternatives\":[]}]}}"] { assert (try heard_by(200, bad)).is_err() }
+}
+
 test "a provider hears of names in the way that its model takes them" {
     let o = Options { model: "gpt-transcribe", languages: "en_sv", hints: "Hyvel, New York, <b>" }
     let now = listen(o, true).head

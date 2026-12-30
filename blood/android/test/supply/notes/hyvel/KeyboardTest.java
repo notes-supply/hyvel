@@ -884,6 +884,30 @@ public final class KeyboardTest {
         assertTrue(text(), text().endsWith(" and"));
     }
 
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void aKeyFromBeforeEachProviderHadItsOwnStillGoesOnlyToTheOneItWasSavedFor() throws Exception {
+        framesWait();
+        Phoney.keystore(true);
+        List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        Phoney.server(a -> { asked.add(a); return "{\"language_code\":\"en\",\"text\":\"Hello there.\"}"; });
+        var app = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        Vault vault = new Vault(app);
+        vault.write("key", "https://api.elevenlabs.io/v1", "synthetic-key");
+        assertNull(vault.key("groq key", "https://api.groq.com/openai/v1"));
+        open("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"endpoint\":\"https://api.elevenlabs.io/v1\",\"model\":\"scribe_v3\"}}", TEXT, "I said ");
+        press("Dictate");
+        speak(60);
+        press("Finish and transcribe");
+        until(() -> !text().equals("I said "));
+        assertEquals("I said Hello there", text().replaceAll("[. ]+$", ""));
+        assertEquals("https://api.elevenlabs.io/v1/speech-to-text", asked.get(0).url());
+        assertEquals("synthetic-key", asked.get(0).with().get("xi-api-key"));
+        assertNull(asked.get(0).with().get("Authorization"));
+        assertFalse(new File(app.getNoBackupFilesDir(), "vault/key").exists());
+        assertEquals("synthetic-key", new String(vault.key("elevenlabs key", "https://api.elevenlabs.io/v1")));
+    }
+
     /** Dictation with a provider, which nothing is ever sent to here. */
     private void openToDictate() throws Exception {
         framesWait();

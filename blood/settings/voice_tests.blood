@@ -86,7 +86,7 @@ priv fn World.new(seed: u64) -> World {
     }
     w.a.hear(.Phone(move p))
     w.a.hear(.Stored { json: "{\"languages\":[$list],\"voice\":{$voice}}", toml: "", language: "en-US" })
-    if w.rng.below(3) == 0 { w.a.keys.insert(VOICE_KEY.clone(), if w.maybe() { .Secret } else { .Other }) }
+    if w.rng.below(3) == 0 { w.a.keys.insert(w.a.config.key_name(), if w.maybe() { .Secret } else { .Other }) }
     w.a.go(.Voice)
     w.obey()
     w
@@ -301,6 +301,35 @@ test "a provider is agreed to, and takes over once it has a key" {
     a.hear(.Sealed { name: "key", ok: true })
     assert a.saved().word(.VoiceEngine) == "cloud" && a.saved().word(.Discard) == "draft" && a.find("Clean up") is .Some(_)
     assert a.find("Names and words") is .None
+}
+
+@tag("hosted")
+test "a provider is picked from a list, with its models, where to get a key, and a key of its own" {
+    let a = fresh([], r#"{"voice": {"engine": "cloud", "enabled": true, "consent_version": 1}}"#)
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
+    a.go(.Voice)
+    assert a.hears() && a.find("Clean up") is .Some(_) && a.find("Get a key from OpenAI") is .None
+    a.press("Provider")
+    a.orders.clear()
+    a.press("ElevenLabs")
+    let c = a.saved()
+    assert c.word(.Endpoint) == "https://api.elevenlabs.io/v1" && c.word(.VoiceModel) == "scribe_v3"
+    assert a.orders.contains(Order.Unseal { name: "elevenlabs key", with: "https://api.elevenlabs.io/v1", tell: false })
+    a.hear(.Found { name: "elevenlabs key", is: .Nothing, text: "" })
+    assert !a.hears() && a.asks_for() == ["Save key"]
+    a.press("Get a key from ElevenLabs")
+    assert a.orders.any { o => o is .Open { data, .. } && data.starts_with("https://elevenlabs.io/") }
+    a.enter("API key", "synthetic-key")
+    a.press("Save key")
+    assert a.orders.contains(Order.Seal { name: "elevenlabs key", with: "https://api.elevenlabs.io/v1", text: "synthetic-key" })
+    a.hear(.Sealed { name: "elevenlabs key", ok: true })
+    assert a.hears() && a.find("Clean up") is .None && a.find("Model") is .Some(m) && m.about == "Scribe v3"
+    a.press("Model")
+    a.press("Scribe v2")
+    assert a.saved().word(.VoiceModel) == "scribe_v2"
+    a.press("Provider")
+    a.press("OpenAI")
+    assert a.hears() && a.saved().word(.VoiceModel) == "gpt-transcribe"
 }
 
 priv fn asks_microphone(a: App) -> u64 { a.orders.count { o => o is .Allow { .. } } }

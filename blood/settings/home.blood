@@ -126,7 +126,7 @@ priv fn learns_taps(c: config.Config) -> bool { c.on(.LearnTouch) || c.on(.FastT
 fn App.remembers(a: App, mut out: Vec<Row>) {
     let c = a.config
     let words = if !c.on(.LearnWords) { "Not learning" } else if c.on(.ShareDictionary) { "Learning, and shared with Android" } else { "Learning" }
-    let voice = if !a.hears() { "Off" } else if c.word(.VoiceEngine) == "cloud" { "Sent to ${config.base(c.word(.Endpoint)).replace("https://", "").split("/")[0]}" } else { "Stays on this phone" }
+    let voice = if !a.hears() { "Off" } else if c.word(.VoiceEngine) == "cloud" { "Sent to ${c.provider_name()}" } else { "Stays on this phone" }
     out.push(note("remembers", "All of this stays on this phone, unless it says otherwise."))
     card(mut out, "", "remembers")
     out.push(link("my taps", "Where you hit the keys", if learns_taps(c) { "Learning" } else { "Not learning" }, .Lead(.Typing, "learn_touch")))
