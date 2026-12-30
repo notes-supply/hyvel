@@ -66,7 +66,8 @@ priv fn Patch.fits(p: Patch, installed: u64, size: u64) -> bool {
 /// What Android kept of the last look, as `Found` said it. An offer that was installed since is none.
 pub fn Updates.recall(mut u: Updates, saved: str, notes: str, installed: u64) {
     if u.step != .Rest { return }
-    if u.offer is .Some(old) && old.saved() != saved { u.problem = "" }
+    // The same app without its patch is no other offer.
+    if u.offer is .Some(old) && !saved.starts_with(old.signed()) { u.problem = "" }
     u.offer = .None
     u.notes = notes.clone()
     let part = saved.split(" ")

@@ -42,7 +42,8 @@ final class Update extends AtomicBoolean {
             if (output.length() != size || !offer[2].equals("sha256:" + sum(map(output)))) return BROKEN;
             return !get() && output.renameTo(file) ? WORKS : FULL;
         } catch (IOException | SecurityException e) {
-            return file.getParentFile().getUsableSpace() < size ? FULL : BROKEN;
+            // What was made so far still takes its room.
+            return file.getParentFile().getUsableSpace() < 1 << 20 ? FULL : BROKEN;
         } finally {
             output.delete();
         }
@@ -57,7 +58,10 @@ final class Update extends AtomicBoolean {
             if (how == WORKS && !get()) how = rebuild(c, patch, offer, file);
         }
         if (!get() && (how == MISSING || how == BROKEN)) {
-            if (offer.length == 6) patch.delete();
+            if (offer.length == 6) {
+                patch.delete();
+                Watch.whole(c, offer);
+            }
             how = download(folder, offer, 0, part, told);
             if (how == WORKS && !get() && !part.renameTo(file)) how = FULL;
         }

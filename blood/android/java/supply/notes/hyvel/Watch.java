@@ -63,6 +63,11 @@ public class Watch extends JobService {
         } catch (IOException e) { return ""; }
     }
 
+    /** The patch of this offer was of no use, so the next try goes on with the whole app. A new look may find another. */
+    static synchronized void whole(Context c, String[] offer) {
+        if (kept(c).getString("offer", "").equals(String.join(" ", offer))) kept(c).edit().putString("offer", String.join(" ", offer[0], offer[1], offer[2])).apply();
+    }
+
     static boolean mustAsk(Context c) { return Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED; }
 
     private static boolean allowed(Context c) {
@@ -122,7 +127,7 @@ public class Watch extends JobService {
         SharedPreferences kept = kept(c);
         if (!offer.equals(kept.getString("offer", ""))) dismiss(c);
         kept.edit().putLong("checked", at).putLong("installed", build(c)).putString("offer", offer).putString("notes", notes).apply();
-        Errands.IO.execute(() -> {
+        Errands.UPDATES.execute(() -> {
             String apk = kept.getString("offer", "").split(" ", 2)[0];
             for (File f : Errands.files(new File(c.getCacheDir(), "updates"))) {
                 if (apk.isEmpty() || !(f.getName().equals(apk) || f.getName().startsWith(apk + "."))) f.delete();

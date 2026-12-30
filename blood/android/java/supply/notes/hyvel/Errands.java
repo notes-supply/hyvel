@@ -42,8 +42,8 @@ import java.util.function.LongConsumer;
 final class Errands {
     static final String INSTALL = "supply.notes.hyvel.INSTALL";
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
-    /** A model takes minutes, so it has a thread of its own. */
-    static final ExecutorService MODELS = Executors.newSingleThreadExecutor();
+    /** A model takes minutes, and an update can, so each has a thread of its own. All that touches the updates' files runs on theirs. */
+    static final ExecutorService MODELS = Executors.newSingleThreadExecutor(), UPDATES = Executors.newSingleThreadExecutor();
     /** What stops the update under way, and the model. */
     private static volatile Update stop = new Update();
     private static volatile AtomicBoolean quit = new AtomicBoolean();
@@ -102,16 +102,16 @@ final class Errands {
             case 18 -> {
                 stop.cancel();
                 Update mine = stop = new Update();
-                IO.execute(() -> mine.fetch(c, updates(), t[0], t[1].split(" "), (event, amount, text) ->
+                UPDATES.execute(() -> mine.fetch(c, updates(), t[0], t[1].split(" "), (event, amount, text) ->
                         c.getMainExecutor().execute(() -> { if (!mine.get()) told.by(event, amount, text); })));
             }
             case 19 -> {
                 stop.cancel();
-                IO.execute(() -> c.getMainExecutor().execute(SettingsActivity::stopped));
+                UPDATES.execute(() -> c.getMainExecutor().execute(SettingsActivity::stopped));
             }
             case 20 -> { File part = new File(models(), "import.part"); if (t[0].isEmpty()) part.delete(); else part.renameTo(new File(models(), t[0])); }
             case 21 -> { if (!new File(models(), t[0]).delete()) told.by(0, 0, "Could not remove model"); }
-            case 22 -> IO.execute(() -> install(t[0].split(" ")));
+            case 22 -> UPDATES.execute(() -> install(t[0].split(" ")));
             case 31 -> { AtomicBoolean mine = another(); MODELS.execute(() -> {
                 int how = get(t[0], t[1], Long.parseLong(t[2]), t[3], t[4], mine);
                 if (!mine.get()) told.by(28, how, t[1]);

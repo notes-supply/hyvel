@@ -267,6 +267,52 @@ public final class WatchTest {
         assertArrayEquals(apk, Files.readAllBytes(file));
     }
 
+    @Test public void aPatchThatIsOfNoUseIsFetchedOnlyOnce() throws Exception {
+        Errands.patience = 1;
+        String name = OFFER.split(" ")[0];
+        byte[] apk = new byte[500000];
+        new java.util.Random(31).nextBytes(apk);
+        Arrays.fill(apk, 0, 300000, (byte) 0);
+        // Made for another app than the one that is installed here.
+        byte[] patch = patch(new byte[] {1, 2, 3}, apk);
+        String from = "from-" + build() + ".patch", data = new String(patch, StandardCharsets.ISO_8859_1), all = new String(apk, StandardCharsets.ISO_8859_1);
+        kept.edit().putLong("installed", build()).putString("offer", asset(name, apk) + " " + asset(from, patch)).commit();
+        List<String> patches = new ArrayList<>(), rest = new ArrayList<>();
+        Phoney.server(a -> {
+            if (a.url().endsWith(".patch")) { patches.add(a.url()); return data; }
+            rest.add(a.with().getOrDefault("Range", ""));
+            return rest.size() == 1 ? Phoney.broken(all.substring(0, 100000)) : rest.size() <= 6 ? "" : all.substring(100000);
+        });
+        Hand h = new Hand("{}", "about");
+        h.press("Download · 0.2 MB");
+        assertNotNull(h.names().toString(), h.find("Download · 0.4 MB"));
+        assertTrue(h.names().toString(), h.names().stream().anyMatch(n -> n.startsWith("Download failed")));
+        h.press("Download · 0.4 MB");
+        assertEquals(1, patches.size());
+        assertEquals("bytes=100000-", rest.get(rest.size() - 1));
+        assertArrayEquals(apk, Files.readAllBytes(c.getCacheDir().toPath().resolve("updates/" + name)));
+    }
+
+    @Test public void anUpdateOnItsWayHoldsNothingElseUp() throws Exception {
+        String name = OFFER.split(" ")[0];
+        byte[] apk = new byte[300000];
+        kept.edit().putLong("installed", build()).putString("offer", asset(name, apk)).commit();
+        var asked = new java.util.concurrent.CountDownLatch(1);
+        var goesOn = new java.util.concurrent.CountDownLatch(1);
+        Phoney.server(a -> { asked.countDown(); try { goesOn.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } return ""; });
+        Errands errands = new Errands(c, (what, n, text) -> {});
+        errands.run(18, 0, new String[] {"https://github.com/notes-supply/hyvel/releases/download/v1/", asset(name, apk)});
+        try {
+            asked.await();
+            Vault vault = new Vault(c);
+            vault.file("pins").getParentFile().mkdirs();
+            Files.writeString(vault.file("pins").toPath(), "what someone copied");
+            errands.run(15, 0, new String[] {"pins"});
+            Errands.IO.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertFalse(vault.file("pins").exists());
+        } finally { errands.run(19, 0, new String[0]); goesOn.countDown(); }
+    }
+
     @Test public void aCompletePatchStaysUntilThePhoneCanSaveTheApk() throws Exception {
         Errands.patience = 1;
         String name = OFFER.split(" ")[0];
@@ -326,9 +372,9 @@ public final class WatchTest {
             return "a".repeat(apk.length);
         });
         try { h.act(h.find("Download · 0.3 MB")); } finally { first.countDown(); }
-        Errands.IO.submit(() -> {}).get();
+        Errands.UPDATES.submit(() -> {}).get();
         var next = new CountDownLatch(1);
-        Errands.IO.submit(() -> { next.await(); return null; });
+        Errands.UPDATES.submit(() -> { next.await(); return null; });
         try {
             assertTrue(h.page().reader.performAction(h.find("Cancel download").id(), android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null));
             assertTrue(h.act(h.find("Download · 0.3 MB")));
@@ -356,7 +402,7 @@ public final class WatchTest {
         h.act(h.find("Download · 0.3 MB"));
         assertTrue(first.await(2, TimeUnit.SECONDS));
         h.act(h.find("Cancel download"));
-        Errands.IO.submit(() -> {}).get(2, TimeUnit.SECONDS);
+        Errands.UPDATES.submit(() -> {}).get(2, TimeUnit.SECONDS);
         Hand.settle();
         assertNotNull(h.names().toString(), h.find("Download · 0.2 MB"));
         assertNull(h.find("Cancel download"));
