@@ -152,7 +152,7 @@ pub fn Keyboard.look(mut k: Keyboard, clock: shelf.Clock, locked: bool, clipboar
 }
 
 /// Something was copied. Where its text may not be read, that is the end of the last offer all the same.
-pub fn Keyboard.copying(mut k: Keyboard, source: shelf.Source, ms: u64, ago: u64 = 0) {
+fn Keyboard.copying(mut k: Keyboard, source: shelf.Source, ms: u64, ago: u64 = 0) {
     k.shelf.clips.ago = ago
     if k.asked_app is .Some(a) && a.tool == .Copy { k.asked_app = .None; k.shelf.answer("copy", .Done, "Copied", ms) }
     if k.shelf.clips.may_read(source) { k.order(.Clipboard(.Copied(source))) } else { k.shelf.copied("", source, ms); k.stale = true }

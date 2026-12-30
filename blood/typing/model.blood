@@ -208,7 +208,7 @@ pub fn Model.before(m: Model, text: str) -> u64 {
 
 /// How rare a word is, in eighths of a nat.
 @inline
-pub fn Model.rarity(m: Model, word: u64) -> u64 { m.list.data[m.costs + word].to_u64() }
+fn Model.rarity(m: Model, word: u64) -> u64 { m.list.data[m.costs + word].to_u64() }
 
 /// The first word from `word` up to `hi` that is commoner than `rarity`, else `hi`.
 fn Model.commoner(m: Model, word: u64, hi: u64, rarity: u64) -> u64 { below(m.list.data, m.costs + word, m.costs + hi, rarity) - m.costs }
@@ -284,13 +284,13 @@ pub fn Model.listed(m: Model, word: str) -> bool { entry(m.valid, word).is_some(
 pub fn Model.has(m: Model, word: str) -> bool { m.word(word).is_some() || m.listed(word) }
 
 /// What a rare word outside the model costs by its count, where the list has counts.
-pub fn Model.listed_cost(m: Model, word: str) -> Option<f64> {
+fn Model.listed_cost(m: Model, word: str) -> Option<f64> {
     let cost = number(entry(m.valid, word)?)
     if cost > 0 && cost <= 255 { .Some(0.92 + cost.to_f64() * 0.125) } else { .None }
 }
 
 /// Whether the books nearly always give this word a capital; `None` when they do so less than half the time.
-pub fn Model.is_name(m: Model, word: str) -> Option<bool> {
+fn Model.is_name(m: Model, word: str) -> Option<bool> {
     .Some(number(entry(m.capitals, word)?) >= 95)
 }
 
@@ -312,14 +312,14 @@ fn Model.starts_pair(m: Model, before: u64) -> bool {
 }
 
 /// Whether `word` right after `before` makes a pair that is never offered.
-pub fn Model.bars_after(m: Model, before: u64, word: u64) -> bool {
+fn Model.bars_after(m: Model, before: u64, word: u64) -> bool {
     m.starts_pair(before) && m.never.pairs.any({ p => p.before == before && p.word == word })
 }
 
 @inline
 pub fn Model.bars(m: Model, before: u64, word: u64) -> bool { m.never.words[word] & BARRED != 0 || m.bars_after(before, word) }
 
-pub fn Model.bars_text(m: Model, before: u64, word: str) -> bool {
+fn Model.bars_text(m: Model, before: u64, word: str) -> bool {
     if m.never.spellings.contains_str(word) { return true }
     m.starts_pair(before) && m.never.pairs.any({ p => p.before == before && p.second == word })
 }

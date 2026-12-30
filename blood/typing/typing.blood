@@ -21,7 +21,7 @@ pub fn Languages.load(mut l: Languages, move files: Files, never: str) fails { B
     l.models.push(move m)
 }
 
-pub fn Languages.unload(mut l: Languages, language: str) { l.models.retain { m => m.tongue.code != language } }
+fn Languages.unload(mut l: Languages, language: str) { l.models.retain { m => m.tongue.code != language } }
 
 /// Replaces your own words, the words never offered and the words never changed. `lent` words are known as well as your own,
 /// but a pack may spell them otherwise: Android's dictionary, and `TECH`.

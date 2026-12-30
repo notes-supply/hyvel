@@ -278,7 +278,7 @@ pub fn Screen.act(mut s: Screen, id: u32, how: Act) {
 }
 
 /// What is under this point scrolls on by so much.
-pub fn Screen.wheel(mut s: Screen, x: f32, y: f32, down: f32) {
+fn Screen.wheel(mut s: Screen, x: f32, y: f32, down: f32) {
     let (_, over) = s.at(x, y)
     let .Some(w) = over else { return }
     s.roll(w, down)
