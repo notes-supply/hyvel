@@ -1018,44 +1018,47 @@ public final class KeyboardTest {
     }
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})
-    @Test public void aDiscardedRecordingIsNeverSentForTheNextOne() throws Exception {
+    @Test public void whatIsLeftOfADiscardedRecordingNeverTakesTheNextOnesPlace() throws Exception {
         List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
         Phoney.server(a -> { if (a.body().length > 0) asked.add(a); return "{\"text\":\"The second.\"}"; });
-        var slow = new java.util.concurrent.CountDownLatch(1);
-        var in = new java.util.concurrent.CountDownLatch(1);
-        var mark = new java.util.concurrent.atomic.AtomicInteger('A');
+        var packs = new java.util.concurrent.CountDownLatch(1);
+        var goesOn = new java.util.concurrent.CountDownLatch(1);
+        var mark = new java.util.concurrent.atomic.AtomicInteger('-');
+        var packed = new java.util.concurrent.atomic.AtomicInteger();
         org.robolectric.shadows.ShadowMediaCodec.addEncoder("audio/opus", new org.robolectric.shadows.ShadowMediaCodec.CodecConfig(32_000, 32_000, (from, to) -> {
             byte now = (byte) mark.get();
             boolean any = from.hasRemaining();
             from.position(from.limit());
-            if (!any) return;
-            if (now == 'A') { in.countDown(); try { slow.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } }
-            to.put(new byte[] {0x48, now, now, now, now});
+            if (now == '1') { packs.countDown(); try { goesOn.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } }
+            if (any) to.put(new byte[] {0x48, now, now, now, now}); else if (now == '2') packed.incrementAndGet();
         }));
         openToDictate();
         new Vault(service).write("key", "https://api.openai.com/v1", "synthetic-key");
-        // One that was paused and went on is packed once it is finished.
+        // One with a pause in it is packed only once it is finished. Meanwhile whoever spoke it thinks better of it, and begins another.
         press("Dictate");
         speak(10);
         press("Recording. Pause");
         until(() -> says("Paused. Continue recording"));
         press("Paused. Continue recording");
         speak(16);
+        mark.set('1');
         press("Finish and transcribe");
-        in.await();
+        packs.await();
         press("Stop transcribing and keep the recording");
         until(() -> says("Discard recording"));
         press("Discard recording");
         until(() -> { pass(40); return says("Dictate"); });
         press("Dictate");
-        mark.set('B');
-        slow.countDown();
+        mark.set('2');
+        goesOn.countDown();
         speak(40);
         press("Finish and transcribe");
         until(() -> { pass(40); return text().startsWith("The second"); });
-        String sent = new String(asked.get(asked.size() - 1).body(), "ISO-8859-1");
-        assertTrue(sent.contains("HBBBB") && !sent.contains("AAAA"));
+        String sent = new String(asked.get(0).body(), "ISO-8859-1");
+        assertTrue(sent.contains("H2222") && !sent.contains("H1111"));
         assertEquals(1, asked.size());
+        // The end of the first, and of the second while it was spoken. Were the first in its place, the second would have been packed again.
+        assertEquals(2, packed.get());
     }
 
     /** Dictation with a provider, which nothing is ever sent to here. */
