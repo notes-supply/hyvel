@@ -40,14 +40,44 @@ jobs:
           cache_save_post: true
       - run: mise run repo:check
 
+  plan:
+    name: Select checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      tag: ${{ steps.plan.outputs.tag }}
+      tree: ${{ steps.plan.outputs.tree }}
+      native: ${{ steps.plan.outputs.native }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+      digest: ${{ steps.plan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/repo_check.py plan
+
   app:
+    needs: plan
+    if: needs.plan.outputs.mode != 'repository'
+    permissions:
+      contents: read
+      actions: read
     name: ${{ matrix.lane }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        lane: [Blood, Robolectric, APK]
+        lane: ${{ fromJSON(needs.plan.outputs.mode == 'package' && '["APK"]' || '["Blood","Robolectric","APK"]') }}
     env:
       MISE_DISABLE_TOOLS: ${{ matrix.lane == 'Blood' && 'java' || '' }}
       SAVE_CACHE: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -55,28 +85,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Identify the newest Blood
-        id: blood
+      - id: blood
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: anomalyco/blood
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          tag=$(gh release view --json tagName --jq .tagName)
-          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "$HOME/.blood/toolchains/$tag" >> "$GITHUB_PATH"
+          echo "$HOME/.blood/toolchains/$TAG" >> "$GITHUB_PATH"
           echo "sources=$(git rev-parse HEAD:blood)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: compiler
         with:
           path: ~/.blood/toolchains
-          key: compiler-linux-x64-${{ steps.blood.outputs.tag }}
+          key: compiler-linux-x64-${{ needs.plan.outputs.tag }}
       - name: Install the newest Blood
         if: steps.compiler.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: anomalyco/blood
-          TAG: ${{ steps.blood.outputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           archive=blood-${TAG#v}-linux-x86_64.tar.gz to=$HOME/.blood/toolchains/$TAG
           cd "$(mktemp -d)"
@@ -104,8 +129,8 @@ jobs:
             ~/.cache/blood/objs
             ~/.cache/blood/v1/pkgs
             ~/.cache/blood/pkgs
-          key: store-v1-${{ matrix.lane }}-${{ steps.blood.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-${{ steps.blood.outputs.sources }}
-          restore-keys: store-v1-${{ matrix.lane }}-${{ steps.blood.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-
+          key: store-v1-${{ matrix.lane }}-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-${{ steps.blood.outputs.sources }}
+          restore-keys: store-v1-${{ matrix.lane }}-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-
       - name: Verify the packages
         working-directory: blood
         run: |
@@ -135,14 +160,48 @@ jobs:
           path: *sdk
           key: ${{ steps.sdk.outputs.cache-primary-key }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: android
+        id: fetched
         if: matrix.lane != 'Blood'
         with:
-          path: &android |
-            ~/.cache/hyvel
-            blood/android/out/speech/lib
-            blood/android/out/speech/done
-          key: android-v1-${{ matrix.lane }}-${{ hashFiles('blood/android/jars.txt', 'blood/android/speech.sh', 'blood/android/env.sh', 'blood/android/speech/**', 'third_party/hex/cpp/**', 'tools/ci/android_sdk.py') }}
+          path: &fetched |
+            ~/.cache/hyvel/jars
+            ~/.cache/hyvel/cactus
+          key: fetched-v2-${{ matrix.lane }}-${{ hashFiles('blood/android/jars.txt', 'blood/android/speech.sh') }}
+      - name: Identify the release libraries
+        if: matrix.lane == 'APK' && env.SAVE_CACHE == 'true'
+        id: libraries
+        run: |
+          if grep -q '[$]cache/speech/' blood/android/speech.sh; then
+            speech=$(blood/android/speech.sh key)
+            if [[ $speech =~ ^[0-9a-f]{64}$ ]]; then echo "speech=$speech" >> "$GITHUB_OUTPUT"; fi
+          fi
+          if grep -q '[$]cache/native/' blood/android/build.sh; then
+            native=$(blood/android/build.sh key)
+            if [[ $native =~ ^[0-9a-f]{64}$ ]]; then echo "native=$native" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: speech
+        if: steps.libraries.outputs.speech != ''
+        with:
+          path: &speech ~/.cache/hyvel/speech/${{ steps.libraries.outputs.speech }}
+          key: speech-${{ steps.libraries.outputs.speech }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native
+        if: steps.libraries.outputs.native != ''
+        with:
+          path: &native ~/.cache/hyvel/native/${{ steps.libraries.outputs.native }}
+          key: native-${{ steps.libraries.outputs.native }}
+      - name: Verify the native library from the same repository and tested tree
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          needs.plan.outputs.mode == 'package' && steps.native.outputs.cache-hit != 'true' &&
+          steps.libraries.outputs.native == needs.plan.outputs.native
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.plan.outputs.artifact }}
+          DIGEST: ${{ needs.plan.outputs.digest }}
+          NATIVE: ${{ needs.plan.outputs.native }}
+        run: python tools/ci/repo_check.py restore-native
       - if: matrix.lane == 'Robolectric'
         run: blood/android/test.sh
       - if: matrix.lane == 'APK'
@@ -157,11 +216,30 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.SAVE_CACHE == 'true' && matrix.lane != 'Blood' && steps.android.outputs.cache-hit != 'true'
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.libraries.outputs.native != ''
         with:
-          path: *android
-          key: ${{ steps.android.outputs.cache-primary-key }}
+          name: native-${{ needs.plan.outputs.tree }}-${{ needs.plan.outputs.tag }}-${{ steps.libraries.outputs.native }}
+          path: *native
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.SAVE_CACHE == 'true' && matrix.lane != 'Blood' && steps.fetched.outputs.cache-hit != 'true'
+        with:
+          path: *fetched
+          key: ${{ steps.fetched.outputs.cache-primary-key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.libraries.outputs.speech != '' && steps.speech.outputs.cache-hit != 'true'
+        with:
+          path: *speech
+          key: ${{ steps.speech.outputs.cache-primary-key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.libraries.outputs.native != '' && steps.native.outputs.cache-hit != 'true'
+        with:
+          path: *native
+          key: ${{ steps.native.outputs.cache-primary-key }}
       - if: env.SAVE_CACHE == 'true' && steps.store.outputs.cache-hit != 'true'
         working-directory: blood
         run: blood cache prune --max-gb 1
@@ -174,13 +252,21 @@ jobs:
   gate:
     name: CI gate
     if: ${{ always() }}
-    needs: [repository, app]
+    needs: [repository, plan, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every lane
         env:
           REPOSITORY: ${{ needs.repository.result }}
+          PLAN: ${{ needs.plan.result }}
+          MODE: ${{ needs.plan.outputs.mode }}
           APP: ${{ needs.app.result }}
         run: |
-          [[ "$REPOSITORY" == success && "$APP" == success ]]
+          [[ "$REPOSITORY" == success && "$PLAN" == success ]]
+          case "$MODE" in
+            repository) [[ "$GITHUB_EVENT_NAME" == pull_request && "$APP" == skipped ]] ;;
+            package) [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$APP" == success ]] ;;
+            all) [[ "$APP" == success ]] ;;
+            *) exit 1 ;;
+          esac
