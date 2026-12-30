@@ -113,7 +113,11 @@ priv fn Flow.lay(mut f: Flow, lines: Vec<str>) {
 
 pub fn Flow.lead(f: Flow) -> f32 { f.size * LEAD }
 
-pub fn Flow.reach(f: Flow) -> f32 { f.to }
+pub fn Flow.reach(f: Flow) -> f32 {
+    let row: u64 = 0
+    while row + 1 < f.rows.len() && f.rows[row + 1].units < f.head { row += 1 }
+    (row + 1).saturating_sub(SHOWN).to_f32() * f.lead()
+}
 
 pub fn Flow.off(f: Flow, ms: u64) -> f32 { f.held ?? f.from + (f.to - f.from) * settled(part(ms, f.since, GLIDES)) }
 
@@ -136,9 +140,7 @@ priv fn Flow.step(mut f: Flow, still: bool, ms: u64) {
             if !still { f.until = std.num.max(f.until, ms + DRIES) }
         }
     }
-    let row: u64 = 0
-    while row + 1 < f.rows.len() && f.rows[row + 1].units < f.head { row += 1 }
-    let to = (row + 1).saturating_sub(SHOWN).to_f32() * f.lead()
+    let to = f.reach()
     if still { f.from = to; f.to = to; f.since = 0 } else if to != f.to {
         f.from = f.off(ms)
         f.to = to

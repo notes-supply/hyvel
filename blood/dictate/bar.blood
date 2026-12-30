@@ -196,7 +196,13 @@ pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, h
         how.tail = theme.paused
         how.tall = 12.0
     }
-    if b.written.held is .None { b.scroll.move_to(b.scroll.at) } else { b.scroll.reach = b.written.reach(); b.written.held = .Some(b.scroll.at) }
+    if b.written.held.is_some() {
+        let was = b.scroll.at
+        b.scroll.reach = b.written.reach()
+        b.scroll.move_to(was)
+        b.written.held = .Some(b.scroll.at)
+        if b.scroll.at < was && b.scroll.motion == .Rest { b.settle(false, here.ms) }
+    }
     b.written.draw(mut pen, paint.Rect { y: at.y + 6.0 * (1.0 - much), ..room }, how, here.ms, much)
 }
 

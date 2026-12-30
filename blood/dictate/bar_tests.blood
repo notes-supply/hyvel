@@ -201,6 +201,25 @@ test "a finger reads back in what was said, and a tap leads to the end again" {
     assert flowing(pen, theme).contains("and more")
 }
 
+test "what is being read back stays in sight when the bar gets wider" {
+    let (bar, pen, theme) = (Bar {}, paint.Pen.new(), paint.Theme.of(paint.Look {}, true))
+    let d = Dictation { written: "one two three four five six seven ".repeat(12).trim(), state: .Paused, aim: .Some(1) }
+    bar.write(mut pen, AT, d, HERE, theme, true, 1.0)
+    bar.slide(1, .Down, 100.0, 120.0, 2000)
+    for y in [130.0f32, 160.0] { bar.slide(1, .Move, 100.0, y, 2100) }
+    bar.slide(1, .Up, 100.0, 160.0, 6000)
+    assert bar.written.held.is_some()
+    let here = Here { ms: 7000, ..HERE }
+    let wide = paint.Rect { w: 2.2 * AT.w, ..AT }
+    for _ in 0u64..2 { pen.clear(); bar.write(mut pen, wide, d, here, theme, true, 1.0) }
+    let end = flowing(pen, theme)
+    assert end.split("|").len() == 2 && end.split("|")[1].contains("seven")
+    d.written.push(" and one more line of what is said, which goes on for so long that it needs a place of its own at this width too")
+    d.drafts += 1
+    for _ in 0u64..2 { pen.clear(); bar.write(mut pen, wide, d, here, theme, true, 1.0) }
+    assert flowing(pen, theme).contains("this width too")
+}
+
 test "what was dictated fades with its place, but is gone at once where it is private or the phone is locked" {
     let theme = paint.Theme.of(paint.Look {}, true)
     for (there, stays) in [(HERE, true), (Here { private: true, ..HERE }, false), (Here { locked: true, ..HERE }, false)] {
