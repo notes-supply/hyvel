@@ -57,10 +57,11 @@ bool end(transcribe_session *session, size_t until, std::string &stands) {
     for (int i = 0, n = transcribe_n_tokens(session); i < n; ++i) {
         transcribe_token token;
         transcribe_token_init(&token);
-        if (transcribe_get_token(session, i, &token) != TRANSCRIBE_OK) return false;
-        if (token.t0_ms * 16 >= static_cast<int64_t>(until)) return true;
+        if (transcribe_get_token(session, i, &token) != TRANSCRIBE_OK || !token.text) return false;
+        if (token.t0_ms * 16 >= static_cast<int64_t>(until)) break;
+        stands += token.text;
     }
-    stands = transcribe_full_text(session);
+    stands.erase(0, stands.find_first_not_of(' '));
     return true;
 }
 
@@ -69,7 +70,7 @@ bool follow(transcribe_session *session, const float *pcm, size_t n) {
     live.heard.insert(live.heard.end(), pcm, pcm + n);
     if (live.heard.size() > AGAIN) live.heard.erase(live.heard.begin(), live.heard.end() - AGAIN);
     if (live.now.empty() || live.still < STILL) return true;
-    std::string stands = live.now;
+    std::string stands;
     if (!end(session, live.fed - AGAIN, stands)) return false;
     live.before = joined(stands);
     live.now.clear();

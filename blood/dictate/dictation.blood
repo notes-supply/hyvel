@@ -289,7 +289,11 @@ priv fn Dictation.write(mut d: Dictation, text: str, open: str) {
     if text != "" { all.push(text.clone()) }
     let stands = std.text.join(all, " ")
     let whole = shaped(if open == "" { stands.clone() } else if stands == "" { open.clone() } else { "$stands $open" }, d.options)
-    let end = whole.floor_char_boundary(std.num.min<u64>(stands.len(), whole.len()))
+    let (count, end, n): (u64, u64, u64) = (std.text.char_count(stands), whole.len(), 0)
+    for (at, _) in whole.char_indices() {
+        if n == count { end = at; break }
+        n += 1
+    }
     d.written = whole[..end].trim()
     d.open = whole[end..].trim()
     d.drafts += 1

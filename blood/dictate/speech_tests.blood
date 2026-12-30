@@ -151,6 +151,10 @@ test "what is shown is written as it goes into the field" {
         d.answer(follower(d), .Heard { ms: 5000, text: text.clone(), open: open.clone() }, HERE)
         assert (d.written.clone(), d.open.clone()) == (stands.clone(), more.clone())
     }
+    // A small letter can be shorter than its capital.
+    d.options.languages = "tr"
+    d.answer(follower(d), .Heard { ms: 5000, text: "İyi. İyi.", open: "then" }, HERE)
+    assert (d.written.clone(), d.open.clone()) == ("iyi. iyi.", "then")
     d.act(.Transcribe, HERE)
     d.answer(follower(d), .Words("See you."), HERE)
     assert d.recent[0].original == "see you" && d.written == "see you"
