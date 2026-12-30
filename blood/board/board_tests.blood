@@ -83,9 +83,9 @@ test "a held key opens its menu, and sliding picks from it" {
     let _ = b.touch(1, .Down, a.0, a.1, 1000)
     assert b.wake() == .Some(1300) && b.tick(1299) == [] && b.tick(1300) == [Event.Felt(.Hold)] && b.wake().is_none()
     let cells = b.nodes().view_of()[b.keys().len()..]
-    let to = cells[cells.find_index({ c => c.say == "Ä" }) ?? 99].at
+    let to = cells[cells.find_index({ c => c.say == "À" }) ?? 99].at
     assert b.touch(1, .Move, to.mid_x(), to.mid_y(), 1400) == [Event.Felt(.Tick)]
-    assert did(b.touch(1, .Up, to.mid_x(), to.mid_y(), 1500)) == [Does.Type("Ä")] && !b.capitals()
+    assert did(b.touch(1, .Up, to.mid_x(), to.mid_y(), 1500)) == [Does.Type("À")] && !b.capitals()
     // In place it is the first one; far away, nothing; and another finger closes it.
     let _ = b.touch(1, .Down, a.0, a.1, 2000)
     let _ = b.tick(2300)
@@ -225,12 +225,12 @@ test "a screen reader presses what a finger can" {
     let b = phone(Setup {})
     let key = b.nodes().find_index({ n => n.say == "a" }) ?? 0
     let id = b.nodes()[key].id
-    assert b.nodes()[key].menu == "Alternatives: @, Select all, ä, å, á, à, …"
+    assert b.nodes()[key].menu == "Alternatives: @, Select all, à, â"
     b.unroll(id)
     let cells = b.nodes().view_of()[b.keys().len()..]
-    let cell = cells[cells.find_index({ c => c.say == "ä" }) ?? 99].id
+    let cell = cells[cells.find_index({ c => c.say == "à" }) ?? 99].id
     assert cells.len() == b.keys()[key].menu.len()
-    assert did(b.press(cell, 0)) == [Does.Type("ä")] && b.press(cell, 0) == []
+    assert did(b.press(cell, 0)) == [Does.Type("à")] && b.press(cell, 0) == []
     // The cell of a menu that has since given way to another key's.
     b.unroll(id + 1)
     assert b.press(cell, 0) == []
@@ -276,7 +276,8 @@ test "a person's shortcuts, and what may be one" {
     assert k.menu[0] == "@"
     // Every key that the editor offers takes one, down to those beside the space bar.
     for page in [Page.Letters, .Symbols, .More] {
-        for row in editable(Setup {}, page) { for (name, was) in row {
+        for row in editable(Setup {}, page) { for slot in row {
+            let (name, was) = (slot.name.clone(), slot.was.clone())
             let one: Map<str, str> = Map.new()
             one.insert(name.clone(), "=>")
             let c = phone(Setup { shortcuts: move one })
@@ -287,7 +288,7 @@ test "a person's shortcuts, and what may be one" {
         } }
     }
     assert may_bind("=>") && !may_bind("") && !may_bind("abc") && !may_bind("&&&&") && !may_bind(" ")
-    assert editable(Setup {}, .Letters).len() == 3 && editable(Setup {}, .Letters)[0][0] == ("base:q", "%")
+    assert editable(Setup {}, .Letters).len() == 3 && editable(Setup {}, .Letters)[0][0].name == "base:q" && editable(Setup {}, .Letters)[0][0].was == "%"
 }
 
 test "draws what it knows, where it is told" {
@@ -366,7 +367,7 @@ test "every sign key has more to choose from, and no menu says the same twice" {
                 for k in l.keys {
                     let all = k.menu
                     for i in 0..all.len() { assert all.find_index({ m => m == all[i] }) == .Some(i) && all[i] != k.word }
-                    if l.page == .Letters && k.word.len() == 1 && k.word.byte(0) >= 'a' && k.word.byte(0) <= 'z' { assert all.len() >= 2 }
+                    if l.page == .Letters && k.word.len() == 1 && k.word.byte(0) >= 'a' && k.word.byte(0) <= 'z' { assert !all.is_empty() }
                 }
             }
         }
@@ -401,7 +402,7 @@ test "a hold menu is small, starts over its key and has no holes" {
 }
 
 test "what people type most is nearest, and Spanish has its own marks" {
-    for (language, word, first) in [("en", "m", "?|/|!|µ"), ("en", "s", "#|ß|š|§|ms|µs|ns|ps"), ("pl", "s", "#|ś"), ("es", "m", "?|¿|/|!"), ("es", "n", "!|¡|ñ"), ("en", "h", "-|–|—"), ("en", "e", "||é|è"), ("cs", "e", "||ě|é"), ("en", "t", "[|{|(")] {
+    for (language, word, first) in [("en", "m", "?|/|!|µ"), ("en", "s", "#|§|ms|µs|ns|ps"), ("pl", "s", "#|ś"), ("es", "m", "?|¿|/|!"), ("es", "n", "!|¡|ñ"), ("en", "h", "-|–|—"), ("en", "e", "||é|è"), ("cs", "e", "||ě|é"), ("en", "t", "[|{|(")] {
         let b = phone(Setup { language: language.clone() })
         assert std.text.join(b.keys()[b.keys().find_index({ k => k.word == word }) ?? 0].menu, "|").starts_with(first)
     }
@@ -409,8 +410,8 @@ test "what people type most is nearest, and Spanish has its own marks" {
 
 test "the letters of every language that is typed are near, and nearest in the one that is on" {
     for (language, others, word, first) in [
-        ("en", "en sv", "a", "@|å|ä|select-all|á"), ("en", "en sv", "o", "ö|{|ó"), ("sv", "en sv", "a", "@|å|ä|select-all|á"), ("en", "en", "o", "{|ö|ó")
-        ("en", "en", "a", "@|select-all|ä|å"), ("nb", "sv nb", "o", "ø|ö|{"), ("en", "en es", "m", "?|¿|/")
+        ("en", "en sv", "a", "@|å|ä|select-all|à|â"), ("en", "en sv", "o", "ö|{|ô|°"), ("sv", "en sv", "a", "@|å|ä|select-all|à|â"), ("en", "en", "o", "{|ö|ô|°")
+        ("en", "en", "a", "@|select-all|à|â"), ("nb", "sv nb", "o", "ø|ö|{"), ("en", "en es", "m", "?|¿|/"), ("en-GB", "en-GB", "e", "||é|è|ê|ë|€"), ("fr-CA", "fr-CA", "a", "@|à|â|æ|select-all")
     ] {
         let b = phone(Setup { language: language.clone(), languages: others.split(" ") })
         assert ("$language $word", std.text.join(b.keys()[b.keys().find_index({ k => k.word == word }) ?? 0].menu, "|").starts_with(first)) == ("$language $word", true)
@@ -418,6 +419,48 @@ test "the letters of every language that is typed are near, and nearest in the o
     // A letter with a key of its own needs no hold.
     let b = phone(Setup { language: "sv", languages: ["sv"], arrangement: "auto" })
     assert b.keys()[b.keys().find_index({ k => k.word == "o" }) ?? 0].menu[0] == "{"
+}
+
+priv fn menu(s: Setup, word: str) -> str {
+    let b = phone(s.clone())
+    std.text.join(b.keys()[b.keys().find_index({ k => k.word == word }) ?? 0].menu, " ")
+}
+
+test "a letter has the accents of what someone types, all there are, or none" {
+    let both = Setup { language: "en", languages: ["en", "es"] }
+    for (word, mine, all, off) in [
+        ("a", "@ á select-all à â", "@ á select-all ä å à â æ ã ā ą ă", "@ select-all")
+        ("o", "ó { ö ô ° º", "ó { ö ø ô ò õ œ ō ő ° º", "{ ° º")
+        ("e", "| é è ê ë €", "| é è ê ë € ē ę ė ě", "| €")
+        ("n", "! ¡ ñ", "! ¡ ñ ń ň", "! ¡")
+        ("k", "( [ { <", "( ö [ { <", "( [ { <")
+        ("m", "? ¿ / ! µ", "? ¿ / ! µ", "? ¿ / ! µ")
+    ] {
+        assert menu(both, word) == mine
+        assert menu(Setup { accents: .All, ..both.clone() }, word) == all
+        assert menu(Setup { accents: .Off, ..both.clone() }, word) == off
+    }
+    assert menu(Setup { language: "sv", languages: ["sv"] }, "k") == "( ö [ { <" && menu(Setup { language: "sv", languages: ["sv"], arrangement: "auto" }, "k") == "( [ { <"
+    assert menu(Setup { language: "ru", languages: ["ru"], accents: .Off }, "ь") == "ъ"
+    assert menu(Setup { numbers: false, accents: .Off, ..both.clone() }, "o") == "9 { ° º"
+}
+
+test "a letter's own menu has what a person put in it, after its first" {
+    let own: Map<str, str> = Map.new()
+    own.insert("base:a", "æ á")
+    own.insert("base:o", "")
+    let s = Setup { language: "en", languages: ["en", "es"], menus: move own }
+    assert menu(s, "a") == "@ á æ" && menu(s, "o") == "ó" && menu(s, "e") == "| é è ê ë €"
+    assert menu(Setup { numbers: false, ..s.clone() }, "o") == "9"
+    assert menu(Setup { languages: ["en"], accents: .Off, ..s.clone() }, "a") == "@ á æ"
+    assert menu(Setup { accents: .Off, ..s.clone() }, "o") == "{" && menu(Setup { numbers: false, accents: .Off, ..s.clone() }, "o") == "9"
+    let signs: Map<str, str> = Map.new()
+    signs.insert("base:a", "=>")
+    signs.insert("base:o", "->")
+    let s = Setup { shortcuts: move signs, ..s }
+    assert menu(s, "a") == "=> á æ" && menu(s, "o") == "->" && menu(Setup { numbers: false, ..s.clone() }, "o") == "-> 9"
+    let choices = s.choices("base:a")
+    assert std.text.join([c.0.clone() for c in choices], " ") == "@ á select-all ä å à â æ ã ā ą ă" && std.text.join([c.0.clone() for c in choices if c.1], " ") == "@ á select-all à â"
 }
 
 test "the period ends an address where one is written, and nowhere else" {

@@ -98,7 +98,11 @@ priv const COUNTRIES: [(str, str); 22] = [
 ]
 
 /// A language's own accents, before the rest of a letter's menu: the letter, then its accents (from hex).
-priv const ACCENTS: [(str, str); 16] = [
+priv const ACCENTS: [(str, str); 20] = [
+    ("en", "| aàâ cç eéèêë iï nñ oöô uü"),
+    ("fr", "aàâæ cç eéèêë iîï uùûü | oôœ yÿ"),
+    ("pt", "aãáàâ cç eéê ií uú | oóõô uü"),
+    ("it", "aà eèé iì uù | oò"),
     ("es", "aá eé ií oó uúü n¡ñ m¿"),
     ("pl", "aą cć eę lł nń oó sś zżź"),
     ("cs", "aáä cč dď eěé ií lľĺ nň oóô rřŕ sš tť uúů yý zž ˇ˚"),
@@ -106,13 +110,13 @@ priv const ACCENTS: [(str, str); 16] = [
     ("hu", "aá eé ií oóöő uúüű"),
     ("ro", "aăâ iî sș tț"),
     ("sr-Latn", "cčć dđ sš zž"),
-    ("nl", "eëéè iïí oöó uüú"),
+    ("nl", "eëéè iïí oöó uüú | aáàä cç eê"),
     ("tr", "cç gğ iıî ıi oö sş uüû aâ"),
     ("ru", "её ьъ"),
     ("uk", "ії гґ ʼ'’"),
     ("el", "εέ υύϋΰ ιίϊΐ οό αά σς ηή κϗ ωώ"),
     ("ar", "اأإآ يئ ىئ وؤ هة ءأإؤئ"),
-    ("de", "aä oö uü sß"),
-    ("nb", "aåæ oø"),
-    ("sv", "aåä oö"),
+    ("de", "aä oö uü sß | aà eé kö lä"),
+    ("nb", "aåæ oø | aäà eéèê oôòö på uü"),
+    ("sv", "aåä oö | aà eé kö lä på uü"),
 ]

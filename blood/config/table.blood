@@ -7,7 +7,7 @@ pub enum Key {
     None
     Languages, Language, KanaFlick, WritingStyle, Autocorrect, Swipe, LearnTouch, FastTaps, LearnWords
     AndroidDictionary, ShareDictionary, WordPacks, PackOrder
-    Arrangement, Shortcuts, Theme, ThemeCustom, KeyboardHeight, NumberRow, SplitWide, Tools, CompactToolbar
+    Arrangement, Shortcuts, Accents, Menus, Theme, ThemeCustom, KeyboardHeight, NumberRow, SplitWide, Tools, CompactToolbar
     Vibration, Haptics, ReleaseTick, GestureTicks, KeySound, HoldMs, CursorSpeed, DeleteRate, WordDeleteMs, WordPauseMs, WordDeleteRate
     Voice, VoiceEngine, VoiceConsent, VoiceLanguage, SentenceCapitals, FinalPeriod
     Endpoint, VoiceModel, SendNames, CleanUp, CleanupModel, FastCleanup, CleanupPrompt
@@ -89,7 +89,7 @@ pub fn Page.title(p: Page) -> str {
         .Themes => "All themes"
         .EditTheme => "Customize"
         .Typing => "Typing"
-        .Shortcuts => "Symbols on the keys"
+        .Shortcuts => "Holds and symbols"
         .Words => "Words"
         .Packs => "Vocabulary packs"
         .Files => "Export and import"
@@ -114,7 +114,7 @@ pub fn Page.up(p: Page) -> Page {
 }
 
 /// A setting without a title is on its page all the same: among the rows of an `Own` beside it.
-pub const ROWS: [Row; 135] = [
+pub const ROWS: [Row; 137] = [
     Row { page: .Home, kind: .Go { to: .Languages, icon: "globe" }, words: "language keyboards locale" }
     Row { page: .Home, kind: .Go { to: .Look, icon: "palette" }, words: "appearance layout theme size design" }
     Row { page: .Home, kind: .Go { to: .Typing, icon: "keyboard" }, words: "writing" }
@@ -159,8 +159,10 @@ pub const ROWS: [Row; 135] = [
     Row { page: .Typing, kind: .Card }
     Row { page: .Typing, key: .LearnTouch, path: "learn_touch", kind: .Switch(true), title: "Learn from my typing", about: "Adapts to where you hit each key and which language you write", words: "adapt personalize taps accuracy" }
     Row { page: .Typing, key: .FastTaps, path: "fast_taps", kind: .Switch(false), when: .On(.Autocorrect), title: "Forgive fast taps", about: "More room for slips at speed. Learns from what you correct.", words: "drift speed sloppy accuracy" }
-    Row { page: .Typing, kind: .Go { to: .Shortcuts }, words: "symbol shortcuts hold long press punctuation arrow brackets code ->" }
+    Row { page: .Typing, kind: .Go { to: .Shortcuts }, words: "symbol shortcuts hold long press punctuation arrow brackets code -> on the keys accents accented letters diacritics menu popup" }
     Row { page: .Shortcuts, key: .Shortcuts, path: "shortcuts", kind: .Map }
+    Row { page: .Shortcuts, key: .Accents, path: "accents", kind: .Choice { is: "mine", of: "mine=My languages|all=All|none=None" } }
+    Row { page: .Shortcuts, key: .Menus, path: "hold_menus", kind: .Map }
     Row { page: .Shortcuts, kind: .Own("shortcuts") }
 
     Row { page: .Words, kind: .Own("words"), title: "Your words", words: "add save list names spelling preferred blocked never" }

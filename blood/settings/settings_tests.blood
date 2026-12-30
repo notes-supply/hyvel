@@ -170,9 +170,9 @@ test "the names for dictation are checked as they are written" {
 test "a sign on a key, and taking it off again" {
     let a = phone("{}")
     a.press("Typing")
-    a.press("Symbols on the keys")
+    a.press("Holds and symbols")
     a.press("Hold q, now %")
-    a.enter("One to three punctuation marks", "ab")
+    a.enter("Comes first: one to three punctuation marks", "ab")
     a.press("Save")
     assert a.said("Not saved") && a.sheet is .Some(_)
     a.press("=>")
@@ -181,6 +181,36 @@ test "a sign on a key, and taking it off again" {
     a.press("Hold q, now =>")
     a.press("Reset")
     assert a.config.map(.Shortcuts).is_empty()
+}
+
+@tag("hosted")
+test "what holding a letter gives, one by one" {
+    let a = phone(r#"{"languages": ["en", "es"]}"#)
+    a.press("Typing")
+    a.press("Holds and symbols")
+    a.press("Accents: All")
+    assert a.saved().word(.Accents) == "all"
+    a.press("Accents: My languages")
+    a.press("Hold a, now @")
+    assert a.find("á") is .Some(b) && b.on && a.find("æ") is .Some(c) && !c.on && a.find("@").is_none()
+    a.press("æ")
+    a.press("Select all")
+    a.press("Save")
+    assert a.saved().map(.Menus) == [("base:a", "á à â æ")] && a.saved().map(.Shortcuts).is_empty()
+    a.press("Hold a, now @")
+    a.press("Select all")
+    a.press("æ")
+    a.press("->")
+    assert a.find("@") is .Some(d) && d.on
+    a.press("Save")
+    assert a.saved().map(.Menus).is_empty() && a.saved().map(.Shortcuts) == [("base:a", "->")]
+    a.press("Hold a, now ->")
+    a.press("@")
+    a.press("Save")
+    assert a.saved().map(.Menus) == [("base:a", "á select-all à â")] && a.saved().map(.Shortcuts) == [("base:a", "->")]
+    a.press("Hold a, now ->")
+    a.press("Reset")
+    assert a.saved().map(.Menus).is_empty() && a.saved().map(.Shortcuts).is_empty()
 }
 
 @tag("hosted")

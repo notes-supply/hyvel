@@ -12,7 +12,7 @@ pub enum Sheet {
     List { title: str, choices: Vec<(str, Msg)>, now: u64 }
     /// The languages picked so far.
     Languages(Vec<str>)
-    Shortcut { id: str, original: str }
+    Shortcut { id: str, original: str, menu: Vec<str> }
     Colour(str)
     Word
     /// All that is in one of `config.PACKS`.
@@ -30,7 +30,7 @@ fn asks(title: str, words: str, yes: str, move then: Msg) -> Sheet {
 /// Its field, if it has one, starts with what is there now.
 fn App.open(mut a: App, sheet: Sheet) {
     let text = match sheet {
-        .Shortcut { id, original } => config.find(a.config.map(.Shortcuts), id) ?? original.clone()
+        .Shortcut { id, original, .. } => config.find(a.config.map(.Shortcuts), id) ?? original.clone()
         .Colour(name) => a.colour(name)
         .Write(.Endpoint) => if a.config.provider() is .None { a.config.word(.Endpoint) } else { "" }
         .Write(key) => if config.find(a.config.provider_models(), a.config.word(key)) is .None { a.config.word(key) } else { "" }
@@ -117,12 +117,13 @@ fn App.front(a: App, sheet: Sheet) -> Front {
             }
             buttons = [cancel, ("Save (${picked.len()})", .Then([.Set(.Languages, .List(a.in_order(picked)))]))]
         }
-        .Shortcut { id, .. } => {
+        .Shortcut { id, menu, .. } => {
             f.title = "${if a.layer == .Letters { "Hold" } else { "Replace" }} ${id[(id.find(":") ?? 0) + 1..]}"
-            f.rows.push(write("One to three punctuation marks", "", a))
+            f.rows.push(Row { on: a.layer != .Letters, ..write(if a.layer == .Letters { "Comes first: one to three punctuation marks" } else { "One to three punctuation marks" }, "", a) })
             for op in "=> -> :: != && ||".split(" ") {
                 f.rows.push(Row { beside: op != "=>", ..button(op, op, false, .Example) })
             }
+            if a.layer == .Letters { a.menu_of(id, menu, mut f) }
             buttons = [cancel, ("Reset", .Shortcut { save: false }), ("Save", .Shortcut { save: true })]
         }
         .Colour(name) => {

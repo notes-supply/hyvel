@@ -191,6 +191,9 @@ fn Config.settle(mut c: Config) {
     let shortcuts = c.map(.Shortcuts)
     shortcuts.retain { s => binds(s.0, s.1) }
     c.put(.Shortcuts, .Map(move shortcuts))
+    let menus = c.map(.Menus)
+    menus.retain { m => m.0.starts_with("base:") && m.1.len() <= 200 && board.shortcut(.Letters, m.0["base:".len()..]) == .Some(m.0.clone()) }
+    c.put(.Menus, .Map(move menus))
     let custom = c.map(.ThemeCustom)
     custom.retain { p => p.0.len() <= 16 && p.1.len() <= 8 }
     c.put(.ThemeCustom, .Map(if custom.len() > 16 { [] } else { move custom }))

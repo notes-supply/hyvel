@@ -1,6 +1,9 @@
 /// From the layout data and a person's settings to the keys of every page.
 namespace board
 
+@derive(Copy, Eq, Show)
+pub enum Accents { Mine, All, Off }
+
 /// What a person chose about the keys.
 pub struct Setup {
     language: str = "en"
@@ -15,6 +18,8 @@ pub struct Setup {
     kana: bool = false
     /// By `shortcut`: the first hold on a letter, or the tap on a symbol.
     shortcuts: Map<str, str> = Map.new()
+    accents: Accents = .Mine
+    menus: Map<str, str> = Map.new()
     /// Percent of the usual row height.
     height: u64 = 100
     hold_ms: u64 = 250
@@ -106,7 +111,7 @@ priv fn letters(mut rows: Vec<Vec<Key>>, s: Setup, split: bool) {
     all.retain { l => l != s.language }
     all.insert(0, s.language.clone()) ?? ()
     all.reverse()
-    for code in all { for own in ACCENTS { if own.0 == code { for r in mut rows { for k in mut r { accent(mut k, own.1, keys) } } } } }
+    for r in 0..rows.len() { for i in 0..rows[r].len() { s.fill(mut rows[r][i], keys, all, !s.numbers && r == 0 && i < 10) } }
     if !s.numbers {
         let n = row(DIGITS)
         for i in 0..std.num.min(rows[0].len(), 10) { put(mut rows[0][i].menu, 0, n[i].word) }
@@ -121,18 +126,45 @@ priv fn letters(mut rows: Vec<Vec<Key>>, s: Setup, split: bool) {
     }
 }
 
+priv fn speaks(code: str, of: str) -> bool { code == of || of.len() == 2 && code.starts_with("$of-") }
+
+priv fn writes(own: str, letter: str, accent: str) -> bool { own.split(" ").any { group => group.starts_with(letter) && group[letter.len()..].contains(accent) } }
+
+priv fn is_accent(word: str) -> bool { std.text.char_count(word) == 1 && word.byte(0) >= 128 && std.text.is_alphabetic(std.text.decode_char(word, 0).c) && !(word is "µ" | "π" | "º" | "ª") }
+
+priv fn is_digit(word: str) -> bool { word.len() == 1 && std.text.is_ascii_digit(word.byte(0)) }
+
+priv fn compose(mut k: Key, accents: Accents, keys: Vec<str>, all: Vec<str>) {
+    let theirs: Vec<str> = [own.1.clone() for own in ACCENTS if all.any({ code => speaks(code, own.0) })]
+    let letter = k.word.clone()
+    if accents != .All { k.menu.retain { m => !is_accent(m) || accents == .Mine && !keys.contains(m) && theirs.any({ own => writes(own, letter, m) }) } }
+    for code in all { for own in ACCENTS { if speaks(code, own.0) { accent(mut k, own.1.split("|")[0], keys, accents != .Off) } } }
+}
+
+priv fn Setup.fill(s: Setup, mut k: Key, keys: Vec<str>, all: Vec<str>, digit: bool) {
+    let every = k.clone()
+    compose(mut k, s.accents, keys, all)
+    let .Some(name) = shortcut(.Letters, k.word) else { return }
+    let .Some(list) = s.menus.get_cloned_str(name) else { return }
+    compose(mut every, .All, keys, all)
+    let mine = list.split(" ")
+    let menu = if digit || s.shortcuts.contains(name) { [] } else { k.menu.slice(0, 1) }
+    for m in every.menu { if mine.contains(m) && !menu.contains(m) { menu.push(m.clone()) } }
+    k.menu = move menu
+}
+
 priv fn put(mut list: Vec<str>, at: u64, word: str) { list.insert(at, word.clone()) ?? () }
 
 priv fn double(mut keys: Vec<Key>, at: u64) { keys.insert(at, keys[at].clone()) ?? () }
 
 /// A language's own accents go right after the quick symbol, moved up if they were further down, unless one of the `keys` has them. Before the
 /// brace, though: that is on the symbol pages too, and "ö" is typed all the time.
-priv fn accent(mut k: Key, own: str, keys: Vec<str>) {
+priv fn accent(mut k: Key, own: str, keys: Vec<str>, letters: bool) {
     if k.word == "ل" && own.starts_with("ا") { k.menu.push("لا") }
     for group in own.split(" ") {
         if !group.starts_with(k.word) { continue }
         let more = [std.text.from_scalar(c) for c in group[k.word.len()..].chars()]
-        more.retain { m => !keys.contains(m) }
+        more.retain { m => !keys.contains(m) && (letters || k.word.byte(0) >= 128 || !is_accent(m)) }
         let at: u64 = if k.menu.is_empty() || k.menu[0] == "{" || std.text.is_alphabetic(std.text.decode_char(k.menu[0], 0).c) { 0 } else { 1 }
         k.menu.retain { m => !more.contains(m) }
         for i in 0..more.len() { put(mut k.menu, std.num.min(at + i, k.menu.len()), more[i]) }
@@ -234,19 +266,37 @@ priv fn bind(page: Page, mut rows: Vec<Vec<Key>>, own: Map<str, str>) {
     }
 }
 
-/// For the shortcut editor: each row's keys that can have one, as its name and what is there without it.
-pub fn editable(s: Setup, page: Page) -> Vec<Vec<(str, str)>> {
-    let out: Vec<Vec<(str, str)>> = []
-    for p in build(Setup { shortcuts: Map.new(), ..s.clone() }, false) {
-        if p.0 != page { continue }
-        for r in p.1 {
-            let keys: Vec<(str, str)> = []
-            for k in r {
-                let .Some(name) = shortcut(page, k.word) else { continue }
-                keys.push((name, if page == .Letters { k.menu[0].clone() } else { k.word.clone() }))
-            }
-            if !keys.is_empty() { out.push(move keys) }
+pub struct Slot { name: str, was: str, menu: Vec<str> }
+
+priv fn rows_of(s: Setup, page: Page) -> Vec<Vec<Key>> {
+    for p in build(s, false) { if p.0 == page { return p.1.clone() } }
+    []
+}
+
+pub fn editable(s: Setup, page: Page) -> Vec<Vec<Slot>> {
+    let (plain, now) = (rows_of(Setup { shortcuts: Map.new(), ..s.clone() }, page), rows_of(s, page))
+    let out: Vec<Vec<Slot>> = []
+    for r in 0..plain.len() {
+        let slots: Vec<Slot> = []
+        for i in 0..plain[r].len() {
+            let word: view str = plain[r][i].word
+            let .Some(name) = shortcut(page, word) else { continue }
+            slots.push(Slot { name, was: if page == .Letters { plain[r][i].menu[0].clone() } else { word.to_owned() }, menu: now[r][i].menu.clone() })
         }
+        if !slots.is_empty() { out.push(move slots) }
     }
     out
 }
+
+priv fn Setup.menu_of(s: Setup, name: str) -> Vec<str> {
+    for r in rows_of(s, .Letters) { for k in r { if shortcut(.Letters, k.word) == .Some(name.clone()) { return k.menu.clone() } } }
+    []
+}
+
+pub fn Setup.choices(s: Setup, name: str) -> Vec<(str, bool)> {
+    let plain = Setup { shortcuts: Map.new(), menus: Map.new(), ..s.clone() }
+    let usual = plain.menu_of(name)
+    [(m.clone(), usual.contains(m)) for m in Setup { accents: .All, ..plain }.menu_of(name) if !is_digit(m)]
+}
+
+pub fn says(word: str) -> str { meaning(word).say }

@@ -59,9 +59,12 @@ pub fn Config.setup(c: Config) -> board.Setup {
     let language = c.typing()[0].clone()
     let shortcuts: Map<str, str> = Map.new()
     for s in c.map(.Shortcuts) { shortcuts.insert(s.0.clone(), s.1.clone()) }
+    let menus: Map<str, str> = Map.new()
+    for m in c.map(.Menus) { menus.insert(m.0.clone(), m.1.clone()) }
     board.Setup {
         language, languages: c.list(.Languages), arrangement: c.word(.Arrangement), numbers: c.on(.NumberRow), split: c.on(.SplitWide), kana: c.on(.KanaFlick)
-        shortcuts: move shortcuts, height: c.number(.KeyboardHeight).to_u64(), hold_ms: c.number(.HoldMs).to_u64()
+        shortcuts: move shortcuts, menus: move menus, accents: match c.word(.Accents) { "all" => .All, "none" => .Off, _ => .Mine }
+        height: c.number(.KeyboardHeight).to_u64(), hold_ms: c.number(.HoldMs).to_u64()
         delete_rate: c.number(.DeleteRate).to_u64(), cursor_speed: c.number(.CursorSpeed).to_u64()
     }
 }
