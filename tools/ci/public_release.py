@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -27,16 +28,28 @@ def compare(unsigned, signed):
                 raise SystemExit(f"APK payload changed in {name}")
 
 
-def public_manifest(candidate, signed):
+def certificate(signed):
+    tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
+    report = subprocess.check_output([tools / "apksigner", "verify", "--print-certs", "--print-certs-pem", signed], text=True)
+    if re.findall(r"^Signer #\d+ certificate SHA-256 digest: (.+)$", report, re.M) != [PUBLIC_CERT]:
+        raise SystemExit("Expected the public Hyvel signing certificate")
+    pem, = re.findall(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", report, re.S)
+    der = base64.b64decode(pem)
+    if hashlib.sha256(der).hexdigest() != PUBLIC_CERT:
+        raise SystemExit("Unexpected certificate")
+    return der
+
+
+def public_manifest(candidate, signed, signer=None):
     ci = json.loads((candidate / "manifest.json").read_text())
     source = ci["source"]
     unsigned = candidate / UNSIGNED
     if ci["files"] != {UNSIGNED: sha256(unsigned)}:
         raise SystemExit("Unsigned APK differs from the verified manifest")
     tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
-    report = subprocess.check_output([tools / "apksigner", "verify", "--print-certs", signed], text=True)
-    if re.findall(r"^Signer #\d+ certificate SHA-256 digest: (.+)$", report, re.M) != [PUBLIC_CERT]:
-        raise SystemExit("Expected the public Hyvel signing certificate")
+    der = certificate(signed)
+    if signer:
+        signer.write_bytes(der)
     info = subprocess.check_output([tools / "aapt2", "dump", "badging", signed], text=True)
     package = re.match(r"package: name='([^']+)' versionCode='([1-9]\d*)' versionName='([^']+)'", info)
     if not package or package[1] != PACKAGE or source["tag"] != "v" + package[3]:
@@ -51,8 +64,8 @@ def public_manifest(candidate, signed):
                 versionCode=int(package[2]), versionName=package[3])
 
 
-def prepare(candidate, signed):
-    manifest = public_manifest(candidate, signed)
+def prepare(candidate, signed, signer=None):
+    manifest = public_manifest(candidate, signed, signer)
     outputs = {
         signed.with_name("manifest.json"): json.dumps(manifest, indent=2) + "\n",
         signed.with_name("SHA256SUMS"): f'{manifest["files"][signed.name]}  {signed.name}\n',
