@@ -5,9 +5,14 @@ namespace dictate
 const NEXT: str = "\0"
 
 /// A model's file and what runs it; nothing for the cloud, which needs no model.
-priv fn runs(engine: str) -> str { if config.model(engine) is .Some(m) { "${m.file()}$NEXT${m.runs}" } else { NEXT.clone() } }
+priv fn runs(engine: str) -> str { if config.model(engine) is .Some(m) { "${m.file()}$NEXT${m.starts()}" } else { NEXT.clone() } }
 
-priv fn listens_for(engine: str, languages: str) -> str { if config.model(engine) is .Some(m) && !m.asks { m.tongues.split("|")[0].clone() } else { std.text.replace(languages, "_", ",") } }
+priv fn listens_for(engine: str, languages: str) -> str {
+    let .Some(m) = config.model(engine) else { return std.text.replace(languages, "_", ",") }
+    if !m.asks { return m.tongues.split("|")[0].clone() }
+    if m.runs != "tinyasr" { return std.text.replace(languages, "_", ",") }
+    std.text.join([config.spelled(t) for t in if languages == "auto" { m.tongues.split("|") } else { languages.split("_") }], ",")
+}
 
 pub fn Order.sent(o: Order) -> (u32, u64, str) {
     match o {

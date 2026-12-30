@@ -214,6 +214,14 @@ test "nothing is followed that a model hasn't heard from its start" {
     assert d.orders.contains(.Cancel(job)) && !d.writes(HERE)
 }
 
+test "TinyASR is told where its helpers are, and the languages as it spells them" {
+    for (languages, heard) in [("sv_en", "sv,en"), ("no", "no-Bokmål"), ("auto", "nl,sv,no-Bokmål,da,is,af,en")] {
+        let (what, _, text) = Order.Follow { job: 1, engine: "tinyasr-sv", languages: languages.clone(), hints: "Hyvel" }.sent()
+        let f = text.split("\0")
+        assert what == 12 && f.len() == 4 && f[0].starts_with("tinyasr-sv-") && f[1].split(" ").len() == 4 && f[2] == heard && f[3] == "Hyvel"
+    }
+}
+
 test "Android's numbers reach the same dictation" {
     let d = Dictation {}
     d.told(13, 0, 0, "[{\"original\":\"kept\"}]\0", "cloud", HERE)

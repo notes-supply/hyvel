@@ -15,7 +15,8 @@ Version and build are in `AndroidManifest.xml`, where the maintainer's release s
 into the app. Private and public builds get full LTO; the build stops if Blood dropped it. There is only arm64: Blood has no Android
 target for x86-64.
 
-The SDK, the NDK and Java are the versions of `mise run setup:android` and `mise.toml`, whatever else a shell has (`env.sh`). `test.sh`
+The SDK, the NDK and Java are the versions of `mise run setup:android` and `mise.toml`, whatever else a shell has (`env.sh`). Rust, for
+`libtiny.so` alone, is `setup:rust` in `mise.toml`: `speech.sh` gets it (115 MB) when it has to build, and never when its libraries are cached. `test.sh`
 runs with the jars of `jars.txt`, each by its SHA-256, which `jars.sh` fetches once into `~/.cache/hyvel/jars` (380 MB).
 
 ## Names that must never change
@@ -25,7 +26,7 @@ classes (the keyboard and the update job, because Android has no alias for a ser
 
 ## What it weighs
 
-`check.sh` has a budget for each part of the APK, which is about 7.3 MB in all. What keeps it there: `press/` packs words and dictionaries by what
+`check.sh` has a budget for each part of the APK, which is about 7.7 MB in all. What keeps it there: `press/` packs words and dictionaries by what
 is known of them, `speech/` is one library with one ggml, and `small.sh` makes what no key waits for small instead of quick.
 In trap reports, `small.sh` leaves out the common `.blood` extension and the `.blood/pkgs/` prefix of dependencies.
 For example, `settings/home:133` means line 133 of `settings/home.blood`.
@@ -135,6 +136,7 @@ memory beside the mapped file. A phone is slower; what it takes is on its diagno
 | `parakeet` | 135 MB | 7.6 / 15.0 / 9.6 | | | 0.014 | 0.2 GB |
 | `kb` | 175 MB | | 9.8 / 5.9 / 9.0 | | 0.16 | 0.35 GB |
 | `kb-base` | 55 MB | | 11.5 / 9.2 / 14.7 | | 0.06 | 0.16 GB |
+| `tinyasr-…` | 38 to 78 MB | see below | see below | see below | 0.04, live 0.3; English 0.02, live 0.1 | 0.07 GB, a second pack 0.05 |
 | `small` | 264 MB | 8.7 / 18.2 / 11.8 | 25.1 / 30.7 / 37.9 | 12.2 | 0.15 | 0.4 GB |
 | `whistle` | 17 MB | 14.1 / 23.5 / 22.8 | | 21.5 | | |
 | `base` | 82 MB | 13.5 / 22.9 / 19.0 | 46.1 / 57.8 / 61.7 | 22.4 | 0.07 | 0.18 GB |
@@ -144,12 +146,29 @@ memory beside the mapped file. A phone is slower; what it takes is on its diagno
 The recordings: FLEURS (CC BY 4.0), AMI (CC BY 4.0), Klang Dialects (CC BY 4.0), noise from DEMAND (CC BY 4.0); 1,100 of them, 2.9 hours.
 Whisper that must find the language itself makes many more mistakes and takes twice as long, so a new phone tells it what its person types.
 
-`unified` and `whistle` are `live`: they write while someone speaks (`dictate.Order.Follow`), and what they wrote is the dictation. A recording
+`unified`, `whistle` and the `tinyasr` packs are `live`: they write while someone speaks (`dictate.Order.Follow`), and what they wrote is the dictation. A recording
 that a phone falls too far behind with is read at once when it ends. Word error rates in percent for English read aloud (FLEURS), all on the
 same recordings: `unified` 4.8 live and 4.7 at once, `ultra` 5.2 (120 recordings); `whistle` 13.5 live and 14.7 at once (68). `unified` hears
 the last 5.6 s again with every second, so live it takes five times as long. After five quiet seconds its stream loses the next
 words, so `speech/live.cpp` begins a new one after three without a word, with the last two again. Whistle reads up to half a minute again each time, so it rests as
 long as it worked. Neither has been timed on a phone: the diagnostics page says how long each second took.
+
+TinyASR (`Tiny.java`, `speech/tiny`) has a pack for a few languages each, one of them at a time. `config/tinyasr.blood` makes the models of them:
+each brings the two files that find speech and its language, and the pack with English if it has none. While someone speaks, its live recognizer
+writes what is shown, and beside it the one for whole recordings, at a tenth of the work, writes what is kept. On 60 recordings read
+aloud in each language (FLEURS), 2 threads on a desktop computer: Swedish 12.6 at once and at the end, 13.1 for what was last shown;
+English 10.9, 10.9 and 11.4. The last words came 0.4 s after the last sound in Swedish and 0.1 s in English (median; at worst 1.1 and 0.4).
+Between English and Swedish, tinylid chooses once one of them is nine times as likely as the other, or after 4 s of speech. That took 3.1 s from
+the start of a Swedish recording and 2.1 s of an English one (median), was wrong for 1 of 120, and for none at the end, when it hears everything
+again. Neighbours are harder: among nl, sv, no, da, is, af and en it was wrong at the end for 6 of 60 Swedish recordings, which took the errors from
+12.6 to 16.7, and it changed its mind on the way in 10. So it is told the languages that someone types. Names given as hints help: 10 of 26 that it had missed came out right, and 64 names that nobody said changed the errors by less than half a percent.
+Every pack was also tried with 10 to 18 recordings read aloud (FLEURS), told the language and English. Percent wrong at the end: German 4, French 10, Spanish 5,
+Italian 5, Portuguese 6, Polish 12, Czech 9, Slovak 5, Turkish 9, Arabic 14, Greek 9, Hungarian 14, Romanian 17, Serbian 8, Russian 5, Ukrainian 6,
+Norwegian 8, Dutch 14; of the characters, Chinese 9, Japanese 6, Korean 4. No phone has timed it.
+
+Its library is 0.38 MB instead of the 0.92 of a plain build, for 0.4 % more instructions (`qemu`, chips with and without `i8mm`): no Rust
+`std`, small code for all but the kernels, no unwind tables. `tiny.c` has the threads, and turns a panic into `null`. The sources come one
+by one (`sources.txt`), since the archive of the repository is 1.4 GB with its models.
 
 Pianissimo hears English too, but drops sentences of it. So what it writes in English, or not at all, is heard again by Parakeet:
 `dictate.english` tells them apart, and was wrong for 7 of 1,000 recordings.

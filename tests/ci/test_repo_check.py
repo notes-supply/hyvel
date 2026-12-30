@@ -111,7 +111,8 @@ class ArchiveTest(unittest.TestCase):
     def test_only_the_bound_libraries_and_checksums(self):
         native, speech = "b" * 64, "c" * 64
         entries = [f"native/{native}/.sums", f"native/{native}/libhyvel.so",
-                   f"speech/{speech}/.sums", f"speech/{speech}/libspeech.so", f"speech/{speech}/libwhistle.so"]
+                   f"speech/{speech}/.sums", f"speech/{speech}/libspeech.so",
+                   f"speech/{speech}/libtiny.so", f"speech/{speech}/libwhistle.so"]
         with tempfile.TemporaryDirectory() as folder:
             cache = Path(folder) / "hyvel"
             data, digest = self.archive(*entries)

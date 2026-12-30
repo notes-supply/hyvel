@@ -154,7 +154,7 @@ def unpack_native(data, digest, cache, native, speech):
     require(all(re.fullmatch(r"[a-f0-9]{64}", key) for key in (native, speech)), "Unexpected library key")
     libraries = {
         f"native/{native}": [".sums", "libhyvel.so"],
-        f"speech/{speech}": [".sums", "libspeech.so", "libwhistle.so"],
+        f"speech/{speech}": [".sums", "libspeech.so", "libtiny.so", "libwhistle.so"],
     }
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         expected = [f"{folder}/{name}" for folder, files in libraries.items() for name in files]

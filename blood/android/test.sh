@@ -26,7 +26,7 @@ if ! stamp "$app" "$out"/{app.apk,assets,pressed,gen} 2>/dev/null | cmp -s - "$o
     ./app.sh "$out" AndroidManifest.xml 35
     stamp "$app" "$out"/{app.apk,assets,pressed,gen} > "$out/app.sum"
 fi
-if [[ ${1:-} != shots ]] && ! stamp "$native" "$out"/lib{speech,hyvel}.so 2>/dev/null | cmp -s - "$out/native.sum"; then
+if [[ ${1:-} != shots ]] && ! stamp "$native" "$out"/lib{speech,tiny,hyvel}.so 2>/dev/null | cmp -s - "$out/native.sum"; then
     cat > "$out/cc" <<END
 #!/bin/sh
 # For Linux, Blood exports only its own functions; Java looks for this one of C's.
@@ -35,9 +35,9 @@ exec clang -I$PWD/test/fake -I$JAVA_HOME/include -I$JAVA_HOME/include/linux -L$o
 END
     chmod +x "$out/cc"
     ar rcs "$out/liblog.a"
-    clang -shared -fPIC -Wno-everything -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" test/fake/speech.c -o "$out/libspeech.so"
+    for one in speech tiny; do clang -shared -fPIC -Wno-everything -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" "test/fake/$one.c" -o "$out/lib$one.so"; done
     (cd .. && BLOOD_CC=$out/cc blood build android --emit cdylib -o "$out/libhyvel.so")
-    stamp "$native" "$out"/lib{speech,hyvel}.so > "$out/native.sum"
+    stamp "$native" "$out"/lib{speech,tiny,hyvel}.so > "$out/native.sum"
 fi
 cat > "$out/com/android/tools/test_config.properties" <<END
 android_resource_apk=$out/app.apk

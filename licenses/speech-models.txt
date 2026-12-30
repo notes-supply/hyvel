@@ -32,3 +32,11 @@ Apache License 2.0 (text above, with Cactus). Converted to GGML and quantized (Q
 https://huggingface.co/KBLab/kb-whisper-small (revision 3564d61a42fc210ceaa55a22a96dd64478959c78)
 https://huggingface.co/KBLab/kb-whisper-base (revision 1499d2d2f0c7ed545bd6f2eec85287cf8d8c8b38)
 file ggml-model-q5_0.bin in both.
+
+TinyASR's recognizers and tinylid, by dkaraush. Apache License 2.0 (text above, with Cactus).
+https://github.com/dkaraush/tinyasr (revision c2e03f26442ab2e4b9e14c3919a85eede2f86d84, folder models)
+Trained primarily on YODAS v3 by ESPnet, CC BY 3.0 (text above), a corpus of Creative Commons-licensed YouTube audio.
+Its dataset card has the attribution of each source: https://huggingface.co/datasets/espnet/yodas3
+
+Silero VAD, by the Silero Team. MIT (text below). File silero_vad.onnx, as TinyASR has it.
+https://github.com/snakers4/silero-vad

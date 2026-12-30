@@ -58,7 +58,7 @@ priv fn pause(levels: [f32]) -> Option<u64> {
 /// What to call a file a person chose: one of ours, or a whole Whisper GGML file and nothing else. whisper.cpp trusts what
 /// it reads, so every length is checked here first.
 pub fn imported(file: [u8], digest: str) -> Option<str> {
-    for m in config.MODELS { if m.digest == digest { return .Some(m.file()) } }
+    for m in config.MODELS { if m.digest == digest && m.runs != "" { return .Some(m.file()) } }
     let r = std.bytes.Reader.new(file)
     let h = [0u64; 14]
     for v in mut h { v = r.u32_le()?.to_u64() }

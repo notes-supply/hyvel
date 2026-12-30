@@ -138,8 +138,19 @@ Cactus and Whistle
 
 {read("cactus-Apache-2.0.txt")}
 
+TinyASR
+  Hyvel builds the recognizer and language identification of TinyASR
+  (https://github.com/dkaraush/tinyasr, revision c2e03f26), Apache-2.0
+  (text above). Changes: its C interface, threads, buffers, memory and
+  panics are Hyvel's own (blood/android/speech/tiny), paragraphs are left
+  out, and what isn't a kernel is compiled for size. Parts of Rust's core
+  and alloc libraries 1.99.1 are in it (https://github.com/rust-lang/rust),
+  Apache-2.0 or MIT.
+
 Other dictation models
 {read("speech-models.txt")}
+
+{read("silero-vad.txt")}
 
 {read("nvidia-open-model-license.txt")}
 

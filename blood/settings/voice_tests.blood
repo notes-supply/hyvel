@@ -227,6 +227,59 @@ test "a model that brings another shows one way to go, and takes over once both 
     assert a.asks_for() == ["Download 621 MB and turn on"]
 }
 
+@tag("hosted")
+test "TinyASR comes with its helpers, shows once, and goes with all that nobody else needs" {
+    let sv = config.model("tinyasr-sv") ?? config.MODELS[0].clone()
+    let a = fresh([], r#"{"languages": ["sv", "en"]}"#)
+    a.press("Other choices")
+    assert a.shows("Swedish, English and 5 more · Small, writes as you speak · 78 MB")
+    a.did("= tinyasr-sv")
+    let came: Vec<str> = []
+    loop {
+        let .Some(i) = a.orders.find_index({ o => o is .Get { .. } }) else { break }
+        let (file, runs, bytes): (str, str, u64) = if a.orders[i] is .Get { name, runs, size, .. } { (name.clone(), runs.clone(), size) } else { ("", "", 0) }
+        came.push(file.split("-")[1].clone())
+        assert (runs == "") == (came[came.len() - 1] is "speech" | "tongue") && !a.hears()
+        a.orders.clear()
+        a.told(27, bytes, std.bytes.of_str(file))
+        a.told(28, 0, std.bytes.of_str(file))
+    }
+    assert came == ["speech", "tongue", "sv", "en"] && a.hears() && a.config.word(.VoiceEngine) == "tinyasr-sv"
+    a.press("What hears you")
+    assert a.show().all().count({ r => r.title == "TinyASR" }) == 1 && a.find("Remove TinyASR") is .None
+    let four = [file_of(m) for m in sv.all()]
+    let a = fresh(four, r#"{"languages": ["sv", "en"], "voice": {"engine": "cloud"}}"#)
+    a.press("What hears you")
+    a.did("remove tinyasr-sv")
+    assert a.orders.count({ o => o is .Remove(_) }) == 4
+    // Whoever uses the one for English keeps it, and what it needs.
+    let a = fresh(four, r#"{"languages": ["sv", "en"], "voice": {"engine": "tinyasr-en", "enabled": true}}"#)
+    a.press("What hears you")
+    a.did("remove tinyasr-sv")
+    assert a.orders == [Order.Remove(sv.file())]
+    // One on its way needs them too.
+    let de = config.model("tinyasr-de") ?? config.MODELS[0].clone()
+    let a = fresh([file_of(m) for m in de.all()], r#"{"languages": ["sv", "de", "en"], "voice": {"engine": "cloud"}}"#)
+    a.choose("tinyasr-sv")
+    a.orders.clear()
+    a.remove("tinyasr-de")
+    assert a.orders == [Order.Remove(de.file())]
+    // Given up once the helpers are here, nothing stays of them, unless another pack needs them.
+    let en = config.model("tinyasr-en") ?? config.MODELS[0].clone()
+    for (more, left) in [(false, 2u64), (true, 0)] {
+        let here = four[..2].to_vec()
+        if more { here.push(file_of(en)) }
+        let a = fresh(here, r#"{"languages": ["sv", "en"], "voice": {"engine": "cloud"}}"#)
+        a.choose("tinyasr-sv")
+        assert !a.orders.any({ o => o is .Remove(_) })
+        a.quit()
+        assert a.orders.count({ o => o is .Remove(_) }) == left
+    }
+    // Half of a helper is nothing to go on with by itself.
+    let speech = config.model("tinyasr-speech") ?? config.MODELS[0].clone()
+    assert fresh(["${speech.file()}.part=1000"], "{}").asks_for() == fresh([], "{}").asks_for()
+}
+
 /// A phone without any model, opened on its dictation page.
 priv fn fresh(files: Vec<str>, json: str) -> App {
     let a = phone(json)

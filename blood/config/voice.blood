@@ -88,7 +88,7 @@ pub fn Config.names(c: Config, written: str, saved: Vec<str>) -> Vec<str> {
     let engine = c.word(.VoiceEngine)
     let room = if engine == "cloud" && !c.word(.VoiceModel).contains("whisper") {
         if c.provider() is .Some(p) { p.room } else { std.u64.MAX }
-    } else if runs(engine) == "parakeet" { std.u64.MAX } else { ROOM }
+    } else if runs(engine) is "parakeet" | "tinyasr" { std.u64.MAX } else { ROOM }
     let all = hints(written) ?? []
     for word in saved { all.append_move(hints(word) ?? []) }
     for name in move all {
