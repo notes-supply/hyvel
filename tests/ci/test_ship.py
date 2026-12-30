@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from scripts import release, ship, version
@@ -127,9 +127,23 @@ class Promotion(unittest.TestCase):
         self.assertEqual(slept.call_count, 2)
         checked.assert_called_once()
 
+    def test_a_run_may_take_a_moment_to_register(self):
+        run = json.dumps([{"databaseId": 7, "conclusion": ""}])
+        with patch.object(release, "gh", side_effect=["[]", "[]", run]) as gh, patch.object(release.time, "sleep"):
+            self.assertEqual(release.ci_run("a", patience=60)["databaseId"], 7)
+            self.assertEqual(gh.call_count, 3)
+            self.assertIn("main", gh.call_args.args)
+        with patch.object(release, "gh", return_value="[]") as gh, self.assertRaisesRegex(SystemExit, "not registered"):
+            release.ci_run("a", "pull_request")
+        self.assertNotIn("main", gh.call_args.args)
+
 
 class Driver(unittest.TestCase):
     url = release.URL + "/pull/1"
+
+    def setUp(self):
+        self.enterContext(patch.object(ship.time, "sleep"))
+        self.enterContext(patch.object(release, "ci_run", return_value={"databaseId": 7}))
 
     def page(self, **changes):
         pr = dict(state="OPEN", isDraft=False, baseRefName="main", headRefOid="head", reviewDecision=None,
@@ -142,7 +156,7 @@ class Driver(unittest.TestCase):
         for page in (self.page(reviewThreads=threads), self.page(headRefOid="new"), self.page(mergeStateStatus="DIRTY"),
                      self.page(reviewDecision="CHANGES_REQUESTED"), self.page(mergeStateStatus="BEHIND")):
             with self.subTest(page=page), patch("subprocess.run") as watch, patch.object(ship, "gh", side_effect=[
-                    json.dumps([self.page()]), gate, json.dumps([self.page(), page])]) as gh:
+                    json.dumps([self.page()]), gate, *[json.dumps([self.page(), page])] * 6]) as gh:
                 watch.return_value.returncode = 0
                 with self.assertRaises(SystemExit):
                     ship.merge(self.url, "head")
@@ -151,7 +165,7 @@ class Driver(unittest.TestCase):
     def test_failed_checks_stop_before_merge(self):
         with patch("subprocess.run") as watch, patch.object(ship, "gh", return_value=json.dumps([self.page()])) as gh:
             watch.return_value.returncode = 1
-            with self.assertRaisesRegex(SystemExit, "checks failed"):
+            with self.assertRaisesRegex(SystemExit, "CI failed"):
                 ship.merge(self.url, "head")
             self.assertEqual(gh.call_count, 1)
 
@@ -164,12 +178,26 @@ class Driver(unittest.TestCase):
             self.assertEqual(ship.merge(self.url, "head"), "merged")
             gh.assert_any_call("pr", "merge", self.url, "--squash", "--match-head-commit", "head")
 
-    def test_only_the_required_checks_are_waited_for(self):
-        with (patch.object(ship, "review"), patch.object(ship, "gh", return_value="[]"),
-              patch.object(ship.subprocess, "run", return_value=Mock(returncode=0)) as run):
-            with self.assertRaises(SystemExit):
-                ship.merge("https://github.com/notes-supply/hyvel/pull/1", "a")
-        self.assertIn("--required", run.call_args.args[0])
+    def test_the_run_of_the_checked_head_is_waited_for_and_then_its_gate_must_be_there(self):
+        for gate in ([], [dict(workflow="CI", name="CI gate", state="FAILURE")], [dict(workflow="Other", name="CI gate", state="SUCCESS")]):
+            with self.subTest(gate), patch("subprocess.run") as watch, patch.object(ship, "gh", side_effect=[
+                    json.dumps([self.page()]), json.dumps(gate)]):
+                watch.return_value.returncode = 0
+                with self.assertRaisesRegex(SystemExit, "CI gate must pass"):
+                    ship.merge(self.url, "head")
+                release.ci_run.assert_called_with("head", "pull_request", patience=90)
+                self.assertEqual(watch.call_args.args[0][:4], ["gh", "run", "watch", "7"])
+
+    def test_github_may_need_a_moment_after_a_push_and_after_the_gate(self):
+        late = [self.page(headRefOid="old")], [self.page(mergeStateStatus="UNKNOWN")], [self.page(mergeStateStatus="BLOCKED")], [self.page()]
+        with patch.object(ship, "gh", side_effect=map(json.dumps, late)) as gh:
+            ship.settled(self.url, "head", final=True)
+            self.assertEqual(gh.call_count, 4)
+        for page, calls in ((self.page(headRefOid="new"), 6), (self.page(mergeStateStatus="BLOCKED"), 6), (self.page(mergeStateStatus="DIRTY"), 1)):
+            with self.subTest(page=page), patch.object(ship, "gh", return_value=json.dumps([page])) as gh:
+                with self.assertRaises(SystemExit):
+                    ship.settled(self.url, "head", final=True)
+                self.assertEqual(gh.call_count, calls)
 
     def test_an_optional_check_that_still_runs_does_not_stop_the_merge(self):
         for status, merges in (("CLEAN", True), ("UNSTABLE", True), ("BLOCKED", False), ("BEHIND", False), ("UNKNOWN", False)):
@@ -182,14 +210,6 @@ class Driver(unittest.TestCase):
                 else:
                     with self.assertRaises(SystemExit):
                         ship.review("https://github.com/notes-supply/hyvel/pull/1", "a", final=True)
-
-    def test_main_may_take_a_moment_to_register(self):
-        run = json.dumps([{"databaseId": 7, "conclusion": ""}])
-        with patch.object(release, "gh", side_effect=["[]", "[]", run]) as gh, patch.object(release.time, "sleep"):
-            self.assertEqual(release.main_run("a", patience=60)["databaseId"], 7)
-        self.assertEqual(gh.call_count, 3)
-        with patch.object(release, "gh", return_value="[]"), self.assertRaisesRegex(SystemExit, "not registered"):
-            release.main_run("a")
 
     def test_new_pull_request_uses_a_body_file_and_explicit_public_remote(self):
         with chdir(self.enterContext(TemporaryDirectory())), patch.object(ship, "gh", side_effect=["[]", self.url]) as gh, \

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 
 from scripts import release, updaters, version
 from scripts.release import git, gh
@@ -46,6 +47,19 @@ def pull_request(branch, head, title, text, base):
     return url, None
 
 
+class Unsettled(SystemExit):
+    pass
+
+
+def settled(url, head, final=False):
+    for wait in (1, 2, 4, 8, 15):
+        try:
+            return review(url, head, final)
+        except Unsettled:
+            time.sleep(wait)
+    review(url, head, final)
+
+
 def review(url, head, final=False):
     number = int(url.rsplit("/", 1)[1])
     query = """
@@ -65,8 +79,10 @@ def review(url, head, final=False):
         raise SystemExit(f"Could not read reviews of {url}")
     for page in pages:
         pr = page["data"]["repository"]["pullRequest"]
-        if pr["state"] != "OPEN" or pr["isDraft"] or pr["baseRefName"] != "main" or pr["headRefOid"] != head:
-            raise SystemExit(f"PR is closed, a draft or has changed. Check {url}")
+        if pr["state"] != "OPEN" or pr["isDraft"] or pr["baseRefName"] != "main":
+            raise SystemExit(f"PR is closed, a draft or not for main. Check {url}")
+        if pr["headRefOid"] != head:
+            raise Unsettled(f"PR has another commit than the checked one. Check {url}")
         for thread in pr["reviewThreads"]["nodes"]:
             if not thread["isResolved"]:
                 comments = thread["comments"]["nodes"]
@@ -75,32 +91,34 @@ def review(url, head, final=False):
             raise SystemExit(f"Review needs attention on {url}")
         status = pr["mergeStateStatus"]
         if status in ("DIRTY", "BEHIND") or (final and status not in ("CLEAN", "UNSTABLE", "HAS_HOOKS")):
-            raise SystemExit(f"Merge state {status}. Check branch protection and conflicts on {url}")
+            raise (Unsettled if status in ("BLOCKED", "UNKNOWN") else SystemExit)(f"Merge state {status}. Check branch protection and conflicts on {url}")
 
 
-def merge(url, head):
-    print(url, flush=True)
-    review(url, head)
-    if subprocess.run(["gh", "pr", "checks", url, "--required", "--watch", "--fail-fast", "--interval", "3"],
+def watch(sha, event):
+    run = str(release.ci_run(sha, event, patience=90)["databaseId"])
+    if subprocess.run(["gh", "run", "watch", run, "--exit-status", "--compact"],
                       env=dict(os.environ, GH_REPO=REPO)).returncode:
-        raise SystemExit(f"Required checks failed or are unavailable on {url}. Check CI and rerun ship")
+        raise SystemExit(f"CI failed or disconnected. Inspect {release.URL}/actions/runs/{run} and rerun ship")
+
+
+def ready(url, head):
+    print(url, flush=True)
+    settled(url, head)
+    watch(head, "pull_request")
     checks = json.loads(gh("pr", "checks", url, "--required", "--json", "name,state,workflow"))
     if (not any(c["name"] == "CI gate" and c["workflow"] == "CI" for c in checks)
             or any(c["state"] != "SUCCESS" for c in checks)):
         raise SystemExit(f"All required checks including CI gate must pass on {url}")
-    review(url, head, final=True)
+    settled(url, head, final=True)
+
+
+def merge(url, head):
+    ready(url, head)
     gh("pr", "merge", url, "--squash", "--match-head-commit", head)
     merged = json.loads(gh("pr", "view", url, "--json", "state,mergeCommit,headRefOid"))
     if merged["state"] != "MERGED" or merged["headRefOid"] != head:
         raise SystemExit(f"Could not confirm the merge of {url}")
     return merged["mergeCommit"]["oid"]
-
-
-def wait_main(sha):
-    run = str(release.main_run(sha, patience=90)["databaseId"])
-    if subprocess.run(["gh", "run", "watch", run, "--exit-status", "--compact"],
-                      env=dict(os.environ, GH_REPO=REPO)).returncode:
-        raise SystemExit(f"Main CI failed or disconnected. Inspect run {run} before retrying")
 
 
 def ship(title):
@@ -125,7 +143,7 @@ def ship(title):
         release.fetch([merged])
         if git("rev-parse", f"{merged}^{{tree}}") != git("rev-parse", f"{head}^{{tree}}"):
             raise SystemExit("The merged tree differs from the checked branch. Inspect main before releasing")
-        wait_main(merged)
+        watch(merged, "push")
         warm.result()
     release.release("ship", Path(".reports/releases"), expected=merged)
 

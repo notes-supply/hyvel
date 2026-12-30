@@ -64,15 +64,15 @@ def updater_refs(remote, current, sha, feed):
     return builds
 
 
-def main_run(sha, patience=0):
+def ci_run(sha, event="push", patience=0):
     until = time.monotonic() + patience
     while True:
-        runs = json.loads(gh("run", "list", "--workflow", "ci.yml", "--branch", "main", "--event", "push",
+        runs = json.loads(gh("run", "list", "--workflow", "ci.yml", "--event", event, *(["--branch", "main"] if event == "push" else []),
                              "--commit", sha, "--limit", "1", "--json", "databaseId,conclusion"))
         if runs:
             return runs[0]
         if time.monotonic() >= until:
-            raise SystemExit(f"Main CI has not registered for {sha}. Rerun to resume")
+            raise SystemExit(f"CI has not registered the {event} of {sha}. Rerun to resume")
         time.sleep(2)
 
 
@@ -299,7 +299,7 @@ def release(mode, root, expected=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         feed_path = folder / "previous.json"
         previous = pool.submit(download, FEED, feed_path)
-        job = main_run(sha)
+        job = ci_run(sha)
         if job["conclusion"] != "success":
             raise SystemExit(f"No green main push CI run for {sha}")
         run = str(job["databaseId"])
