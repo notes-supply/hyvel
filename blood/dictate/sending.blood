@@ -51,7 +51,7 @@ priv fn Dictation.ask(mut d: Dictation, here: Here) {
 priv fn Dictation.again(mut d: Dictation, status: u32, here: Here) {
     let .Sending { tries, due, .. } = d.state else { return }
     let at = here.ms + (APART_MS << std.num.min(tries - 1, 10))
-    if at + LEAST_MS > due || status >= 100 && tries == MOST || d.options.spare != "" && tries > 1 { d.over(status, here) } else { d.state = .Sending { tries, out: false, line: true, at, due } }
+    if at + LEAST_MS > due || status >= 100 && tries >= MOST || d.options.spare != "" && tries > 1 { d.over(status, here) } else { d.state = .Sending { tries, out: false, line: true, at, due } }
 }
 
 /// No more tries.

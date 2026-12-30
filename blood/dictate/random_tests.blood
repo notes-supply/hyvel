@@ -108,6 +108,7 @@ priv fn Host.finish_work(mut h: Host) {
         }
         .Listen if how == 2 => .Reply { status: 200, body: std.bytes.of_str("{\"text\":\" \\n\"}") }
         .Tidy if how == 0 => .Reply { status: 503, body: [] }
+        .Tidy if how == 1 => .Line(false)
         .Listen => words("W${h.words}.")
         .Tidy => tidied("W${h.words}.")
     }

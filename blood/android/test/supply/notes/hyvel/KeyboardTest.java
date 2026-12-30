@@ -987,6 +987,40 @@ public final class KeyboardTest {
     }
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void aCleanupNeverWaitsForANetwork() throws Exception {
+        List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        encoder(false);
+        openToDictate();
+        open("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"mode\":\"clean\"}}", TEXT, "");
+        new Vault(service).write("key", "https://api.openai.com/v1", "synthetic-key");
+        var net = service.getSystemService(android.net.ConnectivityManager.class);
+        var shadow = Shadows.shadowOf(net);
+        var one = net.getActiveNetwork();
+        var info = net.getActiveNetworkInfo();
+        Phoney.server(a -> {
+            if (a.body().length == 0) return "";
+            asked.add(a);
+            // The network goes with the answer.
+            shadow.setActiveNetworkInfo(null);
+            return "{\"text\":\"Said once.\"}";
+        });
+        press("Dictate");
+        speak(30);
+        press("Finish and transcribe");
+        until(() -> { pass(40); return text().startsWith("Said once"); });
+        until(() -> { pass(40); return says("Dictate") && shadow.getNetworkCallbacks().isEmpty(); });
+        // The next one has the worker to itself, and nothing of the last goes out with the network's return.
+        press("Dictate");
+        speak(30);
+        press("Finish and transcribe");
+        until(() -> { pass(40); return names().stream().anyMatch(n -> n.startsWith("No connection.")); });
+        shadow.setActiveNetworkInfo(info);
+        for (var w : new ArrayList<>(shadow.getNetworkCallbacks())) w.onAvailable(one);
+        until(() -> asked.size() == 2);
+        assertTrue(asked.stream().allMatch(a -> a.url().endsWith("/audio/transcriptions")));
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
     @Test public void whatWaitsForANetworkEndsWithTheKeyboard() throws Exception {
         List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
         Phoney.server(a -> { if (a.body().length > 0) asked.add(a); return "{\"text\":\"Too late.\"}"; });

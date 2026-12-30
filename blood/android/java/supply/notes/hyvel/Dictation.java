@@ -19,14 +19,13 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /** Does what dictation orders and says what came of it. It decides nothing; `dictate/wire.blood` has the numbers. */
 final class Dictation {
@@ -51,10 +50,8 @@ final class Dictation {
     private Sound followed;
     /** The recording packed for a provider. Only the worker touches it, so what is left to do for the last recording can't reach the next one's. */
     private Opus packed;
-    /** The hello under way or the last one, what it goes over, and whether it took as little as it does over a good line. */
-    private volatile Future<?> said;
-    private volatile Line over;
-    private volatile boolean quick;
+    /** The hello of the last recording that began for a provider. */
+    private volatile Hello first;
     private static final long QUICK = 300_000_000;
 
     Dictation(Context keyboard, Keys keys) {
@@ -130,8 +127,7 @@ final class Dictation {
             case 17 -> {
                 String[] f = text.split("\0", -1);
                 hush();
-                quick = false;
-                said = hello.submit(() -> reach(f[0]));
+                hello.execute(first = new Hello(f[0]));
                 if (f[1].isEmpty()) return;
                 Sound sound = followed = new Sound(true);
                 work.execute(() -> (packed = new Opus()).follow(sound, this::bits));
@@ -310,14 +306,14 @@ final class Dictation {
          */
         @Override public synchronized void onCapabilitiesChanged(Network n, NetworkCapabilities how) {
             if (n.equals(now)) return;
-            if (on != null && how.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) on.disconnect();
+            if (how.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) drop();
             now = n;
         }
         /** There is no other yet, and nothing comes back over one that is gone. */
         @Override public synchronized void onLost(Network n) {
             if (!n.equals(now)) return;
             now = null;
-            if (on != null) on.disconnect();
+            drop();
         }
 
         synchronized boolean there() { return now != null; }
@@ -325,30 +321,45 @@ final class Dictation {
         synchronized boolean comes() throws InterruptedException { while (now == null && !stopped) wait(); return !stopped; }
         /** From now on this goes with the network. False if it was stopped already. */
         synchronized boolean carries(HttpURLConnection c) { on = c; return !stopped; }
-        /** From any thread, and this one doesn't wait for a line to close. */
-        synchronized void stop() { stopped = true; if (on != null) new Thread(on::disconnect).start(); notifyAll(); }
+        synchronized void stop() { stopped = true; drop(); notifyAll(); }
+        /** The main thread asks for this too, and Android's, and neither may wait for a line to close. */
+        private void drop() { if (on != null) new Thread(on::disconnect).start(); }
         @Override public void close() { all.unregisterNetworkCallback(this); }
     }
 
-    /** Says hello to a provider while someone still speaks, so that the recording finds the line open. It sends no key and no sound. */
-    private void reach(String url) {
-        long began = System.nanoTime();
-        try (Line line = over = new Line()) {
-            HttpURLConnection c = Errands.line(url, 8_000, 5_000);
-            c.setRequestMethod("HEAD");
-            if (line.there() && line.carries(c) && c.getResponseCode() > 0) quick = System.nanoTime() - began < QUICK;
-        } catch (IOException e) { /* Then the recording opens its own. */ }
-        finally { over = null; }
+    /** A hello to a provider while someone still speaks, so that the recording finds the line open. It has no key and no sound. */
+    private final class Hello implements Runnable {
+        private final String url;
+        final CountDownLatch over = new CountDownLatch(1);
+        /** It took as little as it does over a good line. */
+        volatile boolean quick;
+        private volatile boolean stopped;
+        private volatile Line line;
+
+        Hello(String url) { this.url = url; }
+
+        @Override public void run() {
+            if (stopped) return;
+            long began = System.nanoTime();
+            try (Line line = this.line = new Line()) {
+                HttpURLConnection c = Errands.line(url, 8_000, 5_000);
+                c.setRequestMethod("HEAD");
+                if (!stopped && line.there() && line.carries(c) && c.getResponseCode() > 0) quick = System.nanoTime() - began < QUICK;
+            } catch (IOException e) { /* Then the recording opens its own. */ }
+            finally { line = null; over.countDown(); }
+        }
+
+        void stop() {
+            stopped = true;
+            Line now = line;
+            if (now != null) now.stop();
+            over.countDown();
+        }
     }
 
-    private void hush() {
-        Future<?> now = said;
-        Line line = over;
-        if (now != null) now.cancel(false);
-        if (line != null) line.stop();
-    }
+    private void hush() { if (first != null) first.stop(); }
 
-    private int bits() { return Opus.fitting(keyboard, !quick); }
+    private int bits() { Hello one = first; return Opus.fitting(keyboard, one == null || !one.quick); }
 
     /** One POST: no redirects, and Blood decides whether there is another. Below 100 the status says why there is no answer. */
     private void post(long job, String[] f) {
@@ -368,15 +379,19 @@ final class Dictation {
             }
             if (!stoppable(job, line::stop)) return;
             if (!line.there()) {
+                // What was said is already there, so nobody waits for it to be tidied.
+                if (f[3].isEmpty()) {
+                    tell(REPLY, job, 1, "");
+                    return;
+                }
                 tell(LINE, job, 0, "");
                 if (!line.comes()) return;
                 tell(LINE, job, 1, "");
                 began = System.nanoTime();
             }
             // A hello that is almost through is worth a moment. One that hangs isn't.
-            Future<?> first = said;
-            try { if (first != null && !first.isCancelled()) first.get(1, TimeUnit.SECONDS); }
-            catch (TimeoutException | ExecutionException | java.util.concurrent.CancellationException e) { hush(); }
+            Hello one = first;
+            if (one != null && !one.over.await(1, TimeUnit.SECONDS)) one.stop();
             List<byte[]> all = new ArrayList<>(Arrays.asList(body));
             all.add(0, Errands.bytes(f[4]));
             all.add(Errands.bytes(f[5]));

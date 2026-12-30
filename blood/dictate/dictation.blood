@@ -462,6 +462,8 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
         }
         .Cleaning { id, .. } => {
             let .Some(i) = d.find(id) else { return }
+            // It would go on waiting.
+            if answer is .Line(_) { d.orders.push(.Cancel(d.job)) }
             let words: Option<str> = match answer {
                 .Reply { status, body } => tidied_by(status, body, d.recent[i].original, d.place)
                 _ => .None

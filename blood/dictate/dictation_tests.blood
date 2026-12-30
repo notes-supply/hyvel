@@ -138,7 +138,7 @@ test "words that were inserted before they could be saved are saved after" {
 }
 
 test "a cleanup that fails, is skipped or takes too long leaves the saved original" {
-    for how in 0u64..4 {
+    for how in 0u64..5 {
         let d = answered(Options { clean: true, period: false }, words("Original words."))
         assert d.orders.all({ o => !(o is .Send { post, .. } && post.sound == .Nothing) })
         saved(mut d)
@@ -147,12 +147,13 @@ test "a cleanup that fails, is skipped or takes too long leaves the saved origin
         match how {
             0 => d.answer(asked, .Reply { status: 503, body: [] }, HERE)
             1 => d.act(.Skip, HERE)
+            4 => d.answer(asked, .Line(false), HERE)
             2 => { assert d.due() == .Some(9000); d.tick(later) }
             _ => { d.answer(asked, tidied("Tidy words."), HERE); saved(mut d) }
         }
         d.answer(asked, tidied("late"), HERE)
         assert inserts(d) == [if how == 3 { "Tidy words" } else { "Original words" }]
-        assert (how, d.orders.contains(.Cancel(asked))) == (how, how == 1 || how == 2)
+        assert (how, d.orders.contains(.Cancel(asked))) == (how, how is 1 | 2 | 4)
     }
 }
 
