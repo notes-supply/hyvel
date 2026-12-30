@@ -46,7 +46,7 @@ pub enum Order {
     /// Whether the installed app's signer signed `text`.
     Prove { text: str, signature: str }
     /// An update, or stop getting it.
-    Fetch { url: str, name: str, size: u64, digest: str }
+    Fetch(Offer)
     Stop
     /// A model, from where an earlier try stopped, and try what it `runs` with. Or give it up, with what is here of it.
     Get { url: str, name: str, size: u64, digest: str, runs: str }
@@ -106,7 +106,7 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Forget(name) => (15, 0, name.clone())
         .Releases(url) => (16, 0, url.clone())
         .Prove { text, signature } => (17, 0, "$signature$NEXT$text")
-        .Fetch { url, name, size, digest } => (18, 0, "$url$NEXT$name$NEXT$size$NEXT$digest")
+        .Fetch(offer) => (18, 0, "${offer.folder()}$NEXT${offer.saved()}")
         .Stop => (19, 0, "")
         .Keep(name) => (20, 0, name.clone())
         .Remove(name) => (21, 0, name.clone())
@@ -150,7 +150,7 @@ pub fn App.told(mut a: App, what: u32, number: u64, bytes: [u8]) {
         9 => .Wrote(n == 1)
         10 => .Releases(text)
         11 => .Proven(n == 1)
-        12 => .Fetching(n)
+        12 => .Fetching { percent: n, size: std.num.parse_u64(text) ?? 0 }
         13 => .Fetched(n == 1)
         14 => .Copied(text)
         15 => .Picked(text)

@@ -325,6 +325,29 @@ test "what a look found is there again after a restart, until it is installed" {
     }
 }
 
+test "an update offers the smallest usable download and proves only the final APK" {
+    let text = release(112, SIGNED).replace("\"size\": 3", "\"size\": 7400000")
+    let asset = r#"{"name":"FILE","size":SIZE,"state":"uploaded","digest":"sha256:SUM","browser_download_url":"https://github.com/notes-supply/hyvel/releases/download/v0.7.54-alpha/FILE"}"#.replace("SUM", "cd".repeat(32))
+    let small = asset.replace("FILE", "from-99.patch").replace("SIZE", "1100000")
+    let full = asset.replace("FILE", "full.patch").replace("SIZE", "4400000")
+    let feed = text.replace("[{", "[$full,$small,{")
+    for (installed, size) in [(99u64, 1100000u64), (98, 4400000)] {
+        let (u, orders) = weigh([feed.clone()], installed)
+        assert orders == weigh([text.clone()], installed).1
+        u.proven(true, mut orders)
+        let saved = if orders[1] is .Found { saved, .. } { saved.clone() } else { "" }
+        let again = App {}
+        again.updates.recall(saved, "", installed)
+        assert again.update_words().2 == "Download · ${megabytes(size)}"
+        again.phone.files = ["hyvel-0.7.54-alpha-112.apk.part=7399999"]
+        assert again.update_words().2 == "Download · under 0.1 MB"
+        again.update_step()
+        assert again.orders[0] is .Fetch(choice) && choice.patch is .None
+    }
+    let bad = text.replace("[{", "[${small.replace("github.com", "example.org")},{")
+    assert weigh([bad], 99).0.offer is .Some(o) && o.patch is .None
+}
+
 test "an incomplete or unsigned newest build is a problem, never an older offer or good news" {
     for broken in [release(113, SIGNED).replace("\"size\": 3, ", ""), release(113, SIGNED).replace("uploaded", "new"), release(113, SIGNED).replace("v0.7.54-alpha\", \"draft", "v0.7.53-alpha\", \"draft"), release(113, SIGNED).replace("github.com/notes", "example.org/notes")] {
         let (u, orders) = weigh([broken.clone(), release(112, SIGNED)], 111)

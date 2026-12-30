@@ -17,7 +17,7 @@ class Promotion(unittest.TestCase):
         assets = self.folder / "assets"
         assets.mkdir()
         (self.folder / "notes.md").write_text("Notes\n")
-        for name in (self.current.apk, "manifest.json", "SHA256SUMS"):
+        for name in (self.current.apk, "manifest.json", "SHA256SUMS", "from-199.patch", "from-198.patch", "from-197.patch", "full.patch"):
             (assets / name).write_text(name)
         entry = json.loads(release.simulate(self.folder, self.current, []).read_text())[0]
         self.draft = dict(tagName=self.current.tag, name="Hyvel 1.2.3-alpha for Android",
@@ -64,6 +64,20 @@ class Promotion(unittest.TestCase):
         for key in ("name", "state", "size", "digest", "browser_download_url"):
             with self.subTest(key=key), patch.dict(actual["assets"][0], {key: "changed"}), self.assertRaises(SystemExit):
                 release.check_feed(self.folder, self.current, actual)
+
+    def test_patches_follow_the_last_three_public_builds_even_on_retry(self):
+        def previous(code):
+            version_name = f"1.0.{code}-alpha"
+            apk = f"hyvel-{version_name}-{code}.apk"
+            return dict(tag_name="v" + version_name, draft=False, assets=[dict(name=apk, state="uploaded", size=123,
+                        browser_download_url=f"{release.URL}/releases/download/v{version_name}/{apk}")])
+
+        feed = [release.entry(self.folder, self.current), dict(previous(201), draft=True),
+                *(previous(n) for n in range(199, 195, -1))]
+        bases = release.patches.bases(feed, self.current)
+        self.assertEqual(set(bases), {"from-199.patch", "from-198.patch", "from-197.patch", "full.patch"})
+        with patch.dict(feed[2]["assets"][0], browser_download_url="https://example.org/other"), self.assertRaises(SystemExit):
+            release.patches.bases(feed, self.current)
 
     def test_remote_tag_never_moves(self):
         remote = {"refs/heads/main": "main", "refs/tags/" + self.current.tag: "wrong"}

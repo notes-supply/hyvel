@@ -27,6 +27,8 @@ classes (the keyboard and the update job, because Android has no alias for a ser
 
 `check.sh` has a budget for each part of the APK, which is about 7.3 MB in all. What keeps it there: `press/` packs words and dictionaries by what
 is known of them, `speech/` is one library with one ggml, and `small.sh` makes what no key waits for small instead of quick.
+In trap reports, `small.sh` leaves out the common `.blood` extension and the `.blood/pkgs/` prefix of dependencies.
+For example, `settings/home:133` means line 133 of `settings/home.blood`.
 
 ## What is fetched
 
@@ -72,6 +74,19 @@ A few versions later all of it can go: `Moving.java` with its calls in `Vault` a
 `typing/moving.blood` with its calls in `touch.blood` and `Touch.refuses`.
 
 `moving/updater.sh` asks the updaters inside older builds, from their tags, whether they take the APK that `build.sh private` made.
+
+## Update downloads
+
+The job and the settings page keep GitHub’s ETag and feed together in the cache. A 304 runs the same check on those bytes again.
+The signature covers the final APK. The updater chooses whichever needs fewer bytes to finish, the patch or the APK.
+A missing or damaged patch, a different base or a result that fails the signed size or digest check leads to the ordinary APK download.
+A broken connection or a full phone leaves the partial download for the next tap.
+
+`scripts/patches.py` writes two big-endian 32-bit offsets and the base APK’s SHA-256 (32 zero bytes for `full.patch`).
+Three zlib streams start at byte 40 and the two offsets, respectively. The first gives triples of big-endian 32-bit integers.
+For each triple, seek to the first number in the installed APK, add the second number of bytes from the changes stream
+to the corresponding APK bytes modulo 256, then copy the third number of bytes from the literal stream.
+`Patch.java` reads these streams together and writes a bounded block at a time.
 
 ## Trying the update on an emulator
 

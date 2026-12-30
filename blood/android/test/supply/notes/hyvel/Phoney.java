@@ -71,6 +71,9 @@ public final class Phoney {
     static String broken(String part) { return part + BREAK; }
     private static final char BREAK = '\u0100';
 
+    static final String MISSING = "ā404", GONE = "ā410", RANGE = "ā416", WHOLE = "ā200";
+    static final String SAME = "ā304", TAG = "W/\"version\"";
+
     private static final class Line extends HttpURLConnection {
         private final ByteArrayOutputStream body = new ByteArrayOutputStream();
         private final Map<String, String> with = new HashMap<>();
@@ -82,13 +85,17 @@ public final class Phoney {
         @Override public int getResponseCode() throws java.io.IOException {
             if (server == null) throw new java.net.UnknownHostException(url.getHost());
             if (answer == null) answer = server.apply(new Asked(url.toString(), with, body.toByteArray()));
-            return answer.isEmpty() ? 500 : answer.charAt(0) == MOVED ? 302 : with.containsKey("Range") ? 206 : 200;
+            if (answer.equals(MISSING)) return 404;
+            if (answer.equals(GONE)) return 410;
+            if (answer.equals(RANGE)) return 416;
+            if (answer.startsWith(WHOLE)) return 200;
+            return answer.equals(SAME) ? 304 : answer.isEmpty() ? 500 : answer.charAt(0) == MOVED ? 302 : with.containsKey("Range") ? 206 : 200;
         }
-        @Override public String getHeaderField(String name) { return name.equals("Location") && answer.charAt(0) == MOVED ? answer.substring(1) : null; }
+        @Override public String getHeaderField(String name) { return name.equals("ETag") ? TAG : name.equals("Location") && answer.charAt(0) == MOVED ? answer.substring(1) : null; }
         @Override public InputStream getInputStream() throws java.io.IOException {
             getResponseCode();
             boolean breaks = answer.indexOf(BREAK) >= 0;
-            return new java.io.FilterInputStream(new ByteArrayInputStream(answer.replace(BREAK + "", "").getBytes(StandardCharsets.ISO_8859_1))) {
+            return new java.io.FilterInputStream(new ByteArrayInputStream(answer.replace(WHOLE, "").replace(BREAK + "", "").getBytes(StandardCharsets.ISO_8859_1))) {
                 @Override public int read(byte[] to, int at, int most) throws java.io.IOException {
                     int n = super.read(to, at, most);
                     if (n < 0 && breaks) throw new java.io.IOException("the line broke");

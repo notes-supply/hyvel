@@ -45,7 +45,8 @@ final class Errands {
     /** A model takes minutes, so it has a thread of its own. */
     static final ExecutorService MODELS = Executors.newSingleThreadExecutor();
     /** What stops the update under way, and the model. */
-    private static volatile AtomicBoolean stop = new AtomicBoolean(), quit = new AtomicBoolean();
+    private static volatile Update stop = new Update();
+    private static volatile AtomicBoolean quit = new AtomicBoolean();
 
     /** A number of `settings/orders.blood`, an amount and some text: what Blood asks, or what it is told. */
     interface Told { void by(int what, long n, String text); }
@@ -54,7 +55,6 @@ final class Errands {
     private final Told told;
     private final Vault vault;
 
-    /** `told` is called on the errands' thread. */
     Errands(Context c, Told told) {
         this.c = c.getApplicationContext();
         this.told = told;
@@ -97,10 +97,18 @@ final class Errands {
                 } catch (IOException e) { told.by(17, 2, t[0]); }
             });
             case 15 -> IO.execute(() -> { try { vault.drop(t[0]); Moving.forget(c, t[0]); told.by(18, 1, t[0]); heard(); } catch (IOException e) { told.by(18, 0, t[0]); } });
-            case 16 -> IO.execute(() -> { try (InputStream in = connect(t[0])) { told.by(10, 0, text(in, 2 << 20)); } catch (IOException e) { told.by(10, 0, ""); } });
+            case 16 -> IO.execute(() -> told.by(10, 0, Watch.releases(c, t[0])));
             case 17 -> IO.execute(() -> told.by(11, proven(t[1], t[0]) ? 1 : 0, ""));
-            case 18 -> { AtomicBoolean mine = stop = new AtomicBoolean(); IO.execute(() -> fetch(t[0], t[1], Long.parseLong(t[2]), t[3], mine)); }
-            case 19 -> stop.set(true);
+            case 18 -> {
+                stop.cancel();
+                Update mine = stop = new Update();
+                IO.execute(() -> mine.fetch(c, updates(), t[0], t[1].split(" "), (event, amount, text) ->
+                        c.getMainExecutor().execute(() -> { if (!mine.get()) told.by(event, amount, text); })));
+            }
+            case 19 -> {
+                stop.cancel();
+                IO.execute(() -> c.getMainExecutor().execute(SettingsActivity::stopped));
+            }
             case 20 -> { File part = new File(models(), "import.part"); if (t[0].isEmpty()) part.delete(); else part.renameTo(new File(models(), t[0])); }
             case 21 -> { if (!new File(models(), t[0]).delete()) told.by(0, 0, "Could not remove model"); }
             case 22 -> IO.execute(() -> install(t[0].split(" ")));
@@ -221,7 +229,7 @@ final class Errands {
         try (InputStream in = c.getAssets().open(name)) { return text(in, 4 << 20); } catch (IOException e) { return ""; }
     }
 
-    private static String text(InputStream in, int most) throws IOException {
+    static String text(InputStream in, int most) throws IOException {
         return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(all(in, most))).toString();
     }
 
@@ -300,17 +308,18 @@ final class Errands {
         return c;
     }
 
-    private static InputStream connect(String url) throws IOException { return connect(new URL(url), 0, true); }
-
     /** What there is after the first `from` bytes. Unless it `strays`, no other host is asked for it. */
-    private static InputStream connect(URL at, long from, boolean strays) throws IOException {
+    private static HttpURLConnection connect(URL at, long from, boolean strays, AtomicBoolean stopped) throws IOException {
         for (int hops = 0; hops < 5; hops++) {
             HttpURLConnection c = line(at.toString(), 15_000, 30_000);
             c.setInstanceFollowRedirects(strays);
             c.setRequestProperty("User-Agent", "Hyvel");
             if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
+            if (stopped instanceof Update update) update.line = c;
+            if (stopped.get()) throw new IOException("cancelled");
             int code = c.getResponseCode();
-            if (code == (from > 0 ? 206 : 200) && c.getURL().getProtocol().equals("https")) return c.getInputStream();
+            if (code == 404 || code == 410 || code == 416) return c;
+            if ((code == 200 || from > 0 && code == 206) && c.getURL().getProtocol().equals("https")) return c;
             if (strays || code / 100 != 3) break;
             URL next = new URL(at, String.valueOf(c.getHeaderField("Location")));
             if (!next.getProtocol().equals("https") || !next.getHost().equals(at.getHost())) break;
@@ -319,24 +328,8 @@ final class Errands {
         throw new IOException("status");
     }
 
-    /** Only a file with the promised size and digest gets its name. */
-    private void fetch(String url, String name, long size, String digest, AtomicBoolean stopped) {
-        File dir = updates(), part = new File(dir, name + ".part");
-        dir.mkdirs();
-        boolean ok = false;
-        long[] percent = {-1};
-        try (InputStream in = connect(url)) {
-            copy(in, part, size, n -> {
-                if (n * 100 / size != percent[0] && !stopped.get()) told.by(12, percent[0] = n * 100 / size, "");
-                return !stopped.get();
-            });
-            ok = part.length() == size && sum(map(part)).equals(digest) && part.renameTo(new File(dir, name));
-        } catch (IOException e) { /* Told below. */ } finally { part.delete(); }
-        if (!stopped.get()) told.by(13, ok ? 1 : 0, "");
-    }
-
     /** How getting a file ended: `settings.Got`. */
-    static final int WORKS = 0, LOST = 1, FULL = 2, UNFIT = 3, BROKEN = 4;
+    static final int WORKS = 0, LOST = 1, FULL = 2, UNFIT = 3, BROKEN = 4, MISSING = 5;
     /** How long it waits for a connection that broke before it tries again, in the tests less. */
     static long patience = 1000;
 
@@ -352,6 +345,11 @@ final class Errands {
 
     /** Gets a file from where an earlier try stopped, and looks whether it is the one. What is here of it stays when the connection is lost. */
     static int get(String url, File part, long size, String digest, boolean strays, AtomicBoolean stopped, LongConsumer far) {
+        return get(url, part, size, digest, strays, stopped, far, false);
+    }
+
+    static int get(String url, File part, long size, String digest, boolean strays, AtomicBoolean stopped, LongConsumer far, boolean optional) {
+        boolean restarted = false;
         // Each piece gives it more time: only five tries in a row without one are the end.
         for (int tries = 0; part.length() < size; tries++) {
             long had = part.length(), said = had;
@@ -359,9 +357,26 @@ final class Errands {
             try {
                 if (tries > 0) synchronized (stopped) { if (!stopped.get()) stopped.wait(patience << tries); }
                 if (stopped.get()) return LOST;
-                try (InputStream in = connect(new URL(url), had, strays); FileOutputStream out = new FileOutputStream(part, true)) {
+                HttpURLConnection line = connect(new URL(url), had, strays, stopped);
+                int code = line.getResponseCode();
+                if (code == 416 && had > 0 && !restarted) {
+                    line.disconnect();
+                    if (!part.delete()) return FULL;
+                    restarted = true;
+                    far.accept(0);
+                    tries = -1;
+                    continue;
+                }
+                if (code >= 400) {
+                    line.disconnect();
+                    if (optional && (code == 404 || code == 410)) return MISSING;
+                    continue;
+                }
+                boolean append = code == 206;
+                try (InputStream in = line.getInputStream(); FileOutputStream out = new FileOutputStream(part, append)) {
                     byte[] some = new byte[1 << 16];
-                    long now = had;
+                    long now = append ? had : 0;
+                    if (!append && had > 0) far.accept(said = 0);
                     for (int n; now < size && (n = in.read(some, 0, (int) Math.min(some.length, size - now))) != -1; ) {
                         if (stopped.get()) return LOST;
                         out.write(some, 0, n);
@@ -376,7 +391,7 @@ final class Errands {
             if (part.length() > had) tries = 0;
         }
         far.accept(size);
-        try { if (!sum(map(part)).equals(digest)) { part.delete(); return BROKEN; } } catch (IOException e) { return LOST; }
+        try { if (part.length() != size || !sum(map(part)).equals(digest)) { part.delete(); return BROKEN; } } catch (IOException e) { return LOST; }
         return stopped.get() ? LOST : WORKS;
     }
 

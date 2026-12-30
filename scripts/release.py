@@ -12,7 +12,7 @@ import time
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from scripts import updaters, version
+from scripts import patches, updaters, version
 from scripts.updaters import output
 from scripts.version import REPO, URL, MANIFEST
 from tools.ci import public_release, release_manifest, release_verify
@@ -119,7 +119,7 @@ def sign(unsigned, signed, folder):
     part.replace(signed)
 
 
-def prepare(folder, current, sha, run, publish_only):
+def prepare(folder, current, sha, run, publish_only, feed):
     candidate = folder / "ci"
     assets = folder / "assets"
     assets.mkdir(exist_ok=True)
@@ -134,7 +134,9 @@ def prepare(folder, current, sha, run, publish_only):
     text = inspect(unsigned, current, sha)
     if not signed.exists():
         sign(unsigned, signed, folder)
-    public_release.prepare(candidate, signed, folder / "signer.der")
+    manifest = public_release.public_manifest(candidate, signed, folder / "signer.der")
+    extra = patches.prepare(signed, feed, current, download)
+    public_release.write(signed, manifest, extra)
     if not notes.exists():
         body = subprocess.check_output(["java", "tools/ci/SignUpdate.java", signed, *credentials()])
         part = folder / "notes.part"
@@ -143,7 +145,7 @@ def prepare(folder, current, sha, run, publish_only):
     body = notes.read_text()
     if body.count(MARKER) != 1 or not re.fullmatch(re.escape(text + "\n" + MARKER) + r"[A-Za-z0-9+/]+=* -->\n", body):
         raise SystemExit("Expected the bundled notes and exactly one signed notice")
-    if {a.name for a in assets.iterdir()} != {current.apk, "manifest.json", "SHA256SUMS"}:
+    if {a.name for a in assets.iterdir()} != {current.apk, "manifest.json", "SHA256SUMS", *extra}:
         raise SystemExit("Unexpected release assets")
     subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=assets, check=True)
 
@@ -307,7 +309,7 @@ def release(mode, root, expected=None):
         previous.result()
         feed = json.loads(feed_path.read_bytes())
         builds = pool.submit(updaters.compile_all, updater_refs(remote, current, sha, feed), cache)
-        prepare(folder, current, sha, run, mode == "publish")
+        prepare(folder, current, sha, run, mode == "publish", feed)
         simulated = simulate(folder, current, feed)
         updaters.check(builds.result(), simulated, folder / "signer.der", current.apk, current.code)
         print(f"Prepared {folder}", flush=True)
@@ -328,12 +330,20 @@ def check(folder):
         raise SystemExit("Expected a published Hyvel release at its recorded commit")
     fetch([sha])
     current = at(sha)
-    apk = folder / "assets" / current.apk
-    if current.tag != source["tag"] or manifest["files"] != {current.apk: sha256(apk)}:
-        raise SystemExit("Published APK differs from the release manifest")
+    assets = folder / "assets"
+    apk = assets / current.apk
     simulated = folder / "simulated.json"
+    feed = json.loads(simulated.read_bytes())
+    names = {current.apk}
+    if git("ls-tree", "--name-only", sha, "scripts/patches.py"):
+        names.update(patches.bases(feed, current))
+    if (current.tag != source["tag"] or {a.name for a in assets.iterdir()} != names | {"manifest.json", "SHA256SUMS"}
+            or manifest["files"] != {name: sha256(assets / name) for name in names}):
+        raise SystemExit("Published files differ from the release manifest")
+    check_feed(folder, current, feed[0])
     real = folder / "consumer/feed.json"
-    builds = updater_refs(remote, current, sha, json.loads(simulated.read_bytes()))
+    check_feed(folder, current, json.loads(real.read_bytes())[0])
+    builds = updater_refs(remote, current, sha, feed)
     with TemporaryDirectory() as tmp:
         signer = Path(tmp) / "signer.der"
         signer.write_bytes(public_release.certificate(apk))

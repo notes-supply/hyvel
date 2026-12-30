@@ -104,10 +104,17 @@ published release folder without signing or publishing, run
 
 Preparation verifies the main push, archive digest, package, version,
 client key and bundled notes. It signs that APK offline and checks the
-public certificate, payload and Android budgets. The signed update notice
-and files are offered to the real updaters on a simulated feed. Publication
-checks the tag, creates a draft and checks all three assets and the notice
-before publishing. It downloads the public files for byte comparison and
+public certificate, payload and Android budgets. It downloads the last
+three public APKs into the release folder and checks their GitHub digests.
+It uses pip and a hash-pinned Linux wheel of bsdiff4 with the project Python.
+Each `from-BUILD.patch` needs the corresponding APK. `full.patch` needs
+none. Preparation applies all four with Android’s Java decoder and compares
+the results byte for byte with the signed APK. The manifest and SHA256SUMS
+cover that APK and all four patches.
+
+The signed update notice and files are offered to the real updaters on a
+simulated feed. Publication checks the tag, creates a draft and checks all
+seven assets and the notice before publishing. It downloads the public files for byte comparison and
 runs the installed updaters again on GitHub’s public feed.
 
 After a disconnect, rerun the command in the same checkout. It rechecks
