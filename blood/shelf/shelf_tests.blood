@@ -476,6 +476,9 @@ test "GIPHY is asked only on submit, and an answer nobody waits for changes noth
     let full = "https://media.giphy.com/media/id/giphy.gif"
     let both = read_giphy(ANSWER.replace("\"fixed_height_small\":{", "\"fixed_height_small\":{\"webp\":\"https://media3.giphy.com/media/id/small.webp\",")) ?? []
     assert both.len() == 1 && both[0].small == "https://media3.giphy.com/media/id/small.webp" && both[0].full == full
+    // Where there is only a small one, an app still gets the GIF of it.
+    let only = read_giphy("{\"data\":[{\"url\":\"https://giphy.com/gifs/x\",\"images\":{\"fixed_height_small\":{\"webp\":\"https://media.giphy.com/media/id/s.webp\",\"url\":\"https://media.giphy.com/media/id/s.gif\"}}}]}") ?? []
+    assert only.len() == 1 && only[0].small.ends_with(".webp") && only[0].full.ends_with("/s.gif")
     assert tap(mut s, .Gif { source: full.clone(), share: false }, 70) == .Gif { source: full, share: false } && s.open == .Keys
     let dropped: u64 = 0
     for o in s.take_orders() { if o is .Fetch(.Drop(_)) { dropped += 1 } }

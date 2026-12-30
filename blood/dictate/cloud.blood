@@ -135,7 +135,7 @@ priv struct Choice { finish_reason: str, message: Said }
 priv struct Reply { status: str = "", @std.Json(omit_empty: true) output: Vec<Item>, @std.Json(omit_empty: true) choices: Vec<Choice> }
 
 /// Below 100 Android says why there was no answer.
-priv fn refusal(status: u32) -> str {
+fn refusal(status: u32) -> str {
     match status {
         0 => "the connection broke"
         1 => "no network connection"

@@ -6,6 +6,9 @@ namespace dictate
 
 const TRY_MS: u64 = 12_000
 const APART_MS: u64 = 500
+/// With less than this left, another try would come to nothing. And what goes wrong at the provider's end isn't put right by many of them.
+const LEAST_MS: u64 = 4_000
+const MOST: u64 = 4
 /// How long a recording waits for a network. Nothing runs meanwhile.
 const OFFLINE_MS: u64 = 600_000
 
@@ -31,24 +34,29 @@ fn Dictation.send(mut d: Dictation, here: Here) {
 /// After a restart nobody knows how long a recording is.
 priv fn Dictation.length(d: Dictation) -> u64 { d.spoken ?? LONGEST_MS }
 priv fn Dictation.longest(d: Dictation) -> u64 { REQUEST_MS + d.length() }
-priv fn Dictation.patience(d: Dictation) -> u64 { if d.options.spare != "" { (TRY_MS + d.length()) * 2 / 3 } else { TRY_MS + d.length() } }
+/// As it is, a recording is ten times as long on its way, and gets all the time there is.
+priv fn Dictation.patience(d: Dictation, sound: Sound) -> u64 {
+    if sound == .Wave { d.longest() } else if d.options.spare != "" { (TRY_MS + d.length()) * 2 / 3 } else { TRY_MS + d.length() }
+}
 
 priv fn Dictation.ask(mut d: Dictation, here: Here) {
     let .Sending { tries, due, .. } = d.state else { return }
     d.job = d.fresh()
-    // As it is, a recording is ten times as long on its way.
     let sound = d.packs(tries)
-    let at = if sound == .Wave { due } else { std.num.min(here.ms + d.patience(), due) }
-    d.state = .Sending { tries: tries + 1, out: true, line: true, at, due }
+    d.state = .Sending { tries: tries + 1, out: true, line: true, at: std.num.min(here.ms + d.patience(sound), due), due }
     d.orders.push(.Send { job: d.job, post: listen(d.options, here.shares, sound) })
 }
 
-/// This try came to nothing, which the next may not.
-priv fn Dictation.again(mut d: Dictation, why: str, here: Here) {
+/// This try came to nothing, which the next may not. Each waits twice as long as the one before.
+priv fn Dictation.again(mut d: Dictation, status: u32, here: Here) {
     let .Sending { tries, due, .. } = d.state else { return }
-    let at = here.ms + (APART_MS << std.num.min(tries - 1, 4))
-    if d.options.spare != "" && (tries > 1 || at >= due) { d.step_in(here); return }
-    d.state = if at < due { .Sending { tries, out: false, line: true, at, due } } else { .Failed { why: "Couldn't transcribe: $why.", asked: true } }
+    let at = here.ms + (APART_MS << std.num.min(tries - 1, 10))
+    if at + LEAST_MS > due || status >= 100 && tries == MOST || d.options.spare != "" && tries > 1 { d.over(status, here) } else { d.state = .Sending { tries, out: false, line: true, at, due } }
+}
+
+/// No more tries.
+priv fn Dictation.over(mut d: Dictation, status: u32, here: Here) {
+    if d.options.spare != "" { d.step_in(here) } else { d.state = .Failed { why: "Couldn't transcribe: ${refusal(status)}.", asked: true } }
 }
 
 /// A model on the phone does it instead.
@@ -66,7 +74,7 @@ fn Dictation.sent(mut d: Dictation, answer: Answer, here: Here) {
     match answer {
         .Line(false) if d.options.spare != "" => { d.orders.push(.Cancel(d.job)); d.step_in(here) }
         .Line(false) => d.state = .Sending { tries, out: true, line: false, at: here.ms + OFFLINE_MS, due: here.ms + OFFLINE_MS }
-        .Line(true) => d.state = .Sending { tries, out: true, line: true, at: here.ms + d.patience(), due: here.ms + d.longest() }
+        .Line(true) => d.state = .Sending { tries, out: true, line: true, at: here.ms + d.patience(d.packs(tries - 1)), due: here.ms + d.longest() }
         .Empty => d.nothing()
         .Failed(why) => d.state = .Failed { why: "Couldn't transcribe: ${clause(why)}.", asked: true }
         .Reply { status, body } => {
@@ -80,7 +88,7 @@ fn Dictation.sent(mut d: Dictation, answer: Answer, here: Here) {
             if status is 400 | 415 | 422 { d.plain = "" }
             match try heard_by(status, body) {
                 .Ok(text) => d.heard(text, here)
-                .Err(e) if passes(status) => d.again(e.why, here)
+                .Err(_) if passes(status) => d.again(status, here)
                 .Err(e) => d.state = .Failed { why: "Couldn't transcribe: ${e.why}.", asked: true }
             }
         }
@@ -94,10 +102,12 @@ priv fn passes(status: u32) -> bool { status < 4 || status is 408 | 500 | 502 | 
 /// Its time has come: for the next try, or for this one to end.
 fn Dictation.waited(mut d: Dictation, here: Here) {
     let .Sending { out, line, due, .. } = d.state else { return }
-    if !out { d.ask(here); return }
+    if !out {
+        // The phone may have slept through the moment.
+        if here.ms + LEAST_MS > due + APART_MS { d.over(2, here) } else { d.ask(here) }
+        return
+    }
     d.orders.push(.Cancel(d.job))
     d.job = d.fresh()
-    if d.options.spare != "" { d.step_in(here); return }
-    let why = refusal(if line { 2 } else { 1 })
-    if here.ms < due { d.again(why, here) } else { d.state = .Failed { why: "Couldn't transcribe: $why.", asked: true } }
+    if d.options.spare != "" || here.ms >= due { d.over(if line { 2 } else { 1 }, here) } else { d.again(2, here) }
 }

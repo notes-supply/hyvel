@@ -70,14 +70,14 @@ priv fn giphy(json: str) -> Vec<Gif> fails { std.json.Bad, Strange } {
         // As WebP a preview moves the same and is half as large. What an app is given stays a GIF.
         let webp = size_of(images, "fixed_height_small fixed_width_small fixed_height", "webp")?
         let small = if webp != "" { webp } else { size_of(images, "fixed_height_small fixed_width_small fixed_height downsized", "url")? }
-        if small == "" || found.len() == PAGE { fail Strange {} }
-        let full = size_of(images, "downsized fixed_height fixed_width", "url")?
+                let full = size_of(images, "downsized fixed_height fixed_width fixed_height_small fixed_width_small", "url")?
+        if small == "" || full == "" || found.len() == PAGE { fail Strange {} }
         let link = item.field("url")?.as_str()?
         if !leads_to(link, "giphy.com") { fail Strange {} }
         let title = item.str_or("title", "")?
         found.push(Gif {
             title: if title.trim() == "" { "GIPHY result ${found.len() + 1}" } else { title }
-            full: if full == "" { small.clone() } else { full }
+            full
             small
             link
         })

@@ -965,6 +965,99 @@ public final class KeyboardTest {
         assertTrue("nobody listens any more", shadow.getNetworkCallbacks().isEmpty());
     }
 
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void aHelloThatHangsHoldsNothingUp() throws Exception {
+        List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var hangs = new java.util.concurrent.CountDownLatch(1);
+        Phoney.server(a -> {
+            if (a.body().length == 0) { try { hangs.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } return ""; }
+            asked.add(a);
+            return "{\"text\":\"All the same.\"}";
+        });
+        encoder(false);
+        openToDictate();
+        new Vault(service).write("key", "https://api.openai.com/v1", "synthetic-key");
+        try {
+            press("Dictate");
+            speak(30);
+            press("Finish and transcribe");
+            until(() -> { pass(10); return text().startsWith("All the same"); });
+            assertEquals(1, asked.size());
+        } finally { hangs.countDown(); }
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void whatWaitsForANetworkEndsWithTheKeyboard() throws Exception {
+        List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        Phoney.server(a -> { if (a.body().length > 0) asked.add(a); return "{\"text\":\"Too late.\"}"; });
+        encoder(false);
+        openToDictate();
+        new Vault(service).write("key", "https://api.openai.com/v1", "synthetic-key");
+        var net = service.getSystemService(android.net.ConnectivityManager.class);
+        var shadow = Shadows.shadowOf(net);
+        var one = net.getActiveNetwork();
+        var info = net.getActiveNetworkInfo();
+        shadow.setActiveNetworkInfo(null);
+        press("Dictate");
+        speak(30);
+        press("Finish and transcribe");
+        until(() -> { pass(40); return names().stream().anyMatch(n -> n.startsWith("No connection.")); });
+        var waits = new ArrayList<>(shadow.getNetworkCallbacks());
+        assertEquals(1, waits.size());
+        service.onDestroy();
+        until(() -> shadow.getNetworkCallbacks().isEmpty());
+        // The next keyboard has the recording, and whoever discards it there has the last word.
+        open(null, TEXT, "");
+        until(() -> says("Discard recording"));
+        press("Discard recording");
+        until(() -> !kept(service).contains("sound"));
+        shadow.setActiveNetworkInfo(info);
+        for (var w : waits) w.onAvailable(one);
+        speak(20);
+        assertEquals(List.of(), asked);
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void aDiscardedRecordingIsNeverSentForTheNextOne() throws Exception {
+        List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        Phoney.server(a -> { if (a.body().length > 0) asked.add(a); return "{\"text\":\"The second.\"}"; });
+        var slow = new java.util.concurrent.CountDownLatch(1);
+        var in = new java.util.concurrent.CountDownLatch(1);
+        var mark = new java.util.concurrent.atomic.AtomicInteger('A');
+        org.robolectric.shadows.ShadowMediaCodec.addEncoder("audio/opus", new org.robolectric.shadows.ShadowMediaCodec.CodecConfig(32_000, 32_000, (from, to) -> {
+            byte now = (byte) mark.get();
+            boolean any = from.hasRemaining();
+            from.position(from.limit());
+            if (!any) return;
+            if (now == 'A') { in.countDown(); try { slow.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } }
+            to.put(new byte[] {0x48, now, now, now, now});
+        }));
+        openToDictate();
+        new Vault(service).write("key", "https://api.openai.com/v1", "synthetic-key");
+        // One that was paused and went on is packed once it is finished.
+        press("Dictate");
+        speak(10);
+        press("Recording. Pause");
+        until(() -> says("Paused. Continue recording"));
+        press("Paused. Continue recording");
+        speak(16);
+        press("Finish and transcribe");
+        in.await();
+        press("Stop transcribing and keep the recording");
+        until(() -> says("Discard recording"));
+        press("Discard recording");
+        until(() -> { pass(40); return says("Dictate"); });
+        press("Dictate");
+        mark.set('B');
+        slow.countDown();
+        speak(40);
+        press("Finish and transcribe");
+        until(() -> { pass(40); return text().startsWith("The second"); });
+        String sent = new String(asked.get(asked.size() - 1).body(), "ISO-8859-1");
+        assertTrue(sent.contains("HBBBB") && !sent.contains("AAAA"));
+        assertEquals(1, asked.size());
+    }
+
     /** Dictation with a provider, which nothing is ever sent to here. */
     private void openToDictate() throws Exception {
         framesWait();

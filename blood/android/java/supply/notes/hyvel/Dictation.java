@@ -22,6 +22,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Does what dictation orders and says what came of it. It decides nothing; `dictate/wire.blood` has the numbers. */
 final class Dictation {
@@ -34,8 +39,8 @@ final class Dictation {
     final Keys keys;
     /** Files, in the order they were asked for, also by the keyboard before this one, whose microphone may still be stopping. */
     private static final ExecutorService disk = Executors.newSingleThreadExecutor();
-    /** One model or request at a time. */
-    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    /** One model or request at a time; and the hello to a provider, which nobody waits behind. */
+    private final ExecutorService work = one(), hello = one();
     /** What stops each wanted job. One that isn't here was given up. */
     private final Map<Long, Runnable> wanted = new ConcurrentHashMap<>();
     final Vault vault;
@@ -44,11 +49,13 @@ final class Dictation {
     private static volatile Mic mic;
     /** Whoever gets the sound of the next recording while it is made. */
     private Sound followed;
-    /** The recording packed for a provider. */
-    private volatile Opus packed;
-    /** The provider took longer than this many ms to say hello, as one never does over a good line. Only the worker asks. */
-    private static final long SLOW = 300;
-    private boolean slow;
+    /** The recording packed for a provider. Only the worker touches it, so what is left to do for the last recording can't reach the next one's. */
+    private Opus packed;
+    /** The hello under way or the last one, what it goes over, and whether it took as little as it does over a good line. */
+    private volatile Future<?> said;
+    private volatile Line over;
+    private volatile boolean quick;
+    private static final long QUICK = 300_000_000;
 
     Dictation(Context keyboard, Keys keys) {
         this.keyboard = keyboard;
@@ -88,8 +95,7 @@ final class Dictation {
             case 3 -> close();
             case 4 -> {
                 if (recording == job) close();
-                Runnable stop = wanted.remove(job);
-                if (stop != null) stop.run();
+                giveUp(job);
             }
             case 5 -> start(job, () -> decode(job, text.split("\0", -1)));
             case 6 -> start(job, () -> post(job, text.split("\0", -1)));
@@ -97,7 +103,8 @@ final class Dictation {
                 try { vault.write("draft", "", text); } catch (IOException e) { keys.sayLater("Dictation recovery could not be saved"); }
             });
             case 8 -> {
-                packed = null;
+                hush();
+                work.execute(() -> packed = null);
                 close();
                 disk.execute(() -> {
                     try {
@@ -122,9 +129,12 @@ final class Dictation {
             }
             case 17 -> {
                 String[] f = text.split("\0", -1);
-                Sound sound = f[1].isEmpty() ? null : (followed = new Sound(true));
-                Opus one = packed = sound == null ? null : new Opus();
-                work.execute(() -> { reach(f[0]); if (one != null) one.follow(sound, Opus.fitting(keyboard, slow)); });
+                hush();
+                quick = false;
+                said = hello.submit(() -> reach(f[0]));
+                if (f[1].isEmpty()) return;
+                Sound sound = followed = new Sound(true);
+                work.execute(() -> (packed = new Opus()).follow(sound, this::bits));
             }
             default -> throw new IllegalStateException("dictation order " + what);
         }
@@ -144,6 +154,24 @@ final class Dictation {
             wanted.remove(job);
             if (wanted.isEmpty() && recording == 0) Speech.rest();
         });
+    }
+
+    private void giveUp(long job) {
+        Runnable stop = wanted.remove(job);
+        if (stop != null) stop.run();
+    }
+
+    /** The keyboard has ended. What was spoken waits on the disk for the next one, and nothing of it goes anywhere without that. */
+    void end() {
+        hush();
+        for (long job : wanted.keySet()) giveUp(job);
+    }
+
+    /** A thread that goes when it has had nothing to do for a while. */
+    private static ExecutorService one() {
+        ThreadPoolExecutor one = new ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+        one.allowCoreThreadTimeOut(true);
+        return one;
     }
 
     /** Leaves a way to stop `job`; false if it was given up already. */
@@ -207,7 +235,8 @@ final class Dictation {
     /** Null, once told why, when there is nothing to work on. */
     private byte[] sound(long job, long from, String until) {
         try {
-            byte[] sound = disk.submit(() -> sound(from, until)).get();
+            // Of a job that was given up, nobody may wait for the microphone: it is the next one's.
+            byte[] sound = disk.submit(() -> wanted.containsKey(job) ? sound(from, until) : new byte[0]).get();
             if (sound.length > 0) return sound;
             tell(EMPTY, job, 0, "");
         } catch (ExecutionException | InterruptedException e) { tell(FAILED, job, 0, "Saved recording could not be read"); }
@@ -240,13 +269,13 @@ final class Dictation {
             return sound == null ? null : new byte[][] {wav(sound.length), sound};
         }
         try {
-            long size = disk.submit(() -> { quiet(); return size(); }).get();
+            long size = disk.submit(() -> { if (!wanted.containsKey(job)) return 0L; quiet(); return size(); }).get();
             Opus one = packed;
             boolean fits = one != null && (how.equals("opus") || one.bits == Opus.LEAST);
             if (!fits || one.file(size) == null) {
                 byte[] sound = sound(job, 0, "");
                 if (sound == null) return null;
-                try { (one = new Opus()).whole(sound, how.equals("opus") ? Opus.fitting(keyboard, slow) : Opus.LEAST); }
+                try { (one = new Opus()).whole(sound, how.equals("opus") ? this::bits : () -> Opus.LEAST); }
                 finally { Arrays.fill(sound, (byte) 0); }
                 size = sound.length;
                 packed = one;
@@ -296,20 +325,30 @@ final class Dictation {
         synchronized boolean comes() throws InterruptedException { while (now == null && !stopped) wait(); return !stopped; }
         /** From now on this goes with the network. False if it was stopped already. */
         synchronized boolean carries(HttpURLConnection c) { on = c; return !stopped; }
-        synchronized void stop() { stopped = true; if (on != null) on.disconnect(); notifyAll(); }
+        /** From any thread, and this one doesn't wait for a line to close. */
+        synchronized void stop() { stopped = true; if (on != null) new Thread(on::disconnect).start(); notifyAll(); }
         @Override public void close() { all.unregisterNetworkCallback(this); }
     }
 
     /** Says hello to a provider while someone still speaks, so that the recording finds the line open. It sends no key and no sound. */
     private void reach(String url) {
         long began = System.nanoTime();
-        try (Line line = new Line()) {
+        try (Line line = over = new Line()) {
             HttpURLConnection c = Errands.line(url, 8_000, 5_000);
             c.setRequestMethod("HEAD");
-            if (line.there() && line.carries(c)) c.getResponseCode();
+            if (line.there() && line.carries(c) && c.getResponseCode() > 0) quick = System.nanoTime() - began < QUICK;
         } catch (IOException e) { /* Then the recording opens its own. */ }
-        slow = System.nanoTime() - began > SLOW * 1_000_000;
+        finally { over = null; }
     }
+
+    private void hush() {
+        Future<?> now = said;
+        Line line = over;
+        if (now != null) now.cancel(false);
+        if (line != null) line.stop();
+    }
+
+    private int bits() { return Opus.fitting(keyboard, !quick); }
 
     /** One POST: no redirects, and Blood decides whether there is another. Below 100 the status says why there is no answer. */
     private void post(long job, String[] f) {
@@ -334,6 +373,10 @@ final class Dictation {
                 tell(LINE, job, 1, "");
                 began = System.nanoTime();
             }
+            // A hello that is almost through is worth a moment. One that hangs isn't.
+            Future<?> first = said;
+            try { if (first != null && !first.isCancelled()) first.get(1, TimeUnit.SECONDS); }
+            catch (TimeoutException | ExecutionException | java.util.concurrent.CancellationException e) { hush(); }
             List<byte[]> all = new ArrayList<>(Arrays.asList(body));
             all.add(0, Errands.bytes(f[4]));
             all.add(Errands.bytes(f[5]));

@@ -71,7 +71,7 @@ test "a try that hangs makes way for the next, and in the end it says so and kee
         if d.state is .Sending { out: false, .. } { assert d.orders == [.Cancel(was)] }
         tries += went(mut d).len()
     }
-    assert tries == 4 && d.look(NOW).shows == .Words("Couldn't transcribe: the provider did not answer in time.") && d.look(NOW).button == .Retry
+    assert tries == 3 && d.look(NOW).shows == .Words("Couldn't transcribe: the provider did not answer in time.") && d.look(NOW).button == .Retry
     d.act(.Retry, NOW)
     assert went(mut d) == [Sound.Opus]
 }
@@ -112,6 +112,35 @@ test "a provider that doesn't take packed sound gets it as it is, now and next t
         next.answer(next.job, status(400), NOW)
         assert next.look(NOW).button == .Retry && next.packs(0) == .Opus && went(mut next).is_empty()
     }
+}
+
+test "a provider in trouble is asked four times, and a line that breaks for as long as there is time" {
+    for (status_is, most) in [(503u32, 4u64), (0, 8)] {
+        let d = sending(Options {})
+        let (tries, ms): (u64, u64) = (0, 0)
+        loop {
+            tries += went(mut d).len()
+            d.answer(d.job, status(status_is), later(ms))
+            let .Some(at) = d.due() else { break }
+            ms = at - 1000
+            d.tick(later(ms))
+        }
+        assert tries == most && d.look(NOW).button == .Retry && ms < 70_000
+    }
+    // The phone slept through the time for the next one.
+    let d = sending(Options {})
+    d.answer(d.job, status(0), later(60_000))
+    d.orders.clear()
+    d.tick(later(69_800))
+    assert d.orders.is_empty() && d.look(NOW).button == .Retry
+}
+
+test "a recording that goes as it is has all the time there is, also after a wait for a network" {
+    let d = sending(Options { endpoint: "https://example.com/v1" })
+    assert d.due() == .Some(71_000)
+    d.answer(d.job, .Line(false), later(5000))
+    d.answer(d.job, .Line(true), later(6000))
+    assert d.due() == .Some(77_000)
 }
 
 test "what a provider refuses isn't asked for again" {

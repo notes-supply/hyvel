@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.function.IntSupplier;
 
 /**
  * A recording packed for its way to a provider, by the encoder that Android itself has. That takes 17 ms for each second of sound, so it
@@ -40,21 +41,25 @@ final class Opus {
     /** The file, if that is all of the `size` bytes that were recorded; or null. */
     byte[] file(long size) { return this.size == size ? file : null; }
 
-    void follow(Sound sound, int bits) {
+    /** `bits` is asked for once there is a second of sound. */
+    void follow(Sound sound, IntSupplier bits) {
         try { pack(bits, () -> sound.take(Sound.SECOND, 2 * Sound.SECOND)); }
         catch (IOException e) { /* All of it is packed at the end instead. */ }
+        finally { sound.end(); }
     }
 
-    void whole(byte[] sound, int bits) throws IOException {
+    void whole(byte[] sound, IntSupplier bits) throws IOException {
         int[] at = {0};
         pack(bits, () -> Arrays.copyOfRange(sound, at[0], at[0] = Math.min(sound.length, at[0] + Sound.SECOND)));
     }
 
-    private void pack(int bits, Next next) throws IOException {
-        this.bits = bits;
+    private void pack(IntSupplier rate, Next next) throws IOException {
         MediaCodec c = null;
         ByteArrayOutputStream head = new ByteArrayOutputStream(), packets = new ByteArrayOutputStream();
         try {
+            byte[] some = next.some();
+            if (some.length == 0) return;
+            bits = rate.getAsInt();
             c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS);
             MediaFormat how = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, Sound.SECOND / 2, 1);
             how.setInteger(MediaFormat.KEY_BIT_RATE, bits);
@@ -62,11 +67,13 @@ final class Opus {
             c.configure(how, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             c.start();
             long fed = 0;
-            for (byte[] some; (some = next.some()).length > 0; Arrays.fill(some, (byte) 0))
+            for (; some.length > 0; some = next.some()) {
                 for (int from = 0, n; from < some.length; from += n, fed += n) {
                     n = give(c, some, from, fed, head, packets);
                     take(c, head, packets, 5_000);
                 }
+                Arrays.fill(some, (byte) 0);
+            }
             give(c, new byte[0], 0, fed, head, packets);
             if (!take(c, head, packets, PATIENCE)) throw new IOException("the encoder is stuck");
             if (head.size() == 0) add(head, new byte[0]);
@@ -91,6 +98,7 @@ final class Opus {
             take(c, head, packets, 0);
         }
         ByteBuffer room = c.getInputBuffer(in);
+        if (room == null) throw new IOException("the encoder is gone");
         int n = Math.min(room.remaining(), some.length - from);
         room.put(some, from, n);
         c.queueInputBuffer(in, 0, n, 1_000_000 * at / Sound.SECOND, some.length == 0 ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
@@ -98,14 +106,18 @@ final class Opus {
     }
 
     /** Takes what is ready, until nothing more comes for this many microseconds. True at the end. */
-    private static boolean take(MediaCodec c, ByteArrayOutputStream head, ByteArrayOutputStream packets, long wait) {
+    private static boolean take(MediaCodec c, ByteArrayOutputStream head, ByteArrayOutputStream packets, long wait) throws IOException {
         MediaCodec.BufferInfo about = new MediaCodec.BufferInfo();
         for (int at; (at = c.dequeueOutputBuffer(about, wait)) != MediaCodec.INFO_TRY_AGAIN_LATER; ) {
             if (at < 0) continue;
             byte[] one = new byte[about.size];
-            c.getOutputBuffer(at).get(one);
+            ByteBuffer made = c.getOutputBuffer(at);
+            if (made == null) throw new IOException("the encoder is gone");
+            made.get(one);
             c.releaseOutputBuffer(at, false);
-            if (one.length > 0) add((about.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0 ? head : packets, one);
+            // What it says of itself can come in parts. The first is the one that counts.
+            boolean says = (about.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+            if (one.length > 0 && !(says && head.size() > 0)) add(says ? head : packets, one);
             if ((about.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return true;
         }
         return false;
