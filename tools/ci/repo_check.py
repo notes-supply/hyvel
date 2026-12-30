@@ -85,7 +85,7 @@ def tested_build(repo, sha, tree, tag):
             continue
         for run in successful_runs(repo, "pull_request", head):
             for artifact in api(f"actions/runs/{run}/artifacts")["artifacts"]:
-                if (re.fullmatch(rf"native-{tree}-{re.escape(tag)}-[a-f0-9]{{64}}", artifact["name"])
+                if (re.fullmatch(rf"native-{tree}-{re.escape(tag)}(-[a-f0-9]{{64}}){{2}}", artifact["name"])
                         and not artifact["expired"]
                         and re.fullmatch(r"sha256:[a-f0-9]{64}", artifact.get("digest") or "")):
                     return artifact
@@ -144,28 +144,37 @@ def choose_lanes():
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(f"mode={mode}\ntag={tag}\ntree={tree}", file=out)
         if artifact:
-            print("native=" + artifact["name"].split("-")[-1], file=out)
+            _, native, speech = artifact["name"].rsplit("-", 2)
+            print(f"native={native}\nspeech={speech}", file=out)
             print(f"artifact={artifact['id']}\ndigest={artifact['digest']}", file=out)
 
 
-def unpack_native(data, digest, path):
+def unpack_native(data, digest, cache, native, speech):
     require("sha256:" + hashlib.sha256(data).hexdigest() == digest, "Wrong native archive digest")
+    require(all(re.fullmatch(r"[a-f0-9]{64}", key) for key in (native, speech)), "Unexpected library key")
+    libraries = {
+        f"native/{native}": [".sums", "libhyvel.so"],
+        f"speech/{speech}": [".sums", "libspeech.so", "libwhistle.so"],
+    }
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        require(sorted(archive.namelist()) == [".sums", "libhyvel.so"], "Unexpected native archive entries")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=path.parent) as work:
-            for name in archive.namelist():
-                (Path(work) / name).write_bytes(archive.read(name))
-            Path(work).rename(path)
+        expected = [f"{folder}/{name}" for folder, files in libraries.items() for name in files]
+        require(sorted(archive.namelist()) == sorted(expected), "Unexpected native archive entries")
+        for folder, files in libraries.items():
+            path = cache / folder
+            if path.exists():
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=path.parent) as work:
+                for name in files:
+                    (Path(work) / name).write_bytes(archive.read(f"{folder}/{name}"))
+                Path(work).rename(path)
 
 
 def restore_native():
-    key = os.environ["NATIVE"]
-    require(re.fullmatch(r"[a-f0-9]{64}", key), "Unexpected native key")
     data = subprocess.check_output([
         "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{os.environ['ARTIFACT']}/zip"
     ])
-    unpack_native(data, os.environ["DIGEST"], Path.home() / ".cache/hyvel/native" / key)
+    unpack_native(data, os.environ["DIGEST"], Path.home() / ".cache/hyvel", os.environ["NATIVE"], os.environ["SPEECH"])
 
 
 if __name__ == "__main__":

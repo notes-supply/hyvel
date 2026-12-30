@@ -42,7 +42,7 @@ jobs:
 
   plan:
     name: Select checks
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
       contents: read
@@ -53,6 +53,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       tree: ${{ steps.plan.outputs.tree }}
       native: ${{ steps.plan.outputs.native }}
+      speech: ${{ steps.plan.outputs.speech }}
       artifact: ${{ steps.plan.outputs.artifact }}
       digest: ${{ steps.plan.outputs.digest }}
     steps:
@@ -60,6 +61,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            tools/ci/repo_check.py
+            blood/package.lock
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -174,18 +179,21 @@ jobs:
         id: native
         if: steps.libraries.outputs.native != ''
         with:
-          path: &native ~/.cache/hyvel/native/${{ steps.libraries.outputs.native }}
+          path: ~/.cache/hyvel/native/${{ steps.libraries.outputs.native }}
           key: native-${{ steps.libraries.outputs.native }}
-      - name: Verify the native library from the same repository and tested tree
+      - name: Verify the libraries from the same repository and tested tree
         if: >-
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          needs.plan.outputs.artifact != '' && steps.native.outputs.cache-hit != 'true' &&
-          steps.libraries.outputs.native == needs.plan.outputs.native
+          needs.plan.outputs.artifact != '' &&
+          (steps.native.outputs.cache-hit != 'true' || steps.speech.outputs.cache-hit != 'true') &&
+          steps.libraries.outputs.native == needs.plan.outputs.native &&
+          steps.libraries.outputs.speech == needs.plan.outputs.speech
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ needs.plan.outputs.artifact }}
           DIGEST: ${{ needs.plan.outputs.digest }}
           NATIVE: ${{ needs.plan.outputs.native }}
+          SPEECH: ${{ needs.plan.outputs.speech }}
         run: python tools/ci/repo_check.py restore-native
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: readelf
@@ -195,13 +203,13 @@ jobs:
           key: readelf-linux-x64-${{ hashFiles('tools/ci/android_sdk.py') }}
       - name: Check whether both native builds are already complete
         id: ready
-        if: steps.readelf.outputs.cache-hit == 'true' && steps.speech.outputs.cache-hit == 'true'
+        if: steps.readelf.outputs.cache-hit == 'true' && steps.libraries.outputs.speech != ''
         env:
           NATIVE: ${{ steps.libraries.outputs.native }}
           SPEECH: ${{ steps.libraries.outputs.speech }}
         run: |
           source blood/android/env.sh
-          if [[ -x .reports/llvm-readelf && -f "$cache/native/$NATIVE/.sums" ]] &&
+          if [[ -x .reports/llvm-readelf && -f "$cache/native/$NATIVE/.sums" && -f "$cache/speech/$SPEECH/.sums" ]] &&
              (cd "$cache/native/$NATIVE" && sha256sum -- * | cmp -s .sums -) &&
              (cd "$cache/speech/$SPEECH" && sha256sum -- * | cmp -s .sums -); then
             mkdir -p "$llvm"
@@ -275,10 +283,14 @@ jobs:
           retention-days: 14
           compression-level: 0
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.libraries.outputs.native != ''
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.libraries.outputs.native != '' && steps.libraries.outputs.speech != ''
         with:
-          name: native-${{ needs.plan.outputs.tree }}-${{ needs.plan.outputs.tag }}-${{ steps.libraries.outputs.native }}
-          path: *native
+          name: native-${{ needs.plan.outputs.tree }}-${{ needs.plan.outputs.tag }}-${{ steps.libraries.outputs.native }}-${{ steps.libraries.outputs.speech }}
+          path: |
+            ~/.cache/hyvel/native/${{ steps.libraries.outputs.native }}
+            ~/.cache/hyvel/speech/${{ steps.libraries.outputs.speech }}
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7

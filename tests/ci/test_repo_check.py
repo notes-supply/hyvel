@@ -20,7 +20,7 @@ class PlanTest(unittest.TestCase):
         self.payload = {"before": "base", "repository": repo, "pull_request": self.pr, "ref": "refs/heads/main"}
         self.run = {"id": 2, "path": ".github/workflows/ci.yml", "repository": repo, "head_repository": repo,
                     "event": "pull_request", "conclusion": "success", "head_sha": "head"}
-        self.artifact = {"id": 3, "name": f"native-tree-{self.tag}-" + "b" * 64, "expired": False, "digest": "sha256:" + "a" * 64}
+        self.artifact = {"id": 3, "name": f"native-tree-{self.tag}-" + "b" * 64 + "-" + "c" * 64, "expired": False, "digest": "sha256:" + "a" * 64}
         self.responses = {
             "commits/merge/pulls": [self.pr],
             "git/commits/head": {"tree": {"sha": "tree"}},
@@ -108,16 +108,21 @@ class ArchiveTest(unittest.TestCase):
                 archive.writestr(name, "test")
         return data.getvalue(), "sha256:" + hashlib.sha256(data.getvalue()).hexdigest()
 
-    def test_only_the_two_bound_files(self):
+    def test_only_the_bound_libraries_and_checksums(self):
+        native, speech = "b" * 64, "c" * 64
+        entries = [f"native/{native}/.sums", f"native/{native}/libhyvel.so",
+                   f"speech/{speech}/.sums", f"speech/{speech}/libspeech.so", f"speech/{speech}/libwhistle.so"]
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "native"
-            data, digest = self.archive(".sums", "libhyvel.so")
+            cache = Path(folder) / "hyvel"
+            data, digest = self.archive(*entries)
             with self.assertRaises(SystemExit):
-                ci.unpack_native(data + b"x", digest, path)
-            for names in [("libhyvel.so",), (".sums", "libhyvel.so", "../unexpected"), (".sums", "classes.dex")]:
+                ci.unpack_native(data + b"x", digest, cache, native, speech)
+            with self.assertRaises(SystemExit):
+                ci.unpack_native(data, digest, cache, speech, native)
+            for names in [entries[1:], entries + ["../unexpected"], entries + ["classes.dex"]]:
                 with self.subTest(names=names), self.assertRaises(SystemExit):
-                    ci.unpack_native(*self.archive(*names), path)
-            self.assertFalse(path.exists())
-            ci.unpack_native(data, digest, path)
-            self.assertEqual((path / "libhyvel.so").read_text(), "test")
-            self.assertEqual((path / ".sums").read_text(), "test")
+                    ci.unpack_native(*self.archive(*names), cache, native, speech)
+            self.assertFalse(cache.exists())
+            ci.unpack_native(data, digest, cache, native, speech)
+            for name in entries:
+                self.assertEqual((cache / name).read_text(), "test")
