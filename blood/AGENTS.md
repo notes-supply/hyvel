@@ -69,7 +69,7 @@ blood --all-errors check      # every compiler error at once
 tools/check.sh                # types, lints, and the numbers that Blood and Java share
 tools/commit.sh MESSAGE       # the only way to commit: that, all tests, an APK and the Android tests (half a minute; seconds for documents alone)
 mise run version X.Y.Z        # a new version: its number, its build and the start of its notes
-mise run ship "TITLE"          # commits, opens the PR, merges once CI is green and no thread is open, releases, and checks what people get
+mise run ship "TITLE"          # commits, opens the PR, merges once Codex has reviewed it, CI is green and no thread is open, releases, and checks what people get
 tools/loc.sh                  # code and test lines per package
 
 tools/shot.sh SCENE...        # look at a screen: shot/shot.blood has them all, such as buttons-dark, menus-light, all-typing

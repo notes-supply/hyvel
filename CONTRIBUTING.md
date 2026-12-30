@@ -76,10 +76,12 @@ mise run ship "Describe the finished change"
 ```
 
 This runs `blood/tools/commit.sh`, pushes the topic branch and opens a PR
-with the changes from the notes. It watches required checks, checks all
-review threads, and requests a squash merge of the checked head. If CI
-fails, a review needs attention or the branch falls behind, resolve that
-on the same branch and rerun the command. After the merge it watches the
+with the changes from the notes. It waits until Codex has reviewed that
+commit and CI is green, checks all review threads, and requests a squash
+merge of the checked head. If CI fails, a review needs attention or the
+branch falls behind, resolve that on the same branch and rerun the
+command. If Codex cannot review, for example because its limit is used
+up, merge the PR yourself and rerun it. After the merge it watches the
 main push and promotes only that commit. While CI runs it compiles the
 updaters of old versions and this one in parallel. The first run needs
 the dependencies of those releases, including the old Gradle wrapper.
