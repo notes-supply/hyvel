@@ -177,6 +177,7 @@ priv fn Bar.manner(b: Bar, theme: paint.Theme, still: bool) -> paint.Manner {
 }
 
 pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, here: Here, theme: paint.Theme, still: bool, much: f32) {
+    if !d.writes(here) && (here.private || here.locked) { b.written.clear(); b.room = 0.0; return }
     let room = paint.Rect { x: at.x + SIDES, w: at.w - 2.0 * SIDES, ..at }
     let look = d.look(here)
     let how = paint.Manner { sizes: [WRITTEN], most: std.u64.MAX, ..b.manner(theme, still) }

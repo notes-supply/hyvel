@@ -92,6 +92,10 @@ test "lines glide up as the pen goes on, and a finger can hold them" {
     assert top.len() == 2 && top[0].starts_with("The meeting")
     f.release(ms)
     assert f.off(ms) == 0.0 && f.off(ms + 1000) == f.reach()
+    f.held = .Some(0.0)
+    f.release(ms + 2000)
+    let _ = frame(mut f, mut pen, live(true), ms + 2000)
+    assert f.off(ms + 2000) == f.reach() && f.wake(true).is_none()
 }
 
 @tag("edge")

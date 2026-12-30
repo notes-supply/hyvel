@@ -139,10 +139,10 @@ priv fn Flow.step(mut f: Flow, still: bool, ms: u64) {
     let row: u64 = 0
     while row + 1 < f.rows.len() && f.rows[row + 1].units < f.head { row += 1 }
     let to = (row + 1).saturating_sub(SHOWN).to_f32() * f.lead()
-    if to != f.to {
-        f.from = if still { to } else { f.off(ms) }
+    if still { f.from = to; f.to = to; f.since = 0 } else if to != f.to {
+        f.from = f.off(ms)
         f.to = to
-        f.since = if still { 0 } else { ms }
+        f.since = ms
         f.until = std.num.max(f.until, ms + GLIDES)
     }
 }

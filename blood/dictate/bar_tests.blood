@@ -201,6 +201,24 @@ test "a finger reads back in what was said, and a tap leads to the end again" {
     assert flowing(pen, theme).contains("and more")
 }
 
+test "what was dictated fades with its place, but is gone at once where it is private or the phone is locked" {
+    let theme = paint.Theme.of(paint.Look {}, true)
+    for (there, stays) in [(HERE, true), (Here { private: true, ..HERE }, false), (Here { locked: true, ..HERE }, false)] {
+        let (bar, pen) = (Bar {}, paint.Pen.new())
+        let d = Dictation { written: "See you at five", state: .Paused, aim: .Some(1) }
+        bar.write(mut pen, AT, d, HERE, theme, true, 1.0)
+        assert flowing(pen, theme) != ""
+        d.aim = .None
+        pen.clear()
+        bar.write(mut pen, AT, d, there, theme, true, 0.5)
+        assert (flowing(pen, theme) != "") == stays
+        d.aim = .Some(1)
+        pen.clear()
+        bar.write(mut pen, AT, d, HERE, theme, true, 1.0)
+        assert flowing(pen, theme) == "See you at five 0+"
+    }
+}
+
 test "a paused bar comes to rest, and asks for no more frames until it goes on" {
     let d = ready()
     d.start(Options {}, Place {}, HERE)
