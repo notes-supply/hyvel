@@ -343,6 +343,10 @@ def check(folder):
         updaters.check(compiled, real, signer, current.apk, current.code)
 
 
+def sandbox(folder):
+    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--bind", str(folder), str(folder)]
+
+
 def dry_run(folder):
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -353,9 +357,7 @@ def dry_run(folder):
                MISE_CACHE_DIR=str(folder / "cache/mise"), GH_NO_UPDATE_NOTIFIER="1",
                GIT_OBJECT_DIRECTORY=str(folder / "objects"),
                GIT_ALTERNATE_OBJECT_DIRECTORIES=git("rev-parse", "--path-format=absolute", "--git-path", "objects"))
-    os.execvpe("bwrap", ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-                         "--bind", str(folder), str(folder), "--bind", str(folder / "tmp"), "/tmp",
-                         sys.executable, "-B", "-m", "scripts.release", "prepare", str(folder)], env)
+    os.execvpe("bwrap", [*sandbox(folder), sys.executable, "-B", "-m", "scripts.release", "prepare", str(folder)], env)
 
 
 def main():

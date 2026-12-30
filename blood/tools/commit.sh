@@ -26,7 +26,7 @@ if [[ ! ${BLOOD_NO_VERDICT_CACHE:-} && ! ${HYVEL_RETEST:-} && -f $out/tests && $
     skip=(--skip-tag hosted --skip-tag timing)
 fi
 rm -f "$out/tests"
-quiet tests env -u BLOOD_DB blood --slot verify test "${skip[@]}" &
+quiet tests env -u BLOOD_DB ${HYVEL_RETEST:+BLOOD_NO_VERDICT_CACHE=1} blood --slot verify test "${skip[@]}" &
 pids=("$!")
 if [[ ${HYVEL_RETEST:-} || ! -s android/out/hyvel.apk || ! -f $out/apk || $(<"$out/apk") != "$apk $(sha256sum android/out/hyvel.apk)" ]]; then
     rm -f "$out/apk"

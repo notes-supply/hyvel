@@ -24,6 +24,13 @@ class VersionTest(unittest.TestCase):
         self.assertIn(f"**{new.apk}**", new.notes.read_text())
         self.assertEqual(new.notes.read_text().count("## Install"), 1)
 
+    def test_can_be_tried_again_after_a_failed_write(self):
+        with patch.object(Path, "write_text", side_effect=PermissionError), self.assertRaises(PermissionError):
+            version.bump("10.0.0")
+        self.assertEqual(self.old, version.read(version.MANIFEST.read_text()))
+        version.bump("10.0.0")
+        self.assertEqual(version.read(version.MANIFEST.read_text()).name, "10.0.0-alpha")
+
     def test_refuses_invalid_or_existing_versions_without_edits(self):
         for number in ("0.1.0", "1.01.2", "1.2", "1.2.3-beta", "1.2.3/../x", self.old.name.split("-")[0]):
             with self.subTest(number=number), self.assertRaises(SystemExit):

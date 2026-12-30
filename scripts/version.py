@@ -74,7 +74,11 @@ On public build 116 or later, open **Hyvel → About → Check for updates**. Ta
 
 If you use a privately signed development build, stay on that update channel. Android requires the same signing identity for an in-place update.
 """)
-    MANIFEST.write_text(updated)
+    try:
+        MANIFEST.write_text(updated)
+    except OSError:
+        new.notes.unlink()
+        raise
     print(f"{new.name}, build {new.code}. Write the changes above ## Install in {new.notes}.")
 
 
