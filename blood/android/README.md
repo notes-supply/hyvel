@@ -159,11 +159,11 @@ aloud in each language (FLEURS), 2 threads on a desktop computer: Swedish 12.6 a
 English 10.9, 10.9 and 11.4. The last words came 0.4 s after the last sound in Swedish and 0.1 s in English (median; at worst 1.1 and 0.4).
 Between English and Swedish, tinylid chooses once one of them is nine times as likely as the other, or after 4 s of speech. That took 3.1 s from
 the start of a Swedish recording and 2.1 s of an English one (median), was wrong for 1 of 120, and for none at the end, when it hears everything
-again. Among all 15 languages of four packs it was wrong at the end for 1 of 24 Swedish recordings, and changed its mind in 5. Names given as hints
-help: 10 of 26 that it had missed came out right, and 64 names that nobody said changed the errors by less than half a percent.
+again. Neighbours are harder: among nl, sv, no, da, is, af and en it was wrong at the end for 6 of 60 Swedish recordings, which took the errors from
+12.6 to 16.7, and it changed its mind on the way in 10. So name the languages someone speaks, and few of them. Names given as hints help: 10 of 26 that it had missed came out right, and 64 names that nobody said changed the errors by less than half a percent.
 No phone has timed it.
 
-Its library is 0.38 MB instead of the 0.92 of a plain build, for the same instructions to 2 % (`qemu`, chips with and without `i8mm`): no Rust
+Its library is 0.38 MB instead of the 0.92 of a plain build, for 0.4 % more instructions (`qemu`, chips with and without `i8mm`): no Rust
 `std`, small code for all but the kernels, no unwind tables. `tiny.c` has the threads, and turns a panic into `null`. The sources come one
 by one (`sources.txt`), since the archive of the repository is 1.4 GB with its models.
 

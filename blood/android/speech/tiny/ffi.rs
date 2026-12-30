@@ -13,6 +13,7 @@ const SURE: f32 = 0.9;
 const BETTER: f32 = 0.6;
 const ENOUGH: usize = SECOND;
 const PLENTY: usize = 4 * SECOND;
+const HEARD: f32 = 0.1;
 const MOST: usize = 128 << 20;
 
 unsafe extern "C" {
@@ -32,6 +33,22 @@ struct Pack {
 struct Choice {
     pack: usize,
     language: String,
+}
+
+struct Guess {
+    best: usize,
+    lead: f32,
+    known: f32,
+    speech: usize,
+}
+
+impl Guess {
+    fn counts(&self, now: Option<usize>, last: bool) -> bool {
+        match now {
+            None => last || self.speech >= PLENTY || self.lead >= SURE && self.speech >= ENOUGH,
+            Some(_) => self.known >= HEARD && (last || self.lead >= if self.speech >= PLENTY { BETTER } else { SURE }),
+        }
+    }
 }
 
 struct Run {
@@ -156,7 +173,7 @@ impl Tiny {
         for w in list.split(',').map(str::trim) {
             if w == "auto" {
                 all().for_each(|(i, l)| put(i, l));
-            } else if let Some((i, l)) = all().find(|(_, l)| fits(w, l)) {
+            } else if let Some((i, l)) = all().find(|(_, l)| w == l.as_str()).or_else(|| all().find(|(_, l)| fits(w, l))) {
                 put(i, l);
             }
         }
@@ -173,7 +190,7 @@ impl Tiny {
         Some(unsafe { &*m })
     }
 
-    fn guess(&self, sound: &[i16], choices: &[Choice]) -> Option<(usize, f32, usize)> {
+    fn guess(&self, sound: &[i16], choices: &[Choice]) -> Option<Guess> {
         let speech = self.tongues.speech(&floats(&sound[..sound.len().min(60 * SECOND)]))?;
         if speech.is_empty() {
             return None;
@@ -187,7 +204,8 @@ impl Tiny {
             }
         }
         let best = (0..each.len()).max_by(|&a, &b| each[a].total_cmp(&each[b]).then(b.cmp(&a)))?;
-        Some((best, each[best] / each.iter().sum::<f32>().max(1e-9), speech.len()))
+        let known: f32 = each.iter().sum();
+        Some(Guess { best, lead: each[best] / known.max(1e-9), known, speech: speech.len() })
     }
 
     fn whole(&mut self, c: &Choice, hints: &[String]) -> Option<(&'static Models, Transcription<'static>)> {
@@ -199,7 +217,7 @@ impl Tiny {
 
     fn decode(&mut self, sound: &[i16], languages: &str, hints: &[String], job: i64) -> Option<()> {
         let choices = self.wanted(languages);
-        let i = if choices.len() > 1 { self.guess(sound, &choices).map_or(0, |g| g.0) } else { 0 };
+        let i = if choices.len() > 1 { self.guess(sound, &choices).map_or(0, |g| g.best) } else { 0 };
         let choice = choices.get(i)?;
         if unsafe { tiny_stopped(job) } {
             return None;
@@ -274,11 +292,7 @@ impl Tiny {
             }
         }
         if run.choices.len() > 1 && (last || run.sound.len() >= run.look) {
-            let guess = self.guess(&run.sound, &run.choices);
-            let to = match guess {
-                Some((best, lead, speech)) if last || lead >= SURE && speech >= ENOUGH || speech >= PLENTY && (run.now.is_none() || lead >= BETTER) => Some(best),
-                _ => None,
-            };
+            let to = self.guess(&run.sound, &run.choices).filter(|g| g.counts(run.now, last)).map(|g| g.best);
             let step = if run.now.or(to).is_none() { SECOND / 2 } else { run.sound.len() / 2 };
             run.look = run.sound.len() + step;
             let to = to.or(if last { run.now.or(Some(0)) } else { None });
