@@ -3,9 +3,9 @@ namespace config
 // https://huggingface.co/TelegramMessenger/TinyASR
 const TINYASR: str = "TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models"
 
-priv fn pack(id: str, file: str, size: u64, digest: str, tongues: str, home: str, brings: bool) -> Model {
+priv fn pack(id: str, file: str, size: u64, ready: u64, digest: str, tongues: str, home: str, brings: bool) -> Model {
     Model {
-        id: "tinyasr-$id", name: "TinyASR", size, digest: digest.clone(), path: "$TINYASR/$file", tongues: tongues.clone(), home: home.clone()
+        id: "tinyasr-$id", name: "TinyASR", size, ready, digest: digest.clone(), path: "$TINYASR/$file", tongues: tongues.clone(), home: home.clone()
         about: "Small, writes as you speak", runs: "tinyasr", live: true, needs: "tinyasr-speech|tinyasr-tongue", other: if brings { "tinyasr-en" } else { "" }
     }
 }

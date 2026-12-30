@@ -1,11 +1,17 @@
 #include <jni.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <setjmp.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
+#include <unistd.h>
 
 typedef struct Tiny Tiny;
 Tiny *tiny_load(const char *voice, const char *tongues, const char *const *packs, size_t n, size_t threads);
@@ -31,6 +37,36 @@ static int64_t nanos(void) {
 }
 
 double tiny_now(void) { return nanos() / 1e9; }
+
+const uint8_t *tiny_map(const char *path, size_t *n) {
+    int f = open(path, O_RDONLY | O_CLOEXEC);
+    struct stat s;
+    void *at = MAP_FAILED;
+    if (f >= 0 && !fstat(f, &s) && s.st_size > 0) at = mmap(NULL, *n = (size_t) s.st_size, PROT_READ, MAP_PRIVATE, f, 0);
+    if (f >= 0) close(f);
+    return at == MAP_FAILED ? NULL : at;
+}
+
+void tiny_unmap(const uint8_t *at, size_t n) { munmap((void *) at, n); }
+
+void tiny_drop(const char *path) { unlink(path); }
+
+static bool put(int f, const uint8_t *from, size_t n) {
+    for (ssize_t some; n; from += some, n -= (size_t) some) if ((some = write(f, from, n)) <= 0) return false;
+    return true;
+}
+
+void tiny_keep(const char *path, size_t was, const uint8_t head[64], const uint8_t *file, size_t n) {
+    char part[1024];
+    struct stat s;
+    struct statvfs room;
+    if (snprintf(part, sizeof part, "%s.ready.part", path) >= (int) sizeof part) return;
+    if (stat(path, &s) || (size_t) s.st_size != was || statvfs(path, &room) || room.f_bavail * (uint64_t) room.f_frsize < n + (64 << 20)) return;
+    int f = open(part, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (f < 0) return;
+    bool whole = put(f, head, 64) && put(f, file, n) && !fsync(f);
+    if (close(f) || !whole || access(path, F_OK) || rename(part, path)) unlink(part);
+}
 
 static _Atomic int64_t stopped = INT64_MIN;
 
