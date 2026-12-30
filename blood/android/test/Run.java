@@ -44,7 +44,10 @@ public final class Run {
     private static Request part(Runner runner, int index, int count) {
         var tests = runner.getDescription().getChildren();
         var selected = new HashSet<Description>();
-        for (int i = index; i < tests.size(); i += count) selected.add(tests.get(i));
+        for (int i = 0; i < tests.size(); i++) {
+            int worker = (i / count) % 2 == 0 ? i % count : count - 1 - i % count;
+            if (worker == index) selected.add(tests.get(i));
+        }
         return Request.runner(runner).filterWith(new Filter() {
             @Override public boolean shouldRun(Description test) { return selected.contains(test); }
             @Override public String describe() { return "part " + (index + 1) + " of " + count; }

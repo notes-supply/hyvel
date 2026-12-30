@@ -57,18 +57,22 @@ if mode == "tests":
     flags = digest(android / "test.sh", android / "env.sh")
     native = digest(flags, shipping, jdk / "include", android / "test/fake", Path(shutil.which("ar")))
     classes = digest(flags, java, android / "jars.sh", android / "jars.txt", android / "java", android / "test")
-    suite = digest(classes, app, native, android / "moving", env("HYVEL_SEED", "HYVEL_ROUNDS"))
+    suite = digest(classes, app, native, android / "moving", jdk / "bin/keytool", env("HYVEL_SEED", "HYVEL_ROUNDS"))
     print(native, digest(flags, app), classes, suite)
 elif mode == "commit":
     ndk = Path(os.environ["ANDROID_NDK_HOME"])
     llvm = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+    cmake = Path(os.environ["ANDROID_HOME"]) / "cmake/3.22.1/bin"
     gate = digest(Path("tools/commit.sh"), Path("tools/check.sh"))
     listed = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ".", "../data"])
     files = (Path(os.fsdecode(name)) for name in listed.split(b"\0") if name)
     tests = digest(code, *sorted(path for path in files if path.suffix != ".md" and path.is_file()))
     apk = digest(gate, app, Path(shutil.which("zip")), Path(shutil.which("unzip")), android / "java", android / "speech", Path("../third_party"),
                  *sorted(android.glob("*.sh")), *sorted(android.glob("*.py")), android / "names.txt",
-                 ndk / "source.properties", llvm / "clang", llvm / "ld.lld", llvm / "llvm-readelf",
+                 cmake / "cmake", cmake / "ninja", ndk / "source.properties", ndk / "build/cmake",
+                 llvm / "clang", llvm / "ld.lld", llvm / "llvm-ar", llvm / "llvm-readelf", llvm / "llvm-strip",
+                 llvm / "aarch64-linux-android31-clang++", jdk / "lib/jrt-fs.jar",
+                 jdk / "bin/jar", jdk / "bin/jlink", jdk / "bin/jmod", jdk / "bin/keytool",
                  sdk / "d8", sdk / "lib/d8.jar", sdk / "dexdump", sdk / "apksigner", sdk / "lib/apksigner.jar",
                  sdk / "zipalign", Path(jar).parent / "core-for-system-modules.jar", Path(jar).parent / "data/api-versions.xml")
     print(tests, apk)
