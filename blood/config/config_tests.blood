@@ -121,14 +121,15 @@ test "a person is offered few models, and the best for their languages and their
     let strong = Strength { memory: 11_000, fast: true, room: std.u64.MAX }
     let plain = Strength { memory: 5500, fast: true, room: std.u64.MAX }
     let old = Strength { memory: 2800, fast: false, room: std.u64.MAX }
-    assert offered("\"en\"", strong) == ["ultra", "unified", "parakeet"] && offered("\"en\"", old) == ["parakeet"]
-    assert offered("\"sv\"", strong) == ["pianissimo", "ultra", "kb"] && offered("\"sv\"", old) == ["kb-base"]
-    assert offered("\"de\",\"en\"", strong) == ["ultra", "small", "unified", "parakeet"] && offered("\"de\",\"en\"", old) == ["whistle", "parakeet"]
-    assert offered("\"ja\",\"en\"", strong) == ["small", "unified", "parakeet"] && offered("\"ja\",\"en\"", old) == ["base", "parakeet"]
+    assert offered("\"en\"", strong) == ["ultra", "unified", "parakeet", "tinyasr-en"] && offered("\"en\"", old) == ["parakeet", "tinyasr-en"]
+    assert offered("\"sv\"", strong) == ["pianissimo", "ultra", "kb", "tinyasr-sv"] && offered("\"sv\"", old) == ["kb-base", "tinyasr-sv"]
+    assert offered("\"de\",\"en\"", strong) == ["ultra", "tinyasr-de", "unified", "parakeet"] && offered("\"de\",\"en\"", old) == ["tinyasr-de", "parakeet"]
+    assert offered("\"ja\",\"en\"", strong) == ["tinyasr-ja", "unified", "parakeet"] && offered("\"ja\",\"en\"", old) == ["tinyasr-ja", "parakeet"]
     // The one for Swedish brings the one for English.
-    assert offered("\"en\",\"sv\"", strong) == ["pianissimo", "ultra", "small", "unified", "parakeet", "kb"] && MODELS[0].languages(["en", "sv"]) == "English and Swedish" && MODELS[0].bytes() == 620_798_592
+    assert offered("\"en\",\"sv\"", strong) == ["pianissimo", "ultra", "tinyasr-sv", "unified", "parakeet", "kb"] && MODELS[0].languages(["en", "sv"]) == "English and Swedish" && MODELS[0].bytes() == 620_798_592
     // Without room for the best, one that fits comes first.
-    assert offered("\"en\"", Strength { room: 200_000_000, ..strong }) == ["parakeet", "ultra", "unified"]
+    assert offered("\"en\"", Strength { room: 200_000_000, ..strong }) == ["parakeet", "tinyasr-en", "ultra", "unified"]
+    assert offered("\"es\",\"en\"", old) == ["tinyasr-es", "parakeet"] && offered("\"uk\"", old) == ["tinyasr-en"]
     for l in LANGUAGES {
         for p in [strong, plain, old, Strength { memory: 0, fast: false, room: 0 }] {
             let offers = fresh(l.code).offers(p)
@@ -136,6 +137,34 @@ test "a person is offered few models, and the best for their languages and their
         }
         assert tongue_name(tongue(l.code)) != tongue(l.code)
     }
+}
+
+test "TinyASR has a pack for every language someone can type, with all that it needs" {
+    let files: Set<str> = Set.new()
+    for l in LANGUAGES {
+        let mine: Vec<Model> = [m.clone() for m in fresh(l.code).offers(Strength { memory: 2800, fast: false, room: std.u64.MAX }) if m.runs == "tinyasr"]
+        assert (l.code.clone(), mine.len()) == (l.code.clone(), 1)
+        let m = mine[0]
+        assert m.live && m.hears(tongue(l.code)) && m.hears("en") && tongues(m.id).any({ t => t.0 == "en" }) && other(m.id) == ""
+        let all = [o.id.clone() for o in m.all()]
+        assert all[0] == "tinyasr-speech" && all[1] == "tinyasr-tongue" && all[2] == m.id && all.len() == (if m.id is "tinyasr-en" | "tinyasr-es" { 3 } else { 4 })
+        assert m.starts().split(" ").len() == all.len() && m.starts().starts_with("tinyasr tinyasr-speech-4f4fd094f7d0 tinyasr-tongue-40237963d601")
+        assert m.bytes() < 85_000_000
+    }
+    for m in MODELS { assert files.insert(m.digest.clone()) && m.digest.len() == 64 && (m.runs == "tinyasr") == (m.needs != "") }
+    assert MODELS[0].starts() == "parakeet" && spelled("no") == "no-Bokmål" && spelled("sv") == "sv"
+    let c = read(r#"{"languages": ["sv", "en"], "voice": {"engine": "tinyasr-sv", "languages": "typed"}}"#)
+    assert c.expects() == "sv_en" && c.shows(.Asks)
+    let c = read(r#"{"languages": ["sv", "en"], "voice": {"engine": "pianissimo", "languages": "auto"}}"#)
+    c.use_voice("tinyasr-sv", true)?
+    assert c.expects() == "sv_en"
+    c.set(.VoiceLanguage, .Word("auto"))?
+    c.use_voice("tinyasr-sv", true)?
+    assert c.expects() == "auto"
+    let helpers = ["${m.file()}=${m.size}" for m in MODELS if m.id is "tinyasr-speech" | "tinyasr-tongue"]
+    assert read(r#"{"languages": ["sv", "fr"], "voice": {"engine": "cloud"}}"#).spare(helpers) == ""
+    helpers.append_move(["${m.file()}=${m.size}" for m in MODELS if m.id is "tinyasr-sv" | "tinyasr-en"])
+    assert read(r#"{"languages": ["sv", "en"], "voice": {"engine": "cloud"}}"#).spare(helpers) == "tinyasr-sv"
 }
 
 test "the old file carries over only what a person chose" {

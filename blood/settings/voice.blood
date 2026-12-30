@@ -34,7 +34,7 @@ fn App.has(a: App, m: config.Model) -> bool { m.is_in(a.phone.files) }
 fn App.part(a: App, m: config.Model) -> u64 { a.phone.part(m.file(), m.size) }
 
 /// Its own file is here in part, or whole without the one that comes with it.
-priv fn App.half(a: App, m: config.Model) -> bool { a.part(m) > 0 || a.phone.files.contains("${m.file()}=${m.size}") && !a.has(m) }
+priv fn App.half(a: App, m: config.Model) -> bool { m.runs != "" && a.part(m) > 0 || a.phone.files.contains("${m.file()}=${m.size}") && !a.has(m) }
 
 /// How much of a model, with the one that comes with it, isn't here yet.
 fn App.left(a: App, m: config.Model) -> u64 {
@@ -56,7 +56,7 @@ fn App.offers(a: App) -> Vec<config.Model> {
 /// Every choice: the models we offer, then the others already on the phone.
 fn App.models(a: App) -> Vec<config.Model> {
     let out = a.offers()
-    for m in config.MODELS { if a.has(m) && !out.any({ o => o.id == m.id }) { out.push(m.clone()) } }
+    for m in config.MODELS { if a.has(m) && m.runs != "" && !out.any({ o => o.id == m.id }) && !a.comes_along(m) { out.push(m.clone()) } }
     let own: Vec<config.Model> = []
     for f in a.phone.files { if config.imported(f.split("=")[0]) is .Some(m) && a.has(m) { own.push(m.clone()) } }
     own.sort_by { x, y => x.name.cmp(y.name) }
@@ -133,7 +133,7 @@ priv fn App.fetch(mut a: App, m: config.Model) {
             name: o.file()
             size: o.size
             digest: o.digest.clone()
-            runs: o.runs.clone()
+            runs: o.starts()
         })
         return
     }
@@ -196,6 +196,11 @@ priv fn App.drop_halves(mut a: App, but: str) {
     for m in config.MODELS {
         if m.id == but || !a.half(m) { continue }
         if a.part(m) == 0 { a.orders.push(.Remove(m.file())) }
+        a.phone.files.retain { f => !f.starts_with(m.file()) }
+    }
+    for m in config.MODELS {
+        if m.runs != "" || !a.has(m) || config.MODELS.any({ o => o.runs == "tinyasr" && (o.id == but || a.phone.files.contains("${o.file()}=${o.size}")) }) { continue }
+        a.orders.push(.Remove(m.file()))
         a.phone.files.retain { f => !f.starts_with(m.file()) }
     }
 }
@@ -270,6 +275,18 @@ fn App.voice(a: App, mut out: Vec<Row>) {
     out.push(link("voice.engine", if mine == "" { "Other choices" } else { "What hears you" }, a.called_it(mine), .Ask(.Hears)))
 }
 
+priv fn App.comes_along(a: App, m: config.Model) -> bool {
+    m.runs == "tinyasr" && m.id != a.config.word(.VoiceEngine) && config.MODELS.any({ o => o.runs == "tinyasr" && o.other == m.id && a.has(o) })
+}
+
+fn App.remove(mut a: App, id: str) {
+    let .Some(m) = config.model(id) else { return }
+    a.orders.push(.Remove(m.file()))
+    if m.runs != "tinyasr" { return }
+    let others = [o.clone() for o in config.MODELS if o.runs == "tinyasr" && o.id != m.id && (o.id != m.other || o.id == a.config.word(.VoiceEngine)) && a.has(o)]
+    for o in m.all() { if o.id != m.id && !others.any({ x => x.all().any({ y => y.id == o.id }) }) { a.orders.push(.Remove(o.file())) } }
+}
+
 fn App.set_aside(a: App, mut out: Vec<Row>) {
     if !a.phone.aside { return }
     card(mut out, "Recent dictations")
@@ -338,7 +355,7 @@ fn App.choices(a: App, mut f: Front) {
                 beside: true
                 wide: false
                 say: "Remove ${m.name}"
-                ..action("remove ${m.id}", "trash", "", .Send(.Remove(m.file())))
+                ..action("remove ${m.id}", "trash", "", .Remove(m.id.clone()))
             })
         }
     }

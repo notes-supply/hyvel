@@ -34,12 +34,13 @@ import ly.anoma.hex.speech.Whisper;
 import org.json.JSONObject;
 
 /**
- * Runs a model on the phone. Hyvel's own Whisper and Parakeet run here, and two at most stay loaded until `rest`. Whistle, and a file
+ * Runs a model on the phone. Hyvel's own Whisper, Parakeet and TinyASR run here, and two at most stay loaded until `rest`. Whistle, and a file
  * a person chose, run in a process of their own that can reach nothing: that is what the service is for.
  */
 public final class Speech extends Service {
     private static final int THREADS = Math.min(4, Runtime.getRuntime().availableProcessors());
-    private record Model(boolean parakeet, long handle) {}
+    private enum Kind { WHISPER, PARAKEET, TINY }
+    private record Model(Kind kind, long handle) {}
     /** By their files' paths. */
     private static final Map<String, Model> loaded = new HashMap<>();
 
@@ -48,14 +49,20 @@ public final class Speech extends Service {
         return apart(how) ? apart(c, to, job, file, how, languages, hints, sound) : here(to, job, file, how, languages, hints, sound);
     }
 
+    private static Kind kind(String how) { return how.startsWith("tinyasr") ? Kind.TINY : how.equals("parakeet") ? Kind.PARAKEET : Kind.WHISPER; }
+
     private static boolean apart(String how) { return how.equals("whistle") || how.startsWith("own "); }
 
     private static synchronized byte[] here(Dictation to, long job, File file, String how, String languages, String hints, byte[] sound) {
         try {
             if (!load(file, how)) return null;
             Model model = loaded.get(file.getPath());
-            if (to != null && !to.stoppable(job, () -> { if (model.parakeet) Parakeet.abort(job); else Whisper.abort(job); })) return null;
-            if (!model.parakeet) return whisper(model.handle, how, languages, hints, ByteBuffer.wrap(sound), job, percent -> { if (to != null) to.tell(Dictation.PROGRESS, job, percent, ""); });
+            if (to != null && !to.stoppable(job, () -> { switch (model.kind) { case TINY -> Tiny.abort(job); case PARAKEET -> Parakeet.abort(job); default -> Whisper.abort(job); } })) return null;
+            if (model.kind == Kind.TINY) {
+                short[] pcm = shorts(ByteBuffer.wrap(sound));
+                try { return Tiny.decode(model.handle, pcm, languages, hints, job); } finally { Arrays.fill(pcm, (short) 0); }
+            }
+            if (model.kind == Kind.WHISPER) return whisper(model.handle, how, languages, hints, ByteBuffer.wrap(sound), job, percent -> { if (to != null) to.tell(Dictation.PROGRESS, job, percent, ""); });
             short[] pcm = shorts(ByteBuffer.wrap(sound));
             byte[] said = Parakeet.decode(model.handle, pcm, pcm.length, hints.isEmpty() ? new String[0] : hints.split(", "), job);
             Arrays.fill(pcm, (short) 0);
@@ -71,25 +78,37 @@ public final class Speech extends Service {
         if (loaded.containsKey(file.getPath())) return true;
         if (loaded.size() == 2) rest();
         if (how.isEmpty() || apart(how)) return false;
-        boolean parakeet = how.equals("parakeet");
+        Kind kind = kind(how);
         long handle;
-        try { handle = parakeet ? Parakeet.load(file.getPath(), THREADS) : Whisper.load(null, file.getPath()); }
-        catch (LinkageError e) { return false; }
+        try {
+            handle = switch (kind) {
+                case TINY -> tiny(file, how.split(" "));
+                case PARAKEET -> Parakeet.load(file.getPath(), THREADS);
+                case WHISPER -> Whisper.load(null, file.getPath());
+            };
+        } catch (LinkageError e) { return false; }
         if (handle == 0) return false;
-        loaded.put(file.getPath(), new Model(parakeet, handle));
-        if (!parakeet) Whisper.threadPool(handle, THREADS, 0);
+        loaded.put(file.getPath(), new Model(kind, handle));
+        if (kind == Kind.WHISPER) Whisper.threadPool(handle, THREADS, 0);
         return true;
+    }
+
+    private static long tiny(File file, String[] how) {
+        File dir = file.getParentFile(), english = how.length > 3 ? new File(dir, how[3]) : null;
+        String[] packs = english != null && english.exists() ? new String[] {file.getPath(), english.getPath()} : new String[] {file.getPath()};
+        return Tiny.load(new File(dir, how[1]).getPath(), new File(dir, how[2]).getPath(), packs, 2);
     }
 
     /** Lets them go. */
     static synchronized void rest() {
-        for (Model m : loaded.values()) if (m.parakeet) Parakeet.free(m.handle); else Whisper.free(m.handle);
+        for (Model m : loaded.values()) switch (m.kind) { case TINY -> Tiny.free(m.handle); case PARAKEET -> Parakeet.free(m.handle); default -> Whisper.free(m.handle); }
         loaded.clear();
     }
 
     /** Whether a model that just arrived hears on this phone: it listens to a second of silence. One a person chose is tried where it can do no harm. */
     static boolean works(Context c, File file, String how) {
-        boolean works = decode(c, null, -1, file, how, "en", "", new byte[32000]) != null;
+        if (how.isEmpty()) return true;
+        boolean works = decode(c, null, -1, file, how, kind(how) == Kind.TINY ? "auto" : "en", "", new byte[32000]) != null;
         if (!apart(how)) rest();
         return works;
     }
@@ -172,24 +191,26 @@ public final class Speech extends Service {
     private static final int WHOLE = 1, BEGIN = 2, FEED = 3;
 
     static byte[] follow(Context c, Dictation to, long job, File file, String how, String languages, String hints, Sound sound) {
-        return apart(how) ? followThere(c, to, job, file, languages, hints, sound) : followHere(to, job, file, how, hints, sound);
+        return apart(how) ? followThere(c, to, job, file, languages, hints, sound) : followHere(to, job, file, how, languages, hints, sound);
     }
 
-    private static final int STEP = Sound.SECOND / 25 * 26;
+    private static final int STEP = Sound.SECOND / 25 * 26, SHORT = Sound.SECOND / 25 * 8;
 
-    private static synchronized byte[] followHere(Dictation to, long job, File file, String how, String hints, Sound sound) {
+    private static synchronized byte[] followHere(Dictation to, long job, File file, String how, String languages, String hints, Sound sound) {
         try {
             if (!load(file, how)) return null;
             long model = loaded.get(file.getPath()).handle, fed = 0, worked = 0;
+            boolean tiny = kind(how) == Kind.TINY;
+            int step = tiny ? SHORT : STEP;
             AtomicBoolean wanted = new AtomicBoolean(true);
             if (!to.stoppable(job, () -> { wanted.set(false); sound.end(); })) return null;
             try {
-                if (!begin(model, hints.isEmpty() ? new String[0] : hints.split(", "))) return null;
+                if (!(tiny ? Tiny.begin(model, languages, hints) : begin(model, hints.isEmpty() ? new String[0] : hints.split(", ")))) return null;
                 while (wanted.get()) {
-                    byte[] some = sound.take(STEP, 2 * STEP);
+                    byte[] some = sound.take(step, 2 * STEP);
                     short[] pcm = shorts(ByteBuffer.wrap(some));
                     long began = System.nanoTime();
-                    byte[] said = feed(model, pcm, some.length == 0);
+                    byte[] said = tiny ? Tiny.feed(model, pcm, some.length == 0) : feed(model, pcm, some.length == 0);
                     worked += System.nanoTime() - began;
                     Arrays.fill(pcm, (short) 0);
                     if (said == null) return null;
@@ -201,7 +222,7 @@ public final class Speech extends Service {
                     to.tell(Dictation.HEARD, job, fed * 1000 / Sound.SECOND, said);
                 }
                 return null;
-            } finally { leave(model); }
+            } finally { if (tiny) Tiny.leave(model); else leave(model); }
         } catch (LinkageError | InterruptedException e) { return null; }
     }
 

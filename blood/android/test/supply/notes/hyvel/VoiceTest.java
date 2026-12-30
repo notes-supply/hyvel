@@ -58,6 +58,11 @@ public final class VoiceTest {
         return Integer.parseInt(last.substring(3));
     }
 
+    @Test public void aHelperNeedsNoTrialButAModelDoes() {
+        assertTrue(Speech.works(app, new File(inside, "nothing"), ""));
+        assertFalse(Speech.works(app, new File(inside, "nothing"), "tinyasr a b"));
+    }
+
     private String here() { String[] all = inside.list((d, n) -> n.startsWith("model") || n.startsWith("older")); java.util.Arrays.sort(all); return String.join(" ", all); }
 
     @Test public void aModelGoesOnWhereTheLineBrokeAndIsTriedBeforeItIsUsed() throws Exception {

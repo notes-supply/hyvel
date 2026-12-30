@@ -109,6 +109,7 @@ pub enum Msg {
     /// Let this hear me: a model's id, or `cloud`, which a person agrees to first.
     Hear(str)
     Agree
+    Remove(str)
     Provide(str)
     Model(str)
     Stream(str)
@@ -454,6 +455,7 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
         .Silence => a.silence()
         .Hear(engine) => a.choose(engine)
         .Agree => a.agree()
+        .Remove(model) => a.remove(model)
         .Provide(at) => a.provide(at)
         .Model(name) => a.use_model(name)
         .Stream(name) => a.stream(name)
