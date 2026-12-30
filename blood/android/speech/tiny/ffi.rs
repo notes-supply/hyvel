@@ -439,7 +439,10 @@ unsafe extern "C" fn tiny_load(voice: *const c_char, tongues: *const c_char, pac
         let packs = (0..n).map(|i| {
             let path = unsafe { bytes(*packs.add(i)) };
             let start = read(&path, 64 << 10, false)?;
-            let languages = languages(if start.starts_with(MAGIC) { &start[HEAD..] } else { &start })?;
+            let Some(languages) = languages(if start.starts_with(MAGIC) { start.get(HEAD..)? } else { &start }) else {
+                unsafe { tiny_drop(path.as_ptr().cast()) };
+                return None;
+            };
             Some(Pack { path, languages, open: None })
         });
         Some(Tiny { voice, names, tongues: None, packs: packs.collect::<Option<_>>()?, run: None, out: Vec::new() })
