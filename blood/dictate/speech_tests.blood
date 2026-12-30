@@ -215,8 +215,10 @@ test "nothing is followed that a model hasn't heard from its start" {
 }
 
 test "TinyASR is told where its helpers are, and the languages as it spells them" {
-    for (languages, heard) in [("sv_en", "sv,en"), ("no", "no-Bokmål"), ("auto", "nl,sv,no-Bokmål,da,is,af,en")] {
-        let (what, _, text) = Order.Follow { job: 1, engine: "tinyasr-sv", languages: languages.clone(), hints: "Hyvel" }.sent()
+    for (languages, first, heard) in [("sv_en", "", "sv,en"), ("sv_en", "en", "en,sv"), ("sv_en", "fr", "sv,en"), ("no", "no", "no-Bokmål"), ("auto", "sv", "sv,nl,no-Bokmål,da,is,af,en")] {
+        let d = ready()
+        d.start(Options { engine: "tinyasr-sv", languages: languages.clone(), first: first.clone(), hints: "Hyvel" }, Place {}, HERE)
+        let (what, _, text) = d.orders[1].sent()
         let f = text.split("\0")
         assert what == 12 && f.len() == 4 && f[0].starts_with("tinyasr-sv-") && f[1].split(" ").len() == 4 && f[2] == heard && f[3] == "Hyvel"
     }

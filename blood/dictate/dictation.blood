@@ -296,7 +296,7 @@ priv fn Dictation.follow(mut d: Dictation, here: Here) {
     let job = d.fresh()
     d.parts.push(Part { job, until: from, from, live: true })
     if online { d.orders.push(.Call { job, call: call(d.options, here.shares) }); return }
-    d.orders.push(.Follow { job, engine: d.options.engine.clone(), languages: d.options.languages.clone(), hints: d.options.hints.clone() })
+    d.orders.push(.Follow { job, engine: d.options.engine.clone(), languages: d.options.tongues(d.options.engine), hints: d.options.hints.clone() })
 }
 
 priv fn Dictation.follows(d: Dictation) -> bool { !d.parts.is_empty() && d.parts.all({ p => p.live }) }
@@ -360,7 +360,7 @@ pub fn Dictation.hear(mut d: Dictation, job: u64, sound: [u8], here: Here) {
 /// Orders the words from the end of the first `n` parts to `until`.
 fn Dictation.decode(mut d: Dictation, job: u64, engine: str, n: u64, until: u64) {
     let from = if n == 0 { 0 } else { d.parts[n - 1].until }
-    d.orders.push(.Decode { job, engine: engine.clone(), languages: d.options.languages.clone(), hints: d.options.hints.clone(), from, until })
+    d.orders.push(.Decode { job, engine: engine.clone(), languages: d.options.tongues(engine), hints: d.options.hints.clone(), from, until })
 }
 
 /// Lets the model for English listen as well, if `job` wrote English and there is one. The new job, or none.

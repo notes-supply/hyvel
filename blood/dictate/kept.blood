@@ -24,6 +24,7 @@ pub struct Options {
     /// The model on the phone that steps in when a provider can't be reached, or none.
     spare: str = ""
     live: str = ""
+    first: str = ""
 }
 
 /// `names` are kept apart from the settings, sealed. `saved` are the person's own words.
@@ -34,6 +35,13 @@ pub fn Options.of(c: config.Config, names: str, saved: Vec<str>, files: Vec<str>
         clean: c.on(.CleanUp) && c.tidies(), cleanup_model: c.word(.CleanupModel), fast: c.on(.FastCleanup), prompt: c.word(.CleanupPrompt)
         capitals: c.on(.SentenceCapitals), period: c.on(.FinalPeriod), hints: std.text.join(c.names(names, saved), ", "), spare: c.spare(files)
     }
+}
+
+fn Options.tongues(o: Options, engine: str) -> str {
+    if config.runs(engine) != "tinyasr" { return o.languages.clone() }
+    let all = if o.languages == "auto" && config.model(engine) is .Some(m) { m.tongues.split("|") } else { o.languages.split("_") }
+    if all.find_index({ t => t == o.first }) is .Some(i) { all.insert(0, all.try_remove(i) ?? "") ?? () }
+    std.text.join(all, "_")
 }
 
 pub fn Options.cloud(o: Options) -> bool { o.engine == "cloud" }
