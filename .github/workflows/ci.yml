@@ -40,50 +40,118 @@ jobs:
           cache_save_post: true
       - run: mise run repo:check
 
-  android:
-    name: Android
+  app:
+    name: ${{ matrix.lane }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [Blood, Robolectric, APK]
+    env:
+      BLOOD_DB: ${{ github.workspace }}/.reports/blood
+      MISE_DISABLE_TOOLS: ${{ matrix.lane == 'Blood' && 'java' || '' }}
+      SAVE_CACHE: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
-        with:
-          version: 2026.10.3
-          install_args: --locked python java
-          cache_key_prefix: mise-android-v2
-          cache_save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          cache_save_post: true
-      # Robolectric's jars and Cactus's library. The scripts check the SHA-256 of each in every run. What is built is never cached.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: fetched
-        with:
-          path: ~/.cache/hyvel
-          key: fetched-v1-${{ hashFiles('blood/android/jars.txt', 'blood/android/speech.sh') }}
-      - run: sudo apt-get update -o Acquire::Retries=3
-      - name: Install the newest Blood
+      - name: Identify the newest Blood
+        id: blood
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: anomalyco/blood
         run: |
           tag=$(gh release view --json tagName --jq .tagName)
-          archive=blood-${tag#v}-linux-x86_64.tar.gz to=$HOME/.blood/toolchains/$tag
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "$HOME/.blood/toolchains/$tag" >> "$GITHUB_PATH"
+          echo "sources=$(git rev-parse HEAD:blood)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: compiler
+        with:
+          path: ~/.blood/toolchains
+          key: compiler-linux-x64-${{ steps.blood.outputs.tag }}
+      - name: Install the newest Blood
+        if: steps.compiler.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: anomalyco/blood
+          TAG: ${{ steps.blood.outputs.tag }}
+        run: |
+          archive=blood-${TAG#v}-linux-x86_64.tar.gz to=$HOME/.blood/toolchains/$TAG
           cd "$(mktemp -d)"
-          gh release download "$tag" -p "$archive" -p SHA256SUMS.txt
+          gh release download "$TAG" -p "$archive" -p SHA256SUMS.txt
           sha256sum --check --ignore-missing SHA256SUMS.txt
-          gh release verify-asset "$tag" "$archive"
+          gh release verify-asset "$TAG" "$archive"
           mkdir -p "$to" && tar -xzf "$archive" -C "$to"
-          "$to/blood" --version
-          echo "$to" >> "$GITHUB_PATH"
-      - run: mise run setup
-      - run: mise run setup:android
-      - run: mise run lint
-      - run: mise run test
-      - run: mise run android
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.SAVE_CACHE == 'true' && matrix.lane == 'Blood' && steps.compiler.outputs.cache-hit != 'true'
+        with:
+          path: ~/.blood/toolchains
+          key: ${{ steps.compiler.outputs.cache-primary-key }}
+      - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        with:
+          version: 2026.10.3
+          install_args: ${{ matrix.lane == 'Blood' && '--locked python' || '--locked python java' }}
+          cache_key_prefix: ${{ matrix.lane == 'Blood' && 'mise-repository-v1' || 'mise-android-v2' }}
+          cache_save: ${{ github.event_name == 'push' && matrix.lane == 'APK' }}
+          cache_save_post: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: store
+        with:
+          path: &store |
+            .reports/blood
+            ~/.cache/blood/objs
+            ~/.cache/blood/v1/pkgs
+            ~/.cache/blood/pkgs
+          key: store-v1-${{ matrix.lane }}-${{ steps.blood.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-${{ steps.blood.outputs.sources }}
+          restore-keys: store-v1-${{ matrix.lane }}-${{ steps.blood.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-
+      - name: Verify the packages
+        working-directory: blood
+        run: |
+          blood --version
+          grep -qF "refs/tags/v$(blood --version | cut -d' ' -f2)\"" package.lock || blood pkg update
+          blood pkg fetch
+      - if: matrix.lane == 'Blood'
+        run: mise run lint
+      - if: matrix.lane == 'Blood'
+        working-directory: blood
+        run: blood test
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sdk
+        if: matrix.lane == 'APK'
+        with:
+          path: &sdk |
+            /usr/local/lib/android/sdk/ndk/28.2.13676358
+            /usr/local/lib/android/sdk/cmake/3.22.1
+          key: sdk-linux-x64-${{ hashFiles('tools/ci/android_sdk.py') }}
+      - if: matrix.lane != 'Blood'
+        env:
+          HYVEL_SDK: ${{ matrix.lane == 'APK' && 'native' || 'platform' }}
+        run: mise run setup:android
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.SAVE_CACHE == 'true' && matrix.lane == 'APK' && steps.sdk.outputs.cache-hit != 'true'
+        with:
+          path: *sdk
+          key: ${{ steps.sdk.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: android
+        if: matrix.lane != 'Blood'
+        with:
+          path: &android |
+            ~/.cache/hyvel
+            blood/android/out/speech/lib
+            blood/android/out/speech/done
+          key: android-v1-${{ matrix.lane }}-${{ hashFiles('blood/android/jars.txt', 'blood/android/speech.sh', 'blood/android/env.sh', 'blood/android/speech/**', 'third_party/hex/cpp/**', 'tools/ci/android_sdk.py') }}
+      - if: matrix.lane == 'Robolectric'
+        run: blood/android/test.sh
+      - if: matrix.lane == 'APK'
+        run: mise run android
         env:
           HYVEL_GIPHY_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.HYVEL_GIPHY_API_KEY || '' }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: matrix.lane == 'APK'
         with:
           name: unsigned-apks
           path: blood/android/out/app-release-unsigned.apk
@@ -91,21 +159,29 @@ jobs:
           retention-days: 14
           compression-level: 0
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.fetched.outputs.cache-hit != 'true' }}
+        if: env.SAVE_CACHE == 'true' && matrix.lane != 'Blood' && steps.android.outputs.cache-hit != 'true'
         with:
-          path: ~/.cache/hyvel
-          key: ${{ steps.fetched.outputs.cache-primary-key }}
+          path: *android
+          key: ${{ steps.android.outputs.cache-primary-key }}
+      - if: env.SAVE_CACHE == 'true' && steps.store.outputs.cache-hit != 'true'
+        working-directory: blood
+        run: blood cache prune --max-gb 1
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.SAVE_CACHE == 'true' && steps.store.outputs.cache-hit != 'true'
+        with:
+          path: *store
+          key: ${{ steps.store.outputs.cache-primary-key }}
 
   gate:
     name: CI gate
     if: ${{ always() }}
-    needs: [repository, android]
+    needs: [repository, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every lane
         env:
           REPOSITORY: ${{ needs.repository.result }}
-          ANDROID: ${{ needs.android.result }}
+          APP: ${{ needs.app.result }}
         run: |
-          [[ "$REPOSITORY" == success && "$ANDROID" == success ]]
+          [[ "$REPOSITORY" == success && "$APP" == success ]]
