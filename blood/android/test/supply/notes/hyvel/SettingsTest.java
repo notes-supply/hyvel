@@ -198,7 +198,7 @@ public final class SettingsTest {
         h.press("Typing");
         h.press("Holds and symbols");
         h.press("Hold q, now %");
-        h.write("One to three punctuation marks", "=>");
+        h.write("Comes first: one to three punctuation marks", "=>");
         RuntimeEnvironment.setQualifiers("w884dp-h840dp-night");
         h.screen.recreate().visible();
         Hand.settle();
