@@ -72,7 +72,7 @@ fn pinyin(t: Table) -> Vec<u8> {
     }
     initials.sort()
     // A word of two can have more than one reading: the likeliest counts.
-    firsts.sort_by_key { e => (e.key.clone(), e.text.clone(), e.cost) }
+    firsts.sort_by { a, b => a.key.cmp(b.key).then_with({ => a.text.cmp(b.text) }).then(a.cost.cmp(b.cost)) }
     firsts.dedup_by { a, b => a.key == b.key && a.text == b.text }
     let out: Vec<u8> = b"PIN1"
     out.push_u32_le(t.count.to_u32())
