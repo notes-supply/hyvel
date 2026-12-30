@@ -32,6 +32,7 @@ pub enum Order {
     Cancel(u64)
     /// Turn the kept sound between two moments (ms) into words with a model on the phone.
     Decode { job: u64, engine: str, languages: str, hints: str, from: u64, until: u64 }
+    Follow { job: u64, engine: str, languages: str, hints: str }
     Send { job: u64, post: Post }
     /// Replace the kept draft, whose sound stays with it.
     Keep(str)
@@ -69,6 +70,7 @@ pub enum Answer {
     Empty
     Progress(u8)
     Words(str)
+    Heard { ms: u64, text: str, open: str }
     Reply { status: u32, body: Vec<u8> }
     Saved
     Inserted
@@ -110,7 +112,9 @@ pub enum State {
 
 /// A stretch of a long dictation that is decoded while the rest is spoken.
 @derive(Eq, Show)
-priv struct Part { job: u64, until: u64, words: Option<str> = .None }
+priv struct Part { job: u64, until: u64, words: Option<str> = .None, live: bool = false, from: u64 = 0 }
+
+const BEHIND_MS: u64 = 3000
 
 pub struct Dictation {
     state: State = .Loading { asked: false }
@@ -130,6 +134,9 @@ pub struct Dictation {
     /// What came after the last of them, and the jobs that another model does because the first one heard English.
     rest: Option<str> = .None
     again: Vec<u64> = []
+    written: str = ""
+    open: str = ""
+    drafts: u64 = 0
     /// Newest first.
     recent: Vec<Transcript> = []
     orders: Vec<Order> = []
@@ -248,6 +255,7 @@ pub fn Dictation.start(mut d: Dictation, options: Options, place: Place, here: H
     d.loudest = -120.0
     d.parts.clear()
     d.again.clear()
+    d.write("", "")
     d.began = d.fresh()
     d.orders.push(.Keep(d.draft()))
     d.record(false)
@@ -256,8 +264,49 @@ pub fn Dictation.start(mut d: Dictation, options: Options, place: Place, here: H
 priv fn Dictation.record(mut d: Dictation, more: bool) {
     d.state = .Recording { from: .None, db: [-120.0; 4], heard: 0 }
     d.levels.clear()
+    d.follow()
     d.job = d.fresh()
     d.orders.push(.Record { job: d.job, engine: d.options.engine.clone(), more })
+}
+
+priv fn Dictation.follow(mut d: Dictation) {
+    let .Some(from) = d.spoken else { return }
+    if !config.live(d.options.engine) || !d.follows() && (from > 0 || !d.parts.is_empty()) { return }
+    let job = d.fresh()
+    d.parts.push(Part { job, until: from, from, live: true })
+    d.orders.push(.Follow { job, engine: d.options.engine.clone(), languages: d.options.languages.clone(), hints: d.options.hints.clone() })
+}
+
+priv fn Dictation.follows(d: Dictation) -> bool { !d.parts.is_empty() && d.parts.all({ p => p.live }) }
+
+priv fn Dictation.forsake(mut d: Dictation) {
+    for p in d.parts { if p.words is .None { d.orders.push(.Cancel(p.job)) } }
+    d.parts.clear()
+}
+
+priv fn Dictation.write(mut d: Dictation, text: str, open: str) {
+    let all = [w.clone() for p in d.parts if p.words is .Some(w) && w != ""]
+    if text != "" { all.push(text.clone()) }
+    let stands = std.text.join(all, " ")
+    let whole = shaped(if open == "" { stands.clone() } else if stands == "" { open.clone() } else { "$stands $open" }, d.options)
+    let (count, end, n): (u64, u64, u64) = (std.text.char_count(stands), whole.len(), 0)
+    for (at, _) in whole.char_indices() {
+        if n == count { end = at; break }
+        n += 1
+    }
+    d.written = whole[..end].trim()
+    d.open = whole[end..].trim()
+    d.drafts += 1
+}
+
+priv fn Dictation.doubt(mut d: Dictation) {
+    let shown = "${d.written} ${d.open}".trim()
+    d.parts.clear()
+    d.write("", shown)
+}
+
+pub fn Dictation.writes(d: Dictation, here: Here) -> bool {
+    (d.written != "" || d.open != "") && d.aim.is_some() && !here.private && d.state is .Recording { .. } | .Paused | .Transcribing { .. } | .Saving(_, _) | .Inserting { alone: true, .. }
 }
 
 /// The next piece of sound: 16 kHz, 16 bits, one channel. The recording ends itself at its longest.
@@ -271,7 +320,7 @@ pub fn Dictation.hear(mut d: Dictation, job: u64, sound: [u8], here: Here) {
     let ms = (d.spoken ?? 0) + sound.len() / 32
     d.spoken = .Some(ms)
     if ms >= LONGEST_MS { d.transcribe(here); return }
-    if config.runs(d.options.engine) != "parakeet" { return }
+    if config.runs(d.options.engine) != "parakeet" || d.follows() { return }
     d.levels.push(level)
     // Android keeps whole seconds, so a part may only be asked for at the end of one.
     if (ms - opened) % 1000 == 0 && pause(d.levels) is .Some(ago) {
@@ -302,14 +351,14 @@ priv fn Dictation.ask_again(mut d: Dictation, job: u64, text: str, n: u64, until
 priv fn Dictation.join(mut d: Dictation, here: Here) {
     if d.rest.is_none() || !(d.state is .Transcribing { .. }) || d.parts.any({ p => p.words.is_none() }) { return }
     let .Some(last) = move d.rest.take() else { return }
-    let missing = last.trim_view().is_empty() || d.parts.any({ p => p.words == .Some("") })
+    let missing = !d.follows() && last.trim_view().is_empty() || d.parts.any({ p => p.words == .Some("") })
     if d.parts.is_empty() || !missing {
         let whole = ""
         for p in d.parts { if p.words is .Some(words) { whole.push("$words ") } }
         d.heard("$whole$last", here)
         return
     }
-    d.parts.clear()
+    if d.follows() { d.doubt() } else { d.parts.clear() }
     d.job = d.fresh()
     d.decode(d.job, d.options.engine.clone(), 0, std.u64.MAX)
 }
@@ -326,6 +375,12 @@ priv fn Dictation.transcribe(mut d: Dictation, here: Here) {
     d.state = .Transcribing { percent: 0, seen: 0, due, last: if cloud { due } else { due + LONGEST_MS } }
     if cloud { d.orders.push(.Send { job: d.job, post: listen(d.options, here.shares) }); return }
     d.rest = .None
+    if d.follows() {
+        let (p, all): (view Part, u64) = (d.parts[d.parts.len() - 1], d.spoken ?? 0)
+        if p.words.is_some() || all.saturating_sub(p.until) <= BEHIND_MS + all / 4 { d.rest = .Some(""); d.join(here); return }
+        d.forsake()
+        d.doubt()
+    }
     // Less than a second left over is too little to decode alone.
     while !d.parts.is_empty() && (d.spoken ?? 0) < d.parts[d.parts.len() - 1].until + 1000 { d.parts.truncate(d.parts.len() - 1) }
     d.decode(d.job, d.options.engine.clone(), d.parts.len(), std.u64.MAX)
@@ -336,10 +391,16 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
     // Every list is whole, so the newest one speaks for all.
     if job == d.saving && answer is .Saved { for t in mut d.recent { t.saved = true } }
     if d.parts.find_index({ p => p.job == job }) is .Some(i) {
+        if answer is .Heard { ms, text, open } {
+            d.parts[i].until = d.parts[i].from + std.num.min<u64>(ms, LONGEST_MS)
+            d.write(text.trim(), open.trim())
+            return
+        }
         let text = if answer is .Words(t) { t.trim() } else { "" }
-        let next: Option<u64> = if answer is .Words(_) { d.ask_again(job, text, i, d.parts[i].until) } else { .None }
+        let next: Option<u64> = if answer is .Words(_) && !d.parts[i].live { d.ask_again(job, text, i, d.parts[i].until) } else { .None }
         if next is .Some(n) { d.parts[i].job = n; return }
         d.parts[i].words = .Some(text)
+        if d.parts[i].live && d.parts[i].words != .Some("") { d.write("", "") }
         d.join(here)
         return
     }
@@ -419,6 +480,7 @@ priv fn clause(why: str) -> str { (try why.trim().strip_suffix(".")).ok() ?? why
 priv fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
     if text.trim_view().is_empty() { d.state = .Unheard; return }
     let id = d.fresh()
+    if d.written != "" || d.open != "" { d.parts.clear(); d.write(text.trim(), "") }
     d.add(Transcript { id, at: .Some(here.ms), original: shaped(text, d.options) })
     d.keep(id, if d.options.cloud() && d.options.clean { .Clean } else { .Insert })
 }
@@ -505,7 +567,11 @@ pub fn Dictation.left(mut d: Dictation) {
 /// The settings changed. Another model on the phone goes on with an unfinished dictation; a provider never gets it.
 pub fn Dictation.changed(mut d: Dictation, engine: str, here: Here) {
     d.engine = engine.clone()
-    if here.voice == .Off { d.forget() } else if engine != d.options.engine { if engine == "cloud" { d.end() } else { d.options.engine = engine.clone() } }
+    if here.voice == .Off { d.forget() } else if engine != d.options.engine {
+        if engine == "cloud" { d.end(); return }
+        if d.follows() && !(d.state is .Transcribing { .. }) { d.forsake(); d.write("", "") }
+        d.options.engine = engine.clone()
+    }
 }
 
 /// The person was told that a change discards the unfinished dictation, or `all` of them.
@@ -536,6 +602,7 @@ pub fn Dictation.tick(mut d: Dictation, here: Here) {
         return
     }
     d.orders.push(.Cancel(d.job))
+    if d.follows() { d.forsake() }
     d.job = d.fresh()
     if d.state is .Cleaning { id, .. } {
         d.uncleaned(id, "Cleanup took too long, so this is the original", here)

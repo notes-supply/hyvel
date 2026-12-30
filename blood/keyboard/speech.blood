@@ -37,7 +37,9 @@ priv fn name(p: edit.Place) -> str {
 
 /// Everything Android says about dictation; the numbers are dictation's own.
 pub fn Keyboard.dictated(mut k: Keyboard, what: u32, job: u64, n: u64, bytes: [u8], ms: u64) {
+    let drafts = k.dictation.drafts
     k.dictation.told(what, job, n, bytes, k.config.word(.VoiceEngine), k.around(ms))
+    if k.dictation.drafts != drafts { k.stale = true }
     k.discard()
     k.finish(ms)
 }
@@ -76,6 +78,7 @@ fn Keyboard.listen(mut k: Keyboard, ms: u64) {
     // A microphone that is on is always in sight. Folded tools leave the way out of a panel in that row, which must stay.
     let covered = !k.shelf.typing && (k.shelf.open is .Keys | .Emoji || !k.shelf.compact) && k.dictation.look(k.around(ms)).shows != .Nothing
     if covered != k.shelf.covered { k.shelf.covered = covered; k.stale = true }
+    if k.shelf.lend(covered && k.shelf.open == .Keys && !k.shelf.compact && k.dictation.writes(k.around(ms))) { k.stale = true }
 }
 
 priv fn version(t: dictate.Transcript) -> shelf.Version { if t.cleaned.is_none() { .Only } else if t.tidy { .Cleaned } else { .Original } }

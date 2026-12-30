@@ -175,7 +175,7 @@ priv fn Stage.dictate(mut s: Stage, o: dictate.Order, went: bool) {
         .Save { job, list } => s.saves.push((job, list.clone()))
         .Record { job, .. } => { assert !s.k.field.is_private(); s.work.push((job, .Sound)) }
         .Send { job, post } => { assert !s.k.field.is_private(); s.sent = post.head.clone(); s.work.push((job, if post.sound { .Listen } else { .Tidy })) }
-        .Decode { job, .. } => s.work.push((job, .Listen))
+        .Decode { job, .. } | .Follow { job, .. } => s.work.push((job, .Listen))
         .Cancel(job) | .Stop(job) => s.work.retain { w => w.0 != job }
         .Insert { job, .. } => s.k.dictated(if went { 9 } else { 10 }, job, 0, [], s.ms)
         .Copy(text) => { s.copy = text.clone(); s.k.copying(.Own, s.ms) }

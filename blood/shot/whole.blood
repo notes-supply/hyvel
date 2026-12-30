@@ -48,10 +48,10 @@ priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.s
     let (light, open) = (full.contains("-light"), full.contains("-open"))
     let name = full.replace("all-", "").replace("-light", "").replace("-open", "")
     let theme = if name == "themes" { if light { "catppuccin-latte" } else { "gruvbox-dark" } } else if light { "light" } else { "dark" }
-    h.k.meet(keyboard.Phone { smallest: if open { 750.0 } else { 411.0 }, files: ["tiny-818710568da3=32152673"] }, h.ms)
+    h.k.meet(keyboard.Phone { smallest: if open { 750.0 } else { 411.0 }, files: ["tiny-818710568da3=32152673", "unified-a8bf3de2b393=477274496"] }, h.ms)
     let _ = h.k.fit(if open { 750.0 } else { 411.0 }, 800.0)
     h.k.look(shelf.Clock { ms: h.ms, wall: 1_800_000_000_000, boot: 3 }, false)
-    h.k.reload(config.read("{\"theme\":\"$theme\",\"clipboard_history\":true,\"gif_search\":true,\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}"), h.ms)
+    h.k.reload(config.read("{\"theme\":\"$theme\",\"clipboard_history\":true,\"gif_search\":true,\"voice\":{\"enabled\":true,\"engine\":\"${if name.starts_with("live") { "unified" } else { "tiny" }}\"}}"), h.ms)
     h.k.shelf.clips.opened(.Some("[\"https://github.com/o/r/blob/main/README.md#L2\"]"), "[]")
     h.k.dictated(13, 0, 0, b"\0", h.ms)
     h.k.equip(rig.models(["en", "sv"])?, h.ms)
@@ -67,6 +67,13 @@ priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.s
         }
         "chip" => { h.k.shelf.copied("Meet at the station at nine", .App, h.ms); h.types("see you ") }
         "dictate" => { h.types("so "); h.press("Dictate"); h.speak(2600) }
+        "live" | "live-long" => {
+            h.press("Dictate")
+            h.speak(2600)
+            let text = if name == "live" { "See you at five,\0then" } else { "The meeting moved to Thursday at ten, so please bring the drawings and the list of what is still missing from the last\0delivery and" }
+            h.k.dictated(14, h.k.dictation.job - 1, 2600, std.bytes.of_str(text), h.ms)
+            h.wait(40)
+        }
         "paused" => { h.press("Dictate"); h.speak(1600); h.tap(h.k.room.0 / 2.0, h.k.shelf.row.mid_y()); h.wait(1600) }
         "emoji" | "search" | "tones" | "found" | "asked" | "spoken" | "pairs" => {
             let table = std.sys.Fs.read_text("$ASSETS/emoji.tsv") ?? ""

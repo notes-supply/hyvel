@@ -25,6 +25,17 @@ jlong HEX(Parakeet_load)(JNIEnv *env, jobject o, jstring file, jint threads) { r
 void HEX(Parakeet_free)(JNIEnv *env, jobject o, jlong handle) {}
 void HEX(Parakeet_abort)(JNIEnv *env, jobject o, jlong job) {}
 jbyteArray HEX(Parakeet_decode)(JNIEnv *env, jobject o, jlong handle, jshortArray pcm, jint count, jobjectArray words, jlong job) { return says(env, "Hello from Parakeet.\n0\t400\tHello"); }
+#define OWN(name) JNIEXPORT JNICALL Java_supply_notes_hyvel_Speech_##name
+static int fed;
+jboolean OWN(begin)(JNIEnv *env, jclass c, jlong handle, jobjectArray words) { fed = 0; return JNI_TRUE; }
+jbyteArray OWN(feed)(JNIEnv *env, jclass c, jlong handle, jshortArray sound, jboolean last) {
+    fed += (*env)->GetArrayLength(env, sound);
+    if (last) return says(env, "Hello from a stream.");
+    jbyteArray out = (*env)->NewByteArray(env, 10);
+    (*env)->SetByteArrayRegion(env, out, 0, 10, (const jbyte *) "Hello\0from");
+    return out;
+}
+void OWN(leave)(JNIEnv *env, jclass c, jlong handle) {}
 jlong HEX(Whisper_load)(JNIEnv *env, jobject o, jobject weights, jstring file) { return opens(env, file); }
 void HEX(Whisper_free)(JNIEnv *env, jobject o, jlong handle) {}
 void HEX(Whisper_abort)(JNIEnv *env, jobject o, jlong job) {}

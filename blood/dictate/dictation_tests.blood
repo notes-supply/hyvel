@@ -29,7 +29,7 @@ priv fn taken(mut d: Dictation) -> str {
     for o in d.orders {
         out.push(match o {
             .Record { more, .. } => if more { "more" } else { "record" }
-            .Stop(_) => "stop", .Cancel(_) => "cancel", .Decode { .. } => "decode", .Send { .. } => "send", .Keep(_) => "keep", .Drop => "drop", .Save { .. } => "save"
+            .Stop(_) => "stop", .Cancel(_) => "cancel", .Decode { .. } => "decode", .Follow { .. } => "follow", .Send { .. } => "send", .Keep(_) => "keep", .Drop => "drop", .Save { .. } => "save"
             .Insert { .. } => "insert", .Copy(_) => "copy", .Busy => "busy", .Warn(_) => "warn", .Settings => "settings", .Recent => "recent"
         })
     }

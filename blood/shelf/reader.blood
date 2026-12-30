@@ -15,7 +15,7 @@ pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
         }
         return out
     }
-    if !s.compact || s.open == .Keys && s.revealed { s.bar(mut out, s.tools, 0) }
+    if !s.compact && !s.written || s.compact && s.open == .Keys && s.revealed { s.bar(mut out, s.tools, 0) }
     if s.compact && s.open == .Keys { s.bar(mut out, s.arrow, 1) }
     if s.open == .Keys {
         if s.covered || s.unfolded(now) == 1.0 { return out }

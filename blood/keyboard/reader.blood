@@ -14,6 +14,7 @@ pub fn Keyboard.nodes(mut k: Keyboard, ms: u64) -> Vec<board.Node> {
     // Nothing else can be touched meanwhile.
     if k.shelf.offers() { return out }
     if k.shelf.covered { for (n, at, say) in k.bar.nodes(k.shelf.row, k.dictation.look(k.around(ms))) { out.push(board.Node { id: BAR + n, at, say: say.clone() }) } }
+    if k.shelf.written { out.push(board.Node { id: BAR + 3, at: k.shelf.top, say: "${k.dictation.written} ${k.dictation.open}".trim(), held: true }) }
     if !k.shelf.covers_keys() { for n in k.board.nodes() { out.push(board.Node { at: paint.Rect { y: n.at.y + k.shelf.height(), ..n.at }, ..n.clone() }) } }
     out
 }

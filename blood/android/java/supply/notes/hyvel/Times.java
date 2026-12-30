@@ -238,6 +238,10 @@ final class Times {
         if (cleanup) tidied = took; else spoken = took;
     }
 
+    static void followed(long bytes, long worked, long ended) {
+        spoken = text("%.2f s after the last word, %.2f s of work for each second while it was spoken", (System.nanoTime() - ended) / 1e9, worked / 1e9 * Sound.SECOND / Math.max(1, bytes));
+    }
+
     /** `on` is the screen this is read on. */
     static String say(Display on) {
         StringBuilder out = new StringBuilder("Keyboard · p50 / p95 / p99 in ms");

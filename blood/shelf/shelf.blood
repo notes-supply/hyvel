@@ -94,6 +94,8 @@ pub struct Shelf {
     recents: Recents = Recents {}
     /// Something else, such as dictation, draws in the strip's room for now.
     covered: bool = false
+    /// It writes in the tools' room too.
+    written: bool = false
     open: Open = .Keys
     /// A query is typed in the open panel, with the keys back below it.
     typing: bool = false
@@ -202,6 +204,13 @@ pub fn Shelf.typed(mut s: Shelf, ms: u64) {
 }
 
 priv fn Shelf.fold(mut s: Shelf, ms: u64) { if s.revealed { s.revealed = false; s.revealed_at = ms } }
+
+pub fn Shelf.lend(mut s: Shelf, written: bool) -> bool {
+    if written == s.written { return false }
+    s.written = written
+    s.tools.deck.rest()
+    true
+}
 
 pub fn Shelf.show(mut s: Shelf, open: Open) {
     if s.open == .Gifs { s.gifs.leave() }
@@ -375,7 +384,7 @@ pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f
     let private = s.faces.pose("shield", s.state(.Private), ms).on()
     s.tools.rail = paint.mix(theme.rail, theme.accent, 0.24 * private)
     s.strip.after.rail = s.tools.rail
-    if !s.compact { s.tools.draw(mut pen, theme, mut s.faces, ms) }
+    if !s.compact && !s.written { s.tools.draw(mut pen, theme, mut s.faces, ms) }
     if s.open != .Keys {
         if !s.covered { s.header.draw(mut pen, theme, mut s.faces, ms); s.draw_caret(mut pen, theme) }
         if s.marked() { s.strip.after.draw(mut pen, theme, mut s.faces, ms) }
@@ -429,7 +438,7 @@ priv fn Shelf.feel(mut s: Shelf, finger: u32, phase: board.Phase, x: f32, y: f32
         // Nothing can be hit while it moves.
         if out > 0.0 && phase == .Down { return .Nothing }
     }
-    if !s.compact { let did = s.tools.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
+    if !s.compact && !s.written { let did = s.tools.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
     if s.open == .Keys {
         if s.covered { return .Nothing }
         let did = s.strip.before.touch(finger, phase, x, y, ms)

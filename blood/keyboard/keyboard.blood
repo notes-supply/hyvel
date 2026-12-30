@@ -548,6 +548,7 @@ pub fn Keyboard.draw(mut k: Keyboard, mut pen: paint.Pen, began: u64) {
     pen.fill(paint.Rect { x: -200.0, y: 0.0, w: s.width + 400.0, h: s.above + s.height + 200.0 }, k.theme.background, 0.0)
     k.shelf.draw(mut pen, k.theme, s.width, s.height, ms)
     if k.shelf.covered { k.bar.draw(mut pen, k.shelf.row, k.dictation, k.around(ms), k.theme, k.phone.still) }
+    if k.shelf.written { k.bar.write(mut pen, k.shelf.top, k.dictation, k.theme) }
     // A hold menu may cover the shelf.
     if !k.shelf.covers_keys() { k.board.draw(mut pen, k.theme, mut k.shelf.faces, s.above, ms) }
     k.shelf.draw_offers(mut pen, k.theme)

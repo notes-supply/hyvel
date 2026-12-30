@@ -78,10 +78,11 @@ pub struct Model {
     home: str = ""
     /// Another one does better in every way. Whoever has it keeps it.
     old: bool = false
+    live: bool = false
 }
 
 /// The most accurate first. Word error rates, and what each takes, are in `android/README.md`.
-pub const MODELS: [Model; 10] = [
+pub const MODELS: [Model; 11] = [
     Model {
         id: "pianissimo", name: "Pianissimo", size: 485425312, digest: "137c7c5737d3a3df16c42d7a1b9bd0ea01ec92634a8c4657334eef770fe04715"
         path: "KlangAI/pianissimo-sv-gguf/resolve/3db1f0f9e0e8a26cf367416f5238420728332874/pianissimo-sv-Q4_K_M.gguf"
@@ -96,6 +97,11 @@ pub const MODELS: [Model; 10] = [
         asks: false
         memory: 7000
         fast: true
+    }
+    Model {
+        id: "unified", name: "Parakeet Unified", size: 477274496, digest: "a8bf3de2b393bd14ead5a858c3748d5e3b07a20fdeabdd3b498fba4f463fa929"
+        path: "handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q4_K_M.gguf"
+        tongues: "en", about: "Accurate, writes as you speak", runs: "parakeet", asks: false, memory: 7000, fast: true, home: "en", live: true
     }
     Model {
         id: "parakeet", name: "Parakeet", size: 135373280, digest: "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296"
@@ -122,7 +128,7 @@ pub const MODELS: [Model; 10] = [
     Model {
         id: "whistle", name: "Whistle", size: 16919407, digest: "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb"
         path: "Cactus-Compute/whistle/resolve/88cb00eeb8928ddbcd410b491584f938ba030b07/whistle.cact"
-        tongues: "en|de|fr|es|it|nl|pl", about: "Smallest, less accurate", runs: "whistle"
+        tongues: "en|de|fr|es|it|nl|pl", about: "Smallest, writes as you speak, less accurate", runs: "whistle", live: true
     }
     Model {
         id: "base", name: "Whisper Base", size: 81768585, digest: "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9"
@@ -220,6 +226,8 @@ pub fn runs(engine: str) -> str {
     for m in MODELS { if m.id == engine { return m.runs.clone() } }
     if imported(engine) is .Some(m) { m.runs.clone() } else { "" }
 }
+
+pub fn live(engine: str) -> bool { MODELS.any { m => m.id == engine && m.live } }
 
 /// What a person can choose to speak. A model that hears it by itself keeps what they chose for another.
 pub fn tongues(engine: str) -> Vec<(str, str)> {
