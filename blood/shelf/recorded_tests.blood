@@ -16,6 +16,7 @@ priv fn check_recorded(path: str, least: u64, answer: str -> str) needs { std.sy
     assert seen >= least
 }
 
+@tag("hosted")
 test "links bent at random are cleaned as they were" {
     provide { std.sys.SystemFs } {
         check_recorded(LINKS, 2000, { q =>
@@ -28,6 +29,7 @@ test "links bent at random are cleaned as they were" {
 const EMOJI: str = "shelf/recorded/emoji.tsv"
 const CATALOGUE: str = "../data/emoji.tsv"
 
+@tag("hosted")
 test "emoji searches find what they found, in the same order" {
     provide { std.sys.SystemFs } {
         let c = Catalogue.read(std.sys.Fs.read_text(CATALOGUE)?) ?? Catalogue {}

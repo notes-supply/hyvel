@@ -34,6 +34,7 @@ priv fn Writer.strip(w: Writer) -> Vec<str> { [o.text.clone() for o in w.f.offer
 /// Everything in the field.
 priv fn Writer.text(w: Writer) -> str { "${w.f.before}[${w.f.word}]" }
 
+@tag("hosted")
 test "japanese is typed as it sounds, and a pick can take only its start" {
     provide { std.sys.SystemFs } {
         let w = writer(.Kana)?
@@ -74,6 +75,7 @@ test "japanese is typed as it sounds, and a pick can take only its start" {
     }
 }
 
+@tag("hosted")
 test "chinese follows the character before, reads apostrophes and abbreviations" {
     provide { std.sys.SystemFs } {
         let w = writer(.Pinyin)?

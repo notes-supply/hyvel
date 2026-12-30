@@ -22,6 +22,7 @@ fn Stage.swipes(mut s: Stage, word: str) -> str {
     shown
 }
 
+@tag("hosted")
 test "swiped words settle a guess before them" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
@@ -35,6 +36,7 @@ test "swiped words settle a guess before them" {
     }
 }
 
+@tag("hosted")
 test "words are swiped with their spaces, taken back whole and picked again" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -76,6 +78,7 @@ priv fn Stage.draws(mut s: Stage, word: str) {
     }
 }
 
+@tag("hosted")
 test "a guess waits for its turn, and is only for the finger that still moves" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
@@ -110,6 +113,7 @@ test "a guess waits for its turn, and is only for the finger that still moves" {
     }
 }
 
+@tag("hosted")
 test "a correction taken back is one's own word from the next key on, and swiped once a frame has passed" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
@@ -142,6 +146,7 @@ fn Stage.types_beside(mut s: Stage, text: str) {
 
 priv fn Stage.has_learned(s: Stage) -> bool { s.k.touch.keys(s.k.keys, s.k.learns()).learned }
 
+@tag("hosted")
 test "the keys learn where someone lands and keep it, but not in private nor when they mustn't" {
     provide { std.sys.SystemFs } {
         let all = shipped()?
@@ -163,6 +168,7 @@ test "the keys learn where someone lands and keep it, but not in private nor whe
     }
 }
 
+@tag("hosted")
 test "a pick after fast taps forgives more, and a correction taken back less, but only where they are to be forgiven" {
     provide { std.sys.SystemFs } {
         let all = shipped()?
@@ -192,6 +198,7 @@ priv fn Stage.phone(mut s: Stage, width: f32) {
     s.obey()
 }
 
+@tag("hosted")
 test "what the app before Blood learned is found again on the same keys, also when others came first" {
     provide { std.sys.SystemFs } {
         let old = std.sys.Fs.read("android/moving/typing-learning")?
@@ -233,6 +240,7 @@ test "what the app before Blood learned is found again on the same keys, also wh
     }
 }
 
+@tag("hosted")
 test "private mode in the middle of a word keeps both halves from teaching" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")

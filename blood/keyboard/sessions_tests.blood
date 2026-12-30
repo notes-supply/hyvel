@@ -1,6 +1,7 @@
 /// What a person would recognise, played on the whole keyboard with the shipped models.
 namespace keyboard
 
+@tag("hosted")
 test "a sentence is typed with its corrections, and they can be taken back" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -29,6 +30,7 @@ test "a sentence is typed with its corrections, and they can be taken back" {
     }
 }
 
+@tag("hosted")
 test "a correction counts as turned down once the person writes on after what they typed, and im is I'm again in the next message" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -101,6 +103,7 @@ test "a correction counts as turned down once the person writes on after what th
 
 const BOTH: str = "{\"languages\":[\"en\",\"sv\"],\"share_dictionary\":true}"
 
+@tag("hosted")
 test "a slip for one of the commonest words is one's own only once its correction was taken back in two messages" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
@@ -138,6 +141,7 @@ test "a slip for one of the commonest words is one's own only once its correctio
     }
 }
 
+@tag("hosted")
 test "we're that is taken back stays were in this message, and comes again in the next" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -152,6 +156,7 @@ test "we're that is taken back stays were in this message, and comes again in th
     }
 }
 
+@tag("hosted")
 test "a word of the other language is a slip where only the first one is written, and stays where its own is" {
     provide { std.sys.SystemFs } {
         for (codes, texts) in [
@@ -186,6 +191,7 @@ test "a word of the other language is a slip where only the first one is written
     }
 }
 
+@tag("hosted")
 test "whoever writes English gets no Swedish from words that both have, and Swedish again as soon as they write that" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
@@ -233,6 +239,7 @@ priv fn said(language: str) -> str {
     }
 }
 
+@tag("hosted")
 test "a change of language finds its own words again, in other languages too" {
     provide { std.sys.SystemFs } {
         for (codes, before, typed, text) in [
@@ -252,6 +259,7 @@ test "a change of language finds its own words again, in other languages too" {
 /// How likely the person is to write Swedish, by what was learned.
 priv fn Stage.swedish(s: Stage) -> f32 { s.k.touch.habit().share(["en", "sv"])[1].sure }
 
+@tag("hosted")
 test "a language is learned from the words that the person wrote there, and from nothing else" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
@@ -330,6 +338,7 @@ priv fn Stage.shouts(mut s: Stage, text: str) {
     }
 }
 
+@tag("hosted")
 test "in capitals everything is read as in small letters, and one word in capitals may be an abbreviation" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
@@ -445,6 +454,7 @@ priv fn Stage.unwinds(mut s: Stage) -> Vec<str> {
     all
 }
 
+@tag("hosted")
 test "an app that starts its field again while someone writes changes nothing, wherever they are" {
     provide { std.sys.SystemFs } {
         let all = shipped()?
@@ -469,6 +479,7 @@ test "an app that starts its field again while someone writes changes nothing, w
     }
 }
 
+@tag("hosted")
 test "a word is not taken up again where it isn't the same any more: in another place, on other keys, or once it is private" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
@@ -499,6 +510,7 @@ test "a word is not taken up again where it isn't the same any more: in another 
     }
 }
 
+@tag("hosted")
 test "a saved im is corrected in every kind of English, and whichever language was on when it was saved" {
     provide { std.sys.SystemFs } {
         let all = shipped()?
@@ -525,6 +537,7 @@ test "a saved im is corrected in every kind of English, and whichever language w
     }
 }
 
+@tag("hosted")
 test "a copy is offered beside the words, and pasted from the panel" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"}}")
@@ -561,6 +574,7 @@ fn Stage.answered(s: Stage, face: str) -> Option<paint.Answer> { s.k.shelf.faces
 /// How often a screen reader said this.
 fn Stage.heard(s: Stage, words: str) -> u64 { s.said.count { t => t == words } }
 
+@tag("hosted")
 test "private mode shows on its button and on what it stops, and the words stay where they are" {
     provide { std.sys.SystemFs } {
         for compact in [false, true] {
@@ -590,6 +604,7 @@ test "private mode shows on its button and on what it stops, and the words stay 
     }
 }
 
+@tag("hosted")
 test "copy, paste and the clipboard say what they can do, and what they did" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"clipboard_history\":true}")
@@ -628,6 +643,7 @@ test "copy, paste and the clipboard say what they can do, and what they did" {
     }
 }
 
+@tag("hosted")
 test "the editing keys know what the toolbar knows, and undo is honest once it is used up" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -656,6 +672,7 @@ test "the editing keys know what the toolbar knows, and undo is honest once it i
     }
 }
 
+@tag("hosted")
 test "a twenty-first pin shakes its head, on the button or on the tab that is full" {
     let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
     s.open(edit.Place {})
@@ -687,6 +704,7 @@ fn sound(loud: bool) -> Vec<u8> {
     out
 }
 
+@tag("hosted")
 test "the microphone opens by itself only where it was asked for, and only right after" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
@@ -711,6 +729,7 @@ test "the microphone opens by itself only where it was asked for, and only right
     }
 }
 
+@tag("hosted")
 test "a dictation is paused, goes on, and lands in the field with its spaces" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
@@ -762,6 +781,7 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
     }
 }
 
+@tag("hosted")
 test "what is heard is written where the tools were, and they are back once it is in the field" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"unified\"}}")
@@ -802,6 +822,7 @@ test "what is heard is written where the tools were, and they are back once it i
     }
 }
 
+@tag("hosted")
 test "a provider gets a person's names only while they allow it, also once the recording has begun" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
@@ -825,6 +846,7 @@ test "a provider gets a person's names only while they allow it, also once the r
 
 priv fn cloud(shares: bool) -> str { "{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"send_names\":$shares}}" }
 
+@tag("hosted")
 test "an emoji is searched for with the keys, which then write in the app again" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -849,6 +871,7 @@ test "an emoji is searched for with the keys, which then write in the app again"
     }
 }
 
+@tag("hosted")
 test "the emoji leave a running dictation in sight, and what one can be instead lies over it" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
@@ -877,6 +900,7 @@ test "the emoji leave a running dictation in sight, and what one can be instead 
     }
 }
 
+@tag("hosted")
 test "themes, languages and layouts change while a word is being written, and nothing of it is lost" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"theme\":\"dark\"}")
@@ -910,6 +934,7 @@ test "themes, languages and layouts change while a word is being written, and no
     }
 }
 
+@tag("hosted")
 test "a word typed while the settings app changes the words is kept, and clearing them clears it" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -928,6 +953,7 @@ test "a word typed while the settings app changes the words is kept, and clearin
     }
 }
 
+@tag("hosted")
 test "words that can't be read are said once, and never written over" {
     let s = Stage.new(typing.Languages {}, "{}")
     let words = "Your saved words couldn’t be read. They were left as they are."
@@ -946,6 +972,7 @@ test "words that can't be read are said once, and never written over" {
     assert s.words.contains("mirvexo")
 }
 
+@tag("hosted")
 test "a copied link that tracks is offered clean, in the address bar too, and one that doesn't isn't" {
     for kind in [edit.Kind.Text, .Url] {
         let s = Stage.new(typing.Languages {}, "{\"clipboard_history\": true}")
@@ -965,6 +992,7 @@ test "a copied link that tracks is offered clean, in the address bar too, and on
 /// A card in the clipboard panel has this text.
 priv fn Stage.shows(s: Stage, text: str) -> bool { s.k.shelf.clip_panel.cards.any { k => std.text.join(k.lines, " ").contains(text) } }
 
+@tag("hosted")
 test "the open clipboard follows what is copied: nothing of the last copy once a secret is there, and what is pinned too is on it" {
     for history in ["", "\"clipboard_history\":true"] {
         let s = Stage.new(typing.Languages {}, "{$history}")
@@ -999,6 +1027,7 @@ test "the open clipboard follows what is copied: nothing of the last copy once a
 priv fn Stage.copies(mut s: Stage, text: str) { s.copy = text.clone(); s.look(false); s.k.copying(.App, s.ms); s.obey() }
 priv fn Stage.says(s: Stage, words: str) -> bool { s.k.shelf.nodes(s.ms).any { n => n.say.contains(words) } }
 
+@tag("hosted")
 test "what was copied in private, or cleared since, isn't on the clipboard page, and a lock hides it only while it is there" {
     for how in ["private", "password", "clear", "delete", "lock clears", "lock"] {
         let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":${how == "lock clears"}}}")
@@ -1029,6 +1058,7 @@ test "what was copied in private, or cleared since, isn't on the clipboard page,
     assert s.says("synthetic words. On the clipboard")
 }
 
+@tag("hosted")
 test "a link's offer ends when it was pasted, however that was, and not with another copy" {
     let (link, short) = ("https://youtu.be/dQw4w9WgXcQ", "https://sharing.sh/dQw4w9WgXcQ")
     for how in ["held", "button", "app", "older"] {
@@ -1050,6 +1080,7 @@ test "a link's offer ends when it was pasted, however that was, and not with ano
     }
 }
 
+@tag("hosted")
 test "a link that goes on beyond what the app has told is left alone" {
     let s = Stage.new(typing.Languages {}, "{}")
     s.app.context = 64
@@ -1067,6 +1098,7 @@ test "a link that goes on beyond what the app has told is left alone" {
     assert s.k.shelf.linked.is_none()
 }
 
+@tag("hosted")
 test "a link in the message becomes a sharing.sh link where it stands, wherever the cursor is in it, and undo puts it back" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
@@ -1097,6 +1129,7 @@ test "a link in the message becomes a sharing.sh link where it stands, wherever 
     }
 }
 
+@tag("hosted")
 test "a panel that closes under a finger, or while it still moves, keeps nobody awake" {
     provide { std.sys.SystemFs } {
         for flings in [true, false] {
@@ -1123,6 +1156,7 @@ test "a panel that closes under a finger, or while it still moves, keeps nobody 
     }
 }
 
+@tag("hosted")
 test "while a language still has no words nothing is corrected, and they come in the middle of one" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(rig.models(["en"])?, "{\"languages\":[\"en\",\"sv\"]}")
@@ -1152,6 +1186,7 @@ test "while a language still has no words nothing is corrected, and they come in
     }
 }
 
+@tag("hosted")
 test "a keyboard to try has what the person has set, not only its look" {
     let k = Keyboard.new()
     let _ = k.fit(411.0, 800.0)
@@ -1167,6 +1202,7 @@ test "a keyboard to try has what the person has set, not only its look" {
     assert k.orders.all { o => !(o is .Buzz { .. }) }
 }
 
+@tag("hosted")
 test "holding the period in a web address writes its ending" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -1180,6 +1216,7 @@ test "holding the period in a web address writes its ending" {
     }
 }
 
+@tag("hosted")
 test "a unit of time goes in as it is, also with Shift on, and nothing corrects it" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?

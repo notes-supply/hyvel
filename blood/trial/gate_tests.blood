@@ -1,6 +1,7 @@
 /// A small part of the typing gate, so that a change that hurts typing fails here at once. `mise run typing:gate` has the rest.
 namespace trial.gate
 
+@tag("hosted")
 test "the first sentences come out as well as they did" {
     provide { std.sys.SystemFs } {
         let wrong: Vec<str> = []
@@ -19,6 +20,7 @@ test "the first sentences come out as well as they did" {
     }
 }
 
+@tag("hosted")
 test "common words come through their slips, and real words that we lack stay" {
     provide { std.sys.SystemFs } {
         let wrong: Vec<str> = []
@@ -46,6 +48,7 @@ priv fn Typist.does(mut t: Typist, all: str) -> str {
     t.text()
 }
 
+@tag("hosted")
 test "a guess is settled by the next word, however that comes, and leaves no trace" {
     provide { std.sys.SystemFs } {
         let t = Typist.new(rig.models(["en", "sv"])?, STILL)

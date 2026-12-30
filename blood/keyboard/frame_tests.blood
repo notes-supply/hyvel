@@ -196,6 +196,7 @@ priv fn Stage.watch(mut s: Stage) -> (Vec<u64>, u64) {
     (drawn, frames)
 }
 
+@tag("hosted")
 test "a button that shakes or checks is drawn with its own row and nothing else, and a still one not at all" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")

@@ -74,6 +74,7 @@ test "three words share the room without cutting any, or keep their widths and s
     assert two == [87.5f32, 87.5]
 }
 
+@tag("hosted")
 test "a word is picked by a tap and asked about by a hold, but never one that changed under the finger" {
     let s = shelf_with("the test words")
     assert tap(mut s, .Pick(1), 10) == .Pick(1)
@@ -85,6 +86,7 @@ test "a word is picked by a tap and asked about by a hold, but never one that ch
     assert s.touch(1, .Up, at.0, at.1, 1020) == .Nothing
 }
 
+@tag("hosted")
 test "nothing grows: every panel and search is drawn inside the room the keyboard has" {
     for width in [320.0f32, 411.0, 616.0, 852.0] {
         for compact in [false, true] {
@@ -119,6 +121,7 @@ test "nothing grows: every panel and search is drawn inside the room the keyboar
     }
 }
 
+@tag("hosted")
 test "a copy is pasted by a tap, kept by a slide right, deleted by a slide left, and says what else it can" {
     let s = shelf_with("")
     s.copied("first", .App, 1)
@@ -147,6 +150,7 @@ test "a copy is pasted by a tap, kept by a slide right, deleted by a slide left,
     assert s.clip_panel.cards.len() == 0 && s.clip_panel.message != ""
 }
 
+@tag("hosted")
 test "the panel shows what is on the clipboard now, with history or without, and dictations only on their own page" {
     for history in [false, true] {
         let s = shelf_with("")
@@ -184,6 +188,7 @@ test "the panel shows what is on the clipboard now, with history or without, and
     assert s.clips.now.is_none()
 }
 
+@tag("hosted")
 test "a link that nobody used stays beside the words for an hour, and only as a sign while someone types" {
     let s = shelf_with("a b c")
     s.copied("look $POST", .App, 0)
@@ -207,6 +212,7 @@ test "a link that nobody used stays beside the words for an hour, and only as a 
     assert s.clips.offer.is_none()
 }
 
+@tag("hosted")
 test "a link in the text can become its sharing.sh one there, which comes before any copy" {
     let s = shelf_with("a b c")
     s.copied("https://youtu.be/dQw4w9WgXcQ", .App, 0)
@@ -224,6 +230,7 @@ test "a link in the text can become its sharing.sh one there, which comes before
     assert s.clips.offer.is_none()
 }
 
+@tag("hosted")
 test "a copy leaves the open panel and the chip at its minute, without a touch" {
     let s = shelf_with("a b c")
     s.clips.choose(Policy { history: true, keep: .TenMinutes })
@@ -252,6 +259,7 @@ priv fn at(s: Shelf, emoji: str) -> (f32, f32) {
 
 priv fn mid(at: paint.Rect) -> (f32, f32) { (at.mid_x(), at.mid_y()) }
 
+@tag("hosted")
 test "emoji: a tone by holding, recents next time but never from a private field, and a search with the keys" {
     let s = shelf_with("")
     s.show(.Emoji)
@@ -300,6 +308,7 @@ priv fn last(s: Shelf, emoji: str) -> (f32, f32) {
     mid(s.emoji.deck.at(n - 1))
 }
 
+@tag("hosted")
 test "a favourite comes first from then on, in sight at the top, and further down nothing moves under the finger" {
     let table = ""
     for i in 0u32..200 { table.push("faces\t${std.text.from_scalar(0x1F400 + i)}\tface $i\tface $i\tansikte $i\tface\t-\n") }
@@ -327,6 +336,7 @@ test "a favourite comes first from then on, in sight at the top, and further dow
     assert !s.recents.favourites.contains(late)
 }
 
+@tag("hosted")
 test "what an emoji can be instead is on top of whatever it covers" {
     let s = shelf_with("")
     s.show(.Emoji)
@@ -341,6 +351,7 @@ test "what an emoji can be instead is on top of whatever it covers" {
     assert tap_at(mut s, mid(star), 1000) == .Felt(.Tick) && s.recents.favourites == ["👋"] && s.open == .Emoji
 }
 
+@tag("hosted")
 test "one way back from each place among the emoji, and every place has the bar below but the search" {
     for compact in [false, true] {
         let s = shelf_with("")
@@ -372,6 +383,7 @@ test "one way back from each place among the emoji, and every place has the bar 
     }
 }
 
+@tag("hosted")
 test "a held Backspace below the emoji goes on until the finger lifts" {
     let s = shelf_with("")
     s.show(.Emoji)
@@ -387,6 +399,7 @@ test "a held Backspace below the emoji goes on until the finger lifts" {
     assert ms == 1000 + HOLD + 4 * ERASING && s.touch(1, .Up, at.0, at.1, ms + 10) == .Nothing && s.wake(ms + 10) == .None
 }
 
+@tag("hosted")
 test "what is typed last stays in sight, also where a search shares its row" {
     for compact in [false, true] {
         let s = shelf_with("")
@@ -406,6 +419,7 @@ test "what is typed last stays in sight, also where a search shares its row" {
     }
 }
 
+@tag("hosted")
 test "folded tools unfold over the suggestions, and typing folds them again" {
     let s = shelf_with("a b c")
     s.compact = true
@@ -430,6 +444,7 @@ test "folded tools unfold over the suggestions, and typing folds them again" {
 
 const ANSWER: str = "{\"data\":[{\"title\":\"Wave\",\"url\":\"https://giphy.com/gifs/test\",\"images\":{\"fixed_height_small\":{\"url\":\"https://media3.giphy.com/media/id/small.gif?q=1&b=2\"},\"downsized\":{\"url\":\"https://media.giphy.com/media/id/giphy.gif\"}}}]}"
 
+@tag("hosted")
 test "GIPHY is asked only on submit, and an answer nobody waits for changes nothing" {
     let s = shelf_with("")
     s.gifs.keyed = true
@@ -478,6 +493,7 @@ test "reordering GIFs keeps loaded pictures once and drops only those that went 
     assert [pic.source.clone() for pic in p.pictures if pic.loaded] == ["c", "a"]
 }
 
+@tag("hosted")
 test "Hyvel's own GIFs come in their order whenever each arrives, and the one being looked at stays" {
     let s = shelf_with("")
     let files = [f.file() for f in config.gifs()]
@@ -523,6 +539,7 @@ priv fn remembers(s: Shelf, text: str) -> bool {
     s.clip_panel.cards.any({ k => k.lines.any({ l => l.contains(text) }) })
 }
 
+@tag("hosted")
 test "once a copy is gone no part of the screen still holds its words" {
     for how in ["expires", "locks", "private", "off"] {
         let s = shelf_with("a b c")
@@ -549,6 +566,7 @@ test "once a copy is gone no part of the screen still holds its words" {
     }
 }
 
+@tag("hosted")
 test "GIPHY's mark is drawn once Android has it" {
     let s = shelf_with("")
     s.gifs.keyed = true

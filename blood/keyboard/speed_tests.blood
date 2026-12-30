@@ -137,6 +137,7 @@ priv fn cost(mut s: Stage, work: (mut Stage) -> ()) -> (u64, u64) {
     (c.allocs, c.buffer_copies)
 }
 
+@tag("hosted")
 test "a key and a frame allocate and copy no more than they did" {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let s = Stage.new(shipped()?, "{}")
@@ -167,6 +168,7 @@ test "a key and a frame allocate and copy no more than they did" {
 @budget(max_heap_allocs: 0, max_buffer_copies: 0)
 priv fn Stage.finish_again(mut s: Stage) { s.k.finish(s.ms) }
 
+@tag("hosted")
 test "recent dictations stay current without copying the list on every event" {
     let s = Stage.new(typing.Languages {}, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
     s.open(edit.Place {})
@@ -209,6 +211,7 @@ priv fn kept(move languages: typing.Languages, words: u64) -> (typing.Languages,
     (s.close(), allocs)
 }
 
+@tag("hosted")
 test "no key costs more for someone with thousands of words" {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let (all, few) = kept(shipped()?, 10)

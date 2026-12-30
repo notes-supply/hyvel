@@ -40,6 +40,7 @@ fn passages(lines: str) -> Vec<(str, str)> {
     found
 }
 
+@tag("hosted")
 test "a log tells how something was written, and that it was put right by whom" {
     provide { std.sys.SystemFs } {
         let s = logging()?
@@ -58,6 +59,7 @@ test "a log tells how something was written, and that it was put right by whom" 
 
 fn Stage.kinds(mut s: Stage) -> Vec<str> { [std.json.Cursor.new(std.bytes.of_str(l)).str_or("type", "") ?? "" for l in s.stored().lines()] }
 
+@tag("hosted")
 test "the word that is open goes with its field where that is left, and is forgotten where the next one is private" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
@@ -84,6 +86,7 @@ test "the word that is open goes with its field where that is left, and is forgo
     }
 }
 
+@tag("hosted")
 test "a pause ends by itself or by a tap, and nothing written in it or taken over from it is told" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
@@ -109,6 +112,7 @@ test "a pause ends by itself or by a tap, and nothing written in it or taken ove
     }
 }
 
+@tag("hosted")
 test "a guess that gives way is told with its words, but not with ones that were pasted" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
@@ -133,6 +137,7 @@ test "a guess that gives way is told with its words, but not with ones that were
     }
 }
 
+@tag("hosted")
 test "undo tells its text again only within the stretch it was recorded in" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
@@ -162,6 +167,7 @@ test "undo tells its text again only within the stretch it was recorded in" {
     }
 }
 
+@tag("hosted")
 test "what is held back is bounded, and what is lost is counted without a word of it" {
     provide { std.sys.SystemFs } {
         let s = logging("{\"autocorrect\":false}")?
@@ -181,6 +187,7 @@ test "what is held back is bounded, and what is lost is counted without a word o
     }
 }
 
+@tag("hosted")
 test "turning it off keeps an unfinished word and says what was held back" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
@@ -204,6 +211,7 @@ test "turning it off keeps an unfinished word and says what was held back" {
     }
 }
 
+@tag("hosted")
 test "a conversion, a pack's word and a screen reader's press are told, and a real keyboard's search is not" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"ja\",\"en\"],\"language\":\"ja\"}")

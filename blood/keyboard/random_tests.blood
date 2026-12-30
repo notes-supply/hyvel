@@ -488,6 +488,7 @@ priv fn Monkey.hear(mut m: Monkey) {
     m.s.obey()
 }
 
+@tag("hosted")
 test "anything in any order loses no text, keeps nothing private, asks for every wake-up and stays in its place" (seed: u64) {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let languages = shipped()?

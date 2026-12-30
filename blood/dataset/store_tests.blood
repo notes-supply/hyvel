@@ -91,6 +91,7 @@ priv layer std.sim.CutSweepTarget.Clear: std.sim.CutSweepTarget needs { std.sys.
     }
 }
 
+@tag("hosted")
 test "wherever the power fails, what was stored is still there, and what was cleared is gone or was never cleared" {
     provide { std.sim.SimDisk, std.sys.SimFs, std.sim.CutSweepTarget.Keep } {
         let sweep = std.sim.sim_fs_cut_sweep()?
@@ -102,6 +103,7 @@ test "wherever the power fails, what was stored is still there, and what was cle
     }
 }
 
+@tag("hosted")
 test "a disk that fails or is full loses lines, counts every one of them, and is used again once it works" {
     for at in 1u64..14 {
         provide { std.sim.SimDisk, std.sys.SimFs } {
@@ -136,6 +138,7 @@ test "a disk that fails or is full loses lines, counts every one of them, and is
     }
 }
 
+@tag("hosted")
 test "a folder that can't be read is never taken for an empty one" {
     provide { std.sys.MemFs } {
         std.sys.Fs.write(DIR, b"in the way")?
@@ -165,6 +168,7 @@ priv fn all_of(mut x: Export, path: str, at: u64, mut s: Store, happens: (mut St
     }
 }
 
+@tag("hosted")
 test "an export has the view, every file and a count, whatever is stored meanwhile; clearing ends it" {
     let steps: u64 = 1
     let at: u64 = 0
@@ -213,6 +217,7 @@ test "an export has the view, every file and a count, whatever is stored meanwhi
     assert at > 5
 }
 
+@tag("hosted")
 test "an export into something that takes no more says so" {
     for hex in [false, true] {
         for space in [300u64, 12_000] {

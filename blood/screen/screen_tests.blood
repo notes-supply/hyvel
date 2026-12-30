@@ -103,6 +103,7 @@ fn Screen.faults(s: Screen, where_: str) -> Vec<str> {
     out
 }
 
+@tag("hosted")
 test "every page fits a phone, an unfolded one and large text, with nothing over anything else" {
     let wrong: Vec<str> = []
     for (w, text) in [(360.0f32, 1.0f32), (411.0, 1.0), (750.0, 1.0), (884.0, 1.3), (411.0, 2.0)] {
@@ -119,6 +120,7 @@ test "every page fits a phone, an unfolded one and large text, with nothing over
     std.r#test.assert_msg(wrong.is_empty(), std.text.join(wrong, "\n"))
 }
 
+@tag("hosted")
 test "a tap uses what is under it, and a drag only scrolls" {
     let h = hands()
     h.wait(100)
@@ -134,6 +136,7 @@ test "a tap uses what is under it, and a drag only scrolls" {
     assert h.a.page == .Home && h.seen().contains("Languages")
 }
 
+@tag("hosted")
 test "going back leads to where one was, and going on to the top" {
     let h = hands(FULL, Room { w: 411.0, h: 560.0 })
     h.press("Clipboard")
@@ -157,6 +160,7 @@ test "going back leads to where one was, and going on to the top" {
     assert g.a.page == .Home && g.s.pane(.Menu).scroll.at == low
 }
 
+@tag("hosted")
 test "a slider goes with the hand and stays where a tap was, and the page doesn't scroll meanwhile" {
     let h = hands()
     h.a.go(.Feel)
@@ -184,6 +188,7 @@ test "a slider goes with the hand and stays where a tap was, and the page doesn'
     assert h.s.wake(h.ms) is .None && h.glass.marks() != rests
 }
 
+@tag("hosted")
 test "a line is dragged by its grip to where it is let go, and the others make room" {
     let h = hands()
     h.a.go(.Toolbar)
@@ -202,6 +207,7 @@ test "a line is dragged by its grip to where it is let go, and the others make r
     assert (r.mid_y() - to.mid_y()).abs() < 8.0
 }
 
+@tag("hosted")
 test "what stands in front keeps a finger from the page, and goes with a tap beside it" {
     let h = hands()
     h.a.go(.Languages)
@@ -218,6 +224,7 @@ test "what stands in front keeps a finger from the page, and goes with a tap bes
     assert !h.seen().contains("Colemak")
 }
 
+@tag("hosted")
 test "a field is there to be written in where it was tapped, and what is in it is stored once it is left" {
     let h = hands(FULL)
     h.a.go(.Voice)
@@ -262,6 +269,7 @@ test "lines are as long as Android's own letters make them" {
     assert mixed[0].pieces[1].x == 40.0
 }
 
+@tag("hosted")
 test "it comes to rest, and what only scrolls isn't drawn again" {
     let h = hands(FULL)
     // The first page is there at once.
@@ -295,6 +303,7 @@ test "it comes to rest, and what only scrolls isn't drawn again" {
     assert rising.len() >= 3 && !rising.contains(true)
 }
 
+@tag("hosted")
 test "a screen reader and a real keyboard reach everything that a finger does" {
     let h = hands(FULL)
     h.a.go(.Feel)
@@ -323,6 +332,7 @@ test "a screen reader and a real keyboard reach everything that a finger does" {
     assert h.a.orders.any({ o => o is .Seal { text, .. } && text == "Sigrid\nQuivora" })
 }
 
+@tag("hosted")
 test "a screen reader that only looks at something doesn't use it" {
     let h = hands(FULL)
     for page in PAGES {
@@ -339,6 +349,7 @@ test "a screen reader that only looks at something doesn't use it" {
     assert h.a.config.list(.Languages) == ["en", "ja", "sv"]
 }
 
+@tag("hosted")
 test "a real keyboard puts lines in order, and a screen reader scrolls the pane it is in" {
     let h = hands(FULL, Room { w: 900.0, h: 420.0, top: 24.0 })
     h.a.go(.Languages)
@@ -354,6 +365,7 @@ test "a real keyboard puts lines in order, and a screen reader scrolls the pane 
     assert h.s.leaf(true) && h.s.pane(.Main).scroll.at > 0.0
 }
 
+@tag("hosted")
 test "a sheet keeps room for what is in it, however little there is" {
     let h = hands(FULL, Room { w: 360.0, h: 250.0, top: 24.0, text: 2.0 })
     h.a.hear(.Found { name: "hints", is: .Secret, text: "Sigrid" })
@@ -363,6 +375,7 @@ test "a sheet keeps room for what is in it, however little there is" {
     assert !h.s.pane(.Front).on
 }
 
+@tag("hosted")
 test "a finger that looks for the head never finds what has scrolled behind it" {
     let h = hands(FULL, Room { w: 411.0, h: 560.0, top: 24.0 })
     h.a.go(.Clips)
@@ -378,6 +391,7 @@ test "a finger that looks for the head never finds what has scrolled behind it" 
 }
 
 /// Another hand, that knows nothing of what it holds.
+@tag("hosted")
 test "whatever is touched, told or said, it stays whole" (seed: u64) {
     let rng = std.rand.seeded(seed)
     let h = hands(if seed % 2 == 0 { FULL } else { "{}" }, Room { w: if seed % 3 == 0 { 800.0 } else { 390.0 }, h: 800.0, top: 30.0, bottom: 40.0 })
@@ -416,6 +430,7 @@ priv fn Hands.scroll_down(mut h: Hands) {
 @budget(max_heap_allocs: 0)
 priv fn Hands.scroll_again(mut h: Hands) { h.scroll_down() }
 
+@tag("hosted")
 test "a frame allocates nothing, whatever the page has" {
     for page in PAGES {
         let h = hands(FULL)

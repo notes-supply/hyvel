@@ -104,6 +104,7 @@ priv fn Sky.check(mut s: Sky) needs { std.r#test.Asserts } {
     for r in s.a.show().all() { s.must(!r.about.contains("Getting") && !r.about.contains("internet") && !r.about.contains("Couldn"), "the first page says ${r.about}") }
 }
 
+@tag("hosted")
 test "a language says how far its words are, whatever becomes of them, and nothing else does" (seed: u64) {
     for session in 0u64..10 {
         let s = Sky { a: App {}, rng: std.rand.seeded(seed * 10 + session) }

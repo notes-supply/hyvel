@@ -43,6 +43,7 @@ test "every named action and custom row in the table has an implementation" {
     assert missing == []
 }
 
+@tag("hosted")
 test "every setting, page and deed is found by its title, and by every word people have for it" {
     let missed: Vec<str> = []
     for json in ["{}", FULL] {
@@ -78,6 +79,7 @@ test "every setting, page and deed is found by its title, and by every word peop
     assert std.text.join(missed, ", ") == ""
 }
 
+@tag("hosted")
 test "what people type leads to what they mean, whatever its case and accents" {
     let a = phone("{}")
     for (words, first) in [("haptic", "Vibration"), ("DARK", "Dark"), ("emoji", "Find a GIF"), ("svenska", "Swedish · Svenska"), ("whisper", "What hears you"), ("spell", "Auto-correct")
@@ -96,6 +98,7 @@ test "what people type leads to what they mean, whatever its case and accents" {
     assert a.results().is_empty() && a.show().title == "Search"
 }
 
+@tag("hosted")
 test "what is found works where it is" {
     let a = phone("{}")
     a.looks_for("num")
@@ -117,6 +120,7 @@ test "what is found works where it is" {
     assert a.saved().map(.ThemeCustom) == [("radius", "12")]
 }
 
+@tag("hosted")
 test "what isn't there yet says what it needs and leads there, and back to what was found" {
     let a = phone("{}")
     a.press("Search settings")
@@ -163,6 +167,7 @@ test "the first page says how things stand, and nothing on it looks like another
     for r in config.ROWS { if r.page == .Home && r.kind is .Go { icon, .. } { assert icon != "" && icons.insert(icon.clone()) } }
 }
 
+@tag("hosted")
 test "the privacy page says what is true" {
     let a = phone(r#"{"learn_touch": false, "learn_words": false, "fast_taps": true, "gif_search": true, "voice": {"enabled": true, "consent_version": 1, "endpoint": "https://example.com/v1"}}"#)
     assert a.find("Privacy") is .Some(r) && r.about == "Typing log off · learns on this phone"
@@ -180,6 +185,7 @@ test "the privacy page says what is true" {
     assert a.page == .Privacy && a.shows("Not learning")
 }
 
+@tag("hosted")
 test "Hyvel is turned on, then chosen, and then tried on the real keyboard" {
     let a = phone("{}")
     a.phone.keyboard = false

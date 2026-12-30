@@ -2,6 +2,7 @@ namespace press
 
 priv const SHIPPED: str = "../data/typing"
 
+@tag("hosted")
 test "a language comes back to the byte, and nothing comes of a damaged file" {
     provide { std.sys.SystemFs } {
         let (model, valid, capitals) = (std.sys.Fs.read("$SHIPPED/en.hextm")?, std.sys.Fs.read("$SHIPPED/en.valid")?, std.sys.Fs.read("$SHIPPED/en.capitals")?)

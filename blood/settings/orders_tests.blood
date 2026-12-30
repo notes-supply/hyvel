@@ -40,7 +40,7 @@ priv fn Vandal.press(mut v: Vandal) {
     v.a.did(id, value, v.rng.below(4) == 0)
 }
 
-@tag("edge")
+@tag("edge", "hosted")
 test "whatever Java says, nothing of it ends the settings app" (seed: u64) {
     let v = Vandal { a: phone("{}"), rng: std.rand.seeded(seed) }
     for _ in 0..STEPS {
