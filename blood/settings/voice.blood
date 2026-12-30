@@ -283,7 +283,7 @@ fn App.remove(mut a: App, id: str) {
     let .Some(m) = config.model(id) else { return }
     a.orders.push(.Remove(m.file()))
     if m.runs != "tinyasr" { return }
-    let others = [o.clone() for o in config.MODELS if o.runs == "tinyasr" && o.id != m.id && (o.id != m.other || o.id == a.config.word(.VoiceEngine)) && a.has(o)]
+    let others = [o.clone() for o in config.MODELS if o.runs == "tinyasr" && o.id != m.id && (o.id == a.hearing.wanted || (o.id != m.other || o.id == a.config.word(.VoiceEngine)) && a.has(o))]
     for o in m.all() { if o.id != m.id && !others.any({ x => x.all().any({ y => y.id == o.id }) }) { a.orders.push(.Remove(o.file())) } }
 }
 

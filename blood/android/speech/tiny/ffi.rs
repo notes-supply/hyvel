@@ -191,7 +191,7 @@ impl Tiny {
     }
 
     fn guess(&self, sound: &[i16], choices: &[Choice]) -> Option<Guess> {
-        let speech = self.tongues.speech(&floats(&sound[..sound.len().min(60 * SECOND)]))?;
+        let speech = self.tongues.speech(&floats(sound))?;
         if speech.is_empty() {
             return None;
         }

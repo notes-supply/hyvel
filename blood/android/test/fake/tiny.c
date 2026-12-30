@@ -3,9 +3,9 @@
 #include <unistd.h>
 #define TINY(name) JNIEXPORT JNICALL Java_supply_notes_hyvel_Tiny_##name
 
-static int there(JNIEnv *env, jstring file) {
+static int there(JNIEnv *env, jstring file, const char *what) {
     const char *path = (*env)->GetStringUTFChars(env, file, 0);
-    int is = !access(path, R_OK);
+    int is = !access(path, R_OK) && strstr(path, what);
     (*env)->ReleaseStringUTFChars(env, file, path);
     return is;
 }
@@ -19,9 +19,10 @@ static jbyteArray says(JNIEnv *env, const char *words, int n) {
 static char wanted[128];
 static jsize packs;
 jlong TINY(load)(JNIEnv *env, jclass c, jstring voice, jstring tongues, jobjectArray all, jint threads) {
+    const char *named[] = {"/tinyasr-sv-", "/tinyasr-en-"};
     packs = (*env)->GetArrayLength(env, all);
-    for (jsize i = 0; i < packs; i++) if (!there(env, (*env)->GetObjectArrayElement(env, all, i))) return 0;
-    return there(env, voice) && there(env, tongues);
+    for (jsize i = 0; i < packs; i++) if (i > 1 || !there(env, (*env)->GetObjectArrayElement(env, all, i), named[i])) return 0;
+    return there(env, voice, "/tinyasr-speech-") && there(env, tongues, "/tinyasr-tongue-");
 }
 void TINY(free)(JNIEnv *env, jclass c, jlong handle) {}
 void TINY(abort)(JNIEnv *env, jclass c, jlong job) {}

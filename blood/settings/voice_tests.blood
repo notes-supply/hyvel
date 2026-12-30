@@ -257,6 +257,13 @@ test "TinyASR comes with its helpers, shows once, and goes with all that nobody 
     a.press("What hears you")
     a.did("remove tinyasr-sv")
     assert a.orders == [Order.Remove(sv.file())]
+    // One on its way needs them too.
+    let de = config.model("tinyasr-de") ?? config.MODELS[0].clone()
+    let a = fresh([file_of(m) for m in de.all()], r#"{"languages": ["sv", "de", "en"], "voice": {"engine": "cloud"}}"#)
+    a.choose("tinyasr-sv")
+    a.orders.clear()
+    a.remove("tinyasr-de")
+    assert a.orders == [Order.Remove(de.file())]
     // Given up once the helpers are here, nothing stays of them, unless another pack needs them.
     let en = config.model("tinyasr-en") ?? config.MODELS[0].clone()
     for (more, left) in [(false, 2u64), (true, 0)] {
