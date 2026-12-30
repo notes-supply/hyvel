@@ -60,7 +60,10 @@ pub fn listen(o: Options, shares: bool) -> Post {
         for i in 0..languages.len() {
             if i == 0 { head.push(part("language_code", languages[0])) } else if o.model == "scribe_v3" { head.push(part("secondary_language_codes", languages[i])) }
         }
-        for n in names { if n.len() <= 50 && std.text.split_whitespace(n).len() <= 5 { head.push(part("keyterms", n)) } }
+        for n in names {
+            let taken = std.text.char_count(n) <= 50 && std.text.split_whitespace(n).len() <= 5 && !["{", "}", "[", "]", "\\"].any({ x => n.contains(x) })
+            if taken { head.push(part("keyterms", n)) }
+        }
     } else if speaks == .Mistral {
         let alone = languages.any { l => l is "hi" | "ur" | "pa" | "mr" | "gu" }
         if languages.len() == 1 { head.push(part("language", languages[0])) } else if !alone { for l in languages { head.push(part("languages", l)) } }
@@ -68,7 +71,7 @@ pub fn listen(o: Options, shares: bool) -> Post {
     } else if speaks == .Grok {
         path = "stt"
         if languages.len() == 1 { head.push(part("language", if languages[0] == "no" { "nb" } else { languages[0] })) }
-        for n in names { if n.len() <= 50 { head.push(part("keyterm", n)) } }
+        for n in names { if std.text.char_count(n) <= 50 { head.push(part("keyterm", n)) } }
     } else if o.model == "gpt-transcribe" {
         for l in languages { head.push(part("languages[]", l)) }
         for n in names { head.push(part("keywords[]", n)) }

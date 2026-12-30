@@ -344,10 +344,10 @@ fn App.choices(a: App, mut f: Front) {
     f.rows.push(action("import", "plus", "Use a Whisper file", .Then([.Send(.PickModel)])))
 }
 
-fn App.provider_row(a: App) -> Row { link("voice.endpoint", "Provider", a.config.provider_name(), .Ask(.Providers)) }
+fn App.provider_row(a: App) -> Row { link("provider", "Provider", a.config.provider_name(), .Ask(.Providers)) }
 
 fn App.model_row(a: App) -> Row {
-    link("voice.model", "Model", a.config.model_called(), .Ask(if a.config.provider_models().is_empty() { .Write(.VoiceModel) } else { .Models }))
+    link("provider model", "Model", a.config.model_called(), .Ask(if a.config.provider_models().is_empty() { .Write(.VoiceModel) } else { .Models }))
 }
 
 fn App.providers(a: App, mut f: Front) {

@@ -73,8 +73,10 @@ final class Vault {
         catch (GeneralSecurityException | IllegalArgumentException e) { throw new IOException(e); }
     }
 
+    private static final Object ONE = new Object();
+
     byte[] key(String name, String with) throws IOException {
-        synchronized (Vault.class) {
+        synchronized (ONE) {
             byte[] mine = read(name, with);
             if (mine != null || !name.endsWith(" key") || !file("key").exists()) return mine;
             try { mine = read("key", with); } catch (IOException another) { return null; }

@@ -48,6 +48,8 @@ test "each provider is asked in its own way, at its own address and with its own
     assert e.url == "https://api.elevenlabs.io/v1/speech-to-text" && e.key == "elevenlabs key" && e.shows == "xi-api-key: "
     assert has(e, "model_id", "scribe_v3") && has(e, "language_code", "en") && has(e, "secondary_language_codes", "sv") && has(e, "keyterms", "Hyvel") && has(e, "tag_audio_events", "false") && !e.head.contains("name=\"model\"")
     assert !asked("https://api.elevenlabs.io/v1", "scribe_v2", "en_sv").head.contains("secondary")
+    let odd = listen(Options { endpoint: "https://api.elevenlabs.io/v1", model: "scribe_v3", hints: "Acme [EU], {x}, a\\b, one two three four five six, ${"å".repeat(50)}, ${"å".repeat(51)}" }, true)
+    assert odd.head.count("name=\"keyterms\"") == 1 && has(odd, "keyterms", "å".repeat(50))
     let m = asked("https://api.mistral.ai/v1/", "voxtral-mini-transcribe-3", "en_sv")
     assert m.url == "https://api.mistral.ai/v1/audio/transcriptions" && m.key == "mistral key" && has(m, "languages", "en") && has(m, "languages", "sv") && has(m, "context_bias", "Côte d’Azur")
     assert has(asked("https://api.mistral.ai/v1", "voxtral-mini-transcribe-3", "sv"), "language", "sv") && !asked("https://api.mistral.ai/v1", "voxtral-mini-transcribe-3", "en_hi").head.contains("language")
