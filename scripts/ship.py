@@ -74,14 +74,14 @@ def review(url, head, final=False):
         if pr["reviewDecision"] in ("CHANGES_REQUESTED", "REVIEW_REQUIRED"):
             raise SystemExit(f"Review needs attention on {url}")
         status = pr["mergeStateStatus"]
-        if status in ("DIRTY", "BEHIND") or (final and status != "CLEAN"):
+        if status in ("DIRTY", "BEHIND") or (final and status not in ("CLEAN", "UNSTABLE", "HAS_HOOKS")):
             raise SystemExit(f"Merge state {status}. Check branch protection and conflicts on {url}")
 
 
 def merge(url, head):
     print(url, flush=True)
     review(url, head)
-    if subprocess.run(["gh", "pr", "checks", url, "--watch", "--fail-fast", "--interval", "3"],
+    if subprocess.run(["gh", "pr", "checks", url, "--required", "--watch", "--fail-fast", "--interval", "3"],
                       env=dict(os.environ, GH_REPO=REPO)).returncode:
         raise SystemExit(f"Required checks failed or are unavailable on {url}. Check CI and rerun ship")
     checks = json.loads(gh("pr", "checks", url, "--required", "--json", "name,state,workflow"))
@@ -97,7 +97,7 @@ def merge(url, head):
 
 
 def wait_main(sha):
-    run = str(release.main_run(sha)["databaseId"])
+    run = str(release.main_run(sha, patience=90)["databaseId"])
     if subprocess.run(["gh", "run", "watch", run, "--exit-status", "--compact"],
                       env=dict(os.environ, GH_REPO=REPO)).returncode:
         raise SystemExit(f"Main CI failed or disconnected. Inspect run {run} before retrying")

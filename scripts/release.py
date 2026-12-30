@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
@@ -63,12 +64,16 @@ def updater_refs(remote, current, sha, feed):
     return builds
 
 
-def main_run(sha):
-    runs = json.loads(gh("run", "list", "--workflow", "ci.yml", "--branch", "main", "--event", "push",
-                         "--commit", sha, "--limit", "1", "--json", "databaseId,conclusion"))
-    if not runs:
-        raise SystemExit(f"Main CI has not registered for {sha}. Rerun to resume")
-    return runs[0]
+def main_run(sha, patience=0):
+    until = time.monotonic() + patience
+    while True:
+        runs = json.loads(gh("run", "list", "--workflow", "ci.yml", "--branch", "main", "--event", "push",
+                             "--commit", sha, "--limit", "1", "--json", "databaseId,conclusion"))
+        if runs:
+            return runs[0]
+        if time.monotonic() >= until:
+            raise SystemExit(f"Main CI has not registered for {sha}. Rerun to resume")
+        time.sleep(2)
 
 
 def setting(name):

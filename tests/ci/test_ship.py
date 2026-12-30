@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from scripts import release, ship, version
@@ -145,6 +145,33 @@ class Driver(unittest.TestCase):
             watch.return_value.returncode = 0
             self.assertEqual(ship.merge(self.url, "head"), "merged")
             gh.assert_any_call("pr", "merge", self.url, "--squash", "--match-head-commit", "head")
+
+    def test_only_the_required_checks_are_waited_for(self):
+        with (patch.object(ship, "review"), patch.object(ship, "gh", return_value="[]"),
+              patch.object(ship.subprocess, "run", return_value=Mock(returncode=0)) as run):
+            with self.assertRaises(SystemExit):
+                ship.merge("https://github.com/notes-supply/hyvel/pull/1", "a")
+        self.assertIn("--required", run.call_args.args[0])
+
+    def test_an_optional_check_that_still_runs_does_not_stop_the_merge(self):
+        for status, merges in (("CLEAN", True), ("UNSTABLE", True), ("BLOCKED", False), ("BEHIND", False), ("UNKNOWN", False)):
+            page = [{"data": {"repository": {"pullRequest": dict(
+                state="OPEN", isDraft=False, baseRefName="main", headRefOid="a", reviewDecision=None,
+                reviewThreads={"nodes": []}, mergeStateStatus=status)}}}]
+            with self.subTest(status), patch.object(ship, "gh", return_value=json.dumps(page)):
+                if merges:
+                    ship.review("https://github.com/notes-supply/hyvel/pull/1", "a", final=True)
+                else:
+                    with self.assertRaises(SystemExit):
+                        ship.review("https://github.com/notes-supply/hyvel/pull/1", "a", final=True)
+
+    def test_main_may_take_a_moment_to_register(self):
+        run = json.dumps([{"databaseId": 7, "conclusion": ""}])
+        with patch.object(release, "gh", side_effect=["[]", "[]", run]) as gh, patch.object(release.time, "sleep"):
+            self.assertEqual(release.main_run("a", patience=60)["databaseId"], 7)
+        self.assertEqual(gh.call_count, 3)
+        with patch.object(release, "gh", return_value="[]"), self.assertRaisesRegex(SystemExit, "not registered"):
+            release.main_run("a")
 
     def test_new_pull_request_uses_a_body_file_and_explicit_public_remote(self):
         with chdir(self.enterContext(TemporaryDirectory())), patch.object(ship, "gh", side_effect=["[]", self.url]) as gh, \
