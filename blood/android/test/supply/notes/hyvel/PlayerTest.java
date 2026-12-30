@@ -26,7 +26,10 @@ public final class PlayerTest {
         Canvas c = new Canvas(b);
         c.scale(scale, scale);
         new Player(null).play(c, mark);
-        for (int x = b.getWidth() - 1; x >= 0; x--) for (int y = 0; y < b.getHeight(); y++) if (Color.alpha(b.getPixel(x, y)) > 127) return (x + 1) / size / scale;
+        int[] pixels = new int[b.getWidth() * b.getHeight()];
+        b.getPixels(pixels, 0, b.getWidth(), 0, 0, b.getWidth(), b.getHeight());
+        for (int x = b.getWidth() - 1; x >= 0; x--) for (int i = x; i < pixels.length; i += b.getWidth())
+            if (Color.alpha(pixels[i]) > 127) return (x + 1) / size / scale;
         throw new AssertionError("nothing was drawn");
     }
 
