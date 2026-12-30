@@ -136,8 +136,8 @@ const MOST: u64 = 1 << 53
 pub fn App.told(mut a: App, what: u32, number: u64, bytes: [u8]) {
     let n = std.num.min(number, MOST)
     let text = std.text.from_utf8_lossy(bytes)
-    let part = text.split(NEXT)
-    if part.len() < 3 { part.append_move(Vec.filled(3 - part.len(), "")) }
+    let v = text.splitn(NEXT, 4)
+    let part: [str; 3] = [v.take(0) ?? "", v.take(1) ?? "", v.take(2) ?? ""]
     a.hear(match what {
         1 => return a.did(part[0], part[1], n == 1)
         2 => return a.back()
