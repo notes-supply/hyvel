@@ -43,6 +43,13 @@ description = "Install pinned Android SDK packages; accept Google's SDK licences
 tools."http:android-cli" = { version = "15859902", url = "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip", bin_path = "cmdline-tools/bin", checksum = "sha256:4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583" }
 run = "python tools/ci/android_sdk.py"
 
+[tasks."setup:rust"]
+description = "Install the pinned Rust for libtiny.so and say where it is; speech.sh asks when it has to build"
+quiet = true
+tools."http:rustc" = { version = "1.99.1", url = "https://static.rust-lang.org/dist/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz", strip_components = 1, bin_path = "rustc/bin", checksum = "sha256:2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f" }
+tools."http:rust-android" = { version = "1.99.1", url = "https://static.rust-lang.org/dist/rust-std-1.99.1-aarch64-linux-android.tar.xz", strip_components = 1, checksum = "sha256:7463b06bb5f734c02d3bac967538b4de4da910fb90668398bc21b10b5620e35d" }
+run = 'echo "$(mise where http:rustc)/rustc $(mise where http:rust-android)/rust-std-aarch64-linux-android"'
+
 [tasks.check]
 description = "Everything that needs no phone: lint, tests and repository policy"
 depends = ["lint", "test", "repo:check"]

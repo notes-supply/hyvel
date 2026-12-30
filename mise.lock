@@ -43,6 +43,30 @@ specifiers = ["15859902"]
 checksum = "sha256:4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
 url = "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip"
 
+[[tools."http:rust-android"]]
+version = "1.99.1"
+backend = "http:rust-android"
+specifiers = ["1.99.1"]
+
+[tools."http:rust-android".options]
+strip_components = "1"
+
+[tools."http:rust-android"."platforms.linux-x64"]
+checksum = "sha256:7463b06bb5f734c02d3bac967538b4de4da910fb90668398bc21b10b5620e35d"
+url = "https://static.rust-lang.org/dist/rust-std-1.99.1-aarch64-linux-android.tar.xz"
+
+[[tools."http:rustc"]]
+version = "1.99.1"
+backend = "http:rustc"
+specifiers = ["1.99.1"]
+
+[tools."http:rustc".options]
+strip_components = "1"
+
+[tools."http:rustc"."platforms.linux-x64"]
+checksum = "sha256:2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f"
+url = "https://static.rust-lang.org/dist/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz"
+
 [[tools.java]]
 version = "temurin-21.0.12+8.0.LTS"
 backend = "core:java"

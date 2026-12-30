@@ -16,7 +16,7 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; unzip -q "$apk" 'lib/*' 'assets/*
 # The updater refuses more than 256 MB.
 size=$(stat -c %s "$apk"); [ "$size" -le $((256 << 20)) ] || stop "$size bytes"
 # Blood makes nothing for other chips yet. Android would take a library of the wrong one, or do without, and Hyvel then crash.
-libs=$(unzip -Z1 "$apk" 'lib/*' | sort | xargs); [ "$libs" = "$(printf 'lib/arm64-v8a/lib%s.so ' hyvel speech whistle | xargs)" ] || stop "other libraries: $libs"
+libs=$(unzip -Z1 "$apk" 'lib/*' | sort | xargs); [ "$libs" = "$(printf 'lib/arm64-v8a/lib%s.so ' hyvel speech tiny whistle | xargs)" ] || stop "other libraries: $libs"
 # What each part may take in the APK, so that it can't grow unnoticed. Raise one only for something worth its size, and say so then.
 # The library of the one beside is built in a hurry.
 while read -r most part; do
@@ -26,6 +26,7 @@ done <<END
 $([ "$own" ] && [ -z "${people:-}" ] && echo 4600000 || echo 3575000) lib/arm64-v8a/libhyvel.so
 2050000 lib/arm64-v8a/libspeech.so
 650000 lib/arm64-v8a/libwhistle.so
+380000 lib/arm64-v8a/libtiny.so
 850000 assets/typing/
 350000 assets/(emoji|licenses|release|vocabulary|giphy)
 150000 classes.dex
