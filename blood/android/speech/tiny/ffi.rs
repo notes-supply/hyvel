@@ -5,21 +5,29 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::ffi::{CStr, c_char, c_int, c_void};
 
+use crate::kernels::laid;
 use crate::lid::{Mode, Model as Tongues};
 use crate::{Event, Files, Models, Options, Session, Transcription, Word, par, pool};
 
 const SECOND: usize = 16000;
 const SURE: f32 = 0.9;
 const BETTER: f32 = 0.6;
-const ENOUGH: usize = SECOND;
+const ENOUGH: usize = SECOND / 2;
 const PLENTY: usize = 4 * SECOND;
 const HEARD: f32 = 0.1;
 const MOST: usize = 128 << 20;
+const HEAD: usize = 64;
+const MAGIC: &[u8; 12] = b"hyvel tzf 1\n";
 
 unsafe extern "C" {
     fn gzopen(path: *const c_char, mode: *const c_char) -> *mut c_void;
     fn gzread(file: *mut c_void, to: *mut u8, most: u32) -> c_int;
     fn gzclose(file: *mut c_void) -> c_int;
+    fn crc32(sum: usize, of: *const u8, n: u32) -> usize;
+    fn tiny_map(path: *const c_char, n: *mut usize) -> *const u8;
+    fn tiny_unmap(at: *const u8, n: usize);
+    fn tiny_keep(path: *const c_char, was: usize, head: *const u8, file: *const u8, n: usize);
+    fn tiny_drop(path: *const c_char);
     fn tiny_now() -> f64;
     fn tiny_stopped(job: i64) -> bool;
 }
@@ -27,7 +35,43 @@ unsafe extern "C" {
 struct Pack {
     path: Vec<u8>,
     languages: Vec<String>,
-    open: Option<Box<Models>>,
+    open: Option<Open>,
+}
+
+struct Open {
+    models: Box<Models>,
+    _map: Option<Map>,
+    file: Vec<u8>,
+    was: usize,
+}
+
+struct Map(*const u8, usize);
+
+impl Map {
+    fn of(path: &[u8]) -> Option<Map> {
+        let mut n = 0;
+        let at = unsafe { tiny_map(path.as_ptr().cast(), &mut n) };
+        (!at.is_null()).then_some(Map(at, n))
+    }
+    fn all(&self) -> &[u8] {
+        unsafe { core::slice::from_raw_parts(self.0, self.1) }
+    }
+}
+
+impl Drop for Map {
+    fn drop(&mut self) {
+        unsafe { tiny_unmap(self.0, self.1) }
+    }
+}
+
+fn head(lay: u8, file: &[u8]) -> [u8; HEAD] {
+    let mut h = [0; HEAD];
+    h[..12].copy_from_slice(MAGIC);
+    h[12] = lay;
+    h[16..24].copy_from_slice(&(file.len() as u64).to_le_bytes());
+    let sum = unsafe { crc32(crc32(0, h.as_ptr(), 24), file.as_ptr(), file.len() as u32) };
+    h[24..28].copy_from_slice(&(sum as u32).to_le_bytes());
+    h
 }
 
 struct Choice {
@@ -43,10 +87,11 @@ struct Guess {
 }
 
 impl Guess {
-    fn counts(&self, now: Option<usize>, last: bool) -> bool {
-        match now {
-            None => last || self.speech >= PLENTY || self.lead >= SURE && self.speech >= ENOUGH,
-            Some(_) => self.known >= HEARD && (last || self.lead >= if self.speech >= PLENTY { BETTER } else { SURE }),
+    fn counts(&self, sure: bool, last: bool) -> bool {
+        if sure {
+            self.known >= HEARD && (last || self.lead >= if self.speech >= PLENTY { BETTER } else { SURE })
+        } else {
+            last || self.speech >= PLENTY || self.lead >= SURE && self.speech >= ENOUGH
         }
     }
 }
@@ -55,7 +100,8 @@ struct Run {
     choices: Vec<Choice>,
     hints: Vec<String>,
     sound: Vec<i16>,
-    now: Option<usize>,
+    now: usize,
+    sure: bool,
     look: usize,
     live: Option<Session<'static>>,
     whole: Option<Transcription<'static>>,
@@ -66,7 +112,8 @@ struct Run {
 
 pub struct Tiny {
     voice: Vec<u8>,
-    tongues: Tongues,
+    names: Vec<u8>,
+    tongues: Option<Tongues>,
     packs: Vec<Pack>,
     run: Option<Run>,
     out: Vec<u8>,
@@ -183,22 +230,27 @@ impl Tiny {
     fn models(&mut self, pack: usize) -> Option<&'static Models> {
         let p = &mut self.packs[pack];
         if p.open.is_none() {
-            let file = read(&p.path, 44 << 20, true)?;
-            p.open = Some(Box::new(Models::load(Files { asr: &file, vad: &self.voice }).ok()?));
+            p.open = Some(p.unpack(&self.voice)?);
         }
-        let m: *const Models = &**p.open.as_ref()?;
+        let m: *const Models = &*p.open.as_ref()?.models;
         Some(unsafe { &*m })
     }
 
-    fn guess(&self, sound: &[i16], choices: &[Choice]) -> Option<Guess> {
-        let speech = self.tongues.speech(&floats(sound))?;
+    fn guess(&mut self, sound: &[i16], choices: &[Choice]) -> Option<Guess> {
+        if self.tongues.is_none() {
+            let mut t = Tongues::from_bytes(&read(&self.names, 5 << 20, true)?).ok()?;
+            t.set_vad(&self.voice).ok()?;
+            self.tongues = Some(t);
+        }
+        let tongues = self.tongues.as_ref()?;
+        let speech = tongues.speech(&floats(sound))?;
         if speech.is_empty() {
             return None;
         }
         let codes: Vec<&str> = choices.iter().map(|c| c.language.as_str()).collect();
-        let odds = self.tongues.restrict(&self.tongues.predict(&speech, Mode::Fast), &codes);
+        let odds = tongues.restrict(&tongues.predict(&speech, Mode::Fast), &codes);
         let mut each: Vec<f32> = choices.iter().map(|_| 0.0).collect();
-        for (l, p) in self.tongues.languages().iter().zip(&odds) {
+        for (l, p) in tongues.languages().iter().zip(&odds) {
             if let Some(i) = codes.iter().position(|c| base(c).eq_ignore_ascii_case(base(l))) {
                 each[i] += p;
             }
@@ -245,12 +297,10 @@ impl Tiny {
         self.run = None;
         let choices = self.wanted(languages);
         let mut run = Run {
-            now: None, look: SECOND, choices, hints, sound: Vec::new(), live: None, whole: None,
+            now: 0, sure: choices.len() < 2, look: SECOND / 2, choices, hints, sound: Vec::new(), live: None, whole: None,
             stands: String::new(), open: String::new(), done: String::new(),
         };
-        if run.choices.len() < 2 {
-            self.turn(&mut run, 0, true)?;
-        }
+        self.turn(&mut run, 0, true)?;
         self.run = Some(run);
         Some(())
     }
@@ -274,7 +324,7 @@ impl Tiny {
             run.hear(&floats(&run.sound[from..]));
         }
         run.whole = Some(whole);
-        run.now = Some(to);
+        run.now = to;
         Some(())
     }
 
@@ -292,12 +342,12 @@ impl Tiny {
             }
         }
         if run.choices.len() > 1 && (last || run.sound.len() >= run.look) {
-            let to = self.guess(&run.sound, &run.choices).filter(|g| g.counts(run.now, last)).map(|g| g.best);
-            let step = if run.now.or(to).is_none() { SECOND / 2 } else { run.sound.len() / 2 };
+            let to = self.guess(&run.sound, &run.choices).filter(|g| g.counts(run.sure, last)).map(|g| g.best);
+            run.sure |= to.is_some();
+            let step = run.sound.len() / if run.sure { 2 } else { 8 };
             run.look = run.sound.len() + step;
-            let to = to.or(if last { run.now.or(Some(0)) } else { None });
-            if to.is_some() && to != run.now {
-                self.turn(&mut run, to?, !last)?;
+            if let Some(to) = to.filter(|&to| to != run.now) {
+                self.turn(&mut run, to, !last)?;
             }
         }
         if last {
@@ -314,6 +364,31 @@ impl Tiny {
             self.run = Some(run);
         }
         Some(())
+    }
+}
+
+impl Pack {
+    fn unpack(&self, voice: &[u8]) -> Option<Open> {
+        let map = Map::of(&self.path)?;
+        let load = |lay: u8, file: &[u8]| {
+            laid::expect(lay);
+            let m = Models::load(Files { asr: file, vad: voice });
+            laid::expect(0);
+            m.ok().map(Box::new)
+        };
+        if map.all().starts_with(MAGIC) {
+            let (h, file) = map.all().split_at_checked(HEAD)?;
+            if !matches!(h[12], 1 | 2) || head(h[12], file) != h {
+                unsafe { tiny_drop(self.path.as_ptr().cast()) };
+                return None;
+            }
+            return Some(Open { models: load(h[12], file)?, _map: Some(map), file: Vec::new(), was: 0 });
+        }
+        let was = map.1;
+        drop(map);
+        let mut file = read(&self.path, 52 << 20, true)?;
+        laid::lay_out(&mut file)?;
+        Some(Open { models: load(laid::mine(), &file)?, _map: None, file, was })
     }
 }
 
@@ -357,14 +432,20 @@ unsafe fn samples<'a>(sound: *const i16, n: usize) -> &'a [i16] {
 unsafe extern "C" fn tiny_load(voice: *const c_char, tongues: *const c_char, packs: *const *const c_char, n: usize, threads: usize) -> *mut Tiny {
     let load = || {
         let voice = read(&unsafe { bytes(voice) }, 3 << 20, true)?;
-        let mut t = Tongues::from_bytes(&read(&unsafe { bytes(tongues) }, 5 << 20, true)?).ok()?;
-        t.set_vad(&voice).ok()?;
+        let names = unsafe { bytes(tongues) };
+        if !read(&names, 64, false)?.starts_with(b"TLID") {
+            return None;
+        }
         let packs = (0..n).map(|i| {
             let path = unsafe { bytes(*packs.add(i)) };
-            let languages = languages(&read(&path, 64 << 10, false)?)?;
+            let start = read(&path, 64 << 10, false)?;
+            let Some(languages) = languages(if start.starts_with(MAGIC) { start.get(HEAD..)? } else { &start }) else {
+                unsafe { tiny_drop(path.as_ptr().cast()) };
+                return None;
+            };
             Some(Pack { path, languages, open: None })
         });
-        Some(Tiny { voice, tongues: t, packs: packs.collect::<Option<_>>()?, run: None, out: Vec::new() })
+        Some(Tiny { voice, names, tongues: None, packs: packs.collect::<Option<_>>()?, run: None, out: Vec::new() })
     };
     par::set_threads(threads);
     load().map_or(core::ptr::null_mut(), |t| Box::into_raw(Box::new(t)))
@@ -374,6 +455,11 @@ unsafe extern "C" fn tiny_load(voice: *const c_char, tongues: *const c_char, pac
 unsafe extern "C" fn tiny_free(t: *mut Tiny) {
     let mut t = unsafe { Box::from_raw(t) };
     t.run = None;
+    for p in &t.packs {
+        if let Some(Open { file, was, .. }) = p.open.as_ref().filter(|o| !o.file.is_empty()) {
+            unsafe { tiny_keep(p.path.as_ptr().cast(), *was, head(laid::mine(), file).as_ptr(), file.as_ptr(), file.len()) }
+        }
+    }
 }
 
 #[unsafe(no_mangle)]

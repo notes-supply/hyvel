@@ -37,6 +37,7 @@ tiny() {
     cp speech/tiny/*.rs "$work/src/"; : > "$work/src/lid/ffi.rs"
     (
         cd "$work/src"
+        patch -p1 -s -F0 < "$OLDPWD/speech/tiny/laid.patch"
         sed -i -E -f "$OLDPWD/speech/tiny/small.sed" ./*.rs
         sed -i -E 's/^( *)(#\[cold\])$/\1\2 #[optimize(size)]/' {lib,model,vad,zapformer,kernels,lid/mod}.rs
         sed -i -E 's/^( *)((pub(\([a-z]+\))? )?(unsafe )?(extern "C" )?fn .*\{)$/\1#[optimize(size)] \2/' {text,context,session,file,onnx,ffi}.rs

@@ -65,6 +65,7 @@ struct Stage {
     pinyin: Vec<u8> = []
     /// Neither is here yet.
     lacks: bool = false
+    followed: Vec<str> = []
 }
 
 /// A phone that shows the keyboard over an empty field.
@@ -169,6 +170,7 @@ fn Stage.arrive(mut s: Stage) {
 }
 
 priv fn Stage.dictate(mut s: Stage, o: dictate.Order, went: bool) {
+    if o is .Follow { .. } { s.followed.push(o.sent().2.clone()) }
     match o {
         .Keep(draft) => s.draft = draft.clone()
         .Drop => s.draft = ""

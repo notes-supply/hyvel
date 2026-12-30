@@ -34,12 +34,12 @@ fn App.has(a: App, m: config.Model) -> bool { m.is_in(a.phone.files) }
 fn App.part(a: App, m: config.Model) -> u64 { a.phone.part(m.file(), m.size) }
 
 /// Its own file is here in part, or whole without the one that comes with it.
-priv fn App.half(a: App, m: config.Model) -> bool { m.runs != "" && a.part(m) > 0 || a.phone.files.contains("${m.file()}=${m.size}") && !a.has(m) }
+priv fn App.half(a: App, m: config.Model) -> bool { m.runs != "" && a.part(m) > 0 || m.is_here(a.phone.files) && !a.has(m) }
 
 /// How much of a model, with the one that comes with it, isn't here yet.
 fn App.left(a: App, m: config.Model) -> u64 {
     let n: u64 = 0
-    for o in m.all() { if !a.phone.files.contains("${o.file()}=${o.size}") { n += o.size - a.part(o) } }
+    for o in m.all() { if !o.is_here(a.phone.files) { n += o.size - a.part(o) } }
     n
 }
 
@@ -127,7 +127,7 @@ priv fn App.ask_microphone(mut a: App) {
 priv fn App.fetch(mut a: App, m: config.Model) {
     a.hearing.coming = .Some(m.bytes() - a.left(m))
     for o in m.all() {
-        if a.phone.files.contains("${o.file()}=${o.size}") { continue }
+        if o.is_here(a.phone.files) { continue }
         a.orders.push(.Get {
             url: "https://huggingface.co/${o.path}"
             name: o.file()
@@ -199,7 +199,7 @@ priv fn App.drop_halves(mut a: App, but: str) {
         a.phone.files.retain { f => !f.starts_with(m.file()) }
     }
     for m in config.MODELS {
-        if m.runs != "" || !a.has(m) || config.MODELS.any({ o => o.runs == "tinyasr" && (o.id == but || a.phone.files.contains("${o.file()}=${o.size}")) }) { continue }
+        if m.runs != "" || !a.has(m) || config.MODELS.any({ o => o.runs == "tinyasr" && (o.id == but || o.is_here(a.phone.files)) }) { continue }
         a.orders.push(.Remove(m.file()))
         a.phone.files.retain { f => !f.starts_with(m.file()) }
     }

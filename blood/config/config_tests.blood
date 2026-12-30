@@ -149,7 +149,9 @@ test "TinyASR has a pack for every language someone can type, with all that it n
         let all = [o.id.clone() for o in m.all()]
         assert all[0] == "tinyasr-speech" && all[1] == "tinyasr-tongue" && all[2] == m.id && all.len() == (if m.id is "tinyasr-en" | "tinyasr-es" { 3 } else { 4 })
         assert m.starts().split(" ").len() == all.len() && m.starts().starts_with("tinyasr tinyasr-speech-4f4fd094f7d0 tinyasr-tongue-40237963d601")
-        assert m.bytes() < 85_000_000
+        assert m.bytes() < 85_000_000 && m.ready > m.size
+        assert m.is_in([if o.ready > 0 { "${o.file()}=${o.ready}" } else { "${o.file()}=${o.size}" } for o in m.all()])
+        assert !m.is_here(["${m.file()}=${m.ready + 1}"])
     }
     for m in MODELS { assert files.insert(m.digest.clone()) && m.digest.len() == 64 && (m.runs == "tinyasr") == (m.needs != "") }
     assert MODELS[0].starts() == "parakeet" && spelled("no") == "no-Bokmål" && spelled("sv") == "sv"

@@ -823,6 +823,22 @@ test "what is heard is written where the tools were, and they are back once it i
 }
 
 @tag("hosted")
+test "TinyASR begins with the language someone is writing in" {
+    provide { std.sys.SystemFs } {
+        let languages = shipped()?
+        let files = ["${m.file()}=${m.size}" for m in config.MODELS if m.runs == "tinyasr" || m.runs == ""]
+        for (typed, before, first) in [("\"sv\",\"en\"", "Vi ses i morgon, och ", "sv,en"), ("\"sv\",\"en\"", "I think that we should ", "en,sv"), ("\"ja\",\"en\"", "", "ja,en")] {
+            let s = Stage.new(move languages, "{\"languages\":[$typed],\"voice\":{\"enabled\":true,\"engine\":\"${if first.contains("ja") { "tinyasr-ja" } else { "tinyasr-sv" }}\",\"languages\":\"typed\"}}")
+            s.k.meet(Phone { smallest: 411.0, files: files.clone() }, s.ms)
+            s.open(edit.Place {}, before)
+            s.press("Dictate")
+            assert s.followed.len() == 1 && s.followed[0].split("\0")[2] == first
+            languages = s.close()
+        }
+    }
+}
+
+@tag("hosted")
 test "a provider gets a person's names only while they allow it, also once the recording has begun" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?

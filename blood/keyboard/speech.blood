@@ -15,7 +15,16 @@ fn Keyboard.find_voice(k: Keyboard) -> dictate.Voice {
 /// The microphone key.
 fn Keyboard.speak(mut k: Keyboard, ms: u64) {
     k.field.settle()
-    k.dictation.start(dictate.Options.of(k.config, k.hints, k.field.words.saved(k.slips()), k.phone.files), dictate.Place { app: k.app.clone(), field: name(k.field.place), profile: if name(k.field.place) is "code" | "url" | "email" { "code" } else { "prose" } }, k.around(ms))
+    let options = dictate.Options.of(k.config, k.hints, k.field.words.saved(k.slips()), k.phone.files)
+    options.first = k.likeliest()
+    k.dictation.start(options, dictate.Place { app: k.app.clone(), field: name(k.field.place), profile: if name(k.field.place) is "code" | "url" | "email" { "code" } else { "prose" } }, k.around(ms))
+}
+
+fn Keyboard.likeliest(k: Keyboard) -> str {
+    let .Some(now) = k.field.rules.languages.get_view(0) else { return "" }
+    let (best, sure): (str, f32) = (now.to_owned(), 0.0)
+    if k.models.contains(best) { for u in k.in_use() { if u.sure > sure { best = u.language.clone(); sure = u.sure } } }
+    config.tongue(best)
 }
 
 /// The setup that the microphone key led to is done.

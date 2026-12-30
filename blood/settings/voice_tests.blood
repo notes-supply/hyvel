@@ -252,6 +252,14 @@ test "TinyASR comes with its helpers, shows once, and goes with all that nobody 
     a.press("What hears you")
     a.did("remove tinyasr-sv")
     assert a.orders.count({ o => o is .Remove(_) }) == 4
+    // Since a dictation they lie as the phone uses them, which takes more room.
+    let ready = ["${m.file()}=${if m.ready > 0 { m.ready } else { m.size }}" for m in sv.all()]
+    let a = fresh(ready, r#"{"languages": ["sv", "en"], "voice": {"engine": "tinyasr-sv", "enabled": true}}"#)
+    assert a.hears() && a.asks_for().is_empty() && !a.orders.any({ o => o is .Get { .. } | .Remove(_) })
+    let a = fresh(ready, r#"{"languages": ["sv", "en"], "voice": {"engine": "cloud"}}"#)
+    a.press("What hears you")
+    a.did("remove tinyasr-sv")
+    assert a.orders.count({ o => o is .Remove(_) }) == 4
     // Whoever uses the one for English keeps it, and what it needs.
     let a = fresh(four, r#"{"languages": ["sv", "en"], "voice": {"engine": "tinyasr-en", "enabled": true}}"#)
     a.press("What hears you")

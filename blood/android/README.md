@@ -158,13 +158,26 @@ each brings the two files that find speech and its language, and the pack with E
 writes what is shown, and beside it the one for whole recordings, at a tenth of the work, writes what is kept. On 60 recordings read
 aloud in each language (FLEURS), 2 threads on a desktop computer: Swedish 12.6 at once and at the end, 13.1 for what was last shown;
 English 10.9, 10.9 and 11.4. The last words came 0.4 s after the last sound in Swedish and 0.1 s in English (median; at worst 1.1 and 0.4).
-Between English and Swedish, tinylid chooses once one of them is nine times as likely as the other, or after 4 s of speech. That took 3.1 s from
-the start of a Swedish recording and 2.1 s of an English one (median), was wrong for 1 of 120, and for none at the end, when it hears everything
-again. Neighbours are harder: among nl, sv, no, da, is, af and en it was wrong at the end for 6 of 60 Swedish recordings, which took the errors from
+It begins with the first language it is told. tinylid changes that once another one is nine times as likely, or after 4 s of speech, and looks a
+last time at the end, when everything can be heard again: wrong for none of 120 English and Swedish recordings. Of 24 in each language, with the
+right language first, words showed after 1.3 s (Swedish) and 1.6 s (English, median), and none went away again. With the wrong one first, words of the right one showed
+after 2.5 and 1.7 s; until then 13 and 14 of the 24 showed words that went away, 62 and 30 in all. Neighbours are harder: among nl, sv, no, da, is, af and en it was wrong at the end for 6 of 60 Swedish recordings, which took the errors from
 12.6 to 16.7, and it changed its mind on the way in 10. So it is told the languages that someone types. Names given as hints help: 10 of 26 that it had missed came out right, and 64 names that nobody said changed the errors by less than half a percent.
 Every pack was also tried with 10 to 18 recordings read aloud (FLEURS), told the language and English. Percent wrong at the end: German 4, French 10, Spanish 5,
 Italian 5, Portuguese 6, Polish 12, Czech 9, Slovak 5, Turkish 9, Arabic 14, Greek 9, Hungarian 14, Romanian 17, Serbian 8, Russian 5, Ukrainian 6,
 Norwegian 8, Dutch 14; of the characters, Chinese 9, Japanese 6, Korean 4. No phone has timed it.
+
+A pack arrives as `.gz`. When it is let go for the first time, `Tiny.free` writes it anew under the same name: unpacked, with its weights in the
+order this chip multiplies them, behind 64 bytes with a CRC-32 of all of it (`laid.rs`, `ffi.rs`). From then on it is mapped. That takes 4.5 to 16.4 MB more
+than the download (`Model.ready` has the size, and settings take either), and opening it 0.17 to 0.21 billion instructions on a Cortex-A76 (`qemu`) instead of 3.6
+to 4.0, and 34 MB of memory instead of 70. One that came as `.gz` opens in 1.1 billion. Nothing is lost in it, so another chip can read it too, only slower.
+
+| | |
+|---|---|
+| Less than 64 MB would be left, or the folder can't be written | The `.gz` stays and is used |
+| Hyvel ends while it writes | The same: the new file has another name until all of it is on the disk |
+| It is damaged | Nothing is heard, the file goes, and settings offer to get it again |
+| Someone removes the model meanwhile | It doesn't come back |
 
 Its library is 0.38 MB instead of the 0.92 of a plain build, for 0.4 % more instructions (`qemu`, chips with and without `i8mm`): no Rust
 `std`, small code for all but the kernels, no unwind tables. `tiny.c` has the threads, and turns a panic into `null`. The sources come one
