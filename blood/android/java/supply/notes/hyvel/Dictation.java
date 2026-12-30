@@ -3,6 +3,7 @@ package supply.notes.hyvel;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -45,6 +46,9 @@ final class Dictation {
     private Sound followed;
     /** The recording packed for a provider. */
     private volatile Opus packed;
+    /** The provider took longer than this many ms to say hello, as one never does over a good line. Only the worker asks. */
+    private static final long SLOW = 300;
+    private boolean slow;
 
     Dictation(Context keyboard, Keys keys) {
         this.keyboard = keyboard;
@@ -119,8 +123,8 @@ final class Dictation {
             case 17 -> {
                 String[] f = text.split("\0", -1);
                 Sound sound = f[1].isEmpty() ? null : (followed = new Sound(true));
-                Opus one = packed = sound == null ? null : new Opus(Opus.fitting(keyboard));
-                work.execute(() -> { reach(f[0]); if (one != null) one.follow(sound); });
+                Opus one = packed = sound == null ? null : new Opus();
+                work.execute(() -> { reach(f[0]); if (one != null) one.follow(sound, Opus.fitting(keyboard, slow)); });
             }
             default -> throw new IllegalStateException("dictation order " + what);
         }
@@ -242,7 +246,7 @@ final class Dictation {
             if (!fits || one.file(size) == null) {
                 byte[] sound = sound(job, 0, "");
                 if (sound == null) return null;
-                try { (one = new Opus(how.equals("opus") ? Opus.fitting(keyboard) : Opus.LEAST)).whole(sound); }
+                try { (one = new Opus()).whole(sound, how.equals("opus") ? Opus.fitting(keyboard, slow) : Opus.LEAST); }
                 finally { Arrays.fill(sound, (byte) 0); }
                 size = sound.length;
                 packed = one;
@@ -266,13 +270,26 @@ final class Dictation {
             synchronized (this) { if (now == null) now = first; }
         }
 
-        /** What is on its way still goes over the network before this one, which is the one that stopped working. */
         @Override public synchronized void onAvailable(Network n) {
-            if (on != null && !n.equals(now)) on.disconnect();
+            if (now != null) return;
             now = n;
             notifyAll();
         }
-        @Override public synchronized void onLost(Network n) { if (n.equals(now)) now = null; }
+        /**
+         * Android calls this after the other, and here says what the network is. What is on its way still goes over the one before. That one goes on
+         * working when Wi-Fi takes over from mobile data; the other way round it is what stopped working.
+         */
+        @Override public synchronized void onCapabilitiesChanged(Network n, NetworkCapabilities how) {
+            if (n.equals(now)) return;
+            if (on != null && how.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) on.disconnect();
+            now = n;
+        }
+        /** There is no other yet, and nothing comes back over one that is gone. */
+        @Override public synchronized void onLost(Network n) {
+            if (!n.equals(now)) return;
+            now = null;
+            if (on != null) on.disconnect();
+        }
 
         synchronized boolean there() { return now != null; }
         /** Waits for a network. False if it was stopped meanwhile. */
@@ -285,11 +302,13 @@ final class Dictation {
 
     /** Says hello to a provider while someone still speaks, so that the recording finds the line open. It sends no key and no sound. */
     private void reach(String url) {
+        long began = System.nanoTime();
         try (Line line = new Line()) {
             HttpURLConnection c = Errands.line(url, 8_000, 5_000);
             c.setRequestMethod("HEAD");
             if (line.there() && line.carries(c)) c.getResponseCode();
         } catch (IOException e) { /* Then the recording opens its own. */ }
+        slow = System.nanoTime() - began > SLOW * 1_000_000;
     }
 
     /** One POST: no redirects, and Blood decides whether there is another. Below 100 the status says why there is no answer. */

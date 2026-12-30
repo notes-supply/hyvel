@@ -203,7 +203,7 @@ pub fn Dictation.look(d: Dictation, here: Here) -> Look {
         .Failed { why, asked: false } => Look { shows: .Words(why.clone()), button: .Transcribe, tap: .Resume, back: .Discard }
         .Failed { why, .. } => Look { shows: .Words(why.clone()), button: .Retry, back: .Discard }
         .Transcribing { percent, .. } => Look { shows: .Working, back: .Stop, ring: percent.to_f32() / 100.0 }
-        .Sending { line: false, .. } => Look { shows: .Words("No connection. This goes out as soon as there is one."), back: .Stop }
+        .Sending { line: false, .. } => Look { shows: .Words("No connection. Waiting to send."), back: .Stop }
         .Sending { .. } => Look { shows: .Working, back: .Stop, ring: 0.0 }
         .Cleaning { .. } => Look { shows: .Working, button: .Skip, ring: 0.0 }
         .Saving(_, _) | .Inserting { alone: true, .. } => Look { shows: .Working, ring: 0.0 }

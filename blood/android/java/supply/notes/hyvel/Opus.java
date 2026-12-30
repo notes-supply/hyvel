@@ -23,33 +23,35 @@ final class Opus {
 
     private interface Next { byte[] some() throws InterruptedException; }
 
-    final int bits;
+    int bits;
     private byte[] file;
     private long size = -1;
 
-    Opus(int bits) { this.bits = bits; }
-
-    /** As good as the line carries: a quarter of a minute should be gone in less than half a second. */
-    static int fitting(Context c) {
+    /**
+     * As good as the line carries: a quarter of a minute should be gone in less than half a second. Android only guesses how much that is,
+     * so it's the least when the provider took its time to say hello.
+     */
+    static int fitting(Context c, boolean slow) {
         ConnectivityManager all = c.getSystemService(ConnectivityManager.class);
         NetworkCapabilities now = all.getNetworkCapabilities(all.getActiveNetwork());
-        return now == null ? LEAST : (int) Math.max(LEAST, Math.min(MOST, 27L * now.getLinkUpstreamBandwidthKbps()));
+        return slow || now == null ? LEAST : (int) Math.max(LEAST, Math.min(MOST, 27L * now.getLinkUpstreamBandwidthKbps()));
     }
 
     /** The file, if that is all of the `size` bytes that were recorded; or null. */
     byte[] file(long size) { return this.size == size ? file : null; }
 
-    void follow(Sound sound) {
-        try { pack(() -> sound.take(Sound.SECOND, 2 * Sound.SECOND)); }
+    void follow(Sound sound, int bits) {
+        try { pack(bits, () -> sound.take(Sound.SECOND, 2 * Sound.SECOND)); }
         catch (IOException e) { /* All of it is packed at the end instead. */ }
     }
 
-    void whole(byte[] sound) throws IOException {
+    void whole(byte[] sound, int bits) throws IOException {
         int[] at = {0};
-        pack(() -> Arrays.copyOfRange(sound, at[0], at[0] = Math.min(sound.length, at[0] + Sound.SECOND)));
+        pack(bits, () -> Arrays.copyOfRange(sound, at[0], at[0] = Math.min(sound.length, at[0] + Sound.SECOND)));
     }
 
-    private void pack(Next next) throws IOException {
+    private void pack(int bits, Next next) throws IOException {
+        this.bits = bits;
         MediaCodec c = null;
         ByteArrayOutputStream head = new ByteArrayOutputStream(), packets = new ByteArrayOutputStream();
         try {

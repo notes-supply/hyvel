@@ -844,6 +844,29 @@ test "a provider gets a person's names only while they allow it, also once the r
     }
 }
 
+@tag("hosted")
+test "without a network the bar says so at once, and works again once there is one" {
+    provide { std.sys.SystemFs } {
+        let s = Stage.new(shipped()?, cloud(false))
+        s.open(edit.Place {})
+        s.press("Dictate")
+        let job = s.work[0].0
+        s.k.dictated(1, job, 0, [], s.ms)
+        for _ in 0u64..50 { s.pass(40); s.k.dictated(12, job, 0, sound(true), s.ms); s.obey() }
+        s.frame()
+        s.tap_at((400.0, s.k.shelf.row.mid_y()))
+        s.frame()
+        let job = s.work[s.work.len() - 1].0
+        for (there, says) in [(0u64, "No connection. Waiting to send."), (1, "Transcribing")] {
+            s.k.dictated(15, job, there, [], s.ms)
+            assert s.k.orders.contains(.Redraw) && s.k.orders.contains(.Say(says.clone()))
+            s.obey()
+            s.pass(200)
+        }
+        let _ = s.close()
+    }
+}
+
 priv fn cloud(shares: bool) -> str { "{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"send_names\":$shares}}" }
 
 @tag("hosted")

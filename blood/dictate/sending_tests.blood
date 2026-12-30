@@ -81,7 +81,7 @@ test "without a network it waits for one, and says so" {
     d.orders.clear()
     let job = d.job
     d.answer(job, .Line(false), NOW)
-    assert d.look(NOW) == Look { shows: .Words("No connection. This goes out as soon as there is one."), back: .Stop }
+    assert d.look(NOW) == Look { shows: .Words("No connection. Waiting to send."), back: .Stop }
     d.tick(later(300_000))
     assert d.orders.is_empty()
     d.answer(job, .Line(true), later(400_000))

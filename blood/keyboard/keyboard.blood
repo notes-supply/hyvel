@@ -510,7 +510,8 @@ fn Keyboard.finish(mut k: Keyboard, ms: u64) {
     let held = (k.shelf.open != .Keys, bar.awake(), k.shelf.takes_typing() || k.shelf.open == .Gifs && !k.shelf.covered)
     if held != k.held { k.held = held; k.orders.push(.Hold { back: held.0, awake: held.1, keys: held.2 }) }
     let said = k.situation(bar)
-    if said != k.said { k.said = said.clone(); if said != "" { k.orders.push(.Say(said)) } }
+    // What waits long asks for no other frame that could show it.
+    if said != k.said { k.said = said.clone(); k.stale = true; if said != "" { k.orders.push(.Say(said)) } }
     if k.tall != 0.0 && k.height() != k.tall { k.tall = 0.0; k.orders.push(.Resize) }
     if k.seen && (k.stale || k.board.stale) { k.stale = false; k.board.stale = false; k.orders.push(.Redraw) }
     let due = k.wake(ms)
