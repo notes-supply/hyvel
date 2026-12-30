@@ -339,6 +339,48 @@ test "a provider is picked from a list, with its models, where to get a key, and
     assert a.saved().word(.VoiceModel) == "voxtral-mini-transcribe-3" && a.show().sheet is .None && a.find("Provider") is .Some(r) && r.about == "Mistral"
 }
 
+fn App.asks_about(a: App, title: str) -> bool { a.show().sheet is .Some(f) && f.title == title }
+
+@tag("hosted")
+test "a voice leaves while it speaks only after someone agreed to that" {
+    let a = fresh([], r#"{"voice": {"engine": "cloud", "enabled": true, "consent_version": 1}}"#)
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
+    a.go(.Voice)
+    a.press("Model")
+    assert a.shows("gpt-live-transcribe · Writes as you speak")
+    a.press("GPT Live Transcribe")
+    assert a.asks_about("Send your voice while you speak?") && a.config.word(.VoiceModel) == "gpt-transcribe" && !a.config.streams()
+    a.press("Cancel")
+    assert a.config.word(.VoiceModel) == "gpt-transcribe"
+    a.press("Model")
+    a.press("Another model")
+    a.did("sheet", "gpt-live-transcribe", true)
+    a.press("Save")
+    assert a.asks_about("Send your voice while you speak?") && a.config.word(.VoiceModel) == "gpt-transcribe"
+    a.press("I understand")
+    assert a.saved().streams() && a.saved().whole_model() == "gpt-transcribe" && a.show().sheet is .None && a.find("Model") is .Some(m) && m.about == "GPT Live Transcribe"
+    a.press("Model")
+    a.press("GPT Transcribe")
+    assert !a.saved().streams() && a.show().sheet is .None
+    a.press("Model")
+    a.press("GPT Live Transcribe")
+    assert a.saved().streams() && a.show().sheet is .None
+    a.press("Provider")
+    a.press("ElevenLabs")
+    assert !a.saved().streams()
+    // Turned off and on, they are asked about what happens then.
+    let a = fresh([], r#"{"voice": {"engine": "cloud", "enabled": true, "consent_version": 2, "model": "gpt-live-transcribe"}}"#)
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
+    a.go(.Voice)
+    assert a.config.streams()
+    a.silence()
+    assert !a.saved().streams() && a.saved().number(.VoiceConsent) == 0
+    a.turn(true)
+    assert a.asks_about("Send your voice while you speak?")
+    a.press("I understand")
+    assert a.saved().streams() && a.saved().word(.Discard) == "all"
+}
+
 priv fn asks_microphone(a: App) -> u64 { a.orders.count { o => o is .Allow { .. } } }
 
 test "one tap is the whole setup: the microphone is asked for at once, and only once" {

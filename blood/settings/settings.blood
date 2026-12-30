@@ -110,6 +110,8 @@ pub enum Msg {
     Hear(str)
     Agree
     Provide(str)
+    Model(str)
+    Stream(str)
     Written(config.Key)
     /// Gives up the model on its way.
     Quit
@@ -453,6 +455,8 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
         .Hear(engine) => a.choose(engine)
         .Agree => a.agree()
         .Provide(at) => a.provide(at)
+        .Model(name) => a.use_model(name)
+        .Stream(name) => a.stream(name)
         .Written(key) => a.written(key)
         .Quit => a.quit()
         .Hints => a.save_hints()

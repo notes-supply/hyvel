@@ -83,7 +83,7 @@ pub fn Config.use_voice(mut c: Config, engine: str, on: bool) fails { Refused } 
     let leaves = engine == "cloud" && c.word(.VoiceEngine) != "cloud"
     next.put(.VoiceEngine, .Word(engine.clone()))
     next.put(.Voice, .Flag(on))
-    next.put(.VoiceConsent, .Number(if on && engine == "cloud" { 1 } else { 0 }))
+    next.put(.VoiceConsent, .Number(if !on || engine != "cloud" { 0 } else if c.is_live(c.word(.VoiceModel)) { 2 } else { 1 }))
     if ends || leaves { next.put(.Discard, .Word(if ends { "all" } else { "draft" })) }
     c.apply(move next)?
 }
@@ -92,7 +92,15 @@ pub fn Config.use_provider(mut c: Config, at: str) fails { Refused } {
     let next = c.clone()
     next.put(.Endpoint, .Word(at.clone()))
     let models = next.provider_models()
-    if models.len() > 0 && find(models, next.word(.VoiceModel)) is .None { next.put(.VoiceModel, .Word(models[0].0.clone())) }
+    let model = next.word(.VoiceModel)
+    if models.len() > 0 && (find(models, model) is .None || next.is_live(model) && c.number(.VoiceConsent) < 2) { next.put(.VoiceModel, .Word(models[0].0.clone())) }
+    c.apply(move next)?
+}
+
+pub fn Config.use_live(mut c: Config, model: str) fails { Refused } {
+    let next = c.clone()
+    next.put(.VoiceModel, .Word(model.clone()))
+    if c.on(.Voice) && c.word(.VoiceEngine) == "cloud" { next.put(.VoiceConsent, .Number(2)) }
     c.apply(move next)?
 }
 

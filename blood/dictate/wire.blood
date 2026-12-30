@@ -26,6 +26,7 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Recent => (14, 0, "")
         .Busy => (15, 0, "")
         .Warn(text) => (16, 0, text.clone())
+        .Call { job, call: c } => (18, job, std.text.join([c.url.clone(), c.endpoint.clone(), c.key.clone(), c.shows.clone(), c.opens.clone(), c.ready.clone(), c.before.clone(), c.after.clone(), c.ends.clone()], NEXT))
         .Reach { to, packs } => (17, 0, "$to$NEXT${if packs { "packs" } else { "" }}")
     }
 }
@@ -53,6 +54,7 @@ pub fn Dictation.told(mut d: Dictation, what: u32, job: u64, n: u64, bytes: [u8]
         9 => .Inserted
         10 => .Refused
         15 => .Line(n == 1)
+        16 => .Said(std.text.from_utf8_lossy(bytes))
         14 => {
             let text = std.text.from_utf8_lossy(bytes).split(NEXT)
             .Heard { ms: n, text: text[0].clone(), open: if text.len() > 1 { text[1].clone() } else { "" } }

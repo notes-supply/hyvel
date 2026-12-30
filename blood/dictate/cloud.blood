@@ -21,7 +21,7 @@ pub fn endpoint(text: str) -> str fails { Problem } {
     base
 }
 
-priv fn post(o: Options, path: str, kind: str, head: str) -> Post {
+fn post(o: Options, path: str, kind: str, head: str) -> Post {
     let base = endpoint(o.endpoint) ?? OPENAI
     let (key, shows) = match config.provider(base) {
         .Some(p) => (p.key.clone(), match p.speaks { .Eleven => "xi-api-key: ", .Deepgram => "Authorization: Token ", _ => "Authorization: Bearer " })
@@ -40,13 +40,15 @@ priv fn escaped(text: str) -> str {
     out
 }
 
+// The API refuses a recording whose keywords have one of these.
+fn Options.names(o: Options, shares: bool) -> Vec<str> { [n.clone() for n in o.hints.split(", ") if shares && n != "" && !n.contains("<") && !n.contains(">")] }
+
 /// Asks for the words in the recording. `shares` is what the person allows now: a recording can wait for a day, and be older than
 /// this version, whose names were promised to stay on the phone.
 pub fn listen(o: Options, shares: bool, sound: Sound) -> Post {
     let head = part("model", o.model)
     let languages: Vec<str> = if o.languages == "auto" { [] } else { o.languages.split("_") }
-    // The API refuses a recording whose keywords have one of these.
-    let names = [n.clone() for n in o.hints.split(", ") if shares && n != "" && !n.contains("<") && !n.contains(">")]
+    let names = o.names(shares)
     let speaks: config.Speaks = if config.provider(o.endpoint) is .Some(p) { p.speaks } else { .OpenAi }
     let path = "audio/transcriptions"
     let (file, kind) = if sound == .Wave { ("recording.wav", "audio/wav") } else { ("recording.ogg", "audio/ogg") }
@@ -88,7 +90,7 @@ pub fn listen(o: Options, shares: bool, sound: Sound) -> Post {
     Post { tail: "\r\n--$BOUNDARY--\r\n", sound, ..post(o, path, "multipart/form-data; boundary=$BOUNDARY", head) }
 }
 
-priv fn json<T: std.Json>(x: T) -> str { std.json.encode(x) }
+fn json<T: std.Json>(x: T) -> str { std.json.encode(x) }
 
 /// Asks for the words tidied. `gpt-4.1-mini` on OpenAI itself is told what to expect, which is faster.
 pub fn tidy(o: Options, place: Place, words: str) -> Post {

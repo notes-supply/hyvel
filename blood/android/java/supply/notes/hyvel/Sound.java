@@ -6,14 +6,30 @@ import java.util.ArrayDeque;
 final class Sound {
     static final int SECOND = 32000;
     private final boolean wanted;
+    private final Sound beside;
     private final ArrayDeque<byte[]> steps = new ArrayDeque<>();
     private int waiting;
     private boolean ended;
     private long endedAt;
 
-    Sound(boolean wanted) { this.wanted = wanted; }
+    Sound(boolean wanted, Sound beside) {
+        this.wanted = wanted;
+        this.beside = beside;
+    }
 
-    synchronized void add(byte[] step) {
+    void add(byte[] step) {
+        hear(step);
+        if (beside != null) beside.add(step);
+    }
+
+    void stop() {
+        end();
+        if (beside != null) beside.stop();
+    }
+
+    synchronized int waiting() { return waiting; }
+
+    private synchronized void hear(byte[] step) {
         if (!wanted || ended) return;
         steps.add(step);
         waiting += step.length;

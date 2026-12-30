@@ -1,0 +1,36 @@
+namespace dictate
+
+@derive(Eq, Show)
+pub struct Call { url: str, endpoint: str, key: str, shows: str, opens: str, ready: str, before: str, after: str, ends: str }
+
+@derive(std.Json)
+priv struct Event { @std.Json(rename: "type") kind: str, delta: str = "", transcript: str = "" }
+
+@derive(Eq, Show)
+enum News { Nothing, More(str), All(str), Broken }
+
+// https://developers.openai.com/api/docs/guides/realtime-transcription
+pub fn call(o: Options, shares: bool) -> Call {
+    let with = post(o, "realtime?intent=transcription", "", "")
+    let hears = "\"model\":${json(o.live)},\"delay\":\"low\""
+    if o.languages != "auto" { hears.push(",\"languages\":${json(o.languages.split("_"))}") }
+    let names = o.names(shares)
+    if !names.is_empty() { hears.push(",\"keywords\":${json(names)}") }
+    Call {
+        url: "ws${with.url[4..]}", endpoint: with.endpoint, key: with.key, shows: with.shows
+        opens: "{\"type\":\"session.update\",\"session\":{\"type\":\"transcription\",\"audio\":{\"input\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000},\"transcription\":{$hears},\"turn_detection\":null}}}}"
+        ready: "\"session.updated\""
+        before: "{\"type\":\"input_audio_buffer.append\",\"audio\":\"", after: "\"}"
+        ends: "{\"type\":\"input_audio_buffer.commit\"}"
+    }
+}
+
+fn news(message: str) -> News {
+    let e = std.json.decode<Event>(message) catch { std.json.Bad { .. } => return .Broken }
+    match e.kind {
+        "conversation.item.input_audio_transcription.delta" => .More(e.delta)
+        "conversation.item.input_audio_transcription.completed" => .All(e.transcript)
+        "conversation.item.input_audio_transcription.failed" | "error" => .Broken
+        _ => .Nothing
+    }
+}

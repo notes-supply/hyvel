@@ -6,7 +6,7 @@ namespace dictate
 @derive(Copy)
 priv struct Work { job: u64, kind: Kind }
 @derive(Copy, Eq, Show)
-priv enum Kind { Sound, Listen, Hear, Tidy }
+priv enum Kind { Sound, Listen, Hear, Tidy, Live }
 
 struct Host {
     d: Dictation = Dictation {}
@@ -38,6 +38,7 @@ priv fn Host.obey(mut h: Host) {
             .Send { job, post } => h.begin(job, if post.sound != .Nothing { .Listen } else { .Tidy })
             .Decode { job, .. } => h.begin(job, .Hear)
             .Follow { job, .. } => h.begin(job, .Hear)
+            .Call { job, .. } => h.begin(job, .Live)
             .Insert { job, text } => texts.push((job, text.clone()))
             _ => {}
         }
@@ -92,6 +93,14 @@ priv fn Host.finish_work(mut h: Host) {
             h.d.hear(job, LOUD, h.here)
             if how == 0 { .Failed("broken") } else if how == 1 { .Silenced(.App) } else { .Open(120_000) }
         }
+        .Live if how == 0 => .Failed("broken")
+        .Live if how == 1 => .Said("{\"type\":\"error\"}")
+        .Live if how == 2 => {
+            h.work.push(Work { job, kind })
+            more(" W${h.words}")
+        }
+        .Live if how == 3 => all(" ")
+        .Live => all("W${h.words}.")
         .Hear if how == 0 => .Empty
         .Hear if how == 1 => .Failed("broken")
         .Hear if how == 2 => .Words(" ")
@@ -142,9 +151,9 @@ priv fn Host.restart(mut h: Host) {
 priv fn Host.step(mut h: Host) {
     h.here.ms += 700
     let look = h.d.look(h.here)
-    match h.rng.below(26) {
+    match h.rng.below(27) {
         0 | 1 | 2 => {
-            h.d.start(Options { engine: h.engine.clone(), clean: true, spare: if h.fields % 3 == 0 { "tiny" } else { "" } }, Place { app: "org.example.notes" }, h.here)
+            h.d.start(Options { engine: h.engine.clone(), clean: true, spare: if h.fields % 3 == 0 { "tiny" } else { "" }, live: if h.fields % 2 == 0 { "gpt-live-transcribe" } else { "" } }, Place { app: "org.example.notes" }, h.here)
             h.obey()
         }
         3 | 4 | 5 | 6 | 7 => h.tap(look.button)
@@ -159,6 +168,7 @@ priv fn Host.step(mut h: Host) {
         22 => h.pick()
         23 => if h.rng.below(2) == 0 { h.restart() } else if h.engine != "cloud" { h.d.changed(["unified", "tiny", "parakeet"][h.rng.below(3)], h.here); h.obey() }
         24 => { h.here.ms += [1000u64, 20_000, 60_000, 600_000][h.rng.below(4)]; h.d.tick(h.here); h.obey() }
+        25 => h.here.streams = !h.here.streams
         _ => h.here.locked = !h.here.locked
     }
 }

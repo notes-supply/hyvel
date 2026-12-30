@@ -73,6 +73,24 @@ test "dictation never sends sound anywhere a person has not agreed to" {
     for bad in ["", "a b", "a@", "ä", "x".repeat(65)] { assert (try c.set(.VoiceModel, .Word(bad.clone()))).is_err() }
 }
 
+test "a voice leaves while it speaks only with its own consent, to a provider that has a model for it" {
+    for (voice, streams, whole) in [
+        ("\"engine\":\"cloud\",\"consent_version\":2,\"model\":\"gpt-live-transcribe\"", true, "gpt-transcribe")
+        ("\"engine\":\"cloud\",\"consent_version\":1,\"model\":\"gpt-live-transcribe\"", false, "gpt-transcribe")
+        ("\"engine\":\"cloud\",\"consent_version\":2,\"model\":\"gpt-transcribe\"", false, "gpt-transcribe")
+        ("\"engine\":\"cloud\",\"consent_version\":2,\"model\":\"gpt-live-transcribe\",\"endpoint\":\"https://example.com/v1\"", false, "gpt-live-transcribe")
+        ("\"engine\":\"tiny\",\"consent_version\":2,\"model\":\"gpt-live-transcribe\"", false, "gpt-transcribe")
+    ] {
+        let c = read("{\"voice\":{\"enabled\":true,$voice}}")
+        assert c.streams() == streams && c.whole_model() == whole
+    }
+    for (consent, model) in [(1u64, "gpt-transcribe"), (2, "gpt-live-transcribe")] {
+        let c = read("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":$consent,\"model\":\"gpt-live-transcribe\",\"endpoint\":\"https://example.com/v1\"}}")
+        c.use_provider("https://api.openai.com/v1")?
+        assert c.word(.VoiceModel) == model
+    }
+}
+
 test "a language the next model can't hear goes back to detection" {
     let c = Config {}
     c.set(.VoiceLanguage, .Word("sv"))?

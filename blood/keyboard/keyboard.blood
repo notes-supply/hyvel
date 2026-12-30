@@ -124,6 +124,7 @@ pub struct Keyboard {
     /// bar says of the languages, and whether there is something to dictate with.
     space: (str, str)
     voice: dictate.Voice = .Off
+    streams: bool = false
     /// The room there is, in dp.
     room: (f32, f32)
     /// Counts the fields; none is open while `here` is false. The app that has it, by package.

@@ -106,7 +106,7 @@ final class Mic extends Thread {
 
     @Override public void run() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            sound.end();
+            sound.stop();
             to.tell(Dictation.FAILED, job, 0, "Hyvel may not use the microphone");
             return;
         }
@@ -148,7 +148,7 @@ final class Mic extends Thread {
         } catch (RuntimeException e) {
             to.tell(Dictation.FAILED, job, 0, "Microphone unavailable");
         } finally {
-            sound.end();
+            sound.stop();
             if (in != null) in.release();
             if (took) give(audio, to.vault);
             audio.abandonAudioFocusRequest(focus);

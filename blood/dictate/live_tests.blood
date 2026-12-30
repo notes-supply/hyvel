@@ -1,0 +1,112 @@
+namespace dictate
+
+const ON: Here = Here { ms: 1000, field: .Some(1), streams: true, shares: true }
+
+priv fn said(kind: str, field: str, text: str) -> Answer { .Said("{\"type\":\"conversation.item.input_audio_transcription.$kind\",\"item_id\":\"a\",\"$field\":${std.json.encode(text)}}") }
+priv fn more(text: str) -> Answer { said("delta", "delta", text) }
+priv fn all(text: str) -> Answer { said("completed", "transcript", text) }
+priv fn live() -> Options { Options { live: "gpt-live-transcribe", languages: "en_sv", hints: "Hyvel, a<b, Åsa \"B\"" } }
+priv fn talking(here: Here) -> Dictation {
+    let d = Dictation {}
+    d.load("", "", 0, "cloud", here)
+    d.start(live(), Place {}, here)
+    speak(mut d, 5)
+    d
+}
+priv fn sends(d: Dictation) -> Vec<Post> { [post.clone() for o in d.orders if o is .Send { post, .. }] }
+
+test "a provider that can writes while someone speaks, and what it wrote is the dictation" {
+    let d = talking(ON)
+    let job = follower(d)
+    assert taken(mut d) == "keep call reach+ record"
+    d.answer(job, .Said("{\"type\":\"session.updated\",\"session\":{}}"), ON)
+    assert !d.writes(ON)
+    d.answer(job, more(" See"), ON)
+    d.answer(job, more(" you"), ON)
+    assert d.writes(ON) && d.written == "See you" && d.open == ""
+    d.act(.Transcribe, ON)
+    assert taken(mut d) == "stop" && d.look(ON).shows == .Working && d.writes(ON)
+    d.answer(job, more(" at five."), ON)
+    d.answer(job, all("See you at five."), ON)
+    assert d.orders[0] == .Cancel(job) && d.recent[0].original == "See you at five." && taken(mut d) == "cancel keep save"
+    d.answer(job, all("Twice."), ON)
+    assert d.orders.is_empty() && d.recent.len() == 1
+    saved(mut d)
+    assert inserts(d) == ["See you at five."]
+}
+
+test "a provider is told of the sound, the languages and the names as it wants them" {
+    let c = call(live(), true)
+    assert c.url == "wss://api.openai.com/v1/realtime?intent=transcription" && c.key == "key" && c.shows == "Authorization: Bearer " && c.endpoint == OPENAI
+    assert c.opens == r#"{"type":"session.update","session":{"type":"transcription","audio":{"input":{"format":{"type":"audio/pcm","rate":24000},"transcription":{"model":"gpt-live-transcribe","delay":"low","languages":["en","sv"],"keywords":["Hyvel","Åsa \"B\""]},"turn_detection":null}}}}"#
+    let plain = call(Options { languages: "auto", ..live() }, false)
+    assert !plain.opens.contains("languages") && !plain.opens.contains("keywords")
+    assert call(Options { endpoint: "http://localhost:8080/v1", ..live() }, false).url == "ws://localhost:8080/v1/realtime?intent=transcription"
+    let (what, job, text) = Order.Call { job: 7, call: c }.sent()
+    assert (what, job, text.split("\0").len()) == (18, 7, 9)
+}
+
+test "a pause ends one line and going on opens another, and the words come together" {
+    let d = talking(ON)
+    let first = follower(d)
+    d.answer(first, more(" Before."), ON)
+    d.act(.Pause, ON)
+    d.act(.Resume, ON)
+    let second = follower(d)
+    assert second != first && d.orders[d.orders.len() - 3] is .Call { .. } && d.orders[d.orders.len() - 2] is .Reach { packs: false, .. }
+    d.answer(second, more(" Af"), ON)
+    assert d.written == "Before. Af"
+    d.answer(first, all("Before."), ON)
+    assert d.written == "Before. Af"
+    d.act(.Transcribe, ON)
+    d.answer(second, all("After."), ON)
+    assert d.recent[0].original == "Before. After." && sends(d).is_empty()
+}
+
+test "when the line breaks, says nothing or comes to nothing, the recording goes out as a whole" {
+    for how in 0u64..5 {
+        let d = talking(ON)
+        let job = follower(d)
+        d.answer(job, more(" Some"), ON)
+        d.orders.clear()
+        if how == 0 { d.answer(job, .Failed("the connection broke"), ON) }
+        if how == 1 { d.answer(job, .Said("{\"type\":\"error\",\"error\":{\"message\":\"no\"}}"), ON) }
+        assert sends(d).is_empty()
+        d.act(.Transcribe, ON)
+        if how == 2 { d.answer(job, all(" "), ON) }
+        if how == 3 { assert sends(d).is_empty() && d.due() == .Some(5000); d.tick(Here { ms: 5000, ..ON }) }
+        if how == 4 { d.answer(job, .Said("<html>"), ON) }
+        let went = sends(d)
+        assert (how, went.len()) == (how, 1) && went[0].sound == .Opus && went[0].head.contains("\r\n\r\ngpt-transcribe\r\n") && d.orders.contains(.Cancel(job)) == (how != 0)
+        assert d.writes(ON) && d.written == "" && d.open == "Some"
+        d.answer(job, all("Late."), ON)
+        d.answer(d.job, words("All of it."), ON)
+        assert d.recent[0].original == "All of it." && d.written == "All of it."
+    }
+}
+
+test "nothing leaves while someone speaks unless they allow it now" {
+    let d = talking(HERE)
+    assert taken(mut d) == "keep reach+ record"
+    d.act(.Transcribe, HERE)
+    assert sends(d)[0].head.contains("\r\n\r\ngpt-transcribe\r\n")
+    let d = talking(ON)
+    let job = follower(d)
+    d.answer(job, more(" Some"), ON)
+    d.act(.Pause, ON)
+    d.answer(job, all("Some."), ON)
+    d.orders.clear()
+    d.act(.Resume, HERE)
+    assert !d.orders.any({ o => o is .Call { .. } }) && d.written == ""
+    speak(mut d, 2)
+    d.act(.Transcribe, HERE)
+    assert sends(d).len() == 1
+    let d = talking(ON)
+    let job = follower(d)
+    d.moved(Here { private: true, ..ON })
+    assert d.orders.contains(.Cancel(job)) && d.state == .Idle
+    let d = talking(ON)
+    let job = follower(d)
+    d.act(.Discard, ON)
+    assert d.orders.contains(.Cancel(job))
+}
