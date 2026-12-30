@@ -134,8 +134,12 @@ priv fn filmed(name: str, mut pen: paint.Pen) -> bool {
             f.here.locked = true
             f.roll(mut pen, 1600)
         }
-        "flow" => {
-            let said = ["Okay,", " so the", " meeting", " moved to Thursday", " at ten,", " and please", " bring the", " drawings", " and the list", " of what", " is still missing"]
+        "flow" | "arabic" | "chinese" => {
+            let said = match name.split("-")[1] {
+                "arabic" => ["تم", " نقل", " الاجتماع", " إلى يوم", " الخميس", " الساعة", " العاشرة،", " فأحضروا", " الرسومات", " وقائمة", " ما ينقص"]
+                "chinese" => ["会议", "改到", "星期四", "十点，", "请带上", "图纸", "和上次", "送货", "还缺少的", "东西的", "清单"]
+                _ => ["Okay,", " so the", " meeting", " moved to Thursday", " at ten,", " and please", " bring the", " drawings", " and the list", " of what", " is still missing"]
+            }
             f.here.streams = true
             f.d.start(dictate.Options { live: "gpt-live-transcribe" }, dictate.Place {}, f.here)
             let job: u64 = 0

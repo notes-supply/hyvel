@@ -77,4 +77,13 @@ public final class PlayerTest {
         assertEquals(-1, reaches(flowing("", 0), Color.BLACK)[1]);
         assertEquals(-1, reaches(flowing("👋🏽", 0, 0, Color.TRANSPARENT, 9, Color.TRANSPARENT), Color.BLACK)[1]);
     }
+
+    @Test public void aLineOfArabicRunsFromTheRight() {
+        Bitmap two = flowing("سلام عليكم", Color.RED, 0, Color.BLACK, 4, Color.BLACK, 5, Color.BLUE, 10, Color.BLUE);
+        assertTrue(reaches(two, Color.BLUE)[1] <= reaches(two, Color.BLACK)[0]);
+        assertTrue(reaches(two, Color.BLACK)[1] <= 410 && reaches(two, Color.BLACK)[1] > 380);
+        assertTrue("the cursor is behind the last word", reaches(two, Color.RED)[1] < reaches(two, Color.BLUE)[0]);
+        Bitmap some = flowing("سلام عليكم", 0, 0, Color.BLACK, 4, Color.BLACK, 4.01f, Color.TRANSPARENT);
+        assertEquals("nothing beyond the pen", reaches(two, Color.BLACK)[0], reaches(some, Color.BLACK)[0], 1.5);
+    }
 }

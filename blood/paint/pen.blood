@@ -155,7 +155,7 @@ pub fn Pen.words(mut p: Pen, ink: Ink, x: f32, y: f32, text: str) {
     p.text(text)
 }
 pub fn Pen.flowing(mut p: Pen, ink: Ink, x: f32, y: f32, text: str, stops: [Stop], tail: u32, tall: f32) {
-    p.reach(x - 1.0, y + p.top - ink.size, x + ink.room + 8.0, y + p.top + ink.size)
+    p.reach(x - 8.0, y + p.top - ink.size, x + ink.room + 8.0, y + p.top + ink.size)
     p.mark(12, tail)
     for v in [ink.size, ink.room, x, y + p.top, tall] { p.real(v) }
     for v in [ink.weight, stops.len().to_u32(), text.len().to_u32()] { p.word(v) }

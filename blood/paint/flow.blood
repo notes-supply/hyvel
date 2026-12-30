@@ -3,7 +3,7 @@ namespace paint
 pub struct Manner { sizes: Vec<f32>, most: u64, ink: u32, pale: u32, wet: u32, ground: u32, tail: u32 = 0, tall: f32 = 0.0, still: bool = false }
 
 @derive(Copy)
-priv struct Word { from: u64, to: u64, units: f32, stands: bool, came: u64 = 0, turned: u64 = 0 }
+priv struct Word { from: u64, to: u64, starts: f32, units: f32, stands: bool, came: u64 = 0, turned: u64 = 0 }
 
 @derive(Copy)
 priv struct Row { from: u64, to: u64, units: f32 }
@@ -61,16 +61,28 @@ pub fn Flow.say(mut f: Flow, text: str, stands: u64, room: f32, how: Manner, ms:
 
 const SHOWN: u64 = 2
 
-priv fn Flow.take(mut f: Flow, text: str, stands: u64, ms: u64) {
-    let (was, words): (Vec<Word>, Vec<Word>) = (std.mem.take(mut f.words), [])
-    let (from, n): (u64, f32) = (0, 0.0)
-    while from < text.len() {
-        let to = text.find_byte_from(from, { b => b == ' ' || b == '\n' }) ?? text.len()
-        n += units(text[from..to])
-        if to > from { words.push(Word { from, to, units: n, stands: to <= stands }) }
-        n += 1.0
-        from = to + 1
+priv fn alone(c: u32) -> bool { c >= 0x2E80 && c < 0xA000 || c >= 0xF900 && c < 0xFB00 || c >= 0xFF00 && c < 0xFFF0 || c >= 0x20000 && c < 0x40000 }
+
+priv fn split(text: str, stands: u64) -> Vec<Word> {
+    let out: Vec<Word> = []
+    let (from, at): (u64, u64) = (0, 0)
+    let (starts, n): (f32, f32) = (0.0, 0.0)
+    for c in text.chars() {
+        let (gap, lone) = (c == ' ' || c == '\n', alone(c))
+        if (gap || lone) && at > from { out.push(Word { from, to: at, starts, units: n, stands: at <= stands }) }
+        if gap || lone { from = at; starts = n }
+        at += if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        n += if c > 0xFFFF { 2.0 } else { 1.0 }
+        if lone { out.push(Word { from, to: at, starts, units: n, stands: at <= stands }) }
+        if gap || lone { from = at; starts = n }
     }
+    if at > from { out.push(Word { from, to: at, starts, units: n, stands: at <= stands }) }
+    out
+}
+
+priv fn Flow.take(mut f: Flow, text: str, stands: u64, ms: u64) {
+    if f.wake(false).is_none() { f.at = std.num.max(f.at, ms) }
+    let (was, words) = (std.mem.take(mut f.words), split(text, stands))
     let least = std.num.min(was.len(), words.len())
     let (ahead, behind): (u64, u64) = (0, 0)
     while ahead < least && f.same(was[ahead], text, words[ahead]) { ahead += 1 }
@@ -88,7 +100,6 @@ priv fn Flow.take(mut f: Flow, text: str, stands: u64, ms: u64) {
     f.head = if whole { f.all + NIB } else { std.f32.min(f.head, f.all + NIB) }
     f.words = move words
     f.text = text.clone()
-    f.at = std.num.max(f.at, ms)
     f.until = std.num.max(f.until, ms + DRIES)
 }
 
@@ -162,14 +173,12 @@ priv fn Flow.stops(f: Flow, r: Row, how: Manner, ms: u64) -> Vec<Stop> {
     let out: Vec<Stop> = []
     let start = r.units
     let end = start + units(f.text[r.from..r.to])
-    let from = start
     for w in f.words {
         if w.units <= start { continue }
-        if from >= end { break }
+        if w.starts >= end { break }
         let argb = w.colour(how, ms)
         let (n, to) = (out.len(), std.f32.min(w.units, end) - start)
-        if n > 0 && out[n - 1].argb == argb { out[n - 1].at = to } else { out.push(Stop { at: from - start, argb }); out.push(Stop { at: to, argb }) }
-        from = w.units + 1.0
+        if n > 0 && out[n - 1].argb == argb { out[n - 1].at = to } else { out.push(Stop { at: std.f32.max(w.starts - start, 0.0), argb }); out.push(Stop { at: to, argb }) }
     }
     let solid = f.head - NIB - start
     if out.is_empty() { return out }
@@ -200,8 +209,9 @@ pub fn Flow.draw(mut f: Flow, mut pen: Pen, at: Rect, how: Manner, ms: u64, much
     let first = (off / lead - 0.99).max(0.0).to_u64()
     let head = std.f32.min(f.head, f.all)
     let moves = f.held.is_some() || ms < f.since + GLIDES
+    let wide = Rect { x: at.x - 8.0, w: at.w + 16.0, ..at }
     for slot in 0..SLOTS {
-        pen.layer(.Some(Rect { x: at.x - 2.0, w: at.w + 10.0, ..at }), Shift { y: -off }, if moves { FAST } else { 60.0 }, much)
+        pen.layer(.Some(wide), Shift { y: -off }, if moves { FAST } else { 60.0 }, much)
         for i in first..std.num.min(f.rows.len(), first + SLOTS) {
             if i % SLOTS != slot { continue }
             let r = f.rows[i]
@@ -215,7 +225,6 @@ pub fn Flow.draw(mut f: Flow, mut pen: Pen, at: Rect, how: Manner, ms: u64, much
     }
     pen.layer(.None, Shift {}, 0.0, much)
     let (above, below) = ((off / lead).min(1.0), ((f.to - off) / lead).clamp(0.0, 1.0))
-    let wide = Rect { x: at.x - 2.0, w: at.w + 10.0, ..at }
     pen.fade(Rect { h: COVERS, ..wide }, how.ground, above, above)
     pen.fade(Rect { y: at.y + COVERS, h: FADES, ..wide }, how.ground, above, 0.0)
     pen.fade(Rect { y: at.bottom() - COVERS - FADES, h: FADES, ..wide }, how.ground, 0.0, below)

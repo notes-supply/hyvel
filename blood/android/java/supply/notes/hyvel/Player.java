@@ -200,28 +200,37 @@ final class Player {
         words.setTypeface(face(weight));
         words.setTextSize(size);
         words.setTextAlign(Paint.Align.LEFT);
-        float wide = words.measureText(letters, 0, n);
-        if (room > 0 && wide > room) words.setTextSize(size * room / wide);
-        float stands = -(words.ascent() + words.descent()) / 2, end = x;
+        float wide = words.measureText(letters, 0, n), way = leftward(n) ? -1 : 1;
+        if (room > 0 && wide > room) { words.setTextSize(size * room / wide); wide = room; }
+        float stands = -(words.ascent() + words.descent()) / 2, start = way > 0 ? x : x + Math.max(room, wide), end = start + way * reach(n, n);
         int first = stops == 0 ? 0 : list.getInt(from + 4);
         if (stops > 1) {
             float[] along = new float[stops];
             int[] argb = new int[stops];
-            float left = x + reach(n, list.getFloat(from));
-            end = x + reach(n, list.getFloat(from + 8 * stops - 8));
+            float at = start + way * reach(n, list.getFloat(from));
+            end = start + way * reach(n, list.getFloat(from + 8 * stops - 8));
             for (int i = 0; i < stops; i++) {
-                along[i] = end > left ? (x + reach(n, list.getFloat(from + 8 * i)) - left) / (end - left) : i / (stops - 1f);
+                along[i] = end == at ? i / (stops - 1f) : (start + way * reach(n, list.getFloat(from + 8 * i)) - at) / (end - at);
                 argb[i] = list.getInt(from + 8 * i + 4);
             }
-            words.setShader(new LinearGradient(left, 0, Math.max(end, left + .01f), 0, argb, along, Shader.TileMode.CLAMP));
+            words.setShader(new LinearGradient(at, 0, Math.abs(end - at) < .01f ? at + way * .01f : end, 0, argb, along, Shader.TileMode.CLAMP));
             first = Color.BLACK;
-        } else end = x + reach(n, n);
+        }
         words.setColor(first);
-        c.drawText(letters, 0, n, x, y + stands, words);
+        c.drawText(letters, 0, n, way > 0 ? start : start - wide, y + stands, words);
         words.setShader(null);
         if (tail == 0) return;
         fill.setColor(tail);
-        c.drawRoundRect(end + 2, y - tall / 2, end + 4, y + tall / 2, 1, 1, fill);
+        c.drawRoundRect(end + 3 * way - 1, y - tall / 2, end + 3 * way + 1, y + tall / 2, 1, 1, fill);
+    }
+
+    private boolean leftward(int n) {
+        for (int i = 0; i < n; i++) switch (Character.getDirectionality(letters[i])) {
+            case Character.DIRECTIONALITY_LEFT_TO_RIGHT: return false;
+            case Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC: return true;
+            default:
+        }
+        return false;
     }
 
     private float reach(int n, float at) {

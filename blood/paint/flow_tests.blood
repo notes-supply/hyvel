@@ -47,6 +47,34 @@ test "words come in at the pace of a pen, glow, dry and then rest" {
     assert pen.layers.all { l => !l.stale }
 }
 
+test "the pen goes on while words come with every frame, and doesn't leap after a rest" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live())
+    let text = ""
+    for i in 0u64..60 {
+        text.push(if i % 6 == 5 { " " } else { "a" })
+        f.say(text, 0, 2000.0, how, 1000 + 16 * i)
+        let _ = frame(mut f, mut pen, how, 1000 + 16 * i)
+    }
+    assert f.head > 30.0
+    for i in 0u64..300 { let _ = frame(mut f, mut pen, how, 2000 + 16 * i) }
+    let rests = f.head
+    text.push("and after a long while something else")
+    f.say(text, 0, 2000.0, how, 60_000)
+    let _ = frame(mut f, mut pen, how, 60_000)
+    assert f.head == rests
+}
+
+test "where words have no spaces between them, each letter glows and stands by itself" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live())
+    f.say("今天天气 ok 很好", 6, 400.0, how, 0)
+    for i in 0u64..300 { let _ = frame(mut f, mut pen, how, 16 * i) }
+    f.say("今天天气 ok 很坏了", 12, 400.0, how, 5000)
+    let now = frame(mut f, mut pen, how, 5000)
+    assert now[0].text == "今天天气 ok 很坏了" && now[0].at(0.5) == INK && now[0].at(8.5) == PALE && now[0].at(9.5) == WET
+    for i in 0u64..200 { now = frame(mut f, mut pen, how, 5000 + 16 * i) }
+    assert now[0].stops == [Stop { at: 0.0, argb: INK }, Stop { at: 4.0, argb: INK }, Stop { at: 5.0, argb: PALE }, Stop { at: 11.0, argb: PALE }]
+}
+
 test "with animations off all of it is there at once" {
     let (f, pen, how) = (Flow.new(), Pen.new(), live(true))
     f.say("See you", 3, AT.w, how, 1000)
