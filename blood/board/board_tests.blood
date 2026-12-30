@@ -453,6 +453,7 @@ test "a letter's own menu has what a person put in it, after its first" {
     assert menu(s, "a") == "@ á æ" && menu(s, "o") == "ó" && menu(s, "e") == "| é è ê ë €"
     assert menu(Setup { numbers: false, ..s.clone() }, "o") == "9"
     assert menu(Setup { languages: ["en"], accents: .Off, ..s.clone() }, "a") == "@ á æ"
+    assert menu(Setup { accents: .Off, ..s.clone() }, "o") == "{" && menu(Setup { numbers: false, accents: .Off, ..s.clone() }, "o") == "9"
     let signs: Map<str, str> = Map.new()
     signs.insert("base:a", "=>")
     signs.insert("base:o", "->")

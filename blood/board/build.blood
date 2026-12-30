@@ -111,20 +111,11 @@ priv fn letters(mut rows: Vec<Vec<Key>>, s: Setup, split: bool) {
     all.retain { l => l != s.language }
     all.insert(0, s.language.clone()) ?? ()
     all.reverse()
-    let theirs: Vec<str> = [own.1.clone() for own in ACCENTS if all.any({ code => speaks(code, own.0) })]
-    for r in mut rows { for k in mut r { s.prune(mut k, keys, theirs) } }
-    for code in all {
-        for own in ACCENTS {
-            if !speaks(code, own.0) { continue }
-            let near = own.1.split("|")[0].clone()
-            for r in mut rows { for k in mut r { accent(mut k, near, keys, s.accents != .Off || s.is_own(k.word)) } }
-        }
-    }
+    for r in 0..rows.len() { for i in 0..rows[r].len() { s.fill(mut rows[r][i], keys, all, !s.numbers && r == 0 && i < 10) } }
     if !s.numbers {
         let n = row(DIGITS)
         for i in 0..std.num.min(rows[0].len(), 10) { put(mut rows[0][i].menu, 0, n[i].word) }
     }
-    for r in mut rows { for k in mut r { s.narrow(mut k) } }
     for r in 0u64..3 {
         // Both thumbs get the letter in the middle.
         if split && rows[r].len() % 2 == 1 { double(mut rows[r], rows[r].len() / 2) }
@@ -143,20 +134,23 @@ priv fn is_accent(word: str) -> bool { std.text.char_count(word) == 1 && word.by
 
 priv fn is_digit(word: str) -> bool { word.len() == 1 && std.text.is_ascii_digit(word.byte(0)) }
 
-priv fn Setup.is_own(s: Setup, letter: str) -> bool { shortcut(.Letters, letter) is .Some(name) && s.menus.contains(name) }
-
-priv fn Setup.prune(s: Setup, mut k: Key, keys: Vec<str>, theirs: Vec<str>) {
-    if s.accents == .All || s.is_own(k.word) { return }
+priv fn compose(mut k: Key, accents: Accents, keys: Vec<str>, all: Vec<str>) {
+    let theirs: Vec<str> = [own.1.clone() for own in ACCENTS if all.any({ code => speaks(code, own.0) })]
     let letter = k.word.clone()
-    k.menu.retain { m => !is_accent(m) || s.accents == .Mine && !keys.contains(m) && theirs.any({ own => writes(own, letter, m) }) }
+    if accents != .All { k.menu.retain { m => !is_accent(m) || accents == .Mine && !keys.contains(m) && theirs.any({ own => writes(own, letter, m) }) } }
+    for code in all { for own in ACCENTS { if speaks(code, own.0) { accent(mut k, own.1.split("|")[0], keys, accents != .Off) } } }
 }
 
-priv fn Setup.narrow(s: Setup, mut k: Key) {
+priv fn Setup.fill(s: Setup, mut k: Key, keys: Vec<str>, all: Vec<str>, digit: bool) {
+    let every = k.clone()
+    compose(mut k, s.accents, keys, all)
     let .Some(name) = shortcut(.Letters, k.word) else { return }
     let .Some(list) = s.menus.get_cloned_str(name) else { return }
+    compose(mut every, .All, keys, all)
     let mine = list.split(" ")
-    let first = if k.menu.is_empty() || s.shortcuts.contains(name) { "" } else { k.menu[0].clone() }
-    k.menu.retain { m => m == first || is_digit(m) || mine.contains(m) }
+    let menu = if digit || s.shortcuts.contains(name) { [] } else { k.menu.slice(0, 1) }
+    for m in every.menu { if mine.contains(m) && !menu.contains(m) { menu.push(m.clone()) } }
+    k.menu = move menu
 }
 
 priv fn put(mut list: Vec<str>, at: u64, word: str) { list.insert(at, word.clone()) ?? () }
