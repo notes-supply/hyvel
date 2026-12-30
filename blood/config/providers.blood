@@ -8,6 +8,7 @@ pub struct Provider {
     at: str
     speaks: Speaks = .OpenAi
     models: str
+    live: str = ""
     key: str
     keys: str
     room: u64 = std.u64.MAX
@@ -17,7 +18,7 @@ pub const PROVIDERS: [Provider; 6] = [
     // https://developers.openai.com/api/docs/guides/speech-to-text
     Provider {
         name: "OpenAI", at: "https://api.openai.com/v1", key: "key", keys: "https://platform.openai.com/api-keys"
-        models: "gpt-transcribe=GPT Transcribe"
+        models: "gpt-transcribe=GPT Transcribe|gpt-live-transcribe=GPT Live Transcribe", live: "gpt-live-transcribe"
     }
     // https://elevenlabs.io/docs/api-reference/speech-to-text/convert
     Provider {
@@ -67,6 +68,12 @@ pub fn Config.key_name(c: Config) -> str { if c.provider() is .Some(p) { p.key }
 pub fn Config.provider_models(c: Config) -> Vec<(str, str)> { if c.provider() is .Some(p) { pairs(p.models) } else { [] } }
 
 pub fn Config.model_called(c: Config) -> str { find(c.provider_models(), c.word(.VoiceModel)) ?? c.word(.VoiceModel) }
+
+pub fn Config.is_live(c: Config, model: str) -> bool { c.provider() is .Some(p) && p.live != "" && p.live == model }
+
+pub fn Config.streams(c: Config) -> bool { c.word(.VoiceEngine) == "cloud" && c.is_live(c.word(.VoiceModel)) && c.number(.VoiceConsent) >= 2 }
+
+pub fn Config.whole_model(c: Config) -> str { if c.is_live(c.word(.VoiceModel)) { c.provider_models()[0].0.clone() } else { c.word(.VoiceModel) } }
 
 pub fn Config.tidies(c: Config) -> bool {
     let .Some(p) = c.provider() else { return true }

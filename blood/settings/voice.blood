@@ -2,7 +2,9 @@
 /// itself. Where only the person can go on, one button says how.
 namespace settings
 
-const DISCLOSURE: str = "Each recording is sent to the provider you choose once you finish speaking. The text around it never is. The provider may charge you; a ChatGPT subscription doesn’t cover it. Clean up also sends the words and the kind of field they are for. An unfinished recording is deleted now, so that it isn’t sent."
+const DISCLOSURE: str = "Each recording is sent to the provider you choose once you finish speaking. The text around it never is. The provider may charge you; a ChatGPT subscription doesn’t cover it. Clean up also sends the words and the kind of field they are for."
+const ENDS: str = "An unfinished recording is deleted now, so that it isn’t sent."
+const LIVE: str = "What you say is sent to the provider while you speak, so that your words appear at once. What was sent can’t be taken back, even if you discard the recording. The text around it is never sent. This takes about 4 MB of data a minute. The provider may charge you, and more than for finished recordings; a ChatGPT subscription doesn’t cover it. Clean up also sends the words and the kind of field they are for."
 /// Stands for a model's id while a file a person picked is being copied.
 const IMPORT: str = "import"
 /// Room that stays free for everything else, in bytes.
@@ -97,7 +99,10 @@ fn App.next(a: App) -> Option<config.Model> {
 
 /// A person's choice, whatever else was on its way.
 fn App.choose(mut a: App, engine: str) {
-    if engine == "cloud" { return a.ask("Send recordings to a provider?", DISCLOSURE, "I understand", .Agree) }
+    if engine == "cloud" {
+        if a.config.is_live(a.config.word(.VoiceModel)) { return a.ask("Send your voice while you speak?", "$LIVE $ENDS", "I understand", .Agree) }
+        return a.ask("Send recordings to a provider?", "$DISCLOSURE $ENDS", "I understand", .Agree)
+    }
     if a.usable(engine) {
         a.quit()
         return a.begin(engine)
@@ -370,7 +375,9 @@ fn App.provider_models(a: App, mut f: Front) {
     f.title = "Model"
     let now = a.config.word(.VoiceModel)
     let all = a.config.provider_models()
-    for m in all { f.rows.push(Row { about: m.0.clone(), ..radio("= ${m.0}", m.1, m.0 == now, .Pick(.VoiceModel, m.0.clone())) }) }
+    for m in all {
+        f.rows.push(Row { about: "${m.0}${if a.config.is_live(m.0) { " · Writes as you speak" } else { "" }}", ..radio("= ${m.0}", m.1, m.0 == now, .Then([.Model(m.0.clone())])) })
+    }
     let own = config.find(all, now) is .None
     f.rows.push(Row { about: if own { now } else { "" }, ..radio("= own", "Another model", own, .Then([.Ask(.Write(.VoiceModel))])) })
 }
@@ -387,8 +394,23 @@ fn App.provide(mut a: App, at: str) {
     a.find_keys()
 }
 
+fn App.use_model(mut a: App, model: str) {
+    if a.config.is_live(model) && a.config.number(.VoiceConsent) < 2 { return a.ask("Send your voice while you speak?", LIVE, "I understand", .Stream(model.clone())) }
+    let _ = a.change(.VoiceModel, .Word(model.clone()))
+}
+
+fn App.stream(mut a: App, model: str) {
+    a.config.use_live(model) catch { config.Refused { why } => return a.say("Not saved: $why") }
+    a.save()
+}
+
 fn App.written(mut a: App, key: config.Key) {
     if key == .Endpoint { return a.provide(a.draft("sheet")) }
+    if key == .VoiceModel && a.config.is_live(a.draft("sheet")) {
+        let model = a.draft("sheet")
+        a.shut()
+        return a.use_model(model)
+    }
     if a.change(key, .Word(a.draft("sheet"))) { return a.shut() }
     if a.refused is .Some(r) { a.refused = .Some(("sheet", r.1.clone())) }
 }

@@ -13,7 +13,7 @@ const RECENT: u64 = 20
 /// What the keyboard knows at this moment. `Missing`: dictation is on, but its model or the right to use the microphone isn't here.
 /// `shares`: names to spell right may go to a provider.
 @derive(Copy, Eq, Show)
-pub struct Here { ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready, shares: bool = false }
+pub struct Here { ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready, shares: bool = false, streams: bool = false }
 
 @derive(Copy, Eq, Show)
 pub enum Voice { Ready, Off, Missing }
@@ -33,6 +33,7 @@ pub enum Order {
     /// Turn the kept sound between two moments (ms) into words with a model on the phone.
     Decode { job: u64, engine: str, languages: str, hints: str, from: u64, until: u64 }
     Follow { job: u64, engine: str, languages: str, hints: str }
+    Call { job: u64, call: Call }
     /// Connect to a provider before there is anything to send and, if `packs`, pack what the microphone hears from now on.
     Reach { to: str, packs: bool }
     Send { job: u64, post: Post }
@@ -73,6 +74,7 @@ pub enum Answer {
     Progress(u8)
     Words(str)
     Heard { ms: u64, text: str, open: str }
+    Said(str)
     Reply { status: u32, body: Vec<u8> }
     /// There is no network, and what is to be sent waits for one; or it goes out now.
     Line(bool)
@@ -119,9 +121,10 @@ pub enum State {
 
 /// A stretch of a long dictation that is decoded while the rest is spoken.
 @derive(Eq, Show)
-priv struct Part { job: u64, until: u64, words: Option<str> = .None, live: bool = false, from: u64 = 0 }
+priv struct Part { job: u64, until: u64, words: Option<str> = .None, live: bool = false, from: u64 = 0, said: str = "" }
 
 const BEHIND_MS: u64 = 3000
+const SETTLE_MS: u64 = 4000
 
 pub struct Dictation {
     state: State = .Loading { asked: false }
@@ -227,7 +230,7 @@ pub fn Dictation.act(mut d: Dictation, act: Act, here: Here) {
         .Resume | .Transcribe | .Retry => {
             if !d.may(here) { return }
             d.aim = here.field
-            if act == .Resume { d.record(true) } else { d.transcribe(here) }
+            if act == .Resume { d.record(true, here) } else { d.transcribe(here) }
         }
         .Skip => if d.spoken_as() is .Some(id) { d.orders.push(.Cancel(d.job)); d.ready(id, "", here) }
         .Insert => d.insert(false, here)
@@ -270,23 +273,29 @@ pub fn Dictation.start(mut d: Dictation, options: Options, place: Place, here: H
     d.write("", "")
     d.began = d.fresh()
     d.orders.push(.Keep(d.draft()))
-    d.record(false)
+    d.record(false, here)
 }
 
-priv fn Dictation.record(mut d: Dictation, more: bool) {
+priv fn Dictation.record(mut d: Dictation, more: bool, here: Here) {
     d.state = .Recording { from: .None, db: [-120.0; 4], heard: 0 }
     d.levels.clear()
-    d.follow()
+    d.follow(here)
     d.reach(more)
     d.job = d.fresh()
     d.orders.push(.Record { job: d.job, engine: d.options.engine.clone(), more })
 }
 
-priv fn Dictation.follow(mut d: Dictation) {
+priv fn Dictation.follow(mut d: Dictation, here: Here) {
     let .Some(from) = d.spoken else { return }
-    if !config.live(d.options.engine) || !d.follows() && (from > 0 || !d.parts.is_empty()) { return }
+    let online = d.options.cloud()
+    if online && !(d.options.live != "" && here.streams) {
+        if !d.parts.is_empty() { d.forsake(); d.write("", "") }
+        return
+    }
+    if !online && !config.live(d.options.engine) || !d.follows() && (from > 0 || !d.parts.is_empty()) { return }
     let job = d.fresh()
     d.parts.push(Part { job, until: from, from, live: true })
+    if online { d.orders.push(.Call { job, call: call(d.options, here.shares) }); return }
     d.orders.push(.Follow { job, engine: d.options.engine.clone(), languages: d.options.languages.clone(), hints: d.options.hints.clone() })
 }
 
@@ -298,7 +307,11 @@ priv fn Dictation.forsake(mut d: Dictation) {
 }
 
 priv fn Dictation.write(mut d: Dictation, text: str, open: str) {
-    let all = [w.clone() for p in d.parts if p.words is .Some(w) && w != ""]
+    let all: Vec<str> = []
+    for p in d.parts {
+        let words = if p.words is .Some(w) { w.clone() } else { p.said.trim() }
+        if words != "" { all.push(move words) }
+    }
     if text != "" { all.push(text.clone()) }
     let stands = std.text.join(all, " ")
     let whole = shaped(if open == "" { stands.clone() } else if stands == "" { open.clone() } else { "$stands $open" }, d.options)
@@ -319,7 +332,7 @@ priv fn Dictation.doubt(mut d: Dictation) {
 }
 
 pub fn Dictation.writes(d: Dictation, here: Here) -> bool {
-    (d.written != "" || d.open != "") && d.aim.is_some() && !here.private && d.state is .Recording { .. } | .Paused | .Transcribing { .. } | .Saving(_, _) | .Inserting { alone: true, .. }
+    (d.written != "" || d.open != "") && d.aim.is_some() && !here.private && d.state is .Recording { .. } | .Paused | .Transcribing { .. } | .Sending { .. } | .Saving(_, _) | .Inserting { alone: true, .. }
 }
 
 /// The next piece of sound: 16 kHz, 16 bits, one channel. The recording ends itself at its longest.
@@ -372,6 +385,7 @@ priv fn Dictation.join(mut d: Dictation, here: Here) {
         return
     }
     if d.follows() { d.doubt() } else { d.parts.clear() }
+    if d.options.cloud() { d.send(here); return }
     d.job = d.fresh()
     d.decode(d.job, d.options.engine.clone(), 0, std.u64.MAX)
 }
@@ -384,13 +398,14 @@ priv fn Dictation.transcribe(mut d: Dictation, here: Here) {
     if d.spoken == .Some(0) { d.nothing(); return }
     if d.loudest < SILENCE { d.state = .Unheard; return }
     d.stands_in = false
-    if d.options.cloud() { d.send(here); return }
-    let due = here.ms + REQUEST_MS + LONGEST_MS
+    let online = d.options.cloud()
+    if online && !d.follows() { d.send(here); return }
+    let due = here.ms + if online { SETTLE_MS } else { REQUEST_MS + LONGEST_MS }
     d.state = .Transcribing { percent: 0, seen: 0, due, last: due + LONGEST_MS }
     d.rest = .None
     if d.follows() {
         let (p, all): (view Part, u64) = (d.parts[d.parts.len() - 1], d.spoken ?? 0)
-        if p.words.is_some() || all.saturating_sub(p.until) <= BEHIND_MS + all / 4 { d.rest = .Some(""); d.join(here); return }
+        if online || p.words.is_some() || all.saturating_sub(p.until) <= BEHIND_MS + all / 4 { d.rest = .Some(""); d.join(here); return }
         d.forsake()
         d.doubt()
     }
@@ -409,6 +424,7 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
             d.write(text.trim(), open.trim())
             return
         }
+        if answer is .Said(message) { d.told_live(job, i, news(message), here); return }
         let text = if answer is .Words(t) { t.trim() } else { "" }
         let next: Option<u64> = if answer is .Words(_) && !d.parts[i].live { d.ask_again(job, text, i, d.parts[i].until) } else { .None }
         if next is .Some(n) { d.parts[i].job = n; return }
@@ -483,6 +499,13 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
         }
         _ => {}
     }
+}
+
+priv fn Dictation.told_live(mut d: Dictation, job: u64, i: u64, news: News, here: Here) {
+    if d.parts[i].words.is_some() || news is .Nothing { return }
+    if news is .More(text) { d.parts[i].said.push(text); d.write("", ""); return }
+    d.orders.push(.Cancel(job))
+    d.answer(job, if news is .All(text) { .Words(text.clone()) } else { .Failed("") }, here)
 }
 
 /// Stopped before the microphone heard anything.
@@ -623,6 +646,9 @@ pub fn Dictation.tick(mut d: Dictation, here: Here) {
     d.job = d.fresh()
     if d.state is .Cleaning { id, .. } {
         d.uncleaned(id, "Cleanup took too long, so this is the original", here)
+    } else if d.options.cloud() && !d.stands_in {
+        d.doubt()
+        d.send(here)
     } else {
         d.state = .Failed { why: "Transcription took too long. Your recording is saved.", asked: true }
     }

@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 /** Does what dictation orders and says what came of it. It decides nothing; `dictate/wire.blood` has the numbers. */
 final class Dictation {
     static final int OPEN = 1, SILENCED = 2, FAILED = 3, EMPTY = 4, PROGRESS = 5, WORDS = 6, REPLY = 7, SAVED = 8, INSERTED = 9,
-            REFUSED = 10, NOWHERE = 11, SOUND = 12, FILES = 13, HEARD = 14, LINE = 15;
+            REFUSED = 10, NOWHERE = 11, SOUND = 12, FILES = 13, HEARD = 14, LINE = 15, SAID = 16;
     /** Added to these numbers where all of the keyboard's orders cross, as `DICTATION` in `wire.blood`. */
     static final int FIRST = 100;
 
@@ -84,7 +84,7 @@ final class Dictation {
             case 1, 2 -> {
                 recording = job;
                 String[] model = text.split("\0", -1);
-                Sound sound = followed == null ? new Sound(false) : followed;
+                Sound sound = followed == null ? new Sound(false, null) : followed;
                 if (followed == null) work.execute(() -> Speech.load(new File(keyboard.getNoBackupFilesDir(), model[0]), model[1]));
                 followed = null;
                 disk.execute(() -> record(job, what == 2, sound));
@@ -121,7 +121,7 @@ final class Dictation {
             case 10 -> tell(went == null ? NOWHERE : went ? INSERTED : REFUSED, job, 0, "");
             case 11 -> Clips.copy(keyboard, "Hyvel transcript", text, Clips.OWN, true);
             case 12 -> {
-                Sound sound = followed = new Sound(true);
+                Sound sound = followed = new Sound(true, null);
                 start(job, () -> follow(job, text.split("\0", -1), sound));
             }
             case 17 -> {
@@ -129,8 +129,13 @@ final class Dictation {
                 hush();
                 hello.execute(first = new Hello(f[0]));
                 if (f[1].isEmpty()) return;
-                Sound sound = followed = new Sound(true);
+                Sound sound = followed = new Sound(true, followed);
                 work.execute(() -> (packed = new Opus()).follow(sound, this::bits));
+            }
+            case 18 -> {
+                Sound sound = followed = new Sound(true, null);
+                wanted.put(job, sound::end);
+                new Thread(() -> call(job, text.split("\0", -1), sound), "hyvel-live").start();
             }
             default -> throw new IllegalStateException("dictation order " + what);
         }
@@ -196,11 +201,11 @@ final class Dictation {
     private void record(long job, boolean more, Sound sound) {
         try {
             still();
-            if (recording != job) { sound.end(); return; }
+            if (recording != job) { sound.stop(); return; }
             if (!more) vault.drop("sound");
             mic = new Mic(keyboard, this, job, vault.all("sound").length, sound);
             mic.start();
-        } catch (IOException e) { sound.end(); tell(FAILED, job, 0, "The recording couldn't start"); }
+        } catch (IOException e) { sound.stop(); tell(FAILED, job, 0, "The recording couldn't start"); }
     }
 
     /** Bytes of sound on disk. A sealed file is 28 bytes longer than what is in it. */
@@ -286,7 +291,7 @@ final class Dictation {
     private final class Line extends ConnectivityManager.NetworkCallback implements AutoCloseable {
         private final ConnectivityManager all = keyboard.getSystemService(ConnectivityManager.class);
         private Network now;
-        private HttpURLConnection on;
+        private Runnable on;
         private boolean stopped;
 
         Line() {
@@ -320,10 +325,10 @@ final class Dictation {
         /** Waits for a network. False if it was stopped meanwhile. */
         synchronized boolean comes() throws InterruptedException { while (now == null && !stopped) wait(); return !stopped; }
         /** From now on this goes with the network. False if it was stopped already. */
-        synchronized boolean carries(HttpURLConnection c) { on = c; return !stopped; }
+        synchronized boolean carries(Runnable ends) { on = ends; return !stopped; }
         synchronized void stop() { stopped = true; drop(); notifyAll(); }
         /** The main thread asks for this too, and Android's, and neither may wait for a line to close. */
-        private void drop() { if (on != null) new Thread(on::disconnect).start(); }
+        private void drop() { if (on != null) new Thread(on).start(); }
         @Override public void close() { all.unregisterNetworkCallback(this); }
     }
 
@@ -344,7 +349,7 @@ final class Dictation {
             try (Line line = this.line = new Line()) {
                 HttpURLConnection c = Errands.line(url, 8_000, 5_000);
                 c.setRequestMethod("HEAD");
-                if (!stopped && line.there() && line.carries(c) && c.getResponseCode() > 0) quick = System.nanoTime() - began < QUICK;
+                if (!stopped && line.there() && line.carries(c::disconnect) && c.getResponseCode() > 0) quick = System.nanoTime() - began < QUICK;
             } catch (IOException e) { /* Then the recording opens its own. */ }
             finally { line = null; over.countDown(); }
         }
@@ -397,7 +402,7 @@ final class Dictation {
             all.add(Errands.bytes(f[5]));
             for (byte[] part : all) size += part.length;
             c = Errands.line(f[0], 15_000, 60_000);
-            if (!line.carries(c)) return;
+            if (!line.carries(c::disconnect)) return;
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(size);
             c.setRequestProperty("Content-Type", f[2]);
@@ -419,6 +424,43 @@ final class Dictation {
         }
         Times.dictated(f[3].isEmpty(), status == 200, System.nanoTime() - began, size);
         tell(REPLY, job, status, answer.toByteArray());
+    }
+
+    private static final int LATE = 6 * Sound.SECOND;
+
+    private void call(long job, String[] f, Sound sound) {
+        Live live = new Live();
+        Thread speaks = null;
+        try (Line line = new Line()) {
+            if (!stoppable(job, () -> { sound.end(); line.stop(); }) || !line.carries(live::close) || !line.there()) return;
+            byte[] key = vault.key(f[2], f[1]);
+            if (key == null) return;
+            live.open(f[0], f[3] + new String(key, StandardCharsets.US_ASCII));
+            live.send(f[4]);
+            for (byte[] said; wanted.containsKey(job) && (said = live.next()) != null; ) {
+                if (speaks == null && new String(said, StandardCharsets.UTF_8).contains(f[5])) (speaks = new Thread(() -> speak(job, f, sound, live), "hyvel-speaks")).start();
+                tell(SAID, job, 0, said);
+            }
+        } catch (IOException | RuntimeException e) {
+        } finally {
+            live.close();
+            boolean broke = wanted.remove(job) != null;
+            if (sound.endedAt() > 0) Times.dictated(false, !broke, System.nanoTime() - sound.endedAt(), live.sent());
+            sound.end();
+            if (broke) tell(FAILED, job, 0, "the connection broke");
+        }
+    }
+
+    private void speak(long job, String[] f, Sound sound, Live live) {
+        try {
+            for (byte[] some; (some = sound.take(Sound.SECOND / 10, Sound.SECOND)).length > 0; ) {
+                if (!wanted.containsKey(job)) return;
+                if (sound.waiting() > LATE) throw new IOException("too slow");
+                live.send(f[6] + live.sound(some) + f[7]);
+                Arrays.fill(some, (byte) 0);
+            }
+            if (wanted.containsKey(job)) live.send(f[8]);
+        } catch (IOException | InterruptedException e) { live.close(); }
     }
 
     private static byte[] wav(int bytes) {

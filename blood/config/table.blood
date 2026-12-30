@@ -212,7 +212,7 @@ pub const ROWS: [Row; 135] = [
     // What hears a person, and its way onto the phone, is above these: `settings/voice.blood`. While nothing does, the rest isn't there.
     Row { page: .Voice, key: .Voice, path: "voice.enabled", was: "voice.enabled", kind: .Switch(false) }
     Row { page: .Voice, key: .VoiceEngine, path: "voice.engine", kind: .Choice { is: "cloud" } }
-    Row { key: .VoiceConsent, path: "voice.consent_version", was: "voice.consent_version", kind: .Number { is: 0, least: 0, most: 1, unit: "" } }
+    Row { key: .VoiceConsent, path: "voice.consent_version", was: "voice.consent_version", kind: .Number { is: 0, least: 0, most: 2, unit: "" } }
     Row { page: .Voice, kind: .Own("voice.engine"), title: "What hears you", words: "voice speech engine model whisper parakeet pianissimo whistle offline online cloud openai provider microphone download" }
     Row { page: .Voice, key: .VoiceLanguage, path: "voice.languages", was: "voice.languages", kind: .Choice { is: "auto" }, when: .Asks, title: "Spoken language", words: "voice speech" }
     Row { page: .Voice, kind: .Do("hints"), when: .Named, title: "Names and words", about: "Dictation spells these your way, and the words you saved", words: "voice vocabulary hints spelling dictionary keywords" }
@@ -225,7 +225,7 @@ pub const ROWS: [Row; 135] = [
     Row { page: .Voice, key: .Endpoint, path: "voice.endpoint", was: "voice.endpoint", kind: .Text { is: "https://api.openai.com/v1" } }
     Row { page: .Voice, kind: .Own("voice.endpoint"), title: "Provider", words: "voice online cloud openai elevenlabs groq mistral grok xai deepgram address url endpoint" }
     Row { page: .Voice, key: .VoiceModel, path: "voice.model", was: "voice.model", kind: .Text { is: "gpt-transcribe" } }
-    Row { page: .Voice, kind: .Own("voice.model"), title: "Model", words: "voice online cloud openai gpt transcribe scribe whisper voxtral nova" }
+    Row { page: .Voice, kind: .Own("voice.model"), title: "Model", words: "voice online cloud openai gpt transcribe live scribe whisper voxtral nova" }
     Row { page: .Voice, key: .SendNames, path: "voice.send_names", kind: .Switch(false), title: "Send your names and words", about: "With each recording, to get them spelled right. The words you saved too", words: "voice online cloud openai vocabulary dictionary keywords spelling" }
     Row { page: .Voice, kind: .Own("key"), title: "API key", words: "voice online cloud openai provider secret token" }
     Row { page: .Voice, kind: .Card, when: .Tidies }

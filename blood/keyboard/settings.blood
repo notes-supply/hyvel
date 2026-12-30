@@ -41,6 +41,7 @@ pub fn Keyboard.wear(mut k: Keyboard, move to: config.Config, move setup: board.
 fn Keyboard.dress(mut k: Keyboard) {
     k.theme = config.theme(k.config.look(), k.phone.night, k.phone.tones)
     k.voice = k.find_voice()
+    k.streams = k.config.streams()
     k.apply(k.config.setup(), false)
     let selected = k.config.list(.WordPacks)
     k.languages.pack([(config.PACKS[p].id.clone(), config.PACKS[p].words.clone()) for p in k.config.packs() if selected.contains(config.PACKS[p].id)])
