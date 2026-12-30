@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
@@ -136,9 +137,11 @@ def unpack_native(data, digest, path):
     require("sha256:" + hashlib.sha256(data).hexdigest() == digest, "Wrong native archive digest")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         require(sorted(archive.namelist()) == [".sums", "libhyvel.so"], "Unexpected native archive entries")
-        path.mkdir(parents=True, exist_ok=True)
-        for name in archive.namelist():
-            (path / name).write_bytes(archive.read(name))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as work:
+            for name in archive.namelist():
+                (Path(work) / name).write_bytes(archive.read(name))
+            Path(work).rename(path)
 
 
 def restore_native():

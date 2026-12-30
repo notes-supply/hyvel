@@ -90,6 +90,7 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           echo "$HOME/.blood/toolchains/$TAG" >> "$GITHUB_PATH"
+          echo "BLOOD_DB=$HOME/.cache/blood/ci" >> "$GITHUB_ENV"
           echo "sources=$(git rev-parse HEAD:blood)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: compiler
@@ -110,7 +111,7 @@ jobs:
           gh release verify-asset "$TAG" "$archive"
           mkdir -p "$to" && tar -xzf "$archive" -C "$to"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.SAVE_CACHE == 'true' && matrix.lane == 'Blood' && steps.compiler.outputs.cache-hit != 'true'
+        if: env.SAVE_CACHE == 'true' && matrix.lane == 'APK' && steps.compiler.outputs.cache-hit != 'true'
         with:
           path: ~/.blood/toolchains
           key: ${{ steps.compiler.outputs.cache-primary-key }}
@@ -125,12 +126,12 @@ jobs:
         id: store
         with:
           path: &store |
-            ~/.cache/blood/v1/ws
+            ~/.cache/blood/ci
             ~/.cache/blood/objs
             ~/.cache/blood/v1/pkgs
             ~/.cache/blood/pkgs
-          key: store-v1-${{ matrix.lane }}-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-${{ steps.blood.outputs.sources }}
-          restore-keys: store-v1-${{ matrix.lane }}-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-
+          key: store-v2-${{ matrix.lane }}-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-${{ steps.blood.outputs.sources }}
+          restore-keys: store-v2-${{ matrix.lane }}-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-
       - name: Verify the packages
         working-directory: blood
         run: |
@@ -204,8 +205,13 @@ jobs:
         run: python tools/ci/repo_check.py restore-native
       - if: matrix.lane == 'Robolectric'
         run: blood/android/test.sh
-      - if: matrix.lane == 'APK'
-        run: mise run android
+      - name: Build and check the unsigned APK
+        if: matrix.lane == 'APK'
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            : "${HYVEL_GIPHY_API_KEY:?Missing GIPHY key for the official build}"
+          fi
+          mise run android
         env:
           HYVEL_GIPHY_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.HYVEL_GIPHY_API_KEY || '' }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
