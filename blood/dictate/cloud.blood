@@ -2,9 +2,9 @@
 /// sends them, and adds the API key, which never gets here.
 namespace dictate
 
-/// One HTTPS POST. With `sound`, the recording goes between `head` and `tail` as a WAV file.
+/// One HTTPS POST. The recording, if there is any `sound`, goes between `head` and `tail`.
 @derive(Eq, Show)
-pub struct Post { url: str, endpoint: str, kind: str, head: str, tail: str = "", sound: bool = false, key: str = "key", shows: str = "Authorization: Bearer " }
+pub struct Post { url: str, endpoint: str, kind: str, head: str, tail: str = "", sound: Sound = .Nothing, key: str = "key", shows: str = "Authorization: Bearer " }
 
 /// Why a request or an endpoint can't be used, as part of a sentence.
 @derive(Eq, Show)
@@ -42,17 +42,18 @@ priv fn escaped(text: str) -> str {
 
 /// Asks for the words in the recording. `shares` is what the person allows now: a recording can wait for a day, and be older than
 /// this version, whose names were promised to stay on the phone.
-pub fn listen(o: Options, shares: bool) -> Post {
+pub fn listen(o: Options, shares: bool, sound: Sound) -> Post {
     let head = part("model", o.model)
     let languages: Vec<str> = if o.languages == "auto" { [] } else { o.languages.split("_") }
     // The API refuses a recording whose keywords have one of these.
     let names = [n.clone() for n in o.hints.split(", ") if shares && n != "" && !n.contains("<") && !n.contains(">")]
     let speaks: config.Speaks = if config.provider(o.endpoint) is .Some(p) { p.speaks } else { .OpenAi }
     let path = "audio/transcriptions"
+    let (file, kind) = if sound == .Wave { ("recording.wav", "audio/wav") } else { ("recording.ogg", "audio/ogg") }
     if speaks == .Deepgram {
         let ask = "listen?model=${o.model}&smart_format=true&language=${if languages.len() == 1 { languages[0].clone() } else { "multi" }}"
         for n in names { ask.push("&keyterm=${escaped(n)}") }
-        return Post { sound: true, ..post(o, ask, "audio/wav", "") }
+        return Post { sound, ..post(o, ask, kind, "") }
     }
     if speaks == .Eleven {
         path = "speech-to-text"
@@ -83,8 +84,8 @@ pub fn listen(o: Options, shares: bool) -> Post {
         if !names.is_empty() { ask.push("${if whisper { "" } else { "Names: " }}${std.text.join(names, ", ")}.") }
         if !ask.is_empty() { head.push(part("prompt", std.text.join(ask, " "))) }
     }
-    head.push("--$BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"recording.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
-    Post { tail: "\r\n--$BOUNDARY--\r\n", sound: true, ..post(o, path, "multipart/form-data; boundary=$BOUNDARY", head) }
+    head.push("--$BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$file\"\r\nContent-Type: $kind\r\n\r\n")
+    Post { tail: "\r\n--$BOUNDARY--\r\n", sound, ..post(o, path, "multipart/form-data; boundary=$BOUNDARY", head) }
 }
 
 priv fn json<T: std.Json>(x: T) -> str { std.json.encode(x) }
@@ -136,20 +137,21 @@ priv struct Reply { status: str = "", @std.Json(omit_empty: true) output: Vec<It
 /// Below 100 Android says why there was no answer.
 priv fn refusal(status: u32) -> str {
     match status {
-        0 => "network error (not retried)"
+        0 => "the connection broke"
         1 => "no network connection"
         2 => "the provider did not answer in time"
         3 => "the secure connection to the provider failed"
+        5 => "the recording could not be packed"
         4 => "add your API key under Dictation in Hyvel’s settings"
         400 | 422 => "provider refused the request (HTTP $status); check the API key and the model"
         402 => "provider asks for payment (HTTP 402)"
         401 | 403 => "provider rejected the API key (HTTP $status)"
         404 => "endpoint or model not found (HTTP 404)"
-        408 | 504 => "provider timed out (HTTP $status); not retried"
+        408 | 504 => "provider timed out (HTTP $status)"
         413 => "recording too large for the provider (HTTP 413)"
-        429 => "rate limited or out of quota (HTTP 429); not retried"
+        429 => "rate limited or out of quota (HTTP 429)"
         s if s >= 300 && s < 400 => "provider redirected (HTTP $status); redirects are not followed"
-        s if s >= 500 && s < 600 => "provider error (HTTP $status); not retried"
+        s if s >= 500 && s < 600 => "provider error (HTTP $status)"
         _ => "unexpected provider response (HTTP $status)"
     }
 }

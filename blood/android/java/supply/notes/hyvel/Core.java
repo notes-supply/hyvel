@@ -50,6 +50,8 @@ final class Core {
 
     /** The page to come back to, by name. */
     static native int place(long app, ByteBuffer out);
+    /** Packets of Opus, each after its length, as a file for a provider: bytes, not text. `samples` went in, at 16 kHz. */
+    static native int ogg(byte[] packets, int samples, ByteBuffer out);
     /** What a file can be called as a dictation model; nothing if it is none. */
     static native int imported(ByteBuffer file, byte[] digest, ByteBuffer out);
     /** The files that the settings need and the APK hasn't, one to a line: its name, size, digest and address. */

@@ -1,0 +1,92 @@
+/// Opus as a file that every provider reads: Ogg, as https://www.rfc-editor.org/rfc/rfc7845 lays it out. Android packs the sound
+/// but can only write such a file to the disk, where nothing may lie that isn't sealed.
+namespace dictate
+
+const FIRST_PAGE: u8 = 2
+const LAST_PAGE: u8 = 4
+/// What Opus needs to get going, where the encoder doesn't say: 6.5 ms, in samples at 48 kHz, as all of Opus counts.
+const SKIP: u64 = 312
+
+/// `packets`: each after its length in two bytes, the low one first. The first is what the encoder says of itself. `samples`: how
+/// many went in, at 16 kHz. Nothing when it can't be Opus.
+pub fn ogg(packets: [u8], samples: u64) -> Vec<u8> {
+    let all: Vec<(u64, u64)> = []
+    let end: u64 = 0
+    while end + 2 <= packets.len() {
+        let from = end + 2
+        end = from + low(packets, end)
+        if end > packets.len() { return [] }
+        all.push((from, end))
+    }
+    if all.len() < 2 { return [] }
+    let out = std.bytes.Bytes.new()
+    let (from, to) = all[0]
+    let h = std.bytes.find(packets, from, to, std.bytes.of_str("OpusHead"))
+    let skip = if h + 12 <= to { low(packets, h + 10) } else { SKIP }
+    let head = std.bytes.Bytes.new()
+    head.push_str("OpusHead\x01\x01")
+    head.push_u16_le(skip.to_u16())
+    head.push_u32_le(16_000)
+    head.push_str("\0\0\0")
+    write_page(mut out, FIRST_PAGE, 0, 0, [19], head)
+    let tags = std.bytes.Bytes.new()
+    tags.push_str("OpusTags\x05\0\0\0Hyvel\0\0\0\0")
+    write_page(mut out, 0, 0, 1, [21], tags)
+    let (i, page, heard): (u64, u32, u64) = (1, 2, 0)
+    while i < all.len() {
+        let sizes = std.bytes.Bytes.new()
+        let first = i
+        while i < all.len() {
+            let (from, to) = all[i]
+            let lasts = length(packets[from..to])
+            if lasts == 0 { return [] }
+            if sizes.len() + (to - from) / 255 >= 255 { break }
+            for _ in 0..(to - from) / 255 { sizes.push_byte(255) }
+            sizes.push_byte(((to - from) % 255).to_u8())
+            heard += lasts
+            i += 1
+        }
+        // No encoder makes one packet that a page can't hold.
+        if i == first { return [] }
+        let body = std.bytes.Bytes.new()
+        for n in first..i { body.push_bytes(packets[all[n].0..all[n].1]) }
+        if i == all.len() { write_page(mut out, LAST_PAGE, std.num.min(heard, skip + 3 * samples), page, sizes, body) } else { write_page(mut out, 0, heard, page, sizes, body) }
+        page += 1
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn low(b: [u8], at: u64) -> u64 { b[at].to_u64() + 256 * b[at + 1].to_u64() }
+
+/// How long a packet lasts, in samples at 48 kHz: https://www.rfc-editor.org/rfc/rfc6716#section-3.1
+priv fn length(packet: [u8]) -> u64 {
+    if packet.is_empty() { return 0 }
+    let kind = (packet[0] >> 3).to_u64()
+    let one: u64 = if kind < 12 { [480u64, 960, 1920, 2880][kind % 4] } else if kind < 16 { [480u64, 960][kind % 2] } else { [120u64, 240, 480, 960][kind % 4] }
+    match packet[0] & 3 { 0 => one, 3 => if packet.len() > 1 { one * (packet[1] & 63).to_u64() } else { 0 }, _ => 2 * one }
+}
+
+priv fn write_page(mut out: std.bytes.Bytes, kind: u8, heard: u64, page: u32, sizes: [u8], body: [u8]) {
+    let head = std.bytes.Bytes.new()
+    head.push_str("OggS")
+    head.push_byte(0)
+    head.push_byte(kind)
+    head.push_u64_le(heard)
+    head.push_u32_le(1)
+    head.push_u32_le(page)
+    let sum = check(check(check(0, head), [0, 0, 0, 0, sizes.len().to_u8()]), sizes)
+    head.push_u32_le(check(sum, body))
+    head.push_byte(sizes.len().to_u8())
+    out.push_bytes(head)
+    out.push_bytes(sizes)
+    out.push_bytes(body)
+}
+
+fn check(sum: u32, bytes: [u8]) -> u32 {
+    let c = sum
+    for b in bytes {
+        c ^= b.to_u32() << 24
+        for _ in 0u64..8 { c = if c >> 31 == 1 { (c << 1) ^ 0x04C11DB7 } else { c << 1 } }
+    }
+    c
+}

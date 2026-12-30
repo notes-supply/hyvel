@@ -33,6 +33,8 @@ pub enum Order {
     /// Turn the kept sound between two moments (ms) into words with a model on the phone.
     Decode { job: u64, engine: str, languages: str, hints: str, from: u64, until: u64 }
     Follow { job: u64, engine: str, languages: str, hints: str }
+    /// Connect to a provider before there is anything to send and, if `packs`, pack what the microphone hears from now on.
+    Reach { to: str, packs: bool }
     Send { job: u64, post: Post }
     /// Replace the kept draft, whose sound stays with it.
     Keep(str)
@@ -72,6 +74,8 @@ pub enum Answer {
     Words(str)
     Heard { ms: u64, text: str, open: str }
     Reply { status: u32, body: Vec<u8> }
+    /// There is no network, and what is to be sent waits for one; or it goes out now.
+    Line(bool)
     Saved
     Inserted
     /// The app didn't take the text.
@@ -102,6 +106,9 @@ pub enum State {
     Failed { why: str, asked: bool }
     /// Due at `due`, and later while it advances, up to `last`.
     Transcribing { percent: u8, seen: u8, due: u64, last: u64 }
+    /// A provider is to do it. `out`: a request is on its way, until `at` at the latest; if not, `at` is when the next one goes. After
+    /// `due` that was the last. No `line`: it waits for a network.
+    Sending { tries: u64, out: bool, line: bool, at: u64, due: u64 }
     Saving(u64, Then)
     Cleaning { id: u64, due: u64 }
     /// Waits to be inserted; the second is what went wrong, if anything did.
@@ -139,6 +146,9 @@ pub struct Dictation {
     drafts: u64 = 0
     /// Newest first.
     recent: Vec<Transcript> = []
+    /// The provider that didn't take a packed recording, and whether the model on the phone does this one for a provider.
+    plain: str = ""
+    stands_in: bool = false
     orders: Vec<Order> = []
     /// The current job. Any older one's answer is late and changes nothing.
     job: u64 = 0
@@ -193,6 +203,8 @@ pub fn Dictation.look(d: Dictation, here: Here) -> Look {
         .Failed { why, asked: false } => Look { shows: .Words(why.clone()), button: .Transcribe, tap: .Resume, back: .Discard }
         .Failed { why, .. } => Look { shows: .Words(why.clone()), button: .Retry, back: .Discard }
         .Transcribing { percent, .. } => Look { shows: .Working, back: .Stop, ring: percent.to_f32() / 100.0 }
+        .Sending { line: false, .. } => Look { shows: .Words("No connection. This goes out as soon as there is one."), back: .Stop }
+        .Sending { .. } => Look { shows: .Working, back: .Stop, ring: 0.0 }
         .Cleaning { .. } => Look { shows: .Working, button: .Skip, ring: 0.0 }
         .Saving(_, _) | .Inserting { alone: true, .. } => Look { shows: .Working, ring: 0.0 }
         .Ready(id, why) => d.offer(id, why)
@@ -265,6 +277,7 @@ priv fn Dictation.record(mut d: Dictation, more: bool) {
     d.state = .Recording { from: .None, db: [-120.0; 4], heard: 0 }
     d.levels.clear()
     d.follow()
+    d.reach(more)
     d.job = d.fresh()
     d.orders.push(.Record { job: d.job, engine: d.options.engine.clone(), more })
 }
@@ -332,14 +345,14 @@ pub fn Dictation.hear(mut d: Dictation, job: u64, sound: [u8], here: Here) {
 }
 
 /// Orders the words from the end of the first `n` parts to `until`.
-priv fn Dictation.decode(mut d: Dictation, job: u64, engine: str, n: u64, until: u64) {
+fn Dictation.decode(mut d: Dictation, job: u64, engine: str, n: u64, until: u64) {
     let from = if n == 0 { 0 } else { d.parts[n - 1].until }
     d.orders.push(.Decode { job, engine: engine.clone(), languages: d.options.languages.clone(), hints: d.options.hints.clone(), from, until })
 }
 
 /// Lets the model for English listen as well, if `job` wrote English and there is one. The new job, or none.
 priv fn Dictation.ask_again(mut d: Dictation, job: u64, text: str, n: u64, until: u64) -> Option<u64> {
-    let other = config.other(d.options.engine)
+    let other = config.other(if d.stands_in { d.options.spare } else { d.options.engine })
     if other == "" || d.again.contains(job) || !english(text) { return .None }
     let next = d.fresh()
     d.again.push(next)
@@ -370,10 +383,10 @@ priv fn Dictation.transcribe(mut d: Dictation, here: Here) {
     // Some models write plausible words over silence.
     if d.spoken == .Some(0) { d.nothing(); return }
     if d.loudest < SILENCE { d.state = .Unheard; return }
-    let cloud = d.options.cloud()
-    let due = here.ms + (if cloud { REQUEST_MS } else { REQUEST_MS + LONGEST_MS })
-    d.state = .Transcribing { percent: 0, seen: 0, due, last: if cloud { due } else { due + LONGEST_MS } }
-    if cloud { d.orders.push(.Send { job: d.job, post: listen(d.options, here.shares) }); return }
+    d.stands_in = false
+    if d.options.cloud() { d.send(here); return }
+    let due = here.ms + REQUEST_MS + LONGEST_MS
+    d.state = .Transcribing { percent: 0, seen: 0, due, last: due + LONGEST_MS }
     d.rest = .None
     if d.follows() {
         let (p, all): (view Part, u64) = (d.parts[d.parts.len() - 1], d.spoken ?? 0)
@@ -434,6 +447,7 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
             }
             _ => {}
         }
+        .Sending { .. } => d.sent(answer, here)
         .Saving(id, then) => {
             if !(answer is .Saved) { d.ready(id, "Couldn't save this dictation. Insert it now, or tap here to copy it.", here); return }
             match then {
@@ -470,19 +484,19 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
 }
 
 /// Stopped before the microphone heard anything.
-priv fn Dictation.nothing(mut d: Dictation) { d.spoken = .Some(0); d.state = .Unheard }
+fn Dictation.nothing(mut d: Dictation) { d.spoken = .Some(0); d.state = .Unheard }
 
 const NO_FIELD: str = "No text field is ready. Tap the field, then insert."
 
 /// A reason as part of a sentence.
 priv fn clause(why: str) -> str { (try why.trim().strip_suffix(".")).ok() ?? why.trim() }
 
-priv fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
+fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
     if text.trim_view().is_empty() { d.state = .Unheard; return }
     let id = d.fresh()
     if d.written != "" || d.open != "" { d.parts.clear(); d.write(text.trim(), "") }
     d.add(Transcript { id, at: .Some(here.ms), original: shaped(text, d.options) })
-    d.keep(id, if d.options.cloud() && d.options.clean { .Clean } else { .Insert })
+    d.keep(id, if d.options.cloud() && d.options.clean && !d.stands_in { .Clean } else { .Insert })
 }
 
 pub fn Dictation.add(mut d: Dictation, move t: Transcript) {
@@ -529,7 +543,7 @@ priv fn Dictation.insert(mut d: Dictation, alone: bool, here: Here) {
 priv fn Dictation.end(mut d: Dictation) {
     match d.state {
         .Loading { .. } | .Idle | .Found(_) | .Unreadable(_) => return
-        .Recording { .. } | .Transcribing { .. } | .Cleaning { .. } => d.orders.push(.Cancel(d.job))
+        .Recording { .. } | .Transcribing { .. } | .Sending { .. } | .Cleaning { .. } => d.orders.push(.Cancel(d.job))
         _ => {}
     }
     for p in d.parts { if p.words is .None { d.orders.push(.Cancel(p.job)) } }
@@ -592,11 +606,12 @@ pub fn Dictation.forget(mut d: Dictation) {
 
 /// When `tick` is wanted next.
 pub fn Dictation.due(d: Dictation) -> Option<u64> {
-    match d.state { .Transcribing { due, .. } | .Cleaning { due, .. } => .Some(due), _ => .None }
+    match d.state { .Transcribing { due, .. } | .Cleaning { due, .. } => .Some(due), .Sending { at, .. } => .Some(at), _ => .None }
 }
 
 pub fn Dictation.tick(mut d: Dictation, here: Here) {
     if here.ms < (d.due() ?? return) { return }
+    if d.state is .Sending { .. } { d.waited(here); return }
     if d.state is .Transcribing { percent, seen, due, last } && percent > seen && due < last {
         d.state = .Transcribing { percent, seen: percent, due: std.num.min<u64>(due + REQUEST_MS, last), last }
         return
@@ -607,9 +622,7 @@ pub fn Dictation.tick(mut d: Dictation, here: Here) {
     if d.state is .Cleaning { id, .. } {
         d.uncleaned(id, "Cleanup took too long, so this is the original", here)
     } else {
-        let why = if d.options.cloud() { "Couldn't transcribe: the provider did not answer in time." }
-            else { "Transcription took too long. Your recording is saved." }
-        d.state = .Failed { why, asked: true }
+        d.state = .Failed { why: "Transcription took too long. Your recording is saved.", asked: true }
     }
 }
 

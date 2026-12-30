@@ -30,7 +30,7 @@ priv fn taken(mut d: Dictation) -> str {
         out.push(match o {
             .Record { more, .. } => if more { "more" } else { "record" }
             .Stop(_) => "stop", .Cancel(_) => "cancel", .Decode { .. } => "decode", .Follow { .. } => "follow", .Send { .. } => "send", .Keep(_) => "keep", .Drop => "drop", .Save { .. } => "save"
-            .Insert { .. } => "insert", .Copy(_) => "copy", .Busy => "busy", .Warn(_) => "warn", .Settings => "settings", .Recent => "recent"
+            .Insert { .. } => "insert", .Copy(_) => "copy", .Busy => "busy", .Warn(_) => "warn", .Settings => "settings", .Recent => "recent", .Reach { packs, .. } => if packs { "reach+" } else { "reach" }
         })
     }
     d.orders.clear()
@@ -51,7 +51,7 @@ test "each state offers one way on and one way back, and takes nothing else" {
         (paused, Look { shows: .Paused, button: .Transcribe, tap: .Resume, back: .Discard, ring: 0.0 })
         (transcribing(clean), Look { shows: .Working, back: .Stop, ring: 0.0 })
         (answered(clean, words(" \n ")), Look { shows: .Unheard, button: .Resume, tap: .Resume, back: .Discard, ring: 0.0 })
-        (answered(clean, .Reply { status: 1, body: [] }), Look { shows: .Words("Couldn't transcribe: no network connection."), button: .Retry, back: .Discard })
+        (answered(clean, .Reply { status: 401, body: [] }), Look { shows: .Words("Couldn't transcribe: provider rejected the API key (HTTP 401)."), button: .Retry, back: .Discard })
         (silenced, Look { shows: .Words("Another app took the microphone. Tap to continue."), button: .Transcribe, tap: .Resume, back: .Discard })
         (answered(clean, words("words")), Look { shows: .Working, ring: 0.0 })
         (cleaning, Look { shows: .Working, button: .Skip, ring: 0.0 })
@@ -72,10 +72,10 @@ test "from the first tap to text in the field" {
     let d = ready()
     d.start(Options {}, Place {}, HERE)
     let first = d.job
-    assert taken(mut d) == "keep record"
+    assert taken(mut d) == "keep reach+ record"
     d.hear(first, LOUD, HERE)
     d.act(.Transcribe, HERE)
-    assert d.orders[1] is .Send { post, .. } && post.sound && post.url == "https://api.openai.com/v1/audio/transcriptions"
+    assert d.orders[1] is .Send { post, .. } && post.sound == .Opus && post.url == "https://api.openai.com/v1/audio/transcriptions"
     assert d.orders[0] == .Stop(first) && taken(mut d) == "stop send"
     d.answer(d.job, words(" On my way. "), HERE)
     // Kept twice before anything is inserted.
@@ -140,7 +140,7 @@ test "words that were inserted before they could be saved are saved after" {
 test "a cleanup that fails, is skipped or takes too long leaves the saved original" {
     for how in 0u64..4 {
         let d = answered(Options { clean: true, period: false }, words("Original words."))
-        assert d.orders.all({ o => !(o is .Send { post, .. } && !post.sound) })
+        assert d.orders.all({ o => !(o is .Send { post, .. } && post.sound == .Nothing) })
         saved(mut d)
         let asked = d.job
         let later = Here { ms: 9000, ..HERE }
@@ -182,7 +182,7 @@ test "silence is never sent, and a recording ends itself" {
     for i in 0u64..800 { quiet.push_u16_le((32.0f32 * std.f32.sin(i.to_f32() * 0.0785)).to_i16().to_u16()) }
     d.hear(d.job, quiet, HERE)
     while d.state is .Recording { .. } { d.hear(d.job, hum, HERE) }
-    assert d.spoken == .Some(120_000) && d.state is .Transcribing { .. }
+    assert d.spoken == .Some(120_000) && d.state is .Sending { .. }
 }
 
 test "a model on the phone gets more time only while it advances" {
@@ -224,7 +224,7 @@ test "what was kept comes back, waiting to be asked for" {
         let d = Dictation {}
         d.load("", recording(Options { hints: "Quivora" }).draft(), 1000, "cloud", HERE)
         d.act(.Transcribe, Here { shares, ..HERE })
-        assert d.orders.any({ o => o is .Send { post, .. } && post.sound && post.head.contains("Quivora") == shares })
+        assert d.orders.any({ o => o is .Send { post, .. } && post.sound == .Opus && post.head.contains("Quivora") == shares })
     }
     // A model on the phone takes over what was recorded for another engine, but a provider never gets it.
     let d = Dictation {}
@@ -259,13 +259,13 @@ test "a draft that can't be read goes only after a second tap" {
     d.start(Options {}, Place {}, Here { ms: 20_000, ..HERE })
     assert taken(mut d) == "warn"
     d.start(Options {}, Place {}, Here { ms: 21_000, ..HERE })
-    assert taken(mut d) == "drop keep record"
+    assert taken(mut d) == "drop keep reach+ record"
 }
 
 test "a tap before the kept files are read shows work, and becomes a dictation or the draft that was there" {
     let old = recording(Options {})
     let draft = old.draft()
-    for (found, then) in [("", "keep record"), (draft, "")] {
+    for (found, then) in [("", "keep reach+ record"), (draft, "")] {
         let d = Dictation {}
         d.start(Options {}, Place {}, HERE)
         assert taken(mut d) == "" && d.look(HERE).shows == .Working

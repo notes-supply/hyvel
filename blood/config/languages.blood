@@ -283,6 +283,15 @@ pub fn Config.expects(c: Config) -> str {
     if out.is_empty() || out.len() > 1 && runs(engine) == "whistle" { "auto" } else { std.text.join(out, "_") }
 }
 
+/// The best model here that hears all a person speaks, for when a provider can't be reached. Whistle hears one language at a time.
+pub fn Config.spare(c: Config, files: Vec<str>) -> str {
+    let set = c.word(.VoiceLanguage)
+    let all = if set is "typed" | "auto" { c.spoken() } else { set.split("_") }
+    if c.word(.VoiceEngine) != "cloud" { return "" }
+    for m in MODELS { if m.is_in(files) && all.all({ t => m.hears(t) }) && (all.len() < 2 || m.runs != "whistle") { return m.id.clone() } }
+    ""
+}
+
 /// Nobody who can have a better model of this size wants a worse one.
 const ENOUGH: u64 = 300_000_000
 

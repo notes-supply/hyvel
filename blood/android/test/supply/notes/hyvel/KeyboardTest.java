@@ -866,6 +866,7 @@ public final class KeyboardTest {
         Phoney.keystore(true);
         List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
         Phoney.server(a -> { asked.add(a); return "{\"text\":\"Hello there.\"}"; });
+        encoder(false);
         var app = RuntimeEnvironment.getApplication();
         Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
         new Vault(app).write("key", "https://api.openai.com/v1", "synthetic-key");
@@ -876,8 +877,12 @@ public final class KeyboardTest {
         press("Finish and transcribe");
         until(() -> !text().equals("I said "));
         assertEquals("I said Hello there", text().replaceAll("[. ]+$", ""));
-        assertEquals("Bearer synthetic-key", asked.get(0).with().get("Authorization"));
-        assertTrue(new String(asked.get(0).body(), "ISO-8859-1").contains("WAVEfmt") && asked.get(0).body().length > 30_000);
+        // A hello while someone spoke, which says nothing, and then the recording, packed.
+        assertEquals(2, asked.size());
+        assertTrue(asked.get(0).url().equals("https://api.openai.com/v1") && asked.get(0).body().length == 0 && asked.get(0).with().get("Authorization") == null);
+        assertEquals("Bearer synthetic-key", asked.get(1).with().get("Authorization"));
+        String sent = new String(asked.get(1).body(), "ISO-8859-1");
+        assertTrue(sent.contains("filename=\"recording.ogg\"") && sent.contains("OpusHead") && sent.contains("OpusTags") && asked.get(1).body().length < 6000);
         until(() -> !kept(app).contains("sound"));
         assertFalse(Voice.held);
         type(" and");
@@ -890,6 +895,7 @@ public final class KeyboardTest {
         Phoney.keystore(true);
         List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
         Phoney.server(a -> { asked.add(a); return "{\"language_code\":\"en\",\"text\":\"Hello there.\"}"; });
+        encoder(true);
         var app = RuntimeEnvironment.getApplication();
         Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
         Vault vault = new Vault(app);
@@ -901,11 +907,62 @@ public final class KeyboardTest {
         press("Finish and transcribe");
         until(() -> !text().equals("I said "));
         assertEquals("I said Hello there", text().replaceAll("[. ]+$", ""));
-        assertEquals("https://api.elevenlabs.io/v1/speech-to-text", asked.get(0).url());
-        assertEquals("synthetic-key", asked.get(0).with().get("xi-api-key"));
-        assertNull(asked.get(0).with().get("Authorization"));
+        assertNull(asked.get(0).with().get("xi-api-key"));
+        assertEquals("https://api.elevenlabs.io/v1/speech-to-text", asked.get(1).url());
+        assertEquals("synthetic-key", asked.get(1).with().get("xi-api-key"));
+        assertNull(asked.get(1).with().get("Authorization"));
+        // This phone's encoder is broken, so the provider got the sound as it was.
+        assertTrue(new String(asked.get(1).body(), "ISO-8859-1").contains("WAVEfmt") && asked.get(1).body().length > 30_000);
         assertFalse(new File(app.getNoBackupFilesDir(), "vault/key").exists());
         assertEquals("synthetic-key", new String(vault.key("elevenlabs key", "https://api.elevenlabs.io/v1")));
+    }
+
+    /** Opus as far as anyone here looks: packets of 20 ms, each with a few bytes of what went in. Or `broken`, which makes none. */
+    private static void encoder(boolean broken) {
+        org.robolectric.shadows.ShadowMediaCodec.addEncoder("audio/opus", new org.robolectric.shadows.ShadowMediaCodec.CodecConfig(32_000, 32_000, (in, out) -> {
+            byte[] some = new byte[Math.min(60, in.remaining())];
+            in.get(some);
+            in.position(in.limit());
+            if (some.length == 0) return;
+            some[0] = 0x48;
+            if (broken) { out.put((byte) 3); return; }
+            out.put(some);
+        }));
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void aBadLineLosesNothing() throws Exception {
+        List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.Queue<String> answers = new java.util.concurrent.ConcurrentLinkedQueue<>(List.of("", "{\"text\":\"Still here.\"}", "{\"text\":\"At last.\"}"));
+        Phoney.server(a -> { if (a.body().length == 0) return ""; asked.add(a); return answers.remove(); });
+        encoder(false);
+        openToDictate();
+        new Vault(service).write("key", "https://api.openai.com/v1", "synthetic-key");
+        // The first try fails in passing. The second goes by itself.
+        press("Dictate");
+        speak(30);
+        press("Finish and transcribe");
+        until(() -> { pass(40); return text().startsWith("Still here"); });
+        assertEquals(2, asked.size());
+        assertTrue(new String(asked.get(1).body(), "ISO-8859-1").contains("OpusHead"));
+        until(() -> { pass(40); return says("Dictate"); });
+        // No network at all: it says so, and goes out once there is one.
+        var net = service.getSystemService(android.net.ConnectivityManager.class);
+        var shadow = Shadows.shadowOf(net);
+        var one = net.getActiveNetwork();
+        var info = net.getActiveNetworkInfo();
+        shadow.setActiveNetworkInfo(null);
+        press("Dictate");
+        speak(30);
+        press("Finish and transcribe");
+        until(() -> { pass(40); return names().stream().anyMatch(n -> n.startsWith("No connection.")); });
+        assertEquals(2, asked.size());
+        shadow.setActiveNetworkInfo(info);
+        for (var waits : new ArrayList<>(shadow.getNetworkCallbacks())) waits.onAvailable(one);
+        until(() -> { pass(40); return text().contains("At last"); });
+        assertEquals(3, asked.size());
+        until(() -> !kept(service).contains("sound"));
+        assertTrue("nobody listens any more", shadow.getNetworkCallbacks().isEmpty());
     }
 
     /** Dictation with a provider, which nothing is ever sent to here. */

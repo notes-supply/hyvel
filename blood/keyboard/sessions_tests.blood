@@ -838,7 +838,7 @@ test "a provider gets a person's names only while they allow it, also once the r
             s.obey()
             s.frame()
             s.tap_at((400.0, s.k.shelf.row.mid_y()))
-            assert s.sent.contains("recording.wav") && s.sent.contains("Quivora") == now
+            assert s.sent.contains("recording.ogg") && s.sent.contains("Quivora") == now
             languages = s.close()
         }
     }
