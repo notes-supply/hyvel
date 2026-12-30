@@ -67,7 +67,9 @@ have the other end.
 blood test PACKAGE            # the loop: under two seconds
 blood --all-errors check      # every compiler error at once
 tools/check.sh                # types, lints, and the numbers that Blood and Java share
-tools/commit.sh MESSAGE       # the only way to commit: that, all tests, an APK and the Android tests (two minutes)
+tools/commit.sh MESSAGE       # the only way to commit: that, all tests, an APK and the Android tests (half a minute; seconds for documents alone)
+mise run version X.Y.Z        # a new version: its number, its build and the start of its notes
+mise run ship "TITLE"          # commits, opens the PR, merges once CI is green and no thread is open, releases, and checks what people get
 tools/loc.sh                  # code and test lines per package
 
 tools/shot.sh SCENE...        # look at a screen: shot/shot.blood has them all, such as buttons-dark, menus-light, all-typing
@@ -91,6 +93,10 @@ blood run --release trial.worst.main -- en,sv 20000 1          # looks for the w
 
 A change to what is corrected, offered or read from a tap shows in the typing gate. Look at the words behind each number in
 `tools/out/gate/words.tsv`. When they are better, or as good, copy `summary.tsv` over `trial/gate/baseline.tsv` in the same commit.
+
+What is built and what has passed is kept by a hash of all that went into it, in `~/.cache/hyvel`, `android/out` and Blood's own store, so a new worktree
+is quick from its first build. `HYVEL_RETEST=1` runs everything again. A test that reads files is tagged `hosted`, one that measures time `timing`: Blood can't keep their
+verdicts, `commit.sh` does. Give a test the narrowest layer that will do, such as `std.sys.SystemFs`, and none if it needs none.
 
 Fix what `blood lint` finds. If something has to stay, allow its rule in `blood-lint.json`, and say why in a comment at the code, with the
 rule's name: that file takes no keys of our own.
