@@ -309,9 +309,11 @@ test "a provider is picked from a list, with its models, where to get a key, and
     a.hear(.Found { name: "key", is: .Secret, text: "" })
     a.go(.Voice)
     assert a.hears() && a.find("Clean up") is .Some(_) && a.find("Get a key from OpenAI") is .None
+    a.enter("API key (saved)", "half-typed-key")
     a.press("Provider")
     a.orders.clear()
     a.press("ElevenLabs")
+    assert a.find("API key") is .Some(f) && f.value == ""
     let c = a.saved()
     assert c.word(.Endpoint) == "https://api.elevenlabs.io/v1" && c.word(.VoiceModel) == "scribe_v3"
     assert a.orders.contains(Order.Unseal { name: "elevenlabs key", with: "https://api.elevenlabs.io/v1", tell: false })

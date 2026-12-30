@@ -190,7 +190,10 @@ fn App.change(mut a: App, key: config.Key, move v: config.Value) -> bool {
     a.accept(config.ROWS[config.row(key)].path)
     a.save()
     if key == .Vibration || key == .Haptics || key == .KeySound { a.orders.push(.Feel) }
-    if key == .Endpoint { a.find_keys() }
+    if key == .Endpoint {
+        let _ = a.drafts.remove(KEY_ROW)
+        a.find_keys()
+    }
     // The keyboard does this too, but it may not be running.
     if key == .ClipboardHistory && !a.config.on(key) { for list in CLIPS { a.orders.push(.Forget(list.clone())) } }
     true

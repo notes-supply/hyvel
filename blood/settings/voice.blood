@@ -378,6 +378,7 @@ fn App.provider_models(a: App, mut f: Front) {
 fn App.provide(mut a: App, at: str) {
     if config.base(a.config.word(.Endpoint)) == at { return }
     a.config.use_provider(at) catch { config.Refused { why } => return a.say("Not saved: $why") }
+    let _ = a.drafts.remove(KEY_ROW)
     a.save()
     a.find_keys()
 }
