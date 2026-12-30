@@ -263,8 +263,13 @@ def consumer(folder, current, builds):
 
     with ThreadPoolExecutor(4) as pool:
         downloads = [pool.submit(asset, f) for f in (folder / "assets").iterdir()]
-        download(FEED, feed)
-        public = json.loads(feed.read_bytes())
+        until = time.monotonic() + 90
+        while True:
+            download(FEED, feed)
+            public = json.loads(feed.read_bytes())
+            if public and public[0]["tag_name"] == current.tag or time.monotonic() >= until:
+                break
+            time.sleep(3)
         if not public:
             raise SystemExit("Empty public feed")
         check_feed(folder, current, public[0])

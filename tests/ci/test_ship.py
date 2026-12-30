@@ -109,6 +109,24 @@ class Promotion(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Public download differs"):
                 release.consumer(self.folder, self.current, {})
 
+    def test_the_public_feed_may_take_a_moment_to_lead_with_the_release(self):
+        ours = release.entry(self.folder, self.current)
+        old = dict(ours, tag_name="v0.0.1-alpha")
+        feeds = iter([[old], [old], [ours, old]])
+        files = {a.name: a.read_bytes() for a in (self.folder / "assets").iterdir()}
+
+        def download(url, dest):
+            if dest.name == "feed.json":
+                dest.write_text(json.dumps(next(feeds)))
+            else:
+                dest.write_bytes(files[dest.name])
+
+        with patch.object(release, "download", download), patch.object(release.time, "sleep") as slept, \
+                patch.object(release.updaters, "check") as checked:
+            release.consumer(self.folder, self.current, {})
+        self.assertEqual(slept.call_count, 2)
+        checked.assert_called_once()
+
 
 class Driver(unittest.TestCase):
     url = release.URL + "/pull/1"
