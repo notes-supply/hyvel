@@ -1133,7 +1133,7 @@ public final class KeyboardTest {
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})
     @Test public void tinyAsrWritesInTheLanguagesSomeoneTypes() throws Exception {
-        String[] files = {"tinyasr-speech-4f4fd094f7d0=1936861", "tinyasr-tongue-40237963d601=3877996", "tinyasr-sv-f3953e13b986=38278216", "tinyasr-en-5215d4e6c90b=33400935"};
+        String[] files = {"tinyasr-speech-4f4fd094f7d0=1936861", "tinyasr-tongue-40237963d601=3877996", "tinyasr-sv-f3953e13b986=42774639", "tinyasr-en-5215d4e6c90b=33400935"};
         for (String one : files) try (var f = new java.io.RandomAccessFile(new File(RuntimeEnvironment.getApplication().getNoBackupFilesDir(), one.split("=")[0]), "rw")) { f.setLength(Long.parseLong(one.split("=")[1])); }
         openToDictate();
         open("{\"languages\":[\"sv\",\"en\"],\"voice\":{\"enabled\":true,\"engine\":\"tinyasr-sv\",\"languages\":\"typed\"}}", TEXT, "");

@@ -64,7 +64,7 @@ pub fn tongue(code: str) -> str { match code.split("-")[0] { "nb" => "no", t => 
 /// A dictation model on this phone. An empty `tongues` takes everything in `TONGUES`.
 pub struct Model {
     id: str, name: str, size: u64, digest: str, path: str, tongues: str = ""
-    /// Its size once it lies as the phone uses it, which `speech/tiny` sees to after the first dictation. 0 when it stays as it came.
+    /// Its size once it lies as the phone uses it, which `speech/tiny` sees to once it was open. 0 when it stays as it came.
     ready: u64 = 0
     /// What a person would notice, beside its languages and size.
     about: str = ""
