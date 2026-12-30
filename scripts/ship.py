@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -101,8 +102,34 @@ def watch(sha, event):
         raise SystemExit(f"CI failed or disconnected. Inspect {release.URL}/actions/runs/{run} and rerun ship")
 
 
+def codex(url, head, begin=180, finish=900):
+    number = url.rsplit("/", 1)[1]
+    print("Waiting for Codex to review", head[:9], flush=True)
+    start = time.monotonic()
+    while True:
+        begun = False
+        for comment in sum(json.loads(gh("api", "--paginate", "--slurp", f"repos/{REPO}/issues/{number}/comments?per_page=100")), []):
+            state = re.search(r"<!-- codex-review-state:v1 (\{.*\}) -->", comment["body"])
+            if comment["user"]["login"] != "chatgpt-codex-connector[bot]" or not state:
+                continue
+            seen = json.loads(state[1])["code_review"]
+            if seen["commit_sha"] != head:
+                continue
+            if seen["status"] == "completed":
+                return
+            if seen["status"] == "failed":
+                raise SystemExit(f"Codex could not review this commit, perhaps because its limit is used up. Comment @codex review on {url}, "
+                                 "or merge it yourself, and rerun ship")
+            begun = True
+        if time.monotonic() - start >= (finish if begun else begin):
+            raise SystemExit(f"Codex has not {'finished' if begun else 'begun'} its review. Comment @codex review on {url} and rerun ship")
+        time.sleep(5)
+
+
 def ready(url, head):
     print(url, flush=True)
+    settled(url, head)
+    codex(url, head)
     settled(url, head)
     watch(head, "pull_request")
     checks = json.loads(gh("pr", "checks", url, "--required", "--json", "name,state,workflow"))

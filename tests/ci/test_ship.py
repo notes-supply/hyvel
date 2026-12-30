@@ -144,6 +144,8 @@ class Driver(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(ship.time, "sleep"))
         self.enterContext(patch.object(release, "ci_run", return_value={"databaseId": 7}))
+        self.codex = self.enterContext(patch.object(ship, "codex", wraps=ship.codex))
+        self.codex.side_effect = lambda *_: None
 
     def page(self, **changes):
         pr = dict(state="OPEN", isDraft=False, baseRefName="main", headRefOid="head", reviewDecision=None,
@@ -156,7 +158,7 @@ class Driver(unittest.TestCase):
         for page in (self.page(reviewThreads=threads), self.page(headRefOid="new"), self.page(mergeStateStatus="DIRTY"),
                      self.page(reviewDecision="CHANGES_REQUESTED"), self.page(mergeStateStatus="BEHIND")):
             with self.subTest(page=page), patch("subprocess.run") as watch, patch.object(ship, "gh", side_effect=[
-                    json.dumps([self.page()]), gate, *[json.dumps([self.page(), page])] * 6]) as gh:
+                    *[json.dumps([self.page()])] * 2, gate, *[json.dumps([self.page(), page])] * 6]) as gh:
                 watch.return_value.returncode = 0
                 with self.assertRaises(SystemExit):
                     ship.merge(self.url, "head")
@@ -167,13 +169,44 @@ class Driver(unittest.TestCase):
             watch.return_value.returncode = 1
             with self.assertRaisesRegex(SystemExit, "CI failed"):
                 ship.merge(self.url, "head")
-            self.assertEqual(gh.call_count, 1)
+            self.assertEqual(gh.call_count, 2)
+
+    def said(self, status, sha="head", login="chatgpt-codex-connector[bot]"):
+        state = json.dumps({"code_review": {"commit_sha": sha, "status": status}, "security_review": {"status": None}})
+        return json.dumps([[{"user": {"login": "someone"}, "body": "Hello"}],
+                           [{"user": {"login": login}, "body": f"<!-- summary -->\n<!-- codex-review-state:v1 {state} -->\nText"}]])
+
+    def test_codex_must_have_reviewed_exactly_this_commit(self):
+        self.codex.side_effect = None
+        with patch.object(ship, "gh", side_effect=["[[]]", self.said("completed", "old"), self.said("running"), self.said("completed")]) as gh:
+            ship.codex(self.url, "head")
+            self.assertEqual(gh.call_count, 4)
+            self.assertIn("/issues/1/comments", gh.call_args.args[-1])
+
+    def test_a_review_that_failed_never_came_or_is_not_from_codex_stops_the_merge(self):
+        self.codex.side_effect = None
+        for said, message, calls in ((self.said("failed"), "could not review", 1), ("[[]]", "has not begun", 4),
+                                     (self.said("completed", login="someone"), "has not begun", 4),
+                                     (self.said("completed", "old"), "has not begun", 4), (self.said("running"), "has not finished", 6)):
+            with self.subTest(message), patch.object(ship, "gh", return_value=said) as gh, \
+                    patch.object(ship.time, "monotonic", side_effect=range(0, 1000, 10)):
+                with self.assertRaisesRegex(SystemExit, message):
+                    ship.codex(self.url, "head", begin=40, finish=60)
+                self.assertEqual(gh.call_count, calls)
+
+    def test_what_codex_found_stops_the_merge_before_ci_is_waited_for(self):
+        found = self.page(reviewThreads={"nodes": [{"isResolved": False, "comments": {"nodes": [{"url": "finding"}]}}]})
+        with patch("subprocess.run") as watch, patch.object(ship, "gh", side_effect=[json.dumps([self.page()]), json.dumps([found])]):
+            with self.assertRaisesRegex(SystemExit, "finding"):
+                ship.merge(self.url, "head")
+            self.codex.assert_called_once_with(self.url, "head")
+            watch.assert_not_called()
 
     def test_green_pr_merges_only_checked_head(self):
         gate = [dict(workflow="CI", name="CI gate", state="SUCCESS")]
         merged = dict(state="MERGED", headRefOid="head", mergeCommit={"oid": "merged"})
         with patch("subprocess.run") as watch, patch.object(ship, "gh", side_effect=[
-                json.dumps(v) for v in ([self.page()], gate, [self.page()], "", merged)]) as gh:
+                json.dumps(v) for v in ([self.page()], [self.page()], gate, [self.page()], "", merged)]) as gh:
             watch.return_value.returncode = 0
             self.assertEqual(ship.merge(self.url, "head"), "merged")
             gh.assert_any_call("pr", "merge", self.url, "--squash", "--match-head-commit", "head")
@@ -181,7 +214,7 @@ class Driver(unittest.TestCase):
     def test_the_run_of_the_checked_head_is_waited_for_and_then_its_gate_must_be_there(self):
         for gate in ([], [dict(workflow="CI", name="CI gate", state="FAILURE")], [dict(workflow="Other", name="CI gate", state="SUCCESS")]):
             with self.subTest(gate), patch("subprocess.run") as watch, patch.object(ship, "gh", side_effect=[
-                    json.dumps([self.page()]), json.dumps(gate)]):
+                    *[json.dumps([self.page()])] * 2, json.dumps(gate)]):
                 watch.return_value.returncode = 0
                 with self.assertRaisesRegex(SystemExit, "CI gate must pass"):
                     ship.merge(self.url, "head")
