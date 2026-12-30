@@ -60,7 +60,7 @@ priv fn filmed(name: str, mut pen: paint.Pen) -> bool {
     let f = Film { light: name.ends_with("-light") }
     f.d.load("", "", 0, "cloud", f.here)
     pen.clear()
-    pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 366.0 }, 0xFF000000, 0.0)
+    pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 366.0 }, paint.Theme.of(paint.Look {}, !f.light).background, 0.0)
     match name.split("-")[1] {
         "recording" => {
             f.start()
@@ -110,16 +110,16 @@ priv fn filmed(name: str, mut pen: paint.Pen) -> bool {
         }
         "words" => {
             f.finished("See you at five, then.")
-            f.keep(mut pen)
+            f.roll(mut pen, 1600)
             f.tap(.Dismiss)
             f.finished("The meeting moved to Thursday at ten, so please bring the drawings and the list of what is still missing from the last delivery.")
-            f.keep(mut pen)
+            f.roll(mut pen, 1600)
             f.d.act(.Insert, dictate.Here { field: .None, ..f.here })
-            f.keep(mut pen)
+            f.roll(mut pen, 1600)
             f.tap(.Dismiss)
             f.start()
             f.d.answer(f.d.job, .Silenced(.App), f.here)
-            f.keep(mut pen)
+            f.roll(mut pen, 1600)
             f.d.hear(f.d.job, [], f.here)
             f.tap(.Discard)
             f.start()
@@ -127,14 +127,44 @@ priv fn filmed(name: str, mut pen: paint.Pen) -> bool {
             f.d.loudest = 0.0
             f.tap(.Transcribe)
             f.reply(1, "")
-            f.keep(mut pen)
+            f.roll(mut pen, 1600)
             f.bar.press(1, WIDTH - 20.0, f.row + 20.0, paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d.look(f.here))
-            f.keep(mut pen)
+            f.roll(mut pen, 1600)
             f.d.left()
             f.here.locked = true
-            f.keep(mut pen)
+            f.roll(mut pen, 1600)
+        }
+        "flow" | "arabic" | "chinese" => {
+            let said = match name.split("-")[1] {
+                "arabic" => ["تم", " نقل", " الاجتماع", " إلى يوم", " الخميس", " الساعة", " العاشرة،", " فأحضروا", " الرسومات", " وقائمة", " ما ينقص"]
+                "chinese" => ["会议", "改到", "星期四", "十点，", "请带上", "图纸", "和上次", "送货", "还缺少的", "东西的", "清单"]
+                _ => ["Okay,", " so the", " meeting", " moved to Thursday", " at ten,", " and please", " bring the", " drawings", " and the list", " of what", " is still missing"]
+            }
+            f.here.streams = true
+            f.d.start(dictate.Options { live: "gpt-live-transcribe" }, dictate.Place {}, f.here)
+            let job: u64 = 0
+            for o in f.d.orders { if o is .Call { job: id, .. } { job = id } }
+            for i in 0..said.len() {
+                f.d.answer(job, .Said("{\"type\":\"conversation.item.input_audio_transcription.delta\",\"delta\":${std.json.encode(said[i])}}"), f.here)
+                f.roll_words(mut pen, 260, i == 0 || i % 2 == 1)
+            }
+            for _ in 0u64..2 { f.roll_words(mut pen, 700, true) }
         }
         _ => return false
     }
     true
+}
+
+priv fn Film.roll_words(mut f: Film, mut pen: paint.Pen, ms: u64, keeps: bool) {
+    let until = f.here.ms + ms
+    let theme = paint.Theme.of(paint.Look {}, !f.light)
+    while f.here.ms < until {
+        f.here.ms += 16
+        f.hear()
+        f.bar.write(mut paint.Pen.new(), paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d, f.here, theme, false, 1.0)
+    }
+    if keeps {
+        f.bar.write(mut pen, paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d, f.here, theme, false, 1.0)
+        f.row += 52.0
+    }
 }

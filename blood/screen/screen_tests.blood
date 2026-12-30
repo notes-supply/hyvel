@@ -253,7 +253,7 @@ test "a field is there to be written in where it was tapped, and what is in it i
 }
 
 test "lines are as long as Android's own letters make them" {
-    let l = Letters {}
+    let l = paint.Letters.new()
     let words = "one two three four"
     let _ = l.lines(words, 400, 10.0, 1000.0)
     assert l.wants.len() == 5 && l.wants.contains("400  ") && l.wants.contains("400 three")

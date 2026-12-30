@@ -22,6 +22,9 @@ pub enum Align { Left, Middle, Right }
 @derive(Copy, Eq, Show)
 pub struct Ink { argb: u32, size: f32, weight: u32 = 450, align: Align = .Middle, room: f32 = 0.0, least: f32 = 0.0, label: bool = false, mono: bool = false }
 
+@derive(Copy, Eq, Show)
+pub struct Stop { at: f32, argb: u32 }
+
 @derive(Eq, Show)
 pub enum Mark {
     Box { argb: u32, at: Rect, radius: f32 }
@@ -31,6 +34,7 @@ pub enum Mark {
     Frame { argb: u32, at: Rect, radius: f32, width: f32 }
     /// Words centred on `y`, starting at, around or ending at `x`.
     Words { ink: Ink, x: f32, y: f32, text: str }
+    Flowing { ink: Ink, x: f32, y: f32, text: str, stops: Vec<Stop>, tail: u32, tall: f32 }
     /// Round dots at x, y pairs.
     Dots { argb: u32, radius: f32, at: Vec<f32> }
     /// A joined line through x, y pairs.
@@ -148,8 +152,27 @@ pub fn Pen.words(mut p: Pen, ink: Ink, x: f32, y: f32, text: str) {
     p.mark(2, ink.argb)
     for v in [ink.size, ink.room, ink.least, x, y + p.top] { p.real(v) }
     for v in [ink.weight, match ink.align { .Left => 0, .Middle => 1, .Right => 2 }, (if ink.label { 1 } else { 0 }) + if ink.mono { 2 } else { 0 }, text.len().to_u32()] { p.word(v) }
+    p.text(text)
+}
+pub fn Pen.flowing(mut p: Pen, ink: Ink, x: f32, y: f32, text: str, stops: [Stop], tail: u32, tall: f32) {
+    p.reach(x - 8.0, y + p.top - ink.size, x + ink.room + 8.0, y + p.top + ink.size)
+    p.mark(12, tail)
+    for v in [ink.size, ink.room, x, y + p.top, tall] { p.real(v) }
+    for v in [ink.weight, stops.len().to_u32(), text.len().to_u32()] { p.word(v) }
+    for s in stops { p.real(s.at); p.word(s.argb) }
+    p.text(text)
+}
+priv fn Pen.text(mut p: Pen, text: str) {
     p.next.marks.push_str(text)
     while p.next.marks.len() % 4 != 0 { p.next.marks.push_byte(0) }
+}
+
+pub const LEAD: f32 = 1.3
+
+pub fn Pen.block(mut p: Pen, ink: Ink, at: Rect, lines: [str]) {
+    let x = match ink.align { .Left => at.x, .Middle => at.mid_x(), .Right => at.right() }
+    let y = at.mid_y() - (lines.len().to_f32() - 1.0) / 2.0 * LEAD * ink.size
+    for i in 0..lines.len() { p.words(ink, x, y + i.to_f32() * LEAD * ink.size, lines[i]) }
 }
 pub fn Pen.dots(mut p: Pen, argb: u32, radius: f32, at: [f32]) { p.mark(3, argb); p.real(radius); p.points(at, radius) }
 pub fn Pen.line(mut p: Pen, argb: u32, width: f32, at: [f32]) { p.mark(4, argb); p.real(width); p.points(at, width / 2.0) }
@@ -252,6 +275,7 @@ pub fn Pen.play(mut p: Pen, marks: Vec<Mark>) {
             .Slab { argb, at, top, bottom } => p.slab(at, argb, top, bottom)
             .Frame { argb, at, radius, width } => p.frame(at, argb, radius, width)
             .Words { ink, x, y, text } => p.words(ink, x, y, text)
+            .Flowing { ink, x, y, text, stops, tail, tall } => p.flowing(ink, x, y, text, stops, tail, tall)
             .Dots { argb, radius, at } => p.dots(argb, radius, at)
             .Line { argb, width, at } => p.line(argb, width, at)
             .Shape { argb, at } => p.shape(argb, at)
@@ -274,6 +298,7 @@ priv fn Back.mark(mut b: Back) -> Mark {
         8 => .Shape { argb: b.word(), at: b.points() }
         9 => .Picture { number: b.word(), at: b.rect(), radius: b.real() }
         11 => .Slab { argb: b.word(), at: b.rect(), top: b.real(), bottom: b.real() }
+        12 => b.flowing()
         10 => { let at = b.points(); let argb = [b.word() for _ in 0..at.len() / 2]; .Strip { at, argb } }
         _ => .End
     }
@@ -290,7 +315,23 @@ priv fn Back.words(mut b: Back) -> Mark {
     let align: Align = match b.word() { 0 => .Left, 1 => .Middle, _ => .Right }
     let how = b.word()
     let n = b.word().to_u64()
+    let text = b.text(n)
+    .Words { ink: Ink { argb, size, weight, align, room, least, label: how & 1 == 1, mono: how & 2 == 2 }, x, y, text }
+}
+
+priv fn Back.text(mut b: Back, n: u64) -> str {
     let text = std.bytes.to_str(b.from.take(n) ?? []) ?? ""
     let _ = b.from.skip((4 - n % 4) % 4)
-    .Words { ink: Ink { argb, size, weight, align, room, least, label: how & 1 == 1, mono: how & 2 == 2 }, x, y, text }
+    text
+}
+
+priv fn Back.flowing(mut b: Back) -> Mark {
+    let tail = b.word()
+    let (size, room) = (b.real(), b.real())
+    let x = b.real() + b.by.x
+    let y = b.real() + b.by.y
+    let tall = b.real()
+    let (weight, count, n) = (b.word(), b.word(), b.word().to_u64())
+    let stops = [Stop { at: std.f32.from_bits(b.word()), argb: b.word() } for _ in 0..count]
+    .Flowing { ink: Ink { argb: if stops.is_empty() { 0 } else { stops[0].argb }, size, weight, align: .Left, room }, x, y, text: b.text(n), stops, tail, tall }
 }

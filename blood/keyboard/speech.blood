@@ -78,7 +78,7 @@ fn Keyboard.listen(mut k: Keyboard, ms: u64) {
     // A microphone that is on is always in sight. Folded tools leave the way out of a panel in that row, which must stay.
     let covered = !k.shelf.typing && (k.shelf.open is .Keys | .Emoji || !k.shelf.compact) && k.dictation.look(k.around(ms)).shows != .Nothing
     if covered != k.shelf.covered { k.shelf.covered = covered; k.stale = true }
-    if k.shelf.lend(covered && k.shelf.open == .Keys && !k.shelf.compact && k.dictation.writes(k.around(ms))) { k.stale = true }
+    if k.shelf.lend(covered && k.shelf.open == .Keys && !k.shelf.compact && k.dictation.writes(k.around(ms)), ms) { k.stale = true }
 }
 
 priv fn version(t: dictate.Transcript) -> shelf.Version { if t.cleaned.is_none() { .Only } else if t.tidy { .Cleaned } else { .Original } }

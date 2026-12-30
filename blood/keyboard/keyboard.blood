@@ -285,6 +285,8 @@ priv fn Keyboard.finger(mut k: Keyboard, id: u32, phase: board.Phase, x: f32, y:
     if down { k.last = .None }
     let on_keys = y >= top && !k.shelf.covers_keys() && !k.shelf.offers()
     let on_bar = down && k.shelf.covered && k.shelf.row.holds(x, y) && !k.shelf.offers()
+    let on_text = down && k.shelf.written && k.shelf.top.holds(x, y) && !k.shelf.offers()
+    if on_text || !down { k.bar.slide(id, phase, x, y, ms) }
     if !down || on_keys {
         k.log_touch(id, phase, x, y - top, ms)
         let events = k.board.touch(id, phase, x, y - top, ms)
@@ -293,7 +295,7 @@ priv fn Keyboard.finger(mut k: Keyboard, id: u32, phase: board.Phase, x: f32, y:
     if on_bar { k.bar.press(id, x, y, k.shelf.row, k.dictation.look(k.around(ms))) }
     if phase == .Up { let act = k.bar.lift(id, x, y, k.shelf.row); k.dictation.act(act, k.around(ms)) } else if phase == .Cancel { k.bar.lose(id) }
     if k.shelf.covered { k.stale = true }
-    if !down && k.shelf.fingers.contains(id) || down && !on_keys && !on_bar {
+    if !down && k.shelf.fingers.contains(id) || down && !on_keys && !on_bar && !on_text {
         let did = k.shelf.touch(id, phase, x, y, ms)
         k.stale = true
         k.did(did, ms)
@@ -317,6 +319,7 @@ pub fn Keyboard.tick(mut k: Keyboard, began: u64) {
     if k.asked_app is .Some(a) && ms >= a.until { k.unanswered(a.tool, ms) }
     let events = k.board.tick(ms)
     k.follow(events, ms)
+    k.bar.step(ms)
     let did = k.shelf.step(ms)
     if did is .Hold(_) | .WordMenu(_) { k.feel(.Hold) }
     k.did(did, ms)
@@ -330,9 +333,11 @@ pub fn Keyboard.tick(mut k: Keyboard, began: u64) {
 pub fn Keyboard.wake(k: Keyboard, ms: u64) -> Option<u64> {
     let first = std.u64.MAX
     let bar = if k.shelf.covered && k.seen { k.bar.wake(k.dictation.look(k.around(ms)), k.phone.still) } else { Option<u64>.None }
+    let speaks = if k.shelf.covered && k.seen { k.bar.speaks(k.phone.still, ms) } else { Option<u64>.None }
+    let flows = if k.seen && !k.shelf.compact && k.shelf.lending(ms) > 0.0 { k.bar.flows(k.phone.still, ms) } else { Option<u64>.None }
     let swells = if k.shelf.covered && k.seen { k.bar.swells(ms, k.phone.still) } else { Option<u64>.None }
     let left = if k.here && k.seen { k.log_minute(ms) } else { Option<u64>.None }
-    for at in [k.board.wake(), k.shelf.wake(ms), k.dictation.due(), k.keep_at, k.log.wake(), left, swells, bar, if k.asked_app is .Some(a) { .Some(a.until) } else { .None }] {
+    for at in [k.board.wake(), k.shelf.wake(ms), k.dictation.due(), k.keep_at, k.log.wake(), left, swells, bar, speaks, flows, if k.asked_app is .Some(a) { .Some(a.until) } else { .None }] {
         if at is .Some(t) { first = std.num.min(first, t) }
     }
     if first == std.u64.MAX { .None } else { .Some(first) }
@@ -537,7 +542,7 @@ pub fn Keyboard.appear(mut k: Keyboard, seen: bool, ms: u64) { k.seen = seen; k.
 pub enum Doing { Typing, Swiping, Scrolling, Dictating }
 
 pub fn Keyboard.doing(k: Keyboard) -> Doing {
-    if !k.board.path.is_empty() { .Swiping } else if k.shelf.moves() { .Scrolling } else if k.shelf.covered && k.held.1 { .Dictating } else { .Typing }
+    if !k.board.path.is_empty() { .Swiping } else if k.shelf.moves() || k.bar.slides() { .Scrolling } else if k.shelf.covered && k.held.1 { .Dictating } else { .Typing }
 }
 
 /// Draws a frame as of `began`. If something is due by then, `tick` first, and do what that orders: it may have an answer that
@@ -550,7 +555,8 @@ pub fn Keyboard.draw(mut k: Keyboard, mut pen: paint.Pen, began: u64) {
     pen.fill(paint.Rect { x: -200.0, y: 0.0, w: s.width + 400.0, h: s.above + s.height + 200.0 }, k.theme.background, 0.0)
     k.shelf.draw(mut pen, k.theme, s.width, s.height, ms)
     if k.shelf.covered { k.bar.draw(mut pen, k.shelf.row, k.dictation, k.around(ms), k.theme, k.phone.still) }
-    if k.shelf.written { k.bar.write(mut pen, k.shelf.top, k.dictation, k.theme) }
+    let lent = k.shelf.lending(ms)
+    if lent > 0.0 && !k.shelf.compact { k.bar.write(mut pen, k.shelf.top, k.dictation, k.around(ms), k.theme, k.phone.still, lent) }
     // A hold menu may cover the shelf.
     if !k.shelf.covers_keys() { k.board.draw(mut pen, k.theme, mut k.shelf.faces, s.above, ms) }
     k.shelf.draw_offers(mut pen, k.theme)

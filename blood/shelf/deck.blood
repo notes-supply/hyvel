@@ -85,9 +85,9 @@ pub fn Deck.place(d: Deck, i: u64) -> paint.Rect {
 fn Deck.moved(d: Deck) -> paint.Shift { if d.sideways { paint.Shift { x: -d.scroll.at } } else { paint.Shift { y: -d.scroll.at } } }
 
 /// What is drawn next at its `place` is a layer that scrolls with the cells.
-pub fn Deck.layer(d: Deck, mut pen: paint.Pen) {
+pub fn Deck.layer(d: Deck, mut pen: paint.Pen, much: f32 = 1.0) {
     let rate = if d.scroll.moves() { paint.FAST } else { 0.0 }
-    pen.layer(if d.scroll.reach > 0.0 { .Some(d.room) } else { .None }, d.moved(), rate)
+    pen.layer(if d.scroll.reach > 0.0 { .Some(d.room) } else { .None }, d.moved(), rate, much)
 }
 
 /// At most one row of cells, or one cell of a row that scrolls sideways, starts in a stretch this long; and no cell is

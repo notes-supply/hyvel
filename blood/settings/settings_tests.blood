@@ -362,7 +362,7 @@ test "release notes lose comments and the install section, and keep what only lo
     let text = clean("<!-- hidden\nheader -->## News\r\n\r\nOne<!-- signed -->.\r\n\r\n- Two\n- Three\n## Install\nDownload\n### Step\nTap\n## More\nFour<!-- unfinished")
     assert blocks("# Hyvel 1.0\n\n$text") == [Block { level: 1, text: "Hyvel 1.0" }, Block { level: 2, text: "News" }, Block { level: 0, text: "One.\n\n• Two\n• Three" }, Block { level: 2, text: "More" }, Block { level: 0, text: "Four" }]
     assert styled("**Tap** `**word**` <img src='x'> [link](intent://x) & **a\nb** `") == [
-        Run { text: "Tap", voice: .Bold }, Run { text: " " }, Run { text: "**word**", voice: .Code }, Run { text: " <img src='x'> [link](intent://x) & **a\nb** `" }
+        paint.Run { text: "Tap", voice: .Bold }, paint.Run { text: " " }, paint.Run { text: "**word**", voice: .Code }, paint.Run { text: " <img src='x'> [link](intent://x) & **a\nb** `" }
     ]
     let fits: Vec<str> = ["a".repeat(ROOM - 27), "b".repeat(25)]
     assert together(fits) == std.text.join(fits, "\n\n") && together(["a".repeat(ROOM - 26), "b".repeat(25)]).len() <= ROOM && together([]) == ""

@@ -48,43 +48,9 @@ pub fn width(text: str, size: f32) -> f32 {
     sum.to_f32() * size / 1000.0
 }
 
-/// `text` broken at spaces and its own line ends to fit `room`. What is past `most` lines is left out, marked with "…".
-pub fn wrap(text: str, size: f32, room: f32, most: u64) -> Vec<str> {
-    let lines: Vec<str> = []
-    for paragraph in text.split_views("\n") {
-        let rest: view str = paragraph
-        loop {
-            // A line begins with a word.
-            rest = rest[rest.find_byte_from(0, { b => b != ' ' }) ?? rest.len()..]
-            let end = fitting(rest, size, room)
-            // A word too long for a line of its own breaks where the room ends.
-            if end < rest.len() && rest.byte(end) != ' ' { end = rest[..end].rfind(" ") ?? end }
-            lines.push(rest[..end].clone())
-            rest = rest[end..]
-            if rest.is_empty() || lines.len() > most { break }
-        }
-        if lines.len() > most {
-            lines.truncate(most)
-            lines[most - 1].push("…")
-            break
-        }
-    }
-    lines
-}
-
 /// The end of `text` that fits `room`.
 pub fn ending(text: str, size: f32, room: f32) -> str {
     let from: u64 = 0
     while from < text.len() && width(text[from..], size) > room { from = std.text.next_grapheme(text, from) }
     text[from..].clone()
-}
-
-/// How many bytes of `text` fit `room`: at least one character.
-priv fn fitting(text: str, size: f32, room: f32) -> u64 {
-    let sum: u32 = 0
-    for (at, c) in text.char_indices() {
-        sum += advance(c)
-        if at > 0 && sum.to_f32() * size / 1000.0 > room { return at }
-    }
-    text.len()
 }

@@ -10,7 +10,10 @@ pub struct Bar {
     finger: Option<Finger> = .None
     /// When its button was asked for last by someone who has to finish here first.
     beat: u64 = 0
-    lines: Vec<str> = []
+    written: paint.Flow = paint.Flow.new()
+    said: paint.Flow = paint.Flow.new()
+    scroll: shelf.Scroll = shelf.Scroll {}
+    loud: f32 = 0.0
     draft: u64 = 0
     room: f32 = 0.0
 }
@@ -122,7 +125,7 @@ pub fn Bar.nodes(_b: Bar, at: paint.Rect, look: Look) -> Vec<(u32, paint.Rect, s
 /// animations off.
 pub fn Bar.draw(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, here: Here, theme: paint.Theme, still: bool) {
     let look = d.look(here)
-    if b.began != d.began { b.scope.reset(); b.began = d.began; b.at = 0; b.finger = .None }
+    if b.began != d.began { b.scope.reset(); b.began = d.began; b.at = 0; b.finger = .None; b.written.clear(); b.room = 0.0; b.scroll = shelf.Scroll {} }
     pen.layer()
     pen.fill(at, theme.background, 0.0)
     let (left, middle, right) = (place(at, 0), place(at, 1), place(at, 2))
@@ -147,8 +150,14 @@ pub fn Bar.draw(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, he
         b.at = 0
         pen.layer()
         if down == 1 { pen.fill(middle, theme.divider, 0.0) }
-        read(mut pen, middle, text, theme.strip_text)
-    } else if look.stage() is .Some(stage) {
+        let how = b.manner(theme, still)
+        let words = std.text.join([p.clone() for p in std.text.lines(text) if !p.trim_view().is_empty()], "\n")
+        b.said.say(words, words.len(), middle.w, how, here.ms)
+        b.said.draw(mut pen, middle, how, here.ms)
+        return
+    }
+    b.said.clear()
+    if look.stage() is .Some(stage) {
         let dt = if b.at == 0 { 0.005 } else { (std.num.max(here.ms, b.at) - b.at).to_f32() / 1000.0 }
         b.at = here.ms
         b.scope.lay(middle.w, middle.h)
@@ -161,32 +170,70 @@ pub fn Bar.draw(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, he
 }
 
 const WRITTEN: f32 = 15.0
-const LINE: f32 = 19.0
+const SIDES: f32 = 16.0
 
-pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, theme: paint.Theme) {
-    let room = at.w - 32.0
-    let text = if d.open == "" { d.written.clone() } else if d.written == "" { d.open.clone() } else { "${d.written} ${d.open}" }
-    if b.draft != d.drafts || b.room != room {
+priv fn Bar.manner(b: Bar, theme: paint.Theme, still: bool) -> paint.Manner {
+    paint.Manner { sizes: [14.0, 13.0, 12.0, 11.0], most: 2, ink: theme.strip_text, pale: theme.strip_hint, wet: theme.lit(theme.strip_text, theme.background), ground: theme.background, still }
+}
+
+pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, here: Here, theme: paint.Theme, still: bool, much: f32) {
+    if !d.writes(here) && (here.private || here.locked) { b.written.clear(); b.room = 0.0; return }
+    let room = paint.Rect { x: at.x + SIDES, w: at.w - 2.0 * SIDES, ..at }
+    let look = d.look(here)
+    let how = paint.Manner { sizes: [WRITTEN], most: std.u64.MAX, ..b.manner(theme, still) }
+    if d.writes(here) && (b.draft != d.drafts || b.room != room.w) {
         b.draft = d.drafts
-        b.room = room
-        b.lines = paint.wrap(text, WRITTEN, room, text.len() + 1)
+        b.room = room.w
+        let text = if d.open == "" { d.written.clone() } else if d.written == "" { d.open.clone() } else { "${d.written} ${d.open}" }
+        b.written.say(text, d.written.len(), room.w, how, here.ms)
     }
-    pen.layer()
-    pen.fill(at, theme.background, 0.0)
-    let first = b.lines.len().saturating_sub(2)
-    let (from, y): (u64, f32) = (0, at.mid_y() - LINE / 2.0)
-    for i in 0..b.lines.len() {
-        let line: view str = b.lines[i]
-        from = text.find_from(line, from) ?? from
-        if i >= first {
-            let stands = std.num.min<u64>(d.written.len().saturating_sub(from), line.len())
-            let ink = paint.Ink { argb: theme.strip_text, size: WRITTEN, align: .Left }
-            if stands < line.len() { pen.words(paint.Ink { argb: theme.strip_hint, ..ink }, at.x + 16.0, y, line) }
-            if stands > 0 { pen.words(ink, at.x + 16.0, y, line[..stands]) }
-            y += LINE
-        }
-        from += line.len()
+    if look.shows is .Listening { db, .. } {
+        let loud = std.f32.clamp((db + 55.0) / 35.0, 0.0, 1.0)
+        b.loud = if still { 0.5 } else { b.loud + (loud - b.loud) * 0.3 }
+        how.tail = how.wet
+        how.tall = (16.0 + 16.0 * b.loud).round() / 2.0
+    } else if look.shows is .Paused {
+        how.tail = theme.paused
+        how.tall = 12.0
     }
+    if b.written.held.is_some() {
+        let was = b.scroll.at
+        b.scroll.reach = b.written.reach()
+        b.scroll.move_to(was)
+        b.written.held = .Some(b.scroll.at)
+        if b.scroll.at < was && b.scroll.motion == .Rest { b.settle(false, here.ms) }
+    }
+    b.written.draw(mut pen, paint.Rect { y: at.y + 6.0 * (1.0 - much), ..room }, how, here.ms, much)
+}
+
+pub fn Bar.slide(mut b: Bar, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) {
+    if phase == .Down {
+        b.scroll.holds = false
+        b.scroll.reach = b.written.reach()
+        if b.written.held is .None { b.scroll.move_to(b.written.off(ms)) }
+        b.written.held = .Some(b.scroll.at)
+    }
+    let felt = b.scroll.touch(finger, phase, y, x, ms)
+    if b.written.held.is_some() { b.written.held = .Some(b.scroll.at) }
+    if felt == .Tap || phase == .Up && !b.slides() { b.settle(felt == .Tap, ms) }
+}
+
+priv fn Bar.settle(mut b: Bar, tapped: bool, ms: u64) { if b.written.held.is_some() && (tapped || b.scroll.at >= b.scroll.reach - 4.0) { b.written.release(ms) } }
+
+pub fn Bar.slides(b: Bar) -> bool { b.scroll.moves() }
+
+pub fn Bar.step(mut b: Bar, ms: u64) {
+    if !(b.scroll.motion is .Coast { .. }) { return }
+    b.scroll.step(ms)
+    b.written.held = .Some(b.scroll.at)
+    if !b.slides() { b.settle(false, ms) }
+}
+
+pub fn Bar.speaks(b: Bar, still: bool, ms: u64) -> Option<u64> { if b.said.wake(still) is .Some(at) { .Some(std.num.max(at, ms)) } else { .None } }
+
+pub fn Bar.flows(b: Bar, still: bool, ms: u64) -> Option<u64> {
+    if b.scroll.wake(ms) is .Some(at) { return .Some(at) }
+    if b.written.wake(still) is .Some(at) { .Some(std.num.max(at, ms)) } else { .None }
 }
 
 /// One mark per brightness: its dots grow and move from the ink toward the lit core.
@@ -208,19 +255,3 @@ priv fn disc(mut pen: paint.Pen, at: paint.Rect, r: f32, argb: u32) {
 
 /// `part` of the ring around the button, from the top.
 priv fn arc(mut pen: paint.Pen, at: paint.Rect, part: f32, argb: u32) { pen.arc(at.mid_x(), at.mid_y(), 19.25, part, 2.25, argb) }
-
-/// Up to two lines, as large as fits, and none of them empty.
-priv fn read(mut pen: paint.Pen, at: paint.Rect, text: str, argb: u32) {
-    let said = std.text.join([p.clone() for p in std.text.lines(text) if !p.trim_view().is_empty()], "\n")
-    for size in [14.0f32, 13.0, 12.0, 11.0] {
-        let lines = paint.wrap(said, size, at.w, 3)
-        if lines.len() > 2 && size > 11.0 { continue }
-        let y = at.mid_y() - (std.num.min<u64>(lines.len(), 2) - 1).to_f32() * size * 0.605
-        for i in 0..std.num.min<u64>(lines.len(), 2) {
-            let line = lines[i].clone()
-            if i == 1 && lines.len() > 2 { line.push(" ${lines[2]}") }
-            pen.words(paint.Ink { argb, size, align: .Left, room: at.w, least: std.f32.max(10.0, size - 1.0) }, at.x, y + i.to_f32() * size * 1.21, line)
-        }
-        return
-    }
-}

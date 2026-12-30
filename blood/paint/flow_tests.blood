@@ -1,0 +1,152 @@
+namespace paint
+
+const AT: Rect = Rect { x: 16.0, y: 0.0, w: 200.0, h: 48.0 }
+const INK: u32 = 0xFFEEEEEE
+const PALE: u32 = 0xFF888888
+const WET: u32 = 0xFFFF0000
+
+priv fn live(still: bool = false) -> Manner { Manner { sizes: [15.0], most: std.u64.MAX, ink: INK, pale: PALE, wet: WET, ground: 0xFF000000, tail: WET, tall: 12.0, still } }
+
+@derive(Eq, Show)
+priv struct Seen { text: str, stops: Vec<Stop>, tail: bool, y: f32 }
+
+priv fn frame(mut f: Flow, mut pen: Pen, how: Manner, ms: u64) -> Vec<Seen> {
+    pen.clear()
+    f.draw(mut pen, AT, how, ms)
+    pen.finish()
+    let out: Vec<Seen> = []
+    for m in pen.marks() { if m is .Flowing { text, stops, tail, y, .. } { out.push(Seen { text: text.clone(), stops: stops.clone(), tail: tail != 0, y }) } }
+    out.sort_by { a, b => if a.y < b.y { .Less } else if a.y > b.y { .Greater } else { .Equal } }
+    out
+}
+
+priv fn Seen.at(s: Seen, x: f32) -> u32 {
+    let last = s.stops[0].argb
+    for p in s.stops { if p.at <= x { last = p.argb } }
+    last
+}
+
+priv fn solid(s: Seen) -> bool { s.stops.all { p => p.argb >> 24 == 0xFF } }
+
+test "words come in at the pace of a pen, glow, dry and then rest" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live())
+    f.say("See you at five", 15, AT.w, how, 1000)
+    let first = frame(mut f, mut pen, how, 1000)
+    assert first.len() == 1 && first[0].text == "See you at five" && first[0].stops[0].argb >> 24 < 0xFF
+    let ms: u64 = 1000
+    let (came, frames): (u64, u64) = (0, 0)
+    while f.wake(false) is .Some(at) && frames < 1000 {
+        ms = at
+        frames += 1
+        let now = frame(mut f, mut pen, how, ms)
+        if came == 0 && solid(now[0]) { came = ms; assert now[0].stops.any({ s => s.argb != INK }) }
+    }
+    assert came > 1150 && came < 1700 && ms > came + 500 && ms < 3000
+    assert frame(mut f, mut pen, how, ms + 5000) == [Seen { text: "See you at five", stops: [Stop { at: 0.0, argb: INK }], tail: true, y: first[0].y }]
+    let _ = frame(mut f, mut pen, how, ms + 6000)
+    assert pen.layers.all { l => !l.stale }
+}
+
+test "the pen goes on while words come with every frame, and doesn't leap after a rest" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live())
+    let text = ""
+    for i in 0u64..60 {
+        text.push(if i % 6 == 5 { " " } else { "a" })
+        f.say(text, 0, 2000.0, how, 1000 + 16 * i)
+        let _ = frame(mut f, mut pen, how, 1000 + 16 * i)
+    }
+    assert f.head > 30.0
+    for i in 0u64..300 { let _ = frame(mut f, mut pen, how, 2000 + 16 * i) }
+    let rests = f.head
+    text.push("and after a long while something else")
+    f.say(text, 0, 2000.0, how, 60_000)
+    let _ = frame(mut f, mut pen, how, 60_000)
+    assert f.head == rests
+}
+
+test "where words have no spaces between them, each letter glows and stands by itself" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live())
+    f.say("今天天气 ok 很好", 6, 400.0, how, 0)
+    for i in 0u64..300 { let _ = frame(mut f, mut pen, how, 16 * i) }
+    f.say("今天天气 ok 很坏了", 12, 400.0, how, 5000)
+    let now = frame(mut f, mut pen, how, 5000)
+    assert now[0].text == "今天天气 ok 很坏了" && now[0].at(0.5) == INK && now[0].at(8.5) == PALE && now[0].at(9.5) == WET
+    for i in 0u64..200 { now = frame(mut f, mut pen, how, 5000 + 16 * i) }
+    assert now[0].stops == [Stop { at: 0.0, argb: INK }, Stop { at: 4.0, argb: INK }, Stop { at: 5.0, argb: PALE }, Stop { at: 11.0, argb: PALE }]
+}
+
+test "with animations off all of it is there at once" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live(true))
+    f.say("See you", 3, AT.w, how, 1000)
+    assert frame(mut f, mut pen, how, 1000)[0].stops == [Stop { at: 0.0, argb: INK }, Stop { at: 3.0, argb: INK }, Stop { at: 4.0, argb: PALE }, Stop { at: 7.0, argb: PALE }] && f.wake(true).is_none()
+}
+
+test "what stays is left alone, and only what changed glows again" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live())
+    f.say("We meet at tan", 0, AT.w, how, 0)
+    for i in 0u64..300 { let _ = frame(mut f, mut pen, how, 16 * i) }
+    f.say("We meet at ten tomorrow", 10, AT.w, how, 5000)
+    let now = frame(mut f, mut pen, how, 5000)
+    assert now[0].at(0.5) == PALE && now[0].at(11.5) == WET
+    for i in 0u64..200 { now = frame(mut f, mut pen, how, 5000 + 16 * i) }
+    assert now[0].at(0.5) == INK && now[0].at(11.5) == PALE && now[0].at(16.0) == PALE
+}
+
+test "a word that is put right in the middle glows alone" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live())
+    f.say("We meet a gain at ten", 21, 400.0, how, 0)
+    for i in 0u64..300 { let _ = frame(mut f, mut pen, how, 16 * i) }
+    f.say("We meet again at ten", 20, 400.0, how, 5000)
+    let now = frame(mut f, mut pen, how, 5000)
+    assert solid(now[0]) && now[0].at(1.0) == INK && now[0].at(9.0) == WET && now[0].at(15.0) == INK
+}
+
+test "lines glide up as the pen goes on, and a finger can hold them" {
+    let (f, pen, how) = (Flow.new(), Pen.new(), live())
+    let text = "The meeting moved to Thursday at ten, so please bring the drawings and the list of what is still missing"
+    f.say(text, text.len(), AT.w, how, 0)
+    let (ms, most): (u64, f32) = (0, 0.0)
+    while f.wake(false) is .Some(at) {
+        ms = at
+        let _ = frame(mut f, mut pen, how, ms)
+        assert f.off(ms) >= most - 0.01
+        most = f.off(ms)
+    }
+    assert most == f.reach() && most > 2.0 * f.lead() - 0.01
+    let end = [s.text.clone() for s in frame(mut f, mut pen, how, ms) if s.y > 0.0 && s.y < 48.0]
+    assert end.len() == 2 && end[1].ends_with("missing")
+    f.held = .Some(0.0)
+    let top = [s.text.clone() for s in frame(mut f, mut pen, how, ms) if s.y > 0.0 && s.y < 48.0]
+    assert top.len() == 2 && top[0].starts_with("The meeting")
+    f.release(ms)
+    assert f.off(ms) == 0.0 && f.off(ms + 1000) == f.reach()
+    f.held = .Some(0.0)
+    f.release(ms + 2000)
+    let _ = frame(mut f, mut pen, live(true), ms + 2000)
+    assert f.off(ms + 2000) == f.reach() && f.wake(true).is_none()
+}
+
+@tag("edge")
+test "whatever is said, in any order, every line has its colours in order and nothing is lost" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let words = ["a", "Åsa", "två", "e\u{301}", "👋🏽", "supercalifragilisticexpialidocious", "…", "—", "今天天气很好", "\n", " ", "no"]
+    for _ in 0u64..20 {
+        let (f, pen) = (Flow.new(), Pen.new())
+        let ms: u64 = rng.below(5000)
+        let text = ""
+        for _ in 0u64..30 {
+            if rng.below(3) == 0 { text = text[..text.floor_char_boundary(rng.below(text.len() + 1))].clone() }
+            for _ in 0..rng.below(6) { text.push(words[rng.below(words.len())]); if rng.below(4) > 0 { text.push(" ") } }
+            let how = Manner { still: rng.below(9) == 0, ..live() }
+            if rng.below(3) == 0 { how.sizes = [14.0, 12.0, 11.0]; how.most = 2 }
+            f.say(text, rng.below(text.len() + 2), [30.0f32, 200.0, 380.0][rng.below(3)], how, ms)
+            if rng.below(5) == 0 { f.held = if rng.below(2) == 0 { .None } else { .Some(rng.below(90).to_f32()) } }
+            ms += [0u64, 8, 16, 700, 90_000][rng.below(5)]
+            for s in frame(mut f, mut pen, how, ms) {
+                assert text.contains(s.text.replace("…", "")) || s.text.contains("…")
+                let most = units(s.text) + 1.01
+                for i in 0..s.stops.len() { assert s.stops[i].at >= 0.0 && s.stops[i].at <= most + NIB && (i == 0 || s.stops[i].at >= s.stops[i - 1].at) }
+            }
+        }
+    }
+}

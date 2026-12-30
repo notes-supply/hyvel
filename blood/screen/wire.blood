@@ -39,7 +39,7 @@ pub fn Screen.told(mut s: Screen, what: u32, n: u64, bytes: [u8]) -> bool {
         LEAF => { let _ = s.leaf(n & 1 == 1, (n >> 1 & 0x3FFF_FFFF).to_u32()) }
         WHEEL => { let v = reals(bytes); if v.len() == 3 { s.wheel(v[0], v[1], v[2]) } }
         // Another window, whose letters may be others.
-        ANOTHER => { s.letters = Letters {}; s.finger = .None; s.under = .None; s.carry = .None }
+        ANOTHER => { s.letters = paint.Letters.new(); s.finger = .None; s.under = .None; s.carry = .None }
         _ => return false
     }
     true
