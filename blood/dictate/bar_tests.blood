@@ -132,37 +132,73 @@ test "a finger does what its place meant when it came down" {
     assert bar.lift(1, 20.0, 120.0, AT) == .Discard
 }
 
-test "a finished text stands in up to two lines, none of them empty" {
-    for (text, lines) in [("one two three", "one two three"), ("one\n\ntwo\n", "one|two")] {
-        let pen = paint.Pen.new()
-        read(mut pen, AT, text, 0xFFFFFFFF)
-        assert std.text.join([if m is .Words { text: line, .. } { line.clone() } else { "" } for m in pen.marks()], "|") == lines
-    }
-}
-
-/// The lines in the tools' place, each with how much of it stands.
-priv fn shown(d: Dictation) -> str {
-    let (bar, pen, theme) = (Bar {}, paint.Pen.new(), paint.Theme.of(paint.Look {}, true))
-    bar.write(mut pen, AT, d, theme)
+/// What a pen drew that flows: each line, with the places where its colour changes.
+priv fn flowing(pen: paint.Pen, theme: paint.Theme) -> str {
     let out: Vec<str> = []
     for m in pen.marks() {
-        if m is .Words { text, x, y, ink, .. } {
-            assert x == 16.0 && y > 100.0 && y < 148.0
-            out.push("${if ink.argb == theme.strip_text { "+" } else { "-" }}$text")
+        if m is .Flowing { text, stops, y, .. } && y > 100.0 && y < 148.0 {
+            let line = text.clone()
+            for s in stops { line.push(" ${s.at.to_u64()}${if s.argb == theme.strip_text { "+" } else if s.argb == theme.strip_hint { "-" } else { "?" }}") }
+            out.push(move line)
         }
     }
     std.text.join(out, "|")
 }
 
+test "what the bar says stands in up to two lines, none of them empty" {
+    let theme = paint.Theme.of(paint.Look {}, true)
+    for (text, lines) in [("one two three", "one two three 0+"), ("one\n\ntwo\n", "one 0+|two 0+")] {
+        let d = ready()
+        d.state = .Ready(1, text.clone())
+        let (bar, pen) = (Bar {}, paint.Pen.new())
+        bar.draw(mut pen, AT, d, HERE, theme, true)
+        assert flowing(pen, theme) == lines
+    }
+}
+
+/// The lines in the tools' place, each with how much of it stands.
+priv fn shown(written: str, open: str) -> str {
+    let (bar, pen, theme) = (Bar {}, paint.Pen.new(), paint.Theme.of(paint.Look {}, true))
+    bar.write(mut pen, AT, Dictation { written: written.clone(), open: open.clone(), state: .Paused, aim: .Some(1) }, HERE, theme, true, 1.0)
+    flowing(pen, theme)
+}
+
 test "what is written shows its last two lines, and what may still change is paler" {
-    assert shown(Dictation { written: "See you at", open: "" }) == "+See you at"
-    assert shown(Dictation { written: "", open: "See" }) == "-See"
-    assert shown(Dictation { written: "See you at", open: "fine" }) == "-See you at fine|+See you at"
+    assert shown("See you at", "") == "See you at 0+"
+    assert shown("", "See") == "See 0-"
+    assert shown("See you at", "fine") == "See you at fine 0+ 10+ 11- 15-"
     let long = "The meeting moved to Thursday at ten, so please bring the drawings and the list of what is still missing from the last"
-    assert shown(Dictation { written: long, open: "delivery and" }) == "+bring the drawings and the list of what is still missing|-from the last delivery and|+from the last"
+    assert shown(long, "delivery and") == "bring the drawings and the list of what is still missing 0+|from the last delivery and 0+ 13+ 14- 26-"
     // The same words again and again are told apart by their place.
-    let same = shown(Dictation { written: "no ".repeat(60).trim(), open: "no no" }).split("|")
-    assert same.len() == 3 && same[0].starts_with("+") && same[1] == "-${same[2][1..].trim_view()} no no"
+    let same = shown("no ".repeat(60).trim(), "no no").split("|")
+    assert same.len() == 2 && same[0].ends_with(" 0+") && same[1].ends_with("-")
+}
+
+test "a finger reads back in what was said, and a tap leads to the end again" {
+    let (bar, pen, theme) = (Bar {}, paint.Pen.new(), paint.Theme.of(paint.Look {}, true))
+    let d = Dictation { written: "one two three four five six seven ".repeat(12).trim(), state: .Paused, aim: .Some(1) }
+    let here = HERE
+    bar.write(mut pen, AT, d, here, theme, true, 1.0)
+    let end = flowing(pen, theme)
+    bar.slide(1, .Down, 100.0, 120.0, 2000)
+    for i in 1u64..=30 { bar.slide(1, .Move, 100.0, 120.0 + 10.0 * i.to_f32(), 2000 + 100 * i) }
+    bar.slide(1, .Up, 100.0, 420.0, 6000)
+    pen.clear()
+    bar.write(mut pen, AT, d, here, theme, true, 1.0)
+    let top = flowing(pen, theme)
+    assert top != end && top.starts_with("one two three")
+    // More of it comes, and what is being read stays where it is.
+    d.written.push(" and more")
+    d.drafts += 1
+    pen.clear()
+    bar.write(mut pen, AT, d, here, theme, true, 1.0)
+    assert flowing(pen, theme) == top
+    bar.slide(1, .Down, 100.0, 120.0, 7000)
+    bar.slide(1, .Up, 100.0, 120.0, 7050)
+    here.ms = 9000
+    pen.clear()
+    bar.write(mut pen, AT, d, here, theme, true, 1.0)
+    assert flowing(pen, theme).contains("and more")
 }
 
 test "a paused bar comes to rest, and asks for no more frames until it goes on" {

@@ -36,7 +36,8 @@ pub struct ClipPanel {
     message: str = ""
 }
 
-const LINE: f32 = 20.0
+const LINE: f32 = 15.0 * paint.LEAD
+const NOTED: f32 = 16.0
 const SIDE: f32 = 48.0
 /// The button for its link, beside those.
 const PILL: f32 = 104.0
@@ -76,7 +77,7 @@ pub fn ClipPanel.fill(mut p: ClipPanel, c: Clips, spoken: Vec<Spoken>, room: pai
         let first = start * columns
         let end = std.num.min<u64>(first + columns, p.cards.len())
         let h: f32 = 58.0
-        for i in first..end { h = std.f32.max(h, p.cards[i].lines.len().to_f32() * LINE + if p.cards[i].note == "" { 22.0 } else { 38.0 }) }
+        for i in first..end { h = std.f32.max(h, p.cards[i].lines.len().to_f32() * LINE + if p.cards[i].note == "" { 22.0 } else { 22.0 + NOTED }) }
         for i in first..end { p.deck.cells.push(paint.Rect { x: (i - first).to_f32() * w, y, w, h }) }
         y += h
     }
@@ -153,9 +154,10 @@ priv fn ClipPanel.draw_card(mut p: ClipPanel, mut pen: paint.Pen, theme: paint.T
         // Fingers find them where they are now.
         return p.choices.lay(p.deck.at(i).inset(3.0))
     }
-    let y = at.mid_y() - (k.lines.len().to_f32() * LINE + if k.note == "" { 0.0 } else { 16.0 }) / 2.0 + LINE / 2.0
-    for n in 0..k.lines.len() { pen.words(paint.Ink { argb: theme.strip_text, size: 15.0, align: .Left }, at.x + 12.0, y + n.to_f32() * LINE, k.lines[n]) }
-    if k.note != "" { pen.words(paint.Ink { argb: theme.strip_hint, size: 12.0, align: .Left }, at.x + 12.0, y + k.lines.len().to_f32() * LINE - 2.0, k.note) }
+    let under: f32 = if k.note == "" { 0.0 } else { NOTED }
+    let words = paint.Rect { x: at.x + 12.0, w: at.w - 24.0, h: at.h - under, ..at }
+    pen.block(paint.Ink { argb: theme.strip_text, size: 15.0, align: .Left }, words, k.lines)
+    if k.note != "" { pen.words(paint.Ink { argb: theme.strip_hint, size: 12.0, align: .Left }, words.x, words.mid_y() + (k.lines.len().to_f32() * LINE + NOTED) / 2.0, k.note) }
     if k.pill(at) is .Some(pill) {
         pen.fill(paint.Rect { y: pill.mid_y() - 15.0, h: 30.0, ..pill }.inset(0.5), paint.faint(theme.accent, 0.2), 15.0)
         pen.words(paint.Ink { argb: theme.lit(theme.text, paint.over(paint.faint(theme.accent, 0.2), theme.key)), size: 14.0, room: PILL - 16.0 }, pill.mid_x(), pill.mid_y(), k.link)
@@ -220,7 +222,4 @@ priv fn ClipPanel.did(p: ClipPanel, press: Press) -> Did {
 }
 
 /// A few words in the middle of an empty room.
-fn say(mut pen: paint.Pen, theme: paint.Theme, room: paint.Rect, text: str) {
-    let lines = paint.wrap(text, 15.0, room.w - 40.0, 4)
-    for i in 0..lines.len() { pen.words(paint.Ink { argb: theme.strip_hint, size: 15.0 }, room.mid_x(), room.mid_y() + (i.to_f32() - (lines.len().to_f32() - 1.0) / 2.0) * 21.0, lines[i]) }
-}
+fn say(mut pen: paint.Pen, theme: paint.Theme, room: paint.Rect, text: str) { pen.block(paint.Ink { argb: theme.strip_hint, size: 15.0 }, room, paint.wrap(text, 15.0, room.w - 40.0, 4)) }

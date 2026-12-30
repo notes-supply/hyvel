@@ -47,22 +47,16 @@ priv fn flush(mut out: Vec<Block>, mut body: Vec<str>) {
     body.clear()
 }
 
-@derive(Copy, Eq, Show)
-pub enum Voice { Plain, Bold, Code }
-/// Words that look the same.
-@derive(Eq, Show)
-pub struct Run { text: str, voice: Voice = .Plain }
-
 /// `**bold**` and `code`, each on one line. Everything else stays what it is.
-pub fn styled(text: str) -> Vec<Run> {
-    let out: Vec<Run> = []
+pub fn styled(text: str) -> Vec<paint.Run> {
+    let out: Vec<paint.Run> = []
     let from: u64 = 0
     let i: u64 = 0
     while i < text.len() {
         let (mark, voice) = if text.byte(i) == '`' {
-            ("`", Voice.Code)
+            ("`", paint.Voice.Code)
         } else if text[i..].starts_with("**") {
-            ("**", Voice.Bold)
+            ("**", paint.Voice.Bold)
         } else {
             i += std.text.decode_char(text, i).len
             continue
@@ -74,12 +68,12 @@ pub fn styled(text: str) -> Vec<Run> {
             i = start
             continue
         }
-        if i > from { out.push(Run { text: text[from..i].clone() }) }
-        out.push(Run { text: inside, voice })
+        if i > from { out.push(paint.Run { text: text[from..i].clone() }) }
+        out.push(paint.Run { text: inside, voice })
         i = end + mark.len()
         from = i
     }
-    if from < text.len() { out.push(Run { text: text[from..].clone() }) }
+    if from < text.len() { out.push(paint.Run { text: text[from..].clone() }) }
     out
 }
 

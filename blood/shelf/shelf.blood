@@ -96,6 +96,7 @@ pub struct Shelf {
     covered: bool = false
     /// It writes in the tools' room too.
     written: bool = false
+    lent_at: u64 = 0
     open: Open = .Keys
     /// A query is typed in the open panel, with the keys back below it.
     typing: bool = false
@@ -205,11 +206,19 @@ pub fn Shelf.typed(mut s: Shelf, ms: u64) {
 
 priv fn Shelf.fold(mut s: Shelf, ms: u64) { if s.revealed { s.revealed = false; s.revealed_at = ms } }
 
-pub fn Shelf.lend(mut s: Shelf, written: bool) -> bool {
+pub fn Shelf.lend(mut s: Shelf, written: bool, ms: u64) -> bool {
     if written == s.written { return false }
     s.written = written
+    s.lent_at = ms
     s.tools.deck.rest()
     true
+}
+
+const LENDS: u64 = 200
+
+pub fn Shelf.lending(s: Shelf, ms: u64) -> f32 {
+    let part = if s.faces.still || s.lent_at == 0 { 1.0 } else { paint.settled(paint.part(ms, s.lent_at, LENDS)) }
+    if s.written { part } else { 1.0 - part }
 }
 
 pub fn Shelf.show(mut s: Shelf, open: Open) {
@@ -384,7 +393,7 @@ pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f
     let private = s.faces.pose("shield", s.state(.Private), ms).on()
     s.tools.rail = paint.mix(theme.rail, theme.accent, 0.24 * private)
     s.strip.after.rail = s.tools.rail
-    if !s.compact && !s.written { s.tools.draw(mut pen, theme, mut s.faces, ms) }
+    if !s.compact && s.lending(ms) < 1.0 { s.tools.draw(mut pen, theme, mut s.faces, ms, 1.0 - s.lending(ms)) }
     if s.open != .Keys {
         if !s.covered { s.header.draw(mut pen, theme, mut s.faces, ms); s.draw_caret(mut pen, theme) }
         if s.marked() { s.strip.after.draw(mut pen, theme, mut s.faces, ms) }
@@ -496,6 +505,7 @@ pub fn Shelf.wake(s: Shelf, ms: u64) -> Option<u64> {
     ]
     for at in parts { if at is .Some(t) { first = std.num.min<u64>(first, t) } }
     if s.compact && !s.faces.still && s.revealed_at > 0 && ms < s.revealed_at + UNFOLD { first = ms }
+    if !s.faces.still && s.lent_at > 0 && ms < s.lent_at + LENDS { first = ms }
     if first == std.u64.MAX { .None } else { .Some(first) }
 }
 

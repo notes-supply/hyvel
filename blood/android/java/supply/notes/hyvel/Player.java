@@ -2,8 +2,10 @@ package supply.notes.hyvel;
 
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -108,6 +110,7 @@ final class Player {
                 list.position(list.position() + 2 * n);
                 c.drawVertices(Canvas.VertexMode.TRIANGLE_STRIP, n, points, 0, null, 0, colours, 0, null, 0, 0, strip);
             }
+            case 12 -> flowing(c);
             case 11 -> {
                 fill.setColor(list.getInt());
                 float x = f(), y = f(), w = f(), h = f(), top = f(), bottom = f();
@@ -185,6 +188,46 @@ final class Player {
         }
         fits[i] = words.getTextSize();
         stands[i] = -(words.ascent() + words.descent()) / 2;
+    }
+
+    private void flowing(Canvas c) {
+        int tail = list.getInt();
+        float size = f(), room = f(), x = f(), y = f(), tall = f();
+        int weight = list.getInt(), stops = list.getInt(), bytes = list.getInt(), from = list.position();
+        list.position(from + 8 * stops);
+        int text = list.position(), n = decode(bytes);
+        list.position(text + bytes + 3 & ~3);
+        words.setTypeface(face(weight));
+        words.setTextSize(size);
+        words.setTextAlign(Paint.Align.LEFT);
+        float wide = words.measureText(letters, 0, n);
+        if (room > 0 && wide > room) words.setTextSize(size * room / wide);
+        float stands = -(words.ascent() + words.descent()) / 2, end = x;
+        int first = stops == 0 ? 0 : list.getInt(from + 4);
+        if (stops > 1) {
+            float[] along = new float[stops];
+            int[] argb = new int[stops];
+            float left = x + reach(n, list.getFloat(from));
+            end = x + reach(n, list.getFloat(from + 8 * stops - 8));
+            for (int i = 0; i < stops; i++) {
+                along[i] = end > left ? (x + reach(n, list.getFloat(from + 8 * i)) - left) / (end - left) : i / (stops - 1f);
+                argb[i] = list.getInt(from + 8 * i + 4);
+            }
+            words.setShader(new LinearGradient(left, 0, Math.max(end, left + .01f), 0, argb, along, Shader.TileMode.CLAMP));
+            first = Color.BLACK;
+        } else end = x + reach(n, n);
+        words.setColor(first);
+        c.drawText(letters, 0, n, x, y + stands, words);
+        words.setShader(null);
+        if (tail == 0) return;
+        fill.setColor(tail);
+        c.drawRoundRect(end + 2, y - tall / 2, end + 4, y + tall / 2, 1, 1, fill);
+    }
+
+    private float reach(int n, float at) {
+        int whole = Math.max(0, Math.min(n, (int) at));
+        float to = words.measureText(letters, 0, whole);
+        return whole == n || at <= whole ? to : to + (at - whole) * (words.measureText(letters, 0, whole + 1) - to);
     }
 
     /** UTF-8 into `letters`. Says how many there are. */

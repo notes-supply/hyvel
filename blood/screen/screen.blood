@@ -52,7 +52,7 @@ priv struct Carry { band: u64, from: f32, by: f32 = 0.0, first: u64, last: u64, 
 pub struct Screen {
     room: Room = Room {}
     theme: paint.Theme = paint.Theme.of(paint.Look {}, false)
-    letters: Letters = Letters {}
+    letters: paint.Letters = paint.Letters.new()
     moves: Moves = Moves {}
     page: settings.Page = settings.Page { key: "", title: "" }
     /// By `Which`. What stands in front is here also while it goes away.

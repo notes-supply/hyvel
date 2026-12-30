@@ -70,7 +70,7 @@ pub fn Bar.flow(mut b: Bar, room: paint.Rect, height: f32) {
 }
 
 /// In a layer of its own.
-pub fn Bar.draw(b: Bar, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64) { b.deck.layer(mut pen); b.paint(mut pen, theme, mut faces, ms) }
+pub fn Bar.draw(b: Bar, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64, much: f32 = 1.0) { b.deck.layer(mut pen, much); b.paint(mut pen, theme, mut faces, ms) }
 
 /// All of it, before it scrolls.
 pub fn Bar.paint(b: Bar, mut pen: paint.Pen, theme: paint.Theme, mut faces: paint.Faces, ms: u64) {

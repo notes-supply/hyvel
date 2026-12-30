@@ -1,16 +1,25 @@
 /// How wide words are, and text broken into lines. Blood has no fonts: Android measures each word once, in the phone's own.
-namespace screen
+namespace paint
 
 pub struct Letters {
     /// By weight and word, in a size of 1.
     priv known: Map<str, f32> = Map.new()
     /// Those that nobody has measured yet, as "WEIGHT WORD". Until then they are as wide as Inter has them.
     wants: Vec<str> = []
+    priv guesses: bool = false
 }
 
+pub fn Letters.new() -> Letters { Letters {} }
+
 /// Stands for letters of one width where a weight would be, as in `Player.java`.
-const MONO: u32 = 0
+pub const MONO: u32 = 0
 const BOLD: u32 = 700
+
+@derive(Copy, Eq, Show)
+pub enum Voice { Plain, Bold, Code }
+
+@derive(Eq, Show)
+pub struct Run { text: str, voice: Voice = .Plain }
 
 /// So much of a line that looks the same, from the left.
 @derive(Eq, Show)
@@ -19,11 +28,12 @@ pub struct Line { pieces: Vec<Piece> = [], width: f32 = 0.0 }
 
 pub fn Letters.width(mut l: Letters, word: str, weight: u32) -> f32 {
     if word == "" { return 0.0 }
+    if l.guesses { return width(word, 1.0) }
     // Of those, each is as wide as the next.
     if weight == MONO && word != "0" { return l.width("0", MONO) * std.text.char_count(word).to_f32() }
     let key = "$weight $word"
     if l.known.get_cloned_str(key) is .Some(w) { return w }
-    let guess = paint.width(word, 1.0) * if weight >= 600 { 1.06 } else { 1.0 }
+    let guess = width(word, 1.0) * if weight >= 600 { 1.06 } else { 1.0 }
     l.known.insert(key.clone(), guess)
     l.wants.push(move key)
     guess
@@ -91,7 +101,7 @@ priv fn Making.place(mut m: Making, mut l: Letters) {
 }
 
 /// Broken at spaces and its own line ends to fit `room`.
-pub fn Letters.wrap(mut l: Letters, runs: Vec<settings.Run>, weight: u32, size: f32, room: f32) -> Vec<Line> {
+pub fn Letters.wrap(mut l: Letters, runs: Vec<Run>, weight: u32, size: f32, room: f32) -> Vec<Line> {
     // Words drawn together aren't exactly as wide as each of them.
     let m = Making { size, room: std.f32.max(room * 0.995, size) }
     for r in runs {
@@ -115,4 +125,14 @@ pub fn Letters.wrap(mut l: Letters, runs: Vec<settings.Run>, weight: u32, size: 
     m.lines
 }
 
-pub fn Letters.lines(mut l: Letters, text: str, weight: u32, size: f32, room: f32) -> Vec<Line> { l.wrap([settings.Run { text: text.clone() }], weight, size, room) }
+pub fn Letters.lines(mut l: Letters, text: str, weight: u32, size: f32, room: f32) -> Vec<Line> { l.wrap([Run { text: text.clone() }], weight, size, room) }
+
+pub fn wrap(text: str, size: f32, room: f32, most: u64) -> Vec<str> {
+    let guess = Letters { guesses: true }
+    let lines = [std.text.join([p.text.clone() for p in l.pieces], "") for l in guess.lines(text, 450, size, room)]
+    if lines.len() > most {
+        lines.truncate(most)
+        lines[most - 1].push("…")
+    }
+    lines
+}

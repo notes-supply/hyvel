@@ -175,7 +175,7 @@ priv fn Text.draw(x: Text, mut pen: paint.Pen, argb: u32, from: f32, to: f32) {
         let y = x.y + x.lead * (n.to_f32() + 0.5)
         if y + x.lead < from || y - x.lead > to { continue }
         for p in x.lines[n].pieces {
-            pen.words(paint.Ink { argb, size: x.size, weight: if p.weight == MONO { 400 } else { p.weight }, mono: p.weight == MONO, align: x.align, room: x.room }, x.x + p.x, y, p.text)
+            pen.words(paint.Ink { argb, size: x.size, weight: if p.weight == paint.MONO { 400 } else { p.weight }, mono: p.weight == paint.MONO, align: x.align, room: x.room }, x.x + p.x, y, p.text)
         }
     }
 }

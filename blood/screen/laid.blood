@@ -6,7 +6,7 @@ namespace screen
 pub enum Shade { Words, Quiet, Accent, OnFilled, Own(u32) }
 
 /// Lines of text, each `lead` high. One with a `room` is a single line that ends in "…" where that ends.
-pub struct Text { lines: Vec<Line>, x: f32, y: f32, size: f32, lead: f32, shade: Shade, align: paint.Align = .Left, room: f32 = 0.0
+pub struct Text { lines: Vec<paint.Line>, x: f32, y: f32, size: f32, lead: f32, shade: Shade, align: paint.Align = .Left, room: f32 = 0.0
     /// It is what a field has in it: Android shows that itself while it is being written.
     value: bool = false
 }
@@ -51,7 +51,7 @@ const LEAST: f32 = 48.0
 @derive(Copy)
 pub struct Way { x: f32, w: f32, k: f32 = 1.0, front: bool = false, open: bool = true, grips: bool = false, joins: bool = false }
 
-pub fn lay(mut l: Letters, rows: Vec<settings.Row>, start: Way) -> Laid {
+pub fn lay(mut l: paint.Letters, rows: Vec<settings.Row>, start: Way) -> Laid {
     let (out, way) = (Laid {}, start)
     let y: f32 = 0.0
     let (first, fill) = (0u64, 0u32)
@@ -100,7 +100,7 @@ priv fn Laid.close(mut d: Laid, first: u64, way: Way) {
 priv fn flows(k: settings.Kind) -> bool { k is .Tile | .Chip | .Cap | .Pill }
 
 /// The rows from `which.0` up to `which.1` side by side. Says how high they are.
-priv fn Laid.line(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (u64, u64), y: f32, way: Way) -> f32 {
+priv fn Laid.line(mut d: Laid, mut l: paint.Letters, rows: Vec<settings.Row>, which: (u64, u64), y: f32, way: Way) -> f32 {
     let (i, end) = which
     if flows(rows[i].kind) { return d.flow(mut l, rows, which, y, way) }
     // Buttons keep away from the edges of their plate and from each other.
@@ -144,28 +144,28 @@ priv fn Item.lower(mut i: Item, down: f32, high: f32) {
 }
 
 /// How wide something is that takes only what it needs.
-priv fn natural(mut l: Letters, r: settings.Row, k: f32) -> f32 {
+priv fn natural(mut l: paint.Letters, r: settings.Row, k: f32) -> f32 {
     if r.kind == .Grip || r.title == "" { return LEAST }
     let words = l.lines(r.title, 600, 14.5 * k, 10000.0)[0].width
     std.f32.max(LEAST, words + 28.0 + if r.icon == "" { 0.0 } else { 26.0 })
 }
 
 /// Lines under each other from `y`; says where they end.
-priv fn Item.write(mut i: Item, move lines: Vec<Line>, x: f32, y: f32, size: f32, lead: f32, shade: Shade) -> f32 {
+priv fn Item.write(mut i: Item, move lines: Vec<paint.Line>, x: f32, y: f32, size: f32, lead: f32, shade: Shade) -> f32 {
     let end = y + lead * lines.len().to_f32()
     i.texts.push(Text { lines: move lines, x, y, size, lead, shade })
     end
 }
 
-priv fn widest(lines: Vec<Line>) -> f32 { lines.fold(0.0f32) { most, l => std.f32.max(most, l.width) } }
+priv fn widest(lines: Vec<paint.Line>) -> f32 { lines.fold(0.0f32) { most, l => std.f32.max(most, l.width) } }
 
 /// One line around `x`, or up to it, in the middle of `y` and `y + high`.
 priv fn Item.word(mut i: Item, text: str, weight: u32, x: f32, y: f32, high: f32, size: f32, shade: Shade, align: paint.Align, room: f32) {
-    i.texts.push(Text { lines: [Line { pieces: [Piece { text: text.clone(), weight }] }], x, y, size, lead: high, shade, align, room })
+    i.texts.push(Text { lines: [paint.Line { pieces: [paint.Piece { text: text.clone(), weight }] }], x, y, size, lead: high, shade, align, room })
 }
 
 /// One row, `w` wide from `x`. Says how high it wants to be.
-priv fn Laid.cell(mut d: Laid, mut l: Letters, r: settings.Row, x: f32, w: f32, y: f32, way: Way) -> f32 {
+priv fn Laid.cell(mut d: Laid, mut l: paint.Letters, r: settings.Row, x: f32, w: f32, y: f32, way: Way) -> f32 {
     let k = way.k
     let i = Item { row: r.clone(), id: number(r.id), at: paint.Rect { x, y, w, h: 0.0 } }
     // In front of a page, words begin where its title does.
@@ -186,7 +186,7 @@ priv fn Laid.cell(mut d: Laid, mut l: Letters, r: settings.Row, x: f32, w: f32, 
         }
         .Note => {
             let size: f32 = if r.mono { 11.5 } else { 14.0 }
-            let runs: Vec<settings.Run> = if r.rich { settings.styled(r.title) } else { [settings.Run { text: r.title.clone(), voice: if r.mono { .Code } else { .Plain } }] }
+            let runs: Vec<paint.Run> = if r.rich { settings.styled(r.title) } else { [paint.Run { text: r.title.clone(), voice: if r.mono { .Code } else { .Plain } }] }
             let lines = l.wrap(runs, 400, size * k, w - 2.0 * inset)
             let shade: Shade = if r.ink != 0 { own } else if way.front || r.rich { .Words } else { .Quiet }
             let from = y + if way.joins { 0.0 } else if way.open { 8.0 } else { PAD }
@@ -233,7 +233,7 @@ priv fn Laid.cell(mut d: Laid, mut l: Letters, r: settings.Row, x: f32, w: f32, 
 }
 
 /// A title with quieter words under it, from `left`, and what stands at the end at `right`.
-priv fn Item.titled(mut i: Item, mut l: Letters, left: f32, right: f32, y: f32, k: f32, shade: Shade, joins: bool) -> f32 {
+priv fn Item.titled(mut i: Item, mut l: paint.Letters, left: f32, right: f32, y: f32, k: f32, shade: Shade, joins: bool) -> f32 {
     let r: view settings.Row = i.row
     let (wide, end): (f32, f32) = match r.kind { .Switch => (50.0, 16.0), .Check | .Radio => (24.0, 18.0), .Link => (18.0, 16.0), _ => (0.0, 10.0) }
     let room = right - end - wide - (if wide > 0.0 { 14.0 } else { 0.0 }) - left
@@ -250,7 +250,7 @@ priv fn Item.titled(mut i: Item, mut l: Letters, left: f32, right: f32, y: f32, 
     high
 }
 
-priv fn Laid.slider(mut d: Laid, mut l: Letters, move i: Item, k: f32, inset: f32, joins: bool) -> f32 {
+priv fn Laid.slider(mut d: Laid, mut l: paint.Letters, move i: Item, k: f32, inset: f32, joins: bool) -> f32 {
     let r: view settings.Row = i.row
     let (x, y, w) = (i.at.x, i.at.y, i.at.w)
     let above = if joins { 2.0 } else { PAD }
@@ -274,7 +274,7 @@ priv fn Laid.slider(mut d: Laid, mut l: Letters, move i: Item, k: f32, inset: f3
 }
 
 /// Its name, the box it is written in, and why that was refused.
-priv fn Item.field(mut i: Item, mut l: Letters, inset: f32, way: Way) -> f32 {
+priv fn Item.field(mut i: Item, mut l: paint.Letters, inset: f32, way: Way) -> f32 {
     let r: view settings.Row = i.row
     let k = way.k
     // One that searches stands by itself.
@@ -304,7 +304,7 @@ priv fn Item.field(mut i: Item, mut l: Letters, inset: f32, way: Way) -> f32 {
 }
 
 /// Tiles, colours, keys and pills.
-priv fn Laid.flow(mut d: Laid, mut l: Letters, rows: Vec<settings.Row>, which: (u64, u64), y: f32, way: Way) -> f32 {
+priv fn Laid.flow(mut d: Laid, mut l: paint.Letters, rows: Vec<settings.Row>, which: (u64, u64), y: f32, way: Way) -> f32 {
     let k = way.k
     let n = which.1 - which.0
     let kind = rows[which.0].kind
