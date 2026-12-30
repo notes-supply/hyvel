@@ -49,9 +49,22 @@ else
     cp "$cache/native/$key/libhyvel.so" "$libs/"
 fi
 ./app.sh out/work out/work/AndroidManifest.xml 36; cp out/speech/lib/*.so out/work/apk/lib/arm64-v8a; cd out/work
-javac -nowarn -Xlint:-options -source 21 -target 21 --system "$(../../system.sh)" -classpath "$jar" -d classes $(find ../../java gen -name '*.java')
-"$tools/d8" --release --min-api 31 --lib "$jar" --output apk $(find classes -name '*.class')
-(cd apk && zip -q -0 ../app.apk lib/arm64-v8a/* && zip -q ../app.apk classes.dex)
+dex() {
+    javac -nowarn -Xlint:-options -source 21 -target 21 --system "$(../../system.sh)" -classpath "$jar" -d classes $(find ../../java gen -name '*.java')
+    "$tools/d8" --release --min-api 31 --lib "$jar" --output "$1" $(find classes -name '*.class')
+}
+if [ -n "${HYVEL_GIPHY_API_KEY:-}" ]; then
+    dex apk
+else
+    key=$({
+        sha256sum ../../{build,system,env}.sh "$JAVA_HOME/release" "$jar" "${jar%/*}/core-for-system-modules.jar" "$tools"/{d8,lib/d8.jar}
+        find ../../java gen -name '*.java' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+    } | sha256sum | cut -d' ' -f1)
+    cached "$cache/dex/$key" dex
+    cp "$cache/dex/$key/classes.dex" apk/
+fi
+(cd apk && export TZ=UTC && touch -t 198001010000 lib/arm64-v8a/* classes.dex &&
+    zip -qX -0 ../app.apk lib/arm64-v8a/* && zip -qX ../app.apk classes.dex)
 "$tools/zipalign" -f -P 16 4 app.apk "../$name.apk"; cd ../..
 if [ $kind != public ]; then
     [ -f out/test.ks ] || keytool -genkeypair -keystore out/test.ks -storepass android -alias a -keyalg RSA -keysize 2048 -validity 10000 -dname CN=test 2>/dev/null

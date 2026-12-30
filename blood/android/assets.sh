@@ -5,5 +5,13 @@ set -euo pipefail
 . "$(dirname "$0")/env.sh"; to=$(realpath -m "$1") made=$(realpath -m "$1/../pressed"); cd "$(dirname "$0")/.."; mkdir -p "$to"/{licenses,typing} "$made"
 python3 -I android/notices.py > "$to/licenses/NOTICES.txt"
 cp ../data/{emoji.tsv,vocabulary-format.txt,giphy.png} "$to/"
-blood run --release pack.main -- ../data/typing "$made"; tools/files.sh check "$made"; cp "$made/en.pressed" "$to/typing/"
+blood build pack.main --release -o "$made/pack"
+key=$( (sha256sum android/assets.sh ../data/typing/*; sha256sum < "$made/pack") | sha256sum | cut -d' ' -f1)
+press() { "$made/pack" ../data/typing "$1"; }
+cached "$cache/pressed/$key" press
+rm "$made/pack"
+rm -f "$made"/*.pressed
+cp "$cache/pressed/$key"/*.pressed "$made/"
+tools/files.sh check "$made"
+cp "$made/en.pressed" "$to/typing/"
 cp "../releases/$version.md" "$to/release.md"
