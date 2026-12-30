@@ -105,14 +105,20 @@ test "a field keeps what is written until it is left, and a refusal changes noth
     let a = phone(r#"{"voice": {"enabled": true, "consent_version": 1}}"#)
     a.press("Dictation")
     a.orders.clear()
-    a.enter("Provider", "http://example.com")
+    a.press("Provider")
+    a.press("Another address")
+    a.did("sheet", "http://example.com", true)
     assert a.orders.is_empty()
-    a.enter("Provider", "http://example.com", false)
+    a.press("Save")
     assert a.said("Not saved") && !a.orders.any({ o => o is .Save(_) })
-    assert a.find("Provider") is .Some(r) && r.value == "http://example.com" && r.wrong.contains("https://")
-    a.enter("Provider", "https://example.com/v1")
-    a.press("Back")
-    assert a.saved().word(.Endpoint) == "https://example.com/v1"
+    assert a.show().sheet is .Some(f) && f.rows[0].value == "http://example.com" && f.rows[0].wrong.contains("https://")
+    a.did("sheet", " https://example.com/v1/ ", true)
+    a.press("Save")
+    assert a.saved().word(.Endpoint) == "https://example.com/v1/" && a.show().sheet is .None && a.find("Provider") is .Some(r) && r.about == "example.com"
+    a.press("Model")
+    a.did("sheet", "my-model", true)
+    a.press("Save")
+    assert a.saved().word(.VoiceModel) == "my-model" && a.find("Model") is .Some(m) && m.about == "my-model"
 }
 
 @tag("hosted")
@@ -131,9 +137,12 @@ test "an API key goes to the Keystore for one address, and stays in its field if
     assert a.said("could not encrypt") && a.find("API key") is .Some(kept) && kept.value == " synthetic-key "
     a.hear(.Sealed { name: "key", ok: true })
     assert a.find("API key (saved)") is .Some(done) && done.value == ""
-    a.enter("Provider", "https://example.com/v1", false)
-    assert a.orders.contains(Order.Unseal { name: "key", with: "https://example.com/v1", tell: false })
-    a.hear(.Found { name: "key", is: .Other, text: "" })
+    a.press("Provider")
+    a.press("Another address")
+    a.did("sheet", "https://example.com/v1", true)
+    a.press("Save")
+    assert a.orders.contains(Order.Unseal { name: "own key", with: "https://example.com/v1", tell: false })
+    a.hear(.Found { name: "own key", is: .Other, text: "" })
     assert a.find("API key (saved for another provider)") is .Some(_)
 }
 

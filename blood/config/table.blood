@@ -62,7 +62,7 @@ pub enum When {
     Writes(str)
     Predicts
     /// Dictation wants to know what language to expect, sends sound to a provider, or can be told names.
-    Asks, Cloud, Named
+    Asks, Cloud, Named, Tidies
 }
 
 pub struct Row {
@@ -114,7 +114,7 @@ pub fn Page.up(p: Page) -> Page {
 }
 
 /// A setting without a title is on its page all the same: among the rows of an `Own` beside it.
-pub const ROWS: [Row; 132] = [
+pub const ROWS: [Row; 135] = [
     Row { page: .Home, kind: .Go { to: .Languages, icon: "globe" }, words: "language keyboards locale" }
     Row { page: .Home, kind: .Go { to: .Look, icon: "palette" }, words: "appearance layout theme size design" }
     Row { page: .Home, kind: .Go { to: .Typing, icon: "keyboard" }, words: "writing" }
@@ -222,10 +222,13 @@ pub const ROWS: [Row; 132] = [
     Row { page: .Voice, key: .SentenceCapitals, path: "voice.sentence_capitals", kind: .Switch(true), title: "Keep sentence capitals", words: "voice uppercase lowercase" }
     Row { page: .Voice, key: .FinalPeriod, path: "voice.final_period", kind: .Switch(true), title: "Keep final periods", about: "Question marks and exclamation marks stay", words: "voice full stop dot punctuation" }
     Row { page: .Voice, kind: .Card, when: .Cloud, title: "Online provider" }
-    Row { page: .Voice, key: .Endpoint, path: "voice.endpoint", was: "voice.endpoint", kind: .Text { is: "https://api.openai.com/v1" }, title: "Provider", words: "voice online cloud openai address url endpoint" }
-    Row { page: .Voice, key: .VoiceModel, path: "voice.model", was: "voice.model", kind: .Text { is: "gpt-transcribe" }, title: "Model", words: "voice online cloud openai gpt" }
+    Row { page: .Voice, key: .Endpoint, path: "voice.endpoint", was: "voice.endpoint", kind: .Text { is: "https://api.openai.com/v1" } }
+    Row { page: .Voice, kind: .Own("voice.endpoint"), title: "Provider", words: "voice online cloud openai elevenlabs groq mistral grok xai deepgram address url endpoint" }
+    Row { page: .Voice, key: .VoiceModel, path: "voice.model", was: "voice.model", kind: .Text { is: "gpt-transcribe" } }
+    Row { page: .Voice, kind: .Own("voice.model"), title: "Model", words: "voice online cloud openai gpt transcribe scribe whisper voxtral nova" }
     Row { page: .Voice, key: .SendNames, path: "voice.send_names", kind: .Switch(false), title: "Send your names and words", about: "With each recording, to get them spelled right. The words you saved too", words: "voice online cloud openai vocabulary dictionary keywords spelling" }
     Row { page: .Voice, kind: .Own("key"), title: "API key", words: "voice online cloud openai provider secret token" }
+    Row { page: .Voice, kind: .Card, when: .Tidies }
     Row { page: .Voice, key: .CleanUp, path: "voice.mode", was: "voice.mode", kind: .Either { off: "literal", on: "clean", is: false }, title: "Clean up", about: "A second request fixes punctuation and filler words", words: "voice cleanup polish um" }
     Row { page: .Voice, key: .CleanupModel, path: "voice.cleanup_model", was: "voice.cleanup_model", kind: .Text { is: "gpt-6-luna" }, when: .On(.CleanUp), title: "Cleanup model", words: "voice clean up gpt" }
     Row { page: .Voice, key: .FastCleanup, path: "voice.cleanup_service_tier", was: "voice.cleanup_service_tier", kind: .Either { off: "auto", on: "fast", is: false }, when: .On(.CleanUp), title: "Fast cleanup", about: "OpenAI's Luna only, at twice its price", words: "voice clean up speed" }

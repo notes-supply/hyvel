@@ -221,7 +221,7 @@ final class Dictation {
         HttpURLConnection c = null;
         try {
             byte[] key = null;
-            try { key = vault.read("key", f[1]); }
+            try { key = vault.key(f[6], f[1]); }
             catch (IOException another) { /* It was saved for another endpoint. */ }
             if (key == null) {
                 tell(REPLY, job, 4, "");
@@ -233,7 +233,8 @@ final class Dictation {
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(head.length + wav.length + (sound == null ? 0 : sound.length) + tail.length);
             c.setRequestProperty("Content-Type", f[2]);
-            c.setRequestProperty("Authorization", "Bearer " + new String(key, StandardCharsets.US_ASCII));
+            String[] shows = f[7].split(": ", 2);
+            c.setRequestProperty(shows[0], shows[1] + new String(key, StandardCharsets.US_ASCII));
             try (OutputStream out = c.getOutputStream()) {
                 out.write(head);
                 out.write(wav);

@@ -6,6 +6,9 @@ pub enum Sheet {
     Choose(config.Key)
     /// What hears a person.
     Hears
+    Providers
+    Models
+    Write(config.Key)
     List { title: str, choices: Vec<(str, Msg)>, now: u64 }
     /// The languages picked so far.
     Languages(Vec<str>)
@@ -29,6 +32,8 @@ fn App.open(mut a: App, sheet: Sheet) {
     let text = match sheet {
         .Shortcut { id, original } => config.find(a.config.map(.Shortcuts), id) ?? original.clone()
         .Colour(name) => a.colour(name)
+        .Write(.Endpoint) => if a.config.provider() is .None { a.config.word(.Endpoint) } else { "" }
+        .Write(key) => if config.find(a.config.provider_models(), a.config.word(key)) is .None { a.config.word(key) } else { "" }
         _ => ""
     }
     a.drafts.insert("sheet", text)
@@ -89,6 +94,15 @@ fn App.front(a: App, sheet: Sheet) -> Front {
             }
         }
         .Hears => a.choices(mut f)
+        .Providers => a.providers(mut f)
+        .Models => a.provider_models(mut f)
+        .Write(key) => {
+            let address = key == .Endpoint
+            f.title = if address { "Another address" } else { "Another model" }
+            f.rows.push(if address { write("", "https://example.com/v1", a, .Address) } else { write("", "Its name in ${a.config.provider_name()}’s API", a) })
+            f.rows.push(note("how", if address { "For a service that works like OpenAI’s. Hyvel adds /audio/transcriptions." } else { "Letters, digits, - _ . : and /" }))
+            buttons = [cancel, ("Save", .Written(key))]
+        }
         .List { title, choices, now } => {
             f.title = title.clone()
             for i in 0..choices.len() {

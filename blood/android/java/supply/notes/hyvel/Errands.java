@@ -92,8 +92,8 @@ final class Errands {
             });
             case 14 -> IO.execute(() -> {
                 try {
-                    String plain = vault.text(t[0], t[1], null);
-                    told.by(17, plain == null ? 0 : 1, t[0] + '\0' + (n == 1 && plain != null ? plain : ""));
+                    byte[] plain = vault.key(t[0], t[1]);
+                    told.by(17, plain == null ? 0 : 1, t[0] + '\0' + (n == 1 && plain != null ? new String(plain, StandardCharsets.UTF_8) : ""));
                 } catch (IOException e) { told.by(17, 2, t[0]); }
             });
             case 15 -> IO.execute(() -> { try { vault.drop(t[0]); Moving.forget(c, t[0]); told.by(18, 1, t[0]); heard(); } catch (IOException e) { told.by(18, 0, t[0]); } });

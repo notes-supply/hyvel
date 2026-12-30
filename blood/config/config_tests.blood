@@ -226,6 +226,14 @@ test "a model gets the names it has room for, each once" {
     let whisper = named(r#"{"voice": {"enabled": true, "engine": "kb"}}"#)
     assert whisper.len() < 40 && whisper[..4] == parakeet[..4] && std.text.join(whisper, ", ").len() <= 200
     assert named(r#"{"voice": {"enabled": true, "engine": "cloud", "consent_version": 1}}"#) == parakeet
+    let long = [std.text.join(["${std.text.from_scalar(97 + i / 26)}${std.text.from_scalar(97 + i % 26)}" for _ in 0u32..20], " ") for i in 0u32..64]
+    for (at, model, most) in [("https://api.deepgram.com/v1", "nova-3", 500u64), ("https://api.groq.com/openai/v1", "whisper-large-v3", 224), ("https://example.com/v1", "my-whisper", 224), ("https://api.mistral.ai/v1", "voxtral-mini-transcribe-3", 2000)] {
+        let c = read(r#"{"voice": {"enabled": true, "engine": "cloud", "consent_version": 1}}"#)
+        c.set(.Endpoint, .Word(at.clone()))?
+        c.set(.VoiceModel, .Word(model.clone()))?
+        let fit = c.names(std.text.join(long, "\n"), [])
+        assert !fit.is_empty() && fit.len() < 64 && std.text.join(fit, ", ").len() <= most
+    }
     // One that is there already takes no room, also when there is hardly any left.
     let long = std.text.join(["$i${"n".repeat(39)}" for i in 0u64..4], ",")
     let all = read(r#"{"voice": {"enabled": true, "engine": "kb"}}"#).names(long, ["0${"N".repeat(39)}", "Sigrid"])

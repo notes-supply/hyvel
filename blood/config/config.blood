@@ -88,6 +88,14 @@ pub fn Config.use_voice(mut c: Config, engine: str, on: bool) fails { Refused } 
     c.apply(move next)?
 }
 
+pub fn Config.use_provider(mut c: Config, at: str) fails { Refused } {
+    let next = c.clone()
+    next.put(.Endpoint, .Word(at.clone()))
+    let models = next.provider_models()
+    if models.len() > 0 && find(models, next.word(.VoiceModel)) is .None { next.put(.VoiceModel, .Word(models[0].0.clone())) }
+    c.apply(move next)?
+}
+
 /// A discard is asked for once, with the change that needs it. Android keeps it in the file until dictation has done it.
 pub fn Config.asked(mut c: Config) { c.reset(.Discard) }
 
@@ -142,6 +150,7 @@ pub fn Config.lacks(c: Config, w: When) -> Option<(Key, str)> {
             .Languages, "a language with word suggestions")
         .Asks => (if model(c.word(.VoiceEngine)) is .Some(m) { m.asks } else { true }, .VoiceEngine, "a model that can’t tell by itself")
         .Cloud => (c.word(.VoiceEngine) == "cloud", .VoiceEngine, "an online provider")
+        .Tidies => if c.word(.VoiceEngine) == "cloud" { (c.tidies(), .Endpoint, "a provider that can tidy words") } else { (false, .VoiceEngine, "an online provider") }
         .Named => (c.word(.VoiceEngine) != "cloud" || c.on(.SendNames), .SendNames, "")
     }
     if there { .None } else { .Some((key, why)) }

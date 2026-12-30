@@ -229,20 +229,20 @@ test "a field is there to be written in where it was tapped, and what is in it i
     let h = hands(FULL)
     h.a.go(.Voice)
     h.settle()
-    h.press("Model")
-    assert h.s.field() is .Some(f) && f.0.id == "voice.model" && f.0.value == "gpt-transcribe" && f.1.w > 200.0
+    h.press("Cleanup model")
+    assert h.s.field() is .Some(f) && f.0.id == "voice.cleanup_model" && f.0.value == "gpt-6-luna" && f.1.w > 200.0
     // Its words are Android's now.
-    assert !h.seen().contains("gpt-transcribe")
+    assert !h.seen().contains("gpt-6-luna")
     h.s.wrote("another-model")
     h.settle()
-    assert h.a.config.word(.VoiceModel) == "gpt-transcribe"
+    assert h.a.config.word(.CleanupModel) == "gpt-6-luna"
     h.press("Keep final periods")
-    assert h.a.config.word(.VoiceModel) == "another-model" && h.s.writing == "" && !h.a.config.on(.FinalPeriod)
+    assert h.a.config.word(.CleanupModel) == "another-model" && h.s.writing == "" && !h.a.config.on(.FinalPeriod)
     // Why something was refused is news to a screen reader, also while the field is Android's.
-    h.press("Provider")
-    h.s.wrote("nowhere")
+    h.press("Cleanup model")
+    h.s.wrote("no model")
     h.press("Keep final periods")
-    for _ in 0u64..2 { assert h.s.nodes().any({ n => n.news && n.role == .Words && n.name.contains("https://") }); h.press("Provider") }
+    for _ in 0u64..2 { assert h.s.nodes().any({ n => n.news && n.role == .Words && n.name.contains("64 characters") }); h.press("Cleanup model") }
     // The search is there to be written in at once, and its field stays while what is found changes.
     h.a.go(.Search)
     h.settle()

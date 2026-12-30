@@ -4,7 +4,7 @@ namespace dictate
 
 /// One HTTPS POST. With `sound`, the recording goes between `head` and `tail` as a WAV file.
 @derive(Eq, Show)
-pub struct Post { url: str, endpoint: str, kind: str, head: str, tail: str = "", sound: bool = false }
+pub struct Post { url: str, endpoint: str, kind: str, head: str, tail: str = "", sound: bool = false, key: str = "key", shows: str = "Authorization: Bearer " }
 
 /// Why a request or an endpoint can't be used, as part of a sentence.
 @derive(Eq, Show)
@@ -23,10 +23,22 @@ pub fn endpoint(text: str) -> str fails { Problem } {
 
 priv fn post(o: Options, path: str, kind: str, head: str) -> Post {
     let base = endpoint(o.endpoint) ?? OPENAI
-    Post { url: "$base/$path", endpoint: base, kind: kind.clone(), head: head.clone() }
+    let (key, shows) = match config.provider(base) {
+        .Some(p) => (p.key.clone(), match p.speaks { .Eleven => "xi-api-key: ", .Deepgram => "Authorization: Token ", _ => "Authorization: Bearer " })
+        .None => ("own key", "Authorization: Bearer ")
+    }
+    Post { url: "$base/$path", endpoint: base, kind: kind.clone(), head: head.clone(), key, shows: shows.clone() }
 }
 
 priv fn part(name: str, value: str) -> str { "--$BOUNDARY\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n" }
+
+priv fn escaped(text: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(text) {
+        if b < 128 && std.text.is_ascii_alnum(b) { out.push_byte(b) } else { out.push("%${std.enc.hex_str([b])}") }
+    }
+    out
+}
 
 /// Asks for the words in the recording. `shares` is what the person allows now: a recording can wait for a day, and be older than
 /// this version, whose names were promised to stay on the phone.
@@ -35,18 +47,44 @@ pub fn listen(o: Options, shares: bool) -> Post {
     let languages: Vec<str> = if o.languages == "auto" { [] } else { o.languages.split("_") }
     // The API refuses a recording whose keywords have one of these.
     let names = [n.clone() for n in o.hints.split(", ") if shares && n != "" && !n.contains("<") && !n.contains(">")]
-    if o.model == "gpt-transcribe" {
+    let speaks: config.Speaks = if config.provider(o.endpoint) is .Some(p) { p.speaks } else { .OpenAi }
+    let path = "audio/transcriptions"
+    if speaks == .Deepgram {
+        let ask = "listen?model=${o.model}&smart_format=true&language=${if languages.len() == 1 { languages[0].clone() } else { "multi" }}"
+        for n in names { ask.push("&keyterm=${escaped(n)}") }
+        return Post { sound: true, ..post(o, ask, "audio/wav", "") }
+    }
+    if speaks == .Eleven {
+        path = "speech-to-text"
+        head = "${part("model_id", o.model)}${part("tag_audio_events", "false")}${part("timestamps_granularity", "none")}"
+        for i in 0..languages.len() {
+            if i == 0 { head.push(part("language_code", languages[0])) } else if o.model == "scribe_v3" { head.push(part("secondary_language_codes", languages[i])) }
+        }
+        for n in names {
+            let taken = std.text.char_count(n) <= 50 && std.text.split_whitespace(n).len() <= 5 && !["{", "}", "[", "]", "\\"].any({ x => n.contains(x) })
+            if taken { head.push(part("keyterms", n)) }
+        }
+    } else if speaks == .Mistral {
+        let alone = languages.any { l => l is "hi" | "ur" | "pa" | "mr" | "gu" }
+        if languages.len() == 1 { head.push(part("language", languages[0])) } else if !alone { for l in languages { head.push(part("languages", l)) } }
+        for n in names { head.push(part("context_bias", n)) }
+    } else if speaks == .Grok {
+        path = "stt"
+        if languages.len() == 1 { head.push(part("language", if languages[0] == "no" { "nb" } else { languages[0] })) }
+        for n in names { if std.text.char_count(n) <= 50 { head.push(part("keyterm", n)) } }
+    } else if o.model == "gpt-transcribe" {
         for l in languages { head.push(part("languages[]", l)) }
         for n in names { head.push(part("keywords[]", n)) }
     } else {
         if languages.len() == 1 { head.push(part("language", languages[0])) }
         let ask: Vec<str> = []
-        if languages.len() > 1 { ask.push("Expected speech languages: ${std.text.join([config.tongue_name(l) for l in languages], " and ")}. Preserve code-switching; do not translate.") }
-        if !names.is_empty() { ask.push("Names: ${std.text.join(names, ", ")}.") }
+        let whisper = o.model.contains("whisper")
+        if languages.len() > 1 && !whisper { ask.push("Expected speech languages: ${std.text.join([config.tongue_name(l) for l in languages], " and ")}. Preserve code-switching; do not translate.") }
+        if !names.is_empty() { ask.push("${if whisper { "" } else { "Names: " }}${std.text.join(names, ", ")}.") }
         if !ask.is_empty() { head.push(part("prompt", std.text.join(ask, " "))) }
     }
     head.push("--$BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"recording.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
-    Post { tail: "\r\n--$BOUNDARY--\r\n", sound: true, ..post(o, "audio/transcriptions", "multipart/form-data; boundary=$BOUNDARY", head) }
+    Post { tail: "\r\n--$BOUNDARY--\r\n", sound: true, ..post(o, path, "multipart/form-data; boundary=$BOUNDARY", head) }
 }
 
 priv fn json<T: std.Json>(x: T) -> str { std.json.encode(x) }
@@ -70,6 +108,14 @@ pub fn tidy(o: Options, place: Place, words: str) -> Post {
 
 @derive(std.Json)
 priv struct Heard { text: str }
+@derive(std.Json)
+priv struct Way { transcript: str }
+@derive(std.Json)
+priv struct Channel { alternatives: Vec<Way> }
+@derive(std.Json)
+priv struct Channels { channels: Vec<Channel> }
+@derive(std.Json)
+priv struct Listened { results: Channels }
 @derive(std.Json)
 priv struct Bit { @std.Json(rename: "type") kind: str, text: str = "" }
 @derive(std.Json)
@@ -95,6 +141,8 @@ priv fn refusal(status: u32) -> str {
         2 => "the provider did not answer in time"
         3 => "the secure connection to the provider failed"
         4 => "add your API key under Dictation in Hyvel’s settings"
+        400 | 422 => "provider refused the request (HTTP $status); check the API key and the model"
+        402 => "provider asks for payment (HTTP 402)"
         401 | 403 => "provider rejected the API key (HTTP $status)"
         404 => "endpoint or model not found (HTTP 404)"
         408 | 504 => "provider timed out (HTTP $status); not retried"
@@ -112,8 +160,11 @@ const LARGEST: u64 = 1 << 20
 pub fn heard_by(status: u32, body: [u8]) -> str fails { Problem } {
     if status != 200 { fail Problem { why: refusal(status) } }
     if body.len() > LARGEST { fail Problem { why: "provider response too large" } }
-    let heard = std.json.decode_bytes<Heard>(body) catch { std.json.Bad { .. } => fail Problem { why: "provider response has no text" } }
-    heard.text
+    let plain = try std.json.decode_bytes<Heard>(body)
+    if plain is .Ok(heard) { return heard.text.clone() }
+    let listened = std.json.decode_bytes<Listened>(body) catch { std.json.Bad { .. } => fail Problem { why: "provider response has no text" } }
+    if listened.results.channels.is_empty() || listened.results.channels[0].alternatives.is_empty() { fail Problem { why: "provider response has no text" } }
+    listened.results.channels[0].alternatives[0].transcript.clone()
 }
 
 /// The tidied words, or none if the answer is anything but one complete text. Then the original is used.

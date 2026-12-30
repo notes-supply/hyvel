@@ -99,6 +99,39 @@ test "what people type leads to what they mean, whatever its case and accents" {
 }
 
 @tag("hosted")
+test "whatever a search result leads to is on that page, with any provider or model and with or without a key" {
+    let lost: Vec<str> = []
+    let places = [p.at.clone() for p in config.PROVIDERS]
+    places.push("https://example.com/v1")
+    let ways: Vec<(str, Kept)> = []
+    for at in places {
+        let json = FULL.replace("\"voice\": {", "\"voice\": {\"endpoint\": \"$at\", ")
+        ways.push((json.replace(", \"mode\": \"clean\"", ""), .Secret))
+        for kept in [Kept.Secret, .Nothing] { ways.push((json.clone(), kept)) }
+    }
+    ways.push((r#"{"voice": {"enabled": true, "engine": "tiny"}}"#, .Nothing))
+    ways.push(("{}", .Nothing))
+    for (json, kept) in ways {
+        let a = phone(json)
+        a.hear(.Found { name: a.config.key_name(), is: kept, text: "" })
+        let seen: Set<str> = Set.new()
+        for r in config.ROWS {
+            if r.title == "" || r.kind is .Card { continue }
+            a.looks_for(r.title)
+            for x in a.show().rows {
+                let .Lead(to, id) = x.does else { continue }
+                if id == "" || x.id.starts_with("on ") || !seen.insert("$to $id") { continue }
+                a.lead(to, id)
+                if !a.show().rows.any({ y => y.id == id }) { lost.push("${x.title} to $id at $json") }
+                a.go(.Search)
+                a.does(.Find, "query", r.title, true)
+            }
+        }
+    }
+    for l in lost { assert l == "" }
+}
+
+@tag("hosted")
 test "what is found works where it is" {
     let a = phone("{}")
     a.looks_for("num")

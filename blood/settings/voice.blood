@@ -65,7 +65,7 @@ fn App.models(a: App) -> Vec<config.Model> {
 /// Whether it could hear a person now, but for the microphone.
 fn App.usable(a: App, engine: str) -> bool {
     if engine == "cloud" {
-        a.kept(VOICE_KEY) == .Secret || a.chose_cloud() && !a.keys.contains(VOICE_KEY)
+        a.kept(a.config.key_name()) == .Secret || a.chose_cloud() && !a.keys.contains(a.config.key_name())
     } else {
         config.model(engine) is .Some(m) && a.has(m)
     }
@@ -136,7 +136,7 @@ priv fn App.fetch(mut a: App, m: config.Model) {
 
 /// They know what a provider gets. It still takes a key.
 fn App.agree(mut a: App) {
-    if a.kept(VOICE_KEY) == .Secret { a.begin("cloud") } else { a.hearing = Hearing { wanted: "cloud", waits: a.hearing.waits } }
+    if a.kept(a.config.key_name()) == .Secret { a.begin("cloud") } else { a.hearing = Hearing { wanted: "cloud", waits: a.hearing.waits } }
 }
 
 /// Dictation goes on with this. The one before it was in use until now.
@@ -275,7 +275,7 @@ fn App.set_aside(a: App, mut out: Vec<Row>) {
 }
 
 fn App.called_it(a: App, engine: str) -> str {
-    if engine == "cloud" { "Online provider" } else if config.model(engine) is .Some(m) { m.name.clone() } else { "" }
+    if engine == "cloud" { a.config.provider_name() } else if config.model(engine) is .Some(m) { m.name.clone() } else { "" }
 }
 
 /// The one place that shows what is still to come, and the one button that goes on with it.
@@ -285,8 +285,9 @@ priv fn App.on_its_way(a: App, mut out: Vec<Row>) {
     let main = !a.hears() || a.phone.microphone
     if h.stuck != "" { out.push(Row { news: true, ink: a.theme.danger, ..note("stuck", h.stuck) }) }
     if a.keyless() {
-        a.table_row(mut out, config.ROWS[config.row(.Endpoint)], "voice.endpoint")
-        a.key_field(mut out, VOICE_KEY)
+        out.push(a.provider_row())
+        if a.config.provider() is .None { out.push(a.model_row()) }
+        a.key_field(mut out, a.config.key_name())
         return
     }
     if h.coming is .Some(bytes) {
@@ -337,10 +338,59 @@ fn App.choices(a: App, mut f: Front) {
         }
     }
     f.rows.push(Row {
-        about: "With your own key. Your recordings are sent to it."
+        about: "OpenAI, ElevenLabs, Groq and others, with your own key. Your recordings are sent to it."
         ..radio("= cloud", "Online provider", mine == "cloud", .Then([.Hear("cloud")]))
     })
     f.rows.push(action("import", "plus", "Use a Whisper file", .Then([.Send(.PickModel)])))
+}
+
+fn App.provider_row(a: App) -> Row { link("voice.endpoint", "Provider", a.config.provider_name(), .Ask(.Providers)) }
+
+fn App.model_row(a: App) -> Row {
+    link("voice.model", "Model", a.config.model_called(), .Ask(if a.config.provider_models().is_empty() { .Write(.VoiceModel) } else { .Models }))
+}
+
+fn App.providers(a: App, mut f: Front) {
+    f.title = "Provider"
+    let now = config.base(a.config.word(.Endpoint))
+    for p in config.PROVIDERS {
+        f.rows.push(Row {
+            about: std.text.join([m.1.clone() for m in config.pairs(p.models)], ", ")
+            ..radio("= ${p.name}", p.name, p.at == now, .Then([.Provide(p.at.clone())]))
+        })
+    }
+    let own = a.config.provider() is .None
+    f.rows.push(Row {
+        about: if own { now } else { "Any service that takes recordings as OpenAI does" }
+        ..radio("= own", "Another address", own, .Then([.Ask(.Write(.Endpoint))]))
+    })
+}
+
+fn App.provider_models(a: App, mut f: Front) {
+    f.title = "Model"
+    let now = a.config.word(.VoiceModel)
+    let all = a.config.provider_models()
+    for m in all { f.rows.push(Row { about: m.0.clone(), ..radio("= ${m.0}", m.1, m.0 == now, .Pick(.VoiceModel, m.0.clone())) }) }
+    let own = config.find(all, now) is .None
+    f.rows.push(Row { about: if own { now } else { "" }, ..radio("= own", "Another model", own, .Then([.Ask(.Write(.VoiceModel))])) })
+}
+
+fn App.provide(mut a: App, at: str) {
+    if a.config.word(.Endpoint) == at { return a.shut() }
+    a.config.use_provider(at) catch { config.Refused { why } => {
+        a.refused = .Some(("sheet", why.clone()))
+        return a.say("Not saved: $why")
+    } }
+    a.shut()
+    let _ = a.drafts.remove(KEY_ROW)
+    a.save()
+    a.find_keys()
+}
+
+fn App.written(mut a: App, key: config.Key) {
+    if key == .Endpoint { return a.provide(a.draft("sheet")) }
+    if a.change(key, .Word(a.draft("sheet"))) { return a.shut() }
+    if a.refused is .Some(r) { a.refused = .Some(("sheet", r.1.clone())) }
 }
 
 /// What the two message switches do to a sentence.

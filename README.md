@@ -67,7 +67,9 @@ makes those words available to other keyboards.
 Dictation starts off. In **Dictation**, choose a model and Hyvel downloads
 and checks it, from Hugging Face. You can also use your own Whisper GGML
 file (Tiny, Base or Small, up to 512 MiB). Offline audio and vocabulary stay
-on the device. Cloud dictation requires consent and an API key. The provider
+on the device. Cloud dictation requires consent and an API key from OpenAI,
+ElevenLabs, Groq, Mistral, Grok, Deepgram or any service that works like
+OpenAI’s. Each key is kept apart and only sent to its provider. The provider
 receives audio, and your names and words only if you turn that on. Optional
 cloud cleanup also sends the transcript, app package and field details. It
 omits surrounding text.

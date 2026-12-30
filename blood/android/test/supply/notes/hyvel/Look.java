@@ -28,6 +28,7 @@ import java.io.RandomAccessFile;
 public final class Look {
     @Test public void draw() throws Exception {
         Phoney.server(null);
+        Phoney.keystore(true);
         for (String scene : System.getenv("LOOK").split("\\|")) {
             String phone = "", settings = "{}", rest = scene, called = "";
             if (rest.startsWith("=")) { called = rest.substring(1, rest.indexOf(':')); rest = rest.substring(rest.indexOf(':') + 1); }
