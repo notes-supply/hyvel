@@ -250,7 +250,7 @@ priv const COMPARED: u64 = 1500
 /// Those with the lowest costs, in order.
 priv fn likeliest(all: Vec<Guess>) -> Vec<Guess> {
     let order: Vec<u64> = [all[i].cost.to_f32().to_bits().to_u64() << 32 | i for i in 0..all.len()]
-    order.sort_unstable()
+    order.sort_unstable_by { a, b => a.cmp(b) }
     order.truncate(COMPARED)
     [all[i & 0xFFFF_FFFF] for i in order]
 }

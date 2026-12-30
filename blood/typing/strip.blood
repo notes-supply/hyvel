@@ -120,7 +120,7 @@ fn Word.strip(w: Word, meant: Option<str>, corrects: bool, most: u64) -> Vec<Cho
     }
     // Without a model there is nothing beside them, and one letter says too little.
     let yours = if n < 2 && w.readers.is_empty() { [] } else { w.words.completions(w.plain) }
-    if n >= 2 && yours.len() > 0 { w.offer(mut out, w.yours(yours[0]), most) }
+    if n >= 2 && yours.len() > 0 { w.offer(mut out, w.yours(w.words.saved[yours[0].1].text), most) }
     let likely = if n <= 3 { [w.dressed(word) for word in w.top(true)] } else { [] }
     if !fixes {
         let new = likely.find_index { s => !out.any({ o => std.text.eq_fold(o.text, s) }) }
@@ -128,9 +128,9 @@ fn Word.strip(w: Word, meant: Option<str>, corrects: bool, most: u64) -> Vec<Cho
     }
     if n >= 3 { w.offer_readings(mut out, most) }
     for s in likely { w.offer(mut out, s, most) }
-    for s in yours {
+    for (_, i) in yours {
         if out.len() == most { return out }
-        w.offer(mut out, w.yours(s), most)
+        w.offer(mut out, w.yours(w.words.saved[i].text), most)
     }
     if out.len() < most { for word in w.top(false) { w.offer(mut out, w.dressed(word), most) } }
     if n == 2 { w.offer_readings(mut out, most) }

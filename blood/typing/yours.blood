@@ -66,13 +66,12 @@ fn Words.spelled(w: Words, text: str) -> Option<str> {
 }
 
 /// Your words that go on from `start`, shortest first.
-pub fn Words.completions(w: Words, start: str) -> Vec<str> {
+fn Words.completions(w: Words, start: str) -> Vec<(u64, u64)> {
     let from = w.saved.view_of().partition_point { p => p.plain <= start }
-    let rest = w.saved.view_of()[from..]
-    let end = rest.partition_point { p => p.plain.starts_with(start) }
-    let out = [p.text.clone() for p in rest[..end]]
-    out.sort_by_key { t => std.text.char_count(t) }
-    out
+    let count = w.saved.view_of()[from..].partition_point { p => p.plain.starts_with(start) }
+    let order = [(std.text.char_count(w.saved[i].text), i) for i in from..from + count]
+    order.sort()
+    order
 }
 
 fn Words.hides(w: Words, text: str) -> bool { w.hidden.len() > 0 && text.split_views(" ").any({ t => w.hidden.contains(plain(t)) }) }
