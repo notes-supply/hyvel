@@ -228,15 +228,19 @@ test "a copy grows older while the phone sleeps, and one from the app before Blo
     assert c.recent.is_empty() && stored(c, .Recents) == "[]"
 }
 
+@budget(max_heap_allocs: 0)
+priv fn check_clock(mut c: Clips) {
+    c.typed(1)
+    c.look(Clock { ms: 2, wall: WALL + 2, boot: 1 }, false)
+}
+
 test "typing and checking the clocks leave unchanged copies alone" {
     let c = keeping(.Day)
     for i in 0u64..19 { c.copied("copy $i ${"text".repeat(210)}", .App, 0) }
     c.copied(POST, .App, 0)
     c.orders.clear()
-    let before = std.perf.heap_allocs()
-    c.typed(1)
-    c.look(Clock { ms: 2, wall: WALL + 2, boot: 1 }, false)
-    assert std.perf.heap_allocs() == before && c.offer.is_some() && c.orders.is_empty()
+    check_clock(mut c)
+    assert c.offer.is_some() && c.orders.is_empty()
     // The clocks are read one after the other, and the phone's network sets the one on the wall right a little at a time.
     for (ms, wall, writes) in [(1000u64, WALL + 1001, 0u64), (2000, WALL + 1998, 0), (HOUR, WALL + HOUR + 3, 0), (HOUR + 5, WALL + 2 * HOUR, 1)] {
         c.look(Clock { ms, wall, boot: 1 }, false)

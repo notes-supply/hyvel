@@ -2,7 +2,7 @@
 namespace keyboard
 
 test "japanese is converted on the strip and in its panel, a part of it too" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(typing.Languages {}, "{\"languages\": [\"ja\"], \"language\": \"ja\"}")
         s.kana = std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?
         s.open(edit.Place {})
@@ -43,7 +43,7 @@ test "packs and your own words are offered in a language without a model, and no
 }
 
 test "british english spells its completions, and developers' words are known" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\": [\"en-GB\"], \"language\": \"en-GB\"}")
         s.open(edit.Place {})
         s.types("my favorit")

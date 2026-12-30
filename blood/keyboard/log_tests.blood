@@ -41,7 +41,7 @@ fn passages(lines: str) -> Vec<(str, str)> {
 }
 
 test "a log tells how something was written, and that it was put right by whom" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = logging()?
         s.types("I saw teh <cat.\nits fine ")
         s.press("Undo")
@@ -59,7 +59,7 @@ test "a log tells how something was written, and that it was put right by whom" 
 fn Stage.kinds(mut s: Stage) -> Vec<str> { [std.json.Cursor.new(std.bytes.of_str(l)).str_or("type", "") ?? "" for l in s.stored().lines()] }
 
 test "the word that is open goes with its field where that is left, and is forgotten where the next one is private" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let languages = shipped()?
         for kind in [edit.Kind.Password, .Terminal, .Number, .Email, .Url, .Address, .Plain] {
             for left in [false, true] {
@@ -85,7 +85,7 @@ test "the word that is open goes with its field where that is left, and is forgo
 }
 
 test "a pause ends by itself or by a tap, and nothing written in it or taken over from it is told" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let languages = shipped()?
         for tapped in [false, true] {
             let s = Stage.new(move languages, "{}")
@@ -110,7 +110,7 @@ test "a pause ends by itself or by a tap, and nothing written in it or taken ove
 }
 
 test "a guess that gives way is told with its words, but not with ones that were pasted" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
         s.keep_log(1, "r")
         s.open(edit.Place {}, "")
@@ -134,7 +134,7 @@ test "a guess that gives way is told with its words, but not with ones that were
 }
 
 test "undo tells its text again only within the stretch it was recorded in" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let languages = shipped()?
         for way in 0u64..5 {
             for redo in [false, true] {
@@ -163,7 +163,7 @@ test "undo tells its text again only within the stretch it was recorded in" {
 }
 
 test "what is held back is bounded, and what is lost is counted without a word of it" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = logging("{\"autocorrect\":false}")?
         let a = s.key("a")
         s.finger(1, .Down, a.0, a.1)
@@ -182,7 +182,7 @@ test "what is held back is bounded, and what is lost is counted without a word o
 }
 
 test "turning it off keeps an unfinished word and says what was held back" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let languages = shipped()?
         for resting in [false, true] {
             let s = Stage.new(move languages, "{}")
@@ -205,7 +205,7 @@ test "turning it off keeps an unfinished word and says what was held back" {
 }
 
 test "a conversion, a pack's word and a screen reader's press are told, and a real keyboard's search is not" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"ja\",\"en\"],\"language\":\"ja\"}")
         s.kana = std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?
         s.keep_log(1, "r")

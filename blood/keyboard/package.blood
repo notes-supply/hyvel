@@ -2,11 +2,11 @@
 Package {
     name: "keyboard"
     caps: []
-    test_caps: [.Env, .Fs, .Stdio]
+    test_caps: [.Fs, .Stdio]
     deps: [
         Dep { name: "dataset", caps: [] }
         Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "edit", caps: [] }, Dep { name: "convert", caps: [] }
         Dep { name: "typing", caps: [] }, Dep { name: "shelf", caps: [] }, Dep { name: "dictate", caps: [] }
     ]
-    test_deps: [Dep { name: "rig", caps: [.Env, .Fs, .Stdio] }, Dep { name: "zip", source: .Blood }]
+    test_deps: [Dep { name: "rig", caps: [] }, Dep { name: "zip", source: .Blood }]
 }

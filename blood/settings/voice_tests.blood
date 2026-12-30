@@ -96,17 +96,16 @@ priv fn World.new(seed: u64) -> World {
 priv fn App.asks_for(a: App) -> Vec<str> { [r.title.clone() for r in a.show().rows if r.kind == .Button && r.on && r.live] }
 
 /// Stops the test with the whole story if this doesn't hold.
-priv fn World.must(w: World, holds: bool, what: str) {
+priv fn World.must(w: World, holds: bool, what: str) needs { std.r#test.Asserts } {
     if holds { return }
     let a = w.a
     let p = w.a.phone
     let story = "$what: asks ${a.asks_for()}, mine ${a.mine()}, hears ${a.hears()}, engine ${a.config.word(.VoiceEngine)}, on ${a.config.on(.Voice)}, microphone ${p.microphone}, wanted ${a.hearing.wanted}, stuck ${a.hearing.stuck}, ends ${w.ends}, files ${p.files}, room ${p.room}, memory ${p.memory}, fast ${p.fast}, unfit ${a.unfit}, left ${w.left}"
-    let _ = dbg(story.clone())
-    assert story == ""
+    std.r#test.fail_msg(story)
 }
 
 /// What is true of every page: either dictation works and nothing is asked, or there is one thing to do.
-priv fn World.check(w: World, was: Option<str>) {
+priv fn World.check(w: World, was: Option<str>) needs { std.r#test.Asserts } {
     let a = w.a
     if was is .Some(engine) {
         w.must(a.hears() && (a.config.word(.VoiceEngine) == engine || a.usable(a.config.word(.VoiceEngine))), "what worked before still does")

@@ -80,14 +80,13 @@ priv fn Sky.says(s: Sky, files: Vec<config.File>, them: str, capital: str) -> st
     else if had == 0 { "Getting $them" } else { "Getting $them · ${had * 100 / all}%" }
 }
 
-priv fn Sky.must(s: Sky, holds: bool, what: str) {
+priv fn Sky.must(s: Sky, holds: bool, what: str) needs { std.r#test.Asserts } {
     if holds { return }
     let story = "$what: online ${s.online}, files ${s.a.phone.files}, stuck ${s.a.phone.stuck}: ${std.text.join(s.past, " | ")}"
-    let _ = dbg(story.clone())
-    assert story == ""
+    std.r#test.fail_msg(story)
 }
 
-priv fn Sky.check(mut s: Sky) {
+priv fn Sky.check(mut s: Sky) needs { std.r#test.Asserts } {
     s.a.go(.Languages)
     let rows = s.a.show().rows
     for i in 0..rows.len() {

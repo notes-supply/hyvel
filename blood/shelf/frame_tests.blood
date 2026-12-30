@@ -52,8 +52,9 @@ priv fn fling(mut s: Shelf, width: f32) -> (u64, u64, u64) {
     (spent / frames, news / frames, own)
 }
 
+@tag("timing")
 test "a scrolling frame is cheap for every panel" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         for (open, name) in [(Open.Keys, "folded tools"), (.Clips, "clipboard"), (.Emoji, "emoji"), (.Gifs, "GIFs")] {
             let s = full(open)?
             let (ns, allocs, own) = fling(mut s, if open == .Keys { 330.0 } else { 411.0 })
