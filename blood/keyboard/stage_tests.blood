@@ -223,7 +223,7 @@ fn Stage.key(s: Stage, word: str) -> (f32, f32) {
     (keys[i].at.mid_x(), keys[i].at.mid_y() + s.k.shelf.height())
 }
 
-fn Keyboard.pretend(_k: Keyboard, what: str) { let _ = dbg(what.clone()); assert what == "" }
+fn Keyboard.pretend(_k: Keyboard, what: str) { provide { std.r#test.RecordAsserts } { std.r#test.fail_msg(what) } }
 
 fn Stage.tap_at(mut s: Stage, at: (f32, f32)) {
     s.finger(1, .Down, at.0, at.1)

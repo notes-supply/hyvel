@@ -488,8 +488,9 @@ priv fn Monkey.hear(mut m: Monkey) {
     m.s.obey()
 }
 
+@tag("hosted")
 test "anything in any order loses no text, keeps nothing private, asks for every wake-up and stays in its place" (seed: u64) {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let languages = shipped()?
         let (kana, pinyin) = (std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?, std.sys.Fs.read("${rig.SHIPPED}/zh.pinyin")?)
         let seen: Map<str, u64> = Map.new()

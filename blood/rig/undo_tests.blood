@@ -267,7 +267,7 @@ test "where the app tells nothing of its text, undo is up to it at once" {
 const SCRIPTS: [(str, edit.Script); 6] = [("en", .None), ("ja", .Kana), ("zh", .Pinyin), ("ko", .Hangul), ("cs", .Czech), ("el", .Greek)]
 
 /// Fails with the whole story, which is too long for an `assert`.
-priv fn tells(what: str, past: Vec<str>) { let _ = dbg("$what:\n${std.text.join(past, "\n")}"); assert what == "" }
+priv fn tells(what: str, past: Vec<str>) needs { std.r#test.Asserts } { std.r#test.fail_msg("$what:\n${std.text.join(past, "\n")}") }
 
 /// Does one thing at random, as a person or the app would, and says what. `mark` is another letter each time: what goes in over the same again
 /// leaves nothing to see.
@@ -317,7 +317,7 @@ priv fn act(mut h: Host, mut rng: std.rand.Rng, mark: str) -> str {
 }
 
 /// One tap on Undo, or on Redo if `again`. False if the button says that there is nothing to do. Nothing may be left to the app here.
-priv fn tap(mut h: Host, mut past: Vec<str>, again: bool) -> bool {
+priv fn tap(mut h: Host, mut past: Vec<str>, again: bool) -> bool needs { std.r#test.Asserts } {
     if !(if again { h.field.can_redo() } else { h.field.can_undo() }) { return false }
     let app = if again { h.field.redo() } else { h.field.undo() }
     h.settle()

@@ -25,7 +25,7 @@ pub fn Keyboard.nodes(mut k: Keyboard, ms: u64) -> Vec<board.Node> {
 priv enum Use { Press, Unroll, Arrows }
 
 /// Someone pressed one, or asked for what holding it does. On the shelf that is a finger in its middle.
-pub fn Keyboard.choose_node(mut k: Keyboard, id: u32, long: bool, ms: u64) {
+fn Keyboard.choose_node(mut k: Keyboard, id: u32, long: bool, ms: u64) {
     if id < SHELF {
         let use: Use = if !long { .Press } else if k.board.nodes().any({ n => n.id == id && n.drags }) { .Arrows } else { .Unroll }
         k.log_node(id, use)

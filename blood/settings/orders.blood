@@ -136,8 +136,8 @@ const MOST: u64 = 1 << 53
 pub fn App.told(mut a: App, what: u32, number: u64, bytes: [u8]) {
     let n = std.num.min(number, MOST)
     let text = std.text.from_utf8_lossy(bytes)
-    let part = text.split(NEXT)
-    if part.len() < 3 { part.append_move(Vec.filled(3 - part.len(), "")) }
+    let v = text.splitn(NEXT, 4)
+    let part: [str; 3] = [v.take(0) ?? "", v.take(1) ?? "", v.take(2) ?? ""]
     a.hear(match what {
         1 => return a.did(part[0], part[1], n == 1)
         2 => return a.back()
@@ -160,7 +160,7 @@ pub fn App.told(mut a: App, what: u32, number: u64, bytes: [u8]) {
         19 => .Read { name: part[0].clone(), text: part[1].clone() }
         20 => .Words { copy: n == 1, text }
         21 => .Place(text)
-        22 => .Shared { text, edit: n == 1 }
+        22 => .Shared { link: Share.of(move text), edit: n == 1 }
         23 => .Watch { on: n & 1 == 1, blocked: n & 2 == 2, last: part[0].clone(), saved: part[1].clone(), notes: part[2].clone() }
         24 => return a.recheck()
         25 => .Importing(n)

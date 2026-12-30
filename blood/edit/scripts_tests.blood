@@ -30,10 +30,11 @@ test "roman keys become kana, and half a syllable stays as it is" {
     assert kana("kanjikyo", mut breaks) == "かんじきょ" && breaks == [(3, 2), (6, 3), (9, 5), (15, 8)]
 }
 
+@budget(max_heap_allocs: 0)
+priv fn short_reading(script: Script, keys: str) -> str { script.render(keys) }
+
 test "rendering a short reading allocates nothing for the keys or their tables" {
     for (script, keys) in [(Script.Kana, "konnichiha"), (.Kana, "は゛゛"), (.Hangul, "ㄷㅏㄹㄱㅏ"), (.Pinyin, "nihao"), (.Greek, "κο´σμοσ")] {
-        let start = std.perf.heap_allocs()
-        let shown = script.render(keys)
-        assert std.perf.heap_allocs() == start && shown != ""
+        assert short_reading(script, keys) != ""
     }
 }

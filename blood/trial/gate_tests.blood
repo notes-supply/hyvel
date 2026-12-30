@@ -1,8 +1,9 @@
 /// A small part of the typing gate, so that a change that hurts typing fails here at once. `mise run typing:gate` has the rest.
 namespace trial.gate
 
+@tag("hosted")
 test "the first sentences come out as well as they did" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let wrong: Vec<str> = []
         let t = Typist.new(rig.models(["en", "sv"])?, STILL)
         // Measured: 79.7% and 93.0% of the slips put right, and two words changed that were right.
@@ -19,8 +20,9 @@ test "the first sentences come out as well as they did" {
     }
 }
 
+@tag("hosted")
 test "common words come through their slips, and real words that we lack stay" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let wrong: Vec<str> = []
         let t = Typist.new(rig.models(["en", "sv"])?, "{}")
         let s = t.slips(5, mut wrong)?
@@ -46,8 +48,9 @@ priv fn Typist.does(mut t: Typist, all: str) -> str {
     t.text()
 }
 
+@tag("hosted")
 test "a guess is settled by the next word, however that comes, and leaves no trace" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let t = Typist.new(rig.models(["en", "sv"])?, STILL)
         for (does, becomes) in [
             ("its fine.+", "it's fine."), ("its own.+", "its own."), ("its raining, is it", "it's raining, is it "), ("its fire.+", "it's fire.")

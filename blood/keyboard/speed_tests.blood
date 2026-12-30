@@ -66,8 +66,9 @@ priv fn Stage.time_keys(mut s: Stage, who: str) -> u64 needs { std.sys.Stdio } {
     times[4][times[4].len() * 99 / 100]
 }
 
+@tag("timing")
 test "a key costs little, also with the typing log on" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let s = Stage.new(shipped()?, "{}")
         s.late = true
         // A frame of a 120 Hz screen has 8.3 ms. This computer is faster than a phone, a build for tests slower.
@@ -77,8 +78,9 @@ test "a key costs little, also with the typing log on" {
     }
 }
 
+@tag("timing")
 test "a swipe costs little" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let s = Stage.new(shipped()?, "{}")
         let names = ["a finger's move", "lifting it, with its word"]
         let times: [Vec<u64>; 2] = [[], []]
@@ -135,8 +137,9 @@ priv fn cost(mut s: Stage, work: (mut Stage) -> ()) -> (u64, u64) {
     (c.allocs, c.buffer_copies)
 }
 
+@tag("hosted")
 test "a key and a frame allocate and copy no more than they did" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let s = Stage.new(shipped()?, "{}")
         s.open(edit.Place {}, "")
         // The first time over, buffers grow and the engine meets the words.
@@ -162,6 +165,10 @@ test "a key and a frame allocate and copy no more than they did" {
     }
 }
 
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn Stage.finish_again(mut s: Stage) { s.k.finish(s.ms) }
+
+@tag("hosted")
 test "recent dictations stay current without copying the list on every event" {
     let s = Stage.new(typing.Languages {}, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
     s.open(edit.Place {})
@@ -173,8 +180,7 @@ test "recent dictations stay current without copying the list on every event" {
     s.obey()
     assert s.k.shelf.spoken.len() == 20
     let id = s.k.shelf.spoken[0].id
-    let (made, copied) = cost(mut s) { mut s => s.k.finish(s.ms) }
-    assert made == 0 && copied == 0
+    s.finish_again()
     s.k.did(.Spoken { id, what: .Switch }, s.ms)
     s.k.finish(s.ms)
     assert s.k.shelf.spoken[0].text == "Example." && s.k.shelf.spoken[0].version == .Cleaned
@@ -205,8 +211,9 @@ priv fn kept(move languages: typing.Languages, words: u64) -> (typing.Languages,
     (s.close(), allocs)
 }
 
+@tag("hosted")
 test "no key costs more for someone with thousands of words" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let (all, few) = kept(shipped()?, 10)
         let (_, many) = kept(move all, 4000)
         std.sys.Stdio.eprintln("a space that keeps a word: $few allocations with 10 words, $many with 4000")

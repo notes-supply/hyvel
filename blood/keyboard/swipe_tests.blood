@@ -22,8 +22,9 @@ fn Stage.swipes(mut s: Stage, word: str) -> str {
     shown
 }
 
+@tag("hosted")
 test "swiped words settle a guess before them" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
         for (typed, swiped, text) in [("its ", "battery is dead", "its battery is dead"), ("i ", "morgon kommer jag", "i morgon kommer jag"), ("its ", "not bad", "it's not bad"), ("were ", "you there", "were you there"), ("were ", "going home", "we're going home")] {
             s.open(edit.Place {})
@@ -35,8 +36,9 @@ test "swiped words settle a guess before them" {
     }
 }
 
+@tag("hosted")
 test "words are swiped with their spaces, taken back whole and picked again" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
         s.open(edit.Place {})
         assert s.swipes("hello") == "hello" && s.text() == "hello"
@@ -76,8 +78,9 @@ priv fn Stage.draws(mut s: Stage, word: str) {
     }
 }
 
+@tag("hosted")
 test "a guess waits for its turn, and is only for the finger that still moves" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
         s.open(edit.Place {})
         s.busy = true
@@ -110,8 +113,9 @@ test "a guess waits for its turn, and is only for the finger that still moves" {
     }
 }
 
+@tag("hosted")
 test "a correction taken back is one's own word from the next key on, and swiped once a frame has passed" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
         s.open(edit.Place {})
         s.busy = true
@@ -142,8 +146,9 @@ fn Stage.types_beside(mut s: Stage, text: str) {
 
 priv fn Stage.has_learned(s: Stage) -> bool { s.k.touch.keys(s.k.keys, s.k.learns()).learned }
 
+@tag("hosted")
 test "the keys learn where someone lands and keep it, but not in private nor when they mustn't" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let all = shipped()?
         for (settings, private, learns) in [("{}", false, true), ("{\"learn_words\":false}", false, true), ("{}", true, false), ("{\"learn_touch\":false}", false, false)] {
             let s = Stage.new(move all, settings)
@@ -163,8 +168,9 @@ test "the keys learn where someone lands and keep it, but not in private nor whe
     }
 }
 
+@tag("hosted")
 test "a pick after fast taps forgives more, and a correction taken back less, but only where they are to be forgiven" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let all = shipped()?
         for (settings, private, wait, learns) in [("{\"fast_taps\":true}", false, 0u64, true), ("{\"fast_taps\":true}", false, 400, false), ("{\"fast_taps\":true}", true, 0, false), ("{\"fast_taps\":true,\"autocorrect\":false}", false, 0, false), ("{}", false, 0, false)] {
             let s = Stage.new(move all, settings)
@@ -192,8 +198,9 @@ priv fn Stage.phone(mut s: Stage, width: f32) {
     s.obey()
 }
 
+@tag("hosted")
 test "what the app before Blood learned is found again on the same keys, also when others came first" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let old = std.sys.Fs.read("android/moving/typing-learning")?
         let all = shipped()?
         // The file can come before the size of the screen, or after it.
@@ -233,8 +240,9 @@ test "what the app before Blood learned is found again on the same keys, also wh
     }
 }
 
+@tag("hosted")
 test "private mode in the middle of a word keeps both halves from teaching" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
         s.open(edit.Place {})
         s.press("Private mode")

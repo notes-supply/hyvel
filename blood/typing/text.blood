@@ -38,7 +38,7 @@ fn tail(text: str) -> view str {
 }
 
 /// The last word of `before`, as the models spell it.
-pub fn word_before(before: str) -> str { plain(last_word(before)) }
+fn word_before(before: str) -> str { plain(last_word(before)) }
 
 fn last_word(before: str) -> view str {
     let word = tail(trimmed(before))
@@ -102,7 +102,7 @@ fn without(text: str, n: u64) -> view str {
 fn is_blank(c: u32) -> bool { std.text.is_whitespace(std.text.Char(c)) }
 
 /// Whether the next word starts a sentence: at the start, on a new line, or after . ! ? and a space.
-pub fn starts_sentence(before: str) -> bool {
+fn starts_sentence(before: str) -> bool {
     before.is_empty() || (is_blank(last_char(before)) && ends_sentence(before, false))
 }
 

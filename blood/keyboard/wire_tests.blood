@@ -177,12 +177,12 @@ priv fn Vandal.obey(mut v: Vandal, ms: u64) {
     let _ = sent.black_box()
 }
 
-@tag("edge")
+@tag("edge", "hosted")
 test "whatever Java says, nothing of it ends the keyboard" (seed: u64) {
     let v = Vandal { k: Keyboard.new(), rng: std.rand.seeded(seed) }
     let now: u64 = 1_000_000
     // Letters are only swiped, and words corrected, with the models.
-    if seed % 4 == 0 { provide { std.sys.Host } { v.k.equip(shipped()?, now) } }
+    if seed % 4 == 0 { provide { std.sys.SystemFs } { v.k.equip(shipped()?, now) } }
     let _ = v.k.fit(411.0, 800.0)
     v.k.told(8, 0, 0, now, b"{\"voice\":{\"enabled\":true,\"engine\":\"parakeet\"}}\0\0en")
     v.k.told(113, 0, 0, now, b"\0")

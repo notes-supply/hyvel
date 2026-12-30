@@ -4,7 +4,8 @@
 # Prints the folder; made once.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"; core=$ANDROID_HOME/platforms/android-36/core-for-system-modules.jar
-to=$(cd "$(dirname "$0")" && pwd)/out/system
+key=$(sha256sum "$0" "$core" "$JAVA_HOME/release" | sha256sum | cut -d' ' -f1)
+to=$(cd "$(dirname "$0")" && pwd)/out/system/$key
 if [ ! -d "$to" ]; then
     work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
     { echo 'module java.base {'; unzip -Z1 "$core" '*.class' | sed -n 's|/[^/]*$||p' | sort -u | sed 's|/|.|g; s|.*|exports &;|'; echo '}'; } > "$work/module-info.java"

@@ -212,7 +212,7 @@ priv fn Screen.stand(mut s: Screen, whole: f32) {
 pub fn Screen.learn(mut s: Screen, widths: [f32]) { s.letters.learn(widths); s.arrange() }
 
 fn Which.n(w: Which) -> u64 { match w { .Menu => 0, .Main => 1, .Front => 2 } }
-pub fn Screen.pane(s: Screen, w: Which) -> view Pane { s.panes[w.n()] }
+fn Screen.pane(s: Screen, w: Which) -> view Pane { s.panes[w.n()] }
 /// The pane that the page is in: on a narrow screen the first page is one of its own.
 fn Screen.facing(s: Screen) -> Which { if s.pane(.Main).on { .Main } else { .Menu } }
 pub fn Pane.part(p: Pane, of: Section) -> view Laid { match of { .Head => p.head, .Body => p.body, .Foot => p.foot } }
@@ -247,7 +247,7 @@ pub fn Screen.place(s: Screen, at: Place) -> paint.Rect {
 }
 
 /// Scrolls until it is in sight.
-pub fn Screen.reveal(mut s: Screen, id: str) {
+fn Screen.reveal(mut s: Screen, id: str) {
     let .Some(at) = s.find(id) else { return }
     if at.of != .Body { return }
     let r = s.pane(at.pane).body.items[at.n].at

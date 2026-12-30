@@ -33,7 +33,7 @@ pub enum News {
     Stored { json: str, toml: str, language: str }
     Open(str)
     /// A text with a link in it, from another app or from the keyboard, which wants its preview edited.
-    Shared { text: str, edit: bool }
+    Shared { link: Share, edit: bool }
     Pasted(str)
     Unsaved(str)
     Wrote(bool)
@@ -292,7 +292,7 @@ pub fn App.hear(mut a: App, move news: News) {
             if to != a.page || to != .Languages { a.go(to) }
             a.lit = id
         }
-        .Shared { text, edit } => a.take(text, edit)
+        .Shared { link, edit } => a.take(move link, edit)
         .Pasted(text) => a.paste_theme(text)
         .Unsaved(why) => a.say("Not saved: $why")
         .Wrote(ok) => a.wrote(ok)

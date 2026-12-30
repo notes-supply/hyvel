@@ -164,6 +164,7 @@ public final class KeyboardTest {
     /** The models come from a thread of their own. */
     void read() throws Exception {
         for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals("hyvel-models")) t.join();
+        KeyboardService.DISK.submit(() -> {}).get();
         settle();
     }
 
@@ -224,13 +225,17 @@ public final class KeyboardTest {
         if (surface != null) draw();
     }
 
+    private Bitmap frame;
+
     private Bitmap draw() {
         View root = surface.getRootView();
         root.measure(View.MeasureSpec.makeMeasureSpec(root.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(root.getHeight(), View.MeasureSpec.EXACTLY));
         root.layout(0, 0, root.getWidth(), root.getHeight());
-        Bitmap b = Bitmap.createBitmap(surface.getWidth(), surface.getHeight(), Bitmap.Config.ARGB_8888);
-        surface.draw(new Canvas(b));
-        return b;
+        if (frame == null || frame.getWidth() != surface.getWidth() || frame.getHeight() != surface.getHeight())
+            frame = Bitmap.createBitmap(surface.getWidth(), surface.getHeight(), Bitmap.Config.ARGB_8888);
+        else frame.eraseColor(0);
+        surface.draw(new Canvas(frame));
+        return frame;
     }
 
     private Reader.Node node(String name) {

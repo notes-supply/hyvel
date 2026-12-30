@@ -6,7 +6,7 @@ blood check
 # Lint finds nothing but what blood-lint.json allows; AGENTS.md says how to allow something.
 found=$( (blood --json lint 2>/dev/null || [ $? = 1 ]) | python3 -I -c 'import json, sys
 for f in json.load(sys.stdin)["findings"]: print(f["rule"], f["def_name"])')
-[ -z "$found" ] || { blood lint 2>&1 | grep -F "$(cut -d" " -f2- <<<"$found")" | tail -20; echo "STOP: blood lint has something new" >&2; exit 1; }
+[ -z "$found" ] || { blood lint 2>&1 | grep -F "$(cut -d" " -f2- <<<"$found")" | tail -n 20; echo "STOP: blood lint has something new" >&2; exit 1; }
 # Two orders with one number: Java does the first, whatever Blood meant.
 for wire in keyboard/wire.blood dictate/wire.blood settings/orders.blood; do
     twice=$(sed -n '/fn Order.sent(/,/^}/p' $wire | grep -oE '(=> |  )\([1-9][0-9]*, [^,]*,' | tr -d ' ' | sort | uniq -d | tr '\n' ' ')

@@ -14,7 +14,7 @@ for a in "$@"; do
             sed -E "/^define .*@\"?blood[$]($cold)/{s/ (inlinehint|alwaysinline) / /g;s/ #0 / minsize #0 /}" "$a" > "$a.small.ll"
             a=$a.small.ll ;;
         # Android reads packed relocations since version 11.
-        -shared) call+=(-Wl,--pack-dyn-relocs=android+relr) ;;
+        -shared) call+=(-Xlinker "-Map=${0%/*}/link.map" -Wl,--pack-dyn-relocs=android+relr) ;;
     esac
     call+=("$a")
 done

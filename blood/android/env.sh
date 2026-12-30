@@ -12,3 +12,15 @@ JAVA_HOME=$(mise where java); export JAVA_HOME PATH=$JAVA_HOME/bin:$PATH
 manifest=$(dirname "${BASH_SOURCE[0]}")/AndroidManifest.xml
 build=$(sed -n 's/^<manifest .*android:versionCode="\([0-9]*\)".*/\1/p' "$manifest") version=$(sed -n 's/^<manifest .*android:versionName="\([^"]*\)".*/\1/p' "$manifest")
 [[ $build && $version ]] || { echo "no version in $manifest" >&2; exit 1; }
+
+cached() (
+    local dir=$1 make=$2 work
+    shift 2
+    mkdir -p "${dir%/*}"
+    exec 9>"$dir.lock"; flock 9
+    if [ -f "$dir/.sums" ] && (cd "$dir" && sha256sum * | cmp -s .sums -); then exit 0; fi
+    work=$(mktemp -d "$dir.XXXXXXXX"); trap 'rm -rf "$work"' EXIT
+    "$make" "$work" "$@"
+    (cd "$work" && sha256sum * > .sums)
+    rm -rf "${dir:?}"; mv -T "$work" "$dir"
+)

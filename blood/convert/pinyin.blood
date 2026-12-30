@@ -89,15 +89,14 @@ fn Pinyin.complete(p: Pinyin, r: Reading, before: str, most: u64) -> Vec<str> {
     if exact.is_empty() { return p.sentence(r) }
     // A character that makes a common word with the one before goes first: 界 after 世, not 接.
     let pairs = p.firsts.find(before)
-    exact.sort_by_key { w =>
+    for w in mut exact {
         let text = p.readings.spelled(w)
         let at = pairs.view_of().partition_point { x => std.bytes.cmp(p.firsts.spelled(x), text) == .Less }
         if at < pairs.len() && p.firsts.spelled(pairs[at]) == text {
-            std.num.min<u64>(w.cost, pairs[at].cost.saturating_sub(32))
-        } else {
-            w.cost
+            w.cost = std.num.min<u64>(w.cost, pairs[at].cost.saturating_sub(32))
         }
     }
+    exact.sort_by { a, b => a.cost.cmp(b.cost) }
     exact.truncate(most)
     exact.map { w => p.readings.text(w) }
 }

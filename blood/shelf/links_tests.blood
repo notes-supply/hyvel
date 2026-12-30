@@ -5,6 +5,7 @@ const SHARED: str = "shelf/recorded/shared.tsv"
 
 priv fn embed_of(text: str) -> str { if sheet(text, .None, .None) is .Some(s) { s.embed ?? "" } else { "" } }
 
+@tag("hosted")
 test "shares keep where they lead and never use a proxy unasked" {
     provide { std.sys.SystemFs } {
         let seen: u64 = 0
@@ -25,6 +26,7 @@ test "shares keep where they lead and never use a proxy unasked" {
     }
 }
 
+@tag("hosted")
 test "a link is found among words, in quotes, before a full stop and without its scheme" {
     for (text, to) in [
         ("Never Gonna Give You Up https://youtu.be/dQw4w9WgXcQ?si=a", "V"), ("look (https://youtu.be/dQw4w9WgXcQ), it's good", "V"), ("<https://youtu.be/dQw4w9WgXcQ>", "V")
@@ -53,6 +55,7 @@ test "a link is found among words, in quotes, before a full stop and without its
     assert f.text == "(https://sharing.sh/dQw4w9WgXcQ),  " && f.address == "https://youtu.be/dQw4w9WgXcQ"
 }
 
+@tag("hosted")
 test "an address that an app shares keeps what it ends in, and may be long" {
     for (text, path) in [("https://en.wikipedia.org/wiki/Washington,_D.C.", "wiki/Washington,_D.C%2E"), ("Capital https://en.wikipedia.org/wiki/Washington,_D.C.", "wiki/Washington,_D.C%2E"), ("https://en.wikipedia.org/wiki/Help!", "wiki/Help%21"), ("Look (https://youtu.be/dQw4w9WgXcQ)", "dQw4w9WgXcQ"), ("https://youtu.be/dQw4w9WgXcQ\ta caption", "dQw4w9WgXcQ")] {
         assert ("$text", embed_of(text)) == ("$text", "https://sharing.sh/$path")
@@ -61,6 +64,7 @@ test "an address that an app shares keeps what it ends in, and may be long" {
     assert clean_link("$long&utm_source=x", true).map({ move l => l.clean }) == .Some(long)
 }
 
+@tag("hosted")
 test "the choices follow the page and keep what was selected" {
     for entry in LANGUAGES.split("|") {
         let code = entry.split(" ")[0].clone()
@@ -87,6 +91,7 @@ test "the choices follow the page and keep what was selected" {
     }
 }
 
+@tag("hosted")
 test "a chosen file keeps the spaces in its name, and words after an address stay out of it" {
     for (path, asked) in [("o/r/raw/main/model config.json", ""), ("datasets/o/r/resolve/v3/val split.json", "?download=true"), ("spaces/o/r/blob/main/demo app.py", "")] {
         let url = "https://huggingface.co/$path$asked#L5"
@@ -104,6 +109,7 @@ test "a chosen file keeps the spaces in its name, and words after an address sta
     assert clean_link(title, false) == .None
 }
 
+@tag("hosted")
 test "clearing lines keeps plain Markdown only when it was asked for" {
     let path = "https://sharing.sh/gh/o/r/b/main/README.md"
     for (url, suffix) in [("https://github.com/o/r/blob/main/README.md#L2", ""), ("https://github.com/o/r/blob/main/README.md?plain=1#L2", "?plain=1"), ("https://sharing.sh/gh/o/r/b/main/README.md?L2", "")] {
@@ -111,6 +117,7 @@ test "clearing lines keeps plain Markdown only when it was asked for" {
     }
 }
 
+@tag("hosted")
 test "translated links keep the selection" {
     let blog = sheet("https://sharing.sh/sv/hf/blog/smolagents", .None, .None)
     assert blog.map({ move s => s.languages }) == .Some(.Some(["sv"]))
@@ -136,6 +143,7 @@ test "translated links keep the selection" {
     }
 }
 
+@tag("hosted")
 test "a preview never revives a signed or unclear address" {
     for url in [
         "https://github.com/o/r/blob/main/demo?%74oken=secret&utm_id=track", "https://sharing.sh/gh/o/r?%73ig=secret&utm_id=track"
@@ -155,7 +163,7 @@ test "a preview never revives a signed or unclear address" {
 const ODD: [str; 20] = ["é", "漢", "👍", "\u{200D}", "%", "%2", "%zz", "/", "//", "?", "#", "=", "&", ":", "@", ".", "..", "[", "]", " "]
 
 // Anything that an app puts on the clipboard is read as an address. A slice that ends inside a letter would trap.
-@tag("edge")
+@tag("edge", "hosted")
 test "no copied text ends the keyboard, however its address is broken" (seed: u64) {
     provide { std.sys.SystemFs } {
         let rng = std.rand.seeded(seed)

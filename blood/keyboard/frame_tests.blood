@@ -137,8 +137,9 @@ fn Film.speaks(mut m: Film, frames: u64) {
     }
 }
 
+@tag("timing")
 test "every kind of frame and touch is cheap" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let m = Film { s: Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"},\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}") }
         m.s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, m.s.ms)
         for i in 0u64..20 { m.s.copy = "Copy number $i, long enough to need three lines on a phone because it goes on and on, and then on again until it ends somewhere here"; m.s.k.copying(.App, m.s.ms); m.s.obey() }
@@ -195,8 +196,9 @@ priv fn Stage.watch(mut s: Stage) -> (Vec<u64>, u64) {
     (drawn, frames)
 }
 
+@tag("hosted")
 test "a button that shakes or checks is drawn with its own row and nothing else, and a still one not at all" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
         s.open(edit.Place {}, "")
         s.types("hello there ")

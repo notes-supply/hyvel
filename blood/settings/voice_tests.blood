@@ -96,17 +96,16 @@ priv fn World.new(seed: u64) -> World {
 priv fn App.asks_for(a: App) -> Vec<str> { [r.title.clone() for r in a.show().rows if r.kind == .Button && r.on && r.live] }
 
 /// Stops the test with the whole story if this doesn't hold.
-priv fn World.must(w: World, holds: bool, what: str) {
+priv fn World.must(w: World, holds: bool, what: str) needs { std.r#test.Asserts } {
     if holds { return }
     let a = w.a
     let p = w.a.phone
     let story = "$what: asks ${a.asks_for()}, mine ${a.mine()}, hears ${a.hears()}, engine ${a.config.word(.VoiceEngine)}, on ${a.config.on(.Voice)}, microphone ${p.microphone}, wanted ${a.hearing.wanted}, stuck ${a.hearing.stuck}, ends ${w.ends}, files ${p.files}, room ${p.room}, memory ${p.memory}, fast ${p.fast}, unfit ${a.unfit}, left ${w.left}"
-    let _ = dbg(story.clone())
-    assert story == ""
+    std.r#test.fail_msg(story)
 }
 
 /// What is true of every page: either dictation works and nothing is asked, or there is one thing to do.
-priv fn World.check(w: World, was: Option<str>) {
+priv fn World.check(w: World, was: Option<str>) needs { std.r#test.Asserts } {
     let a = w.a
     if was is .Some(engine) {
         w.must(a.hears() && (a.config.word(.VoiceEngine) == engine || a.usable(a.config.word(.VoiceEngine))), "what worked before still does")
@@ -137,6 +136,7 @@ priv fn World.go(mut w: World) {
     w.obey()
 }
 
+@tag("hosted")
 test "from any state, one tap on a model ends with dictation on or with one clear thing to do" (seed: u64) {
     for i in 0u64..200 {
         let w = World.new(seed * 200 + i)
@@ -173,6 +173,7 @@ test "from any state, one tap on a model ends with dictation on or with one clea
     }
 }
 
+@tag("hosted")
 test "the microphone key leads through whatever is missing and back" (seed: u64) {
     for i in 0u64..100 {
         let w = World.new(seed * 100 + i)
@@ -198,6 +199,7 @@ test "the microphone key leads through whatever is missing and back" (seed: u64)
     }
 }
 
+@tag("hosted")
 test "a model that brings another shows one way to go, and takes over once both are here" {
     let (pianissimo, parakeet) = (config.model("pianissimo") ?? config.MODELS[0].clone(), config.model("parakeet") ?? config.MODELS[0].clone())
     let a = fresh([file_of(parakeet)], r#"{"voice": {"engine": "parakeet", "enabled": true}}"#)
@@ -234,6 +236,7 @@ priv fn fresh(files: Vec<str>, json: str) -> App {
     a
 }
 
+@tag("hosted")
 test "a downloaded model is in use at once, and what was in use stays until then" {
     let a = fresh([], r#"{"languages": ["en"], "voice": {"engine": "whisper"}}"#)
     assert a.show().rows.len() == 4
@@ -257,6 +260,7 @@ test "a downloaded model is in use at once, and what was in use stays until then
     assert a.orders.contains(.Quit) && a.config.word(.VoiceEngine) == "ultra" && a.sheet is .None
 }
 
+@tag("hosted")
 test "what is here is used, whatever the settings say" {
     let parakeet = config.model("parakeet") ?? config.MODELS[0].clone()
     let a = fresh([file_of(parakeet)], r#"{"voice": {"engine": "whisper"}}"#)
@@ -264,6 +268,7 @@ test "what is here is used, whatever the settings say" {
     assert a.saved().on(.Voice) && a.saved().word(.VoiceEngine) == "parakeet" && !a.orders.any({ o => o is .Get { .. } })
 }
 
+@tag("hosted")
 test "a file of their own is used once it is copied, and one that is none changes nothing" {
     let a = fresh([], "{}")
     a.press("Other choices")
@@ -283,6 +288,7 @@ test "a file of their own is used once it is copied, and one that is none change
     assert a.orders.contains(.Keep(OWN)) && a.saved().word(.VoiceEngine) == OWN && a.hears()
 }
 
+@tag("hosted")
 test "a provider is agreed to, and takes over once it has a key" {
     let tiny = config.model("tiny") ?? config.MODELS[0].clone()
     let a = fresh([file_of(tiny)], r#"{"voice": {"engine": "tiny", "enabled": true}}"#)

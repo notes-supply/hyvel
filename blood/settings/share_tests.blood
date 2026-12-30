@@ -2,9 +2,10 @@ namespace settings
 
 priv fn App.says(a: App, name: str, about: str) -> bool { a.find(name).map_or(false, { move r => r.about == about }) }
 
+@tag("hosted")
 test "a shared link is cleaned, and its preview's lines are chosen" {
     let a = phone("{}")
-    a.hear(.Shared { text: "Look: https://github.com/org/app/blob/main/a.rs?utm_source=x#L3", edit: false })
+    a.hear(.Shared { link: Share.of("Look: https://github.com/org/app/blob/main/a.rs?utm_source=x#L3"), edit: false })
     assert a.says("Copy clean link", "https://github.com/org/app/blob/main/a.rs#L3") && a.find("Back").is_none()
     assert a.says("Choose lines", "Line 3")
     let short = a.find("Copy public preview").map({ move r => r.about }) ?? ""
@@ -32,9 +33,10 @@ test "a shared link is cleaned, and its preview's lines are chosen" {
     assert a.says("Choose lines", "Whole file")
 }
 
+@tag("hosted")
 test "a preview is translated into two languages at most, straight from the keyboard" {
     let a = phone("{}")
-    a.hear(.Shared { text: "https://sharing.sh/sv/hf/blog/smolagents", edit: true })
+    a.hear(.Shared { link: Share.of("https://sharing.sh/sv/hf/blog/smolagents"), edit: true })
     assert a.show().sheet.is_some() && a.shows("Svenska")
     a.press("日本語")
     a.press("Deutsch")
@@ -47,15 +49,16 @@ test "a preview is translated into two languages at most, straight from the keyb
     assert a.says("Translate preview", "Original language")
 }
 
+@tag("hosted")
 test "words after a link may be part of its file's name, and only one link at a time is cleaned" {
     let a = phone("{}")
-    a.hear(.Shared { text: "https://github.com/o/r/blob/main/my file.md#L5 is here", edit: false })
+    a.hear(.Shared { link: Share.of("https://github.com/o/r/blob/main/my file.md#L5 is here"), edit: false })
     assert a.find("Copy clean link").is_none() && a.find("Use link only").is_some()
     a.press("Use filename with spaces")
     assert a.says("Copy clean link", "https://github.com/o/r/blob/main/my%20file.md#L5")
     for text in ["", "no link", "https://a.example https://b.example"] {
         a.orders.clear()
-        a.hear(.Shared { text: text.clone(), edit: false })
+        a.hear(.Shared { link: Share.of(text.clone()), edit: false })
         assert a.orders == [Order.Close("Share one web link at a time")]
     }
 }

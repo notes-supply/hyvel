@@ -290,14 +290,18 @@ const ENOUGH: u64 = 300_000_000
 /// them. Of these the ones there is room for come first.
 pub fn Config.offers(c: Config, p: Strength) -> Vec<Model> {
     let typed = c.spoken()
-    let out: Vec<Model> = []
-    for m in MODELS {
+    let out: Vec<(bool, bool, u64)> = []
+    for i in 0..MODELS.len() {
+        let m: view Model = MODELS[i]
         let all = typed.all { t => m.hears(t) }
         if m.old || m.memory > p.memory || m.fast && !p.fast || !(if m.home == "" { all } else { typed.contains(m.home) }) { continue }
-        if out.any({ o => (o.size <= ENOUGH || o.bytes() <= m.bytes()) && typed.all({ t => o.hears(t) || !m.hears(t) }) }) { continue }
-        out.push(m.clone())
+        if out.any({ choice =>
+            let o: view Model = MODELS[choice.2]
+            (o.size <= ENOUGH || o.bytes() <= m.bytes()) && typed.all({ t => o.hears(t) || !m.hears(t) })
+        }) { continue }
+        out.push((!all, m.bytes() >= p.room, i))
     }
     // False sorts before true, and equals stay as they are.
-    out.sort_by_key { m => (!typed.all({ t => m.hears(t) }), m.bytes() >= p.room) }
-    out
+    out.sort()
+    [MODELS[i].clone() for (_, _, i) in out]
 }

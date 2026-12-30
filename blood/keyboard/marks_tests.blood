@@ -385,8 +385,9 @@ priv fn Writer.act(mut w: Writer) {
 /// A person's own words in the settings are marked too. Learned words are offered again, and what is offered is recorded.
 const SETTINGS_OF_MARKS: str = "\"learn_words\":false,\"clipboard_history\":true,\"voice\":{\"enabled\":true,\"engine\":\"tiny\",\"cleanup_prompt\":\"qxqzj\",\"model\":\"zxjq\"}"
 
+@tag("hosted")
 test "marks never reach the typing log, whatever happens to it" (seed: u64) {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let languages = shipped()?
         let (kana, pinyin) = (std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?, std.sys.Fs.read("${rig.SHIPPED}/zh.pinyin")?)
         let seen: Map<str, u64> = Map.new()

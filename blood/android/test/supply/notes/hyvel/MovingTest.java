@@ -93,10 +93,20 @@ public final class MovingTest {
     }
 
     private void nothingIsReadable() throws Exception {
-        for (var f : files().entrySet()) {
-            String text = new String(f.getValue(), StandardCharsets.UTF_8);
-            // Settings are kept as they are written, in both apps.
-            for (String secret : PRIVATE) if (!(f.getKey().equals("files/settings.json") && secret.equals("Keep it short"))) assertFalse(secret + " in " + f.getKey(), text.contains(secret));
+        char[] block = new char[65536];
+        int keep = Arrays.stream(PRIVATE).mapToInt(String::length).max().orElseThrow() - 1;
+        try (var walk = Files.walk(data)) {
+            for (Path path : (Iterable<Path>) walk.filter(Files::isRegularFile)::iterator) {
+                String name = data.relativize(path).toString(), tail = "";
+                try (var in = new java.io.InputStreamReader(Files.newInputStream(path), StandardCharsets.UTF_8)) {
+                    for (int n; (n = in.read(block)) != -1;) {
+                        String text = tail + new String(block, 0, n);
+                        // Settings are kept as they are written, in both apps.
+                        for (String secret : PRIVATE) if (!(name.equals("files/settings.json") && secret.equals("Keep it short"))) assertFalse(secret + " in " + name, text.contains(secret));
+                        tail = text.substring(Math.max(0, text.length() - keep));
+                    }
+                }
+            }
         }
     }
 

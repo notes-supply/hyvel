@@ -118,7 +118,7 @@ fn Keys.lean(k: Keys, t: Tap) -> Option<f64> {
 }
 
 /// What reading a tap on the space bar as a letter above it costs.
-pub fn Keys.off_bar(k: Keys, t: Tap) -> f64 { if k.lean(t) is .Some(l) { std.f64.max(l, 0.0) } else { std.f64.INFINITY } }
+fn Keys.off_bar(k: Keys, t: Tap) -> f64 { if k.lean(t) is .Some(l) { std.f64.max(l, 0.0) } else { std.f64.INFINITY } }
 
 /// A letter in reach of a tap, and what the tap costs as that letter.
 @derive(Copy)

@@ -36,6 +36,7 @@ fn App.said(a: App, words: str) -> bool { a.orders.any { o => o is .Say(t) && t.
 
 fn App.shows(a: App, words: str) -> bool { a.show().all().any { r => r.title == words || r.about == words } }
 
+@tag("hosted")
 test "a switch is stored as it is pressed, and what depends on it comes and goes" {
     let a = phone("{}")
     a.press("Typing")
@@ -50,6 +51,7 @@ test "a switch is stored as it is pressed, and what depends on it comes and goes
     assert a.page == .Home && !a.show().back
 }
 
+@tag("hosted")
 test "a choice is stored from beside its name, or from its list if there are many" {
     let a = phone("{}")
     a.press("Sound and touch")
@@ -63,6 +65,7 @@ test "a choice is stored from beside its name, or from its list if there are man
     assert a.saved().number(.WordDeleteMs) == 3000
 }
 
+@tag("hosted")
 test "a slider shows where it is held, and is stored once it is let go" {
     let a = phone("{}")
     a.press("Look")
@@ -77,6 +80,7 @@ test "a slider shows where it is held, and is stored once it is let go" {
     assert a.show().keys == .No
 }
 
+@tag("hosted")
 test "what deletes or exposes something asks first" {
     let a = phone(r#"{"clipboard_history": true, "voice": {"engine": "tiny", "enabled": true}}"#)
     a.press("Clipboard")
@@ -96,6 +100,7 @@ test "what deletes or exposes something asks first" {
     assert !a.saved().on(.Voice) && a.saved().word(.Discard) == "all"
 }
 
+@tag("hosted")
 test "a field keeps what is written until it is left, and a refusal changes nothing" {
     let a = phone(r#"{"voice": {"enabled": true, "consent_version": 1}}"#)
     a.press("Dictation")
@@ -110,6 +115,7 @@ test "a field keeps what is written until it is left, and a refusal changes noth
     assert a.saved().word(.Endpoint) == "https://example.com/v1"
 }
 
+@tag("hosted")
 test "an API key goes to the Keystore for one address, and stays in its field if that fails" {
     let a = phone(r#"{"voice": {"enabled": true, "consent_version": 1}}"#)
     a.press("Dictation")
@@ -131,6 +137,7 @@ test "an API key goes to the Keystore for one address, and stays in its field if
     assert a.find("API key (saved for another provider)") is .Some(_)
 }
 
+@tag("hosted")
 test "the names for dictation are checked as they are written" {
     let a = phone(r#"{"voice": {"engine": "tiny", "enabled": true}}"#)
     a.press("Dictation")
@@ -150,6 +157,7 @@ test "the names for dictation are checked as they are written" {
     assert a.said("Names saved") && a.sheet is .None
 }
 
+@tag("hosted")
 test "a sign on a key, and taking it off again" {
     let a = phone("{}")
     a.press("Typing")
@@ -166,6 +174,7 @@ test "a sign on a key, and taking it off again" {
     assert a.config.map(.Shortcuts).is_empty()
 }
 
+@tag("hosted")
 test "a theme and what is changed on it" {
     let a = phone("{}")
     a.press("Look")
@@ -190,6 +199,7 @@ test "a theme and what is changed on it" {
     assert a.saved().word(.Theme) == "dracula" && a.saved().map(.ThemeCustom) == [("radius", "12")]
 }
 
+@tag("hosted")
 test "tools go on and off the bar and change places, but the way to the settings stays" {
     let a = phone("{}")
     a.go(.Toolbar)
@@ -236,6 +246,7 @@ test "everything that can be used has a name and an id of its own, on a phone an
     assert a.show().rows.is_empty() && !a.wide()
 }
 
+@tag("hosted")
 test "a row that has gone or can't be used does nothing" {
     let a = phone(r#"{"languages": ["en", "sv", "de"]}"#)
     a.go(.Languages)
@@ -285,6 +296,7 @@ test "only the highest public build is offered, once its signature is proven" {
     assert weigh([release(112, SIGNED)], 112).1 == [Order.Found { saved: "", notes: "" }]
 }
 
+@tag("hosted")
 test "what a look found is there again after a restart, until it is installed" {
     let (u, orders) = weigh([release(112, SIGNED)], 99)
     u.proven(true, mut orders)
@@ -347,6 +359,7 @@ priv fn Disk.obey(mut d: Disk, mut a: App) {
 
 priv fn Disk.press(mut d: Disk, mut a: App, name: str) { a.press(name); d.obey(mut a) }
 
+@tag("hosted")
 test "words are listed, ruled, learned meanwhile, replaced and restored, and nothing is lost when a write fails" {
     let own = "{\"version\":2,\"accepted\":{\"quivora\":{\"display\":\"Quivora\",\"count\":1,\"origin\":\"saved\"}},\"pending\":{\"zorble\":1}}"
     let d = Disk { file: own.clone() }
@@ -395,6 +408,7 @@ test "search ignores case and curly apostrophes but not accents" {
     assert w.browse("").0 == [1] && w.browse("").1[0] == 3
 }
 
+@tag("hosted")
 test "the typing log is agreed to first, and an export that failed says so until it is read" {
     let a = phone("{}")
     a.press("Privacy")
@@ -420,6 +434,7 @@ test "the typing log is agreed to first, and an export that failed says so until
     assert a.orders[3] == .ClearLog
 }
 
+@tag("hosted")
 test "a file that can't be read is said on its page, and left alone until the person decides" {
     let a = phone("{}")
     a.press("Words")

@@ -244,7 +244,8 @@ public final class SettingsTest {
             assertEquals(what[1], asked.intent.getType());
             File to = new File(app.getCacheDir(), asked.intent.getStringExtra(Intent.EXTRA_TITLE));
             h.picks(asked.requestCode, to);
-            Hand.await(() -> to.length() > 0);
+            String done = to.getName().endsWith(".jsonl") ? "Exported." : "Exported for hex:";
+            Hand.await(() -> to.length() > 0 && h.all().stream().anyMatch(n -> n.name().contains(done)));
             byte[] got = Files.readAllBytes(to.toPath());
             if (to.getName().endsWith(".jsonl")) {
                 String[] lines = new String(got, "UTF-8").split("\n");

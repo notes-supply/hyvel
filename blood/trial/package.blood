@@ -5,6 +5,6 @@ Package {
     caps: [.Env, .Fs, .Stdio]
     deps: [
         Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }
-        Dep { name: "edit", caps: [] }, Dep { name: "keyboard", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "rig", caps: [.Env, .Fs, .Stdio] }
+        Dep { name: "edit", caps: [] }, Dep { name: "keyboard", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "rig", caps: [] }
     ]
 }

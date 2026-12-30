@@ -28,6 +28,7 @@ pub struct Swipe {
     /// Where the tree still goes on, and the words found in it.
     left: Vec<Prefix> = []
     all: Vec<Guess> = []
+    order: Vec<u64> = []
     best: Vec<Guess> = []
     found: Vec<Reading> = []
 }
@@ -83,7 +84,8 @@ priv fn Swipe.enter(mut s: Swipe, move route: Route) {
     s.stage = .Follow
     s.left.clear()
     s.left.push(Prefix {})
-    s.all.clear()
+    s.order = []
+    if s.all.len() > 2048 { s.all = [] } else { s.all.clear() }
     s.all.reserve(2048)
     s.best.clear()
 }
@@ -94,13 +96,13 @@ priv fn Languages.step(l: Languages, mut s: Swipe, t: Trail, work: u64) -> u64 {
     let .Compare(from) = s.stage else {
         let done = t.follow(m, s.route, s.stage == .FollowBeside, mut s.left, mut s.all, work)
         if !s.left.is_empty() { return done }
-        if s.stage == .Follow { s.left.push(Prefix {}); s.stage = .FollowBeside } else { s.all = likeliest(s.all); s.stage = .Compare(0) }
+        if s.stage == .Follow { s.left.push(Prefix {}); s.stage = .FollowBeside } else { s.order = likeliest(s.all); s.stage = .Compare(0) }
         return done + 1
     }
-    let to = from + std.num.min(work, s.all.len() - from)
-    t.compare(m, s.route, s.all.view_of()[from..to], mut s.best)
+    let to = from + std.num.min(work, s.order.len() - from)
+    t.compare(m, s.route, s.all.view_of(), s.order.view_of()[from..to], mut s.best)
     s.stage = .Compare(to)
-    if to == s.all.len() {
+    if to == s.order.len() {
         let had = s.found.len()
         let by = s.tongues[s.at]
         t.explain(m, s.route, s.best, by.before, by.penalty(s.tongues[0]), mut s.found)
@@ -203,9 +205,10 @@ struct Guess {
 }
 
 /// Keeps the best of `some` words in `best`, by how close their way is to the path and its shape.
-fn Trail.compare(t: Trail, m: Model, route: Route, some: [Guess], mut best: Vec<Guess>) {
+fn Trail.compare(t: Trail, m: Model, route: Route, all: [Guess], some: [u64], mut best: Vec<Guess>) {
     let line = [Dot {}; 64]
-    for g in some {
+    for i in some {
+        let g = all[i & 0xFFFF_FFFF]
         let most = if best.len() < CLOSELY { std.f64.INFINITY } else { best[CLOSELY - 1].cost }
         let cost = g.set + g.alone
         if cost > most { continue }
@@ -248,11 +251,12 @@ fn Trail.explain(t: Trail, m: Model, route: Route, best: Vec<Guess>, before: u64
 priv const COMPARED: u64 = 1500
 
 /// Those with the lowest costs, in order.
-priv fn likeliest(all: Vec<Guess>) -> Vec<Guess> {
+priv fn likeliest(all: Vec<Guess>) -> Vec<u64> {
     let order: Vec<u64> = [all[i].cost.to_f32().to_bits().to_u64() << 32 | i for i in 0..all.len()]
-    order.sort_unstable()
+    let keys = order.slice_mut(0, all.len())
+    keys.sort_u64_stable()
     order.truncate(COMPARED)
-    [all[i & 0xFFFF_FFFF] for i in order]
+    order
 }
 
 /// Letters that some words start with, and the way through them.

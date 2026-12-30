@@ -1,8 +1,9 @@
 /// Languages without a model of words, and English on both sides, on the whole keyboard.
 namespace keyboard
 
+@tag("hosted")
 test "japanese is converted on the strip and in its panel, a part of it too" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(typing.Languages {}, "{\"languages\": [\"ja\"], \"language\": \"ja\"}")
         s.kana = std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?
         s.open(edit.Place {})
@@ -31,6 +32,7 @@ test "japanese is converted on the strip and in its panel, a part of it too" {
     }
 }
 
+@tag("hosted")
 test "packs and your own words are offered in a language without a model, and nothing is changed" {
     let s = Stage.new(typing.Languages {}, "{\"languages\": [\"nl\"], \"language\": \"nl\", \"word_packs\": [\"infra\"]}")
     s.k.know("{\"version\": 2, \"accepted\": {\"kubecost\": {\"display\": \"Kubecost\", \"count\": 1}}}", s.ms)
@@ -42,8 +44,9 @@ test "packs and your own words are offered in a language without a model, and no
     assert s.text() == "kub "
 }
 
+@tag("hosted")
 test "british english spells its completions, and developers' words are known" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\": [\"en-GB\"], \"language\": \"en-GB\"}")
         s.open(edit.Place {})
         s.types("my favorit")

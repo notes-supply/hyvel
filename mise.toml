@@ -131,7 +131,23 @@ run = "java tools/ci/SignUpdate.java"
 [tasks."release:verify"]
 description = "Verify an existing CI run and tag for artifact promotion"
 tools.gh = "2.102.0"
-run = "python tools/ci/release_verify.py"
+run = "python -m tools.ci.release_verify"
 
 [tasks."release:manifest"]
 run = "python tools/ci/release_manifest.py"
+
+[tasks.version]
+description = "Advance the Android build and start the notes for X.Y.Z-alpha"
+usage = 'arg "<number>" help="X.Y.Z"'
+run = 'python -m scripts.version "${usage_number?}"'
+
+[tasks."release:ship"]
+description = "Promote green main through signing, updater checks and public verification"
+tools.gh = "2.102.0"
+run = "python -B -m scripts.release"
+
+[tasks.ship]
+description = "Commit a finished change, open and merge its PR, then ship the main build"
+tools.gh = "2.102.0"
+usage = 'arg "<title>" help="Commit message and pull request title"'
+run = 'python -m scripts.ship "${usage_title?}"'
