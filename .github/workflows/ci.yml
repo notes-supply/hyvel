@@ -63,6 +63,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          LOCK: ${{ hashFiles('blood/package.lock') }}
         run: python3 tools/ci/repo_check.py plan
 
   app:
@@ -246,6 +247,16 @@ jobs:
           restore-keys: robolectric-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock') }}-
       - if: matrix.lane == 'Robolectric'
         run: blood/android/test.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.libraries.outputs.native != ''
+        with:
+          path: ~/.cache/hyvel/pressed
+          key: pressed-${{ needs.plan.outputs.tag }}-${{ hashFiles('blood/package.lock', 'blood/android/assets.sh', 'blood/tools/pack/**', 'blood/press/**', 'data/typing/**') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.event_name != 'push' && steps.libraries.outputs.native != ''
+        with:
+          path: ~/.cache/hyvel/dex
+          key: dex-${{ hashFiles('mise.lock', 'blood/android/*.sh', 'blood/android/AndroidManifest.xml', 'blood/android/java/**', 'blood/android/res/**') }}
       - name: Build and check the unsigned APK
         if: matrix.lane == 'APK'
         run: |

@@ -82,6 +82,16 @@ class PlanTest(unittest.TestCase):
         with patch.object(ci, "git", side_effect=["base\n", "releases/new.md\0"]):
             self.assertEqual(self.mode(), "all")
 
+    def test_only_main_stores_for_this_toolchain_warm_future_prs(self):
+        stores = [{"ref": "refs/heads/main", "key": f"store-v2-{lane}-{self.tag}-lock-tree"}
+                  for lane in ("Blood", "Robolectric")]
+        self.responses["actions/caches?ref=refs/heads/main&per_page=100"] = {"actions_caches": stores}
+        self.assertTrue(ci.warm_tests(self.tag, "lock"))
+        self.assertFalse(ci.warm_tests("new", "lock"))
+        self.assertFalse(ci.warm_tests(self.tag, "other"))
+        stores[0]["ref"] = "refs/pull/42/merge"
+        self.assertFalse(ci.warm_tests(self.tag, "lock"))
+
     def test_removed_renamed_and_unfamiliar_inputs_are_built(self):
         for name in ["releases/version.md", "licenses/README.md", "blood/keyboard/key.blood", "mise.toml",
                      "data/words", ".github/workflows/ci.yml", "third_party/hex/cpp/pin", "new\nREADME.md/input"]:

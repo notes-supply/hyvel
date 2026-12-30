@@ -118,6 +118,13 @@ def plan(event, payload, sha, tree, tag):
     return "all", None
 
 
+def warm_tests(tag, lock):
+    caches = api("actions/caches?ref=refs/heads/main&per_page=100")["actions_caches"]
+    keys = [cache["key"] for cache in caches if cache["ref"] == "refs/heads/main"]
+    return all(any(key.startswith(f"store-v2-{lane}-{tag}-{lock}-") for key in keys)
+               for lane in ("Blood", "Robolectric"))
+
+
 def choose_lanes():
     tag = subprocess.check_output(
         ["gh", "release", "view", "-R", "anomalyco/blood", "--json", "tagName", "--jq", ".tagName"], text=True
@@ -127,6 +134,9 @@ def choose_lanes():
     payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     try:
         mode, artifact = plan(os.environ["GITHUB_EVENT_NAME"], payload, os.environ["GITHUB_SHA"], tree, tag)
+        if mode == "package" and not warm_tests(tag, os.environ["LOCK"]):
+            print("Building the missing main test caches for future pull requests.")
+            mode = "all"
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         print("Could not confirm previous checks. Running all lanes.")
         mode, artifact = "all", None
