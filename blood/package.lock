@@ -5,8 +5,8 @@ Lock {
       url: "https://github.com/notes-supply/sharing-is-caring.git"
       version: "0.1.0"
       ref: "refs/heads/main"
-      commit: "171572c6ead56e6554897b1c732e374bd9d1f120"
-      hash: "blake3:d21775f9b4e831f4e1457093c1619e841f0768d86212d0193a4125653ce592c4"
+      commit: "6ffe437f2eca7efcd971024388a7ca43a6bbdd99"
+      hash: "blake3:ce88574d7305f6deb495dded17bba449233ffdc537d53370f6e8a3394b2ac3ec"
       path: "links"
       deps: ["words"]
     }
@@ -23,7 +23,7 @@ Lock {
       name: "words"
       url: "https://github.com/notes-supply/sharing-is-caring.git"
       version: "0.1.0"
-      commit: "171572c6ead56e6554897b1c732e374bd9d1f120"
+      commit: "6ffe437f2eca7efcd971024388a7ca43a6bbdd99"
       hash: "blake3:8a13b8ec2b1bafc9322712ad80714a6379f77af4755830574cfd47f02b14ab28"
       path: "words"
     }
