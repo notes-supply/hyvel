@@ -65,6 +65,13 @@ test "an address that an app shares keeps what it ends in, and may be long" {
 }
 
 @tag("hosted")
+test "a picture chosen on Bluesky stays when the language changes" {
+    let short = "https://sharing.sh/en/b/a.test/abc/p2"
+    assert sheet("https://g.bskx.app/profile/a.test/post/abc/1/en", .None, .None).map({ move s => s.embed ?? "" }) == .Some(short.clone())
+    assert sheet(short, .Some(["sv", "es"]), .None).map({ move s => s.embed ?? "" }) == .Some("https://sharing.sh/sv,es/b/a.test/abc/p2")
+    assert sheet(short, .Some([]), .None).map({ move s => s.embed ?? "" }) == .Some("https://sharing.sh/b/a.test/abc/p2")
+}
+
 test "the choices follow the page and keep what was selected" {
     for entry in LANGUAGES.split("|") {
         let code = entry.split(" ")[0].clone()

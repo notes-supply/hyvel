@@ -395,9 +395,10 @@ pub fn sheet(text: str, codes: Option<Vec<str>>, lines: Option<(str, str)>) -> O
         out.clean = p.original.clone()
     }
     if codes is .Some(chosen) {
-        if !(p.edit is .Languages(_)) || chosen.len() > 0 && languages(std.text.join(chosen, ",")).is_none() { return .None }
-        p = faithful(p.original)?
-        if chosen.len() > 0 { p = faithful("/${std.text.join(chosen, ",")}${p.path}")? }
+        let .Languages(old) = p.edit else { return .None }
+        if chosen.len() > 0 && languages(std.text.join(chosen, ",")).is_none() { return .None }
+        let path = if old.is_empty() { p.path } else { p.path[1 + std.text.join(old, ",").len()..].clone() }
+        p = faithful(if chosen.is_empty() { path } else { "/${std.text.join(chosen, ",")}$path" })?
     }
     if lines is .Some(range) {
         let (from, to) = range.clone()
