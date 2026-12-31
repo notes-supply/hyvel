@@ -436,16 +436,21 @@ pub fn Field.hide(mut f: Field, on: bool) {
 
 pub fn Field.learns(f: Field) -> bool { is_open(f) && f.rules.learns }
 
-/// A space or a mark may change the word here: prose that isn't a search, with nothing going on after the cursor.
-priv fn may_correct(f: Field) -> bool {
-    if f.place.kind != .Text { return false }
+/// Whether nothing follows the cursor that the word can't be changed beside.
+priv fn clear_after(f: Field) -> bool {
     let .Some(after) = f.after else { return true }
     !(first(after) is .Some(c) && (in_word(c) || is_in(c, "'’/@#")))
 }
 
+/// A space or a mark may change the word here: prose that isn't a search, with nothing going on after the cursor.
+priv fn may_correct(f: Field) -> bool { f.place.kind == .Text && clear_after(f) }
+
+/// Whether an abbreviation may become its phrase here: prose and an email field, with nothing going on after the cursor.
+priv fn may_expand(f: Field) -> bool { f.place.kind is .Text | .Email && clear_after(f) }
+
 /// Whether an abbreviation may become its phrase: typed here from its first letter, where the app can take it back.
 priv fn expands(f: Field) -> bool {
-    f.word != "" && f.known && !f.is_private() && f.draft.was is .None && f.draft.swiped == .No && !f.converts() && may_correct(f)
+    f.word != "" && f.known && !f.is_private() && f.draft.was is .None && f.draft.swiped == .No && !f.converts() && may_expand(f)
         && (f.before == "" && f.at == 0 || ends_in(f.before, { c => is_space(c) || c == ',' || is_in(c, OPENERS) }))
 }
 

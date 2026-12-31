@@ -167,6 +167,37 @@ test "an abbreviation expands, except where it can't be taken back" {
     assert type_in("'", "omw'") == "'on my way'" && type_in("", "omw's ") == "omw's "
 }
 
+test "an abbreviation expands in an email field, and autocorrect, capitals and learning stay as they were there" {
+    let h = host("", edit.Place { kind: .Email })
+    types(mut h, "omw Omw s.o ")
+    assert h.app.string() == "On my way On my way see you soon "
+    let h = host("", edit.Place { kind: .Email })
+    types(mut h, "omw <")
+    assert h.app.string() == "omw "
+    let h = host("", edit.Place { kind: .Email })
+    types(mut h, "omw")
+    assert h.field.offers().any({ c => c.kind == .Phrase })
+    h.field.pick(1)
+    h.settle()
+    assert h.app.string() == "On my way "
+    let h = host("", edit.Place { kind: .Email })
+    types(mut h, "s. ")
+    assert h.app.string() == "s. "
+    let h = host("", edit.Place { kind: .Email })
+    types(mut h, "teh quasdf omw ")
+    assert h.app.string() == "teh quasdf On my way "
+    assert h.field.words.entries.len() == 0 && h.field.lessons.is_empty()
+    let h = host("", edit.Place { kind: .Email })
+    h.field.follow(edit.Rules { style: .Sentences })
+    types(mut h, "so. ok ")
+    assert h.app.string() == "so. ok "
+    for place in [edit.Place { kind: .Email, private: true }, edit.Place { kind: .Password }] {
+        let h = host("", place)
+        types(mut h, "omw ")
+        assert h.app.string() == "omw " && h.field.lessons.is_empty()
+    }
+}
+
 /// Types with the capitals that a style gives. `^` is a tap on Shift.
 priv fn styled(style: edit.Style, before: str, keys: str) -> str {
     let h = host(before)
