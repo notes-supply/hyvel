@@ -52,8 +52,8 @@ pub fn begin_export(store: u64, hex: bool, wall: i64, elapsed: i64, offset: i64,
 @export("hyvel_step")
 pub fn step(trip: u64, to: i32, epoch: u64) -> u32 {
     let .Some(t) = std.hot.try_box_take<Trip>(trip) else { return 2 }
-    let fd = std.os.from_raw(to)
-    provide { std.sys.SystemFs } {
+    provide { std.os.Libc, std.sys.SystemFs } {
+        let fd = std.os.from_raw(to)
         let left: u32 = try { if t.x.step(fd, epoch)? { 0 } else { 1 } } catch {
             std.sys.IoError { .. } => 2
             dataset.Cleared {} => 2
