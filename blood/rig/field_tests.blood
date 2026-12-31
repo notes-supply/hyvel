@@ -167,6 +167,53 @@ test "an abbreviation expands, except where it can't be taken back" {
     assert type_in("'", "omw'") == "'on my way'" && type_in("", "omw's ") == "omw's "
 }
 
+test "an address that begins with an abbreviation stays as it was typed" {
+    for (keys, text) in [
+        ("omw.smith@teh.dev ", "omw.smith@teh.dev "), ("see omw.dev ", "see omw.dev "), ("omw:8080", "omw:8080"), ("omw.d<<", "omw"), ("omw. d", "on my way. d")
+        ("omw.", "on my way."), ("omw, d", "on my way, d")
+    ] { assert ("$keys", type_in("", keys)) == ("$keys", text.clone()) }
+}
+
+const MAIL: edit.Place = edit.Place { kind: .Email }
+
+test "an abbreviation expands with a space in an email field, and brings none along" {
+    for (keys, text) in [
+        ("omw ", "on my way"), ("Omw ", "On my way"), ("s.o ", "see you soon"), ("omw  ", "on my way "), ("omw  omw ", "on my way on my way"), ("teh omw ", "teh on my way")
+        ("omw <", "omw "), ("omw <<", "omw"), ("omw << ", "omw "), ("s. ", "s. "), ("omw\n", "omw\n")
+        ("omw.smith@teh.dev", "omw.smith@teh.dev"), ("omw@teh.dev", "omw@teh.dev"), ("a.omw@teh.dev ", "a.omw@teh.dev "), ("a@omw ", "a@omw ")
+        ("omw-a@teh.dev", "omw-a@teh.dev"), ("omw,", "omw,"), ("omw;", "omw;"), ("omw.", "omw."), ("s.o.a@teh.dev", "s.o.a@teh.dev")
+    ] {
+        let h = host("", MAIL)
+        types(mut h, keys)
+        assert ("$keys", h.app.string()) == ("$keys", text.clone())
+        assert h.refused == 0
+    }
+    let h = host("", MAIL)
+    types(mut h, "omw")
+    h.field.pick(1)
+    h.settle()
+    assert h.app.string() == "on my way"
+    h.field.undo()
+    h.settle()
+    assert h.app.string() == "omw"
+    h.field.redo()
+    h.settle()
+    assert h.app.string() == "on my way"
+}
+
+test "an email field gets no corrections, capitals or lessons with its abbreviations" {
+    let h = host("", MAIL)
+    h.field.follow(edit.Rules { style: .Sentences })
+    types(mut h, "teh. quasdf  its quasdf omw ")
+    assert h.app.string() == "teh. quasdf  its quasdf on my way"
+    assert h.field.words.entries.len() == 0 && h.field.lessons.is_empty()
+    for place in [edit.Place { kind: .Email, private: true }, edit.Place { kind: .Password }, edit.Place { kind: .Url }] {
+        let h = host("", place)
+        types(mut h, "omw ")
+        assert h.app.string() == "omw " && h.field.lessons.is_empty()
+    }
+}
+
 /// Types with the capitals that a style gives. `^` is a tap on Shift.
 priv fn styled(style: edit.Style, before: str, keys: str) -> str {
     let h = host(before)

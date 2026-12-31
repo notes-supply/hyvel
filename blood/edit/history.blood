@@ -143,7 +143,7 @@ priv fn opens_address(f: Field, t: str) -> bool {
     if f.converts() { return false }
     let .Some(s) = last_step(f) else { return false }
     let mark = ends_in(s.put, { c => c == '.' || c == ':' })
-    mark && s.why == .Fixed && stands(f, s) && !s.gone.contains(" ") && !s.put.contains("'") && !s.put.contains("’")
+    mark && s.why is .Fixed | .Phrase && stands(f, s) && !s.gone.contains(" ") && !s.put.contains("'") && !s.put.contains("’")
         && first(t) is .Some(c) && (in_word(c) || c == '/')
 }
 

@@ -87,7 +87,7 @@ priv fn end_word(mut f: Field, after: str, may_fix: bool, tap: Option<typing.Tap
     let answer = std.mem.replace(mut f.answer, typing.Answer { strip: [], known: true })
     let draft = std.mem.replace(mut f.draft, Draft {})
     let from = if fix is .Some(x) { x.gone.clone() } else { typed.clone() }
-    let put = if fix is .Some(x) { "${x.put}$after" } else { "$typed$after" }
+    let put = if fix is .Some(x) { if f.place.kind == .Email { x.put.clone() } else { "${x.put}$after" } } else { "$typed$after" }
     let earlier = from.len() - typed.len()
     let end = f.at + utf16(typed) + utf16(after)
     keep_word(mut f)
@@ -140,7 +140,8 @@ priv fn is_phrase(a: typing.Answer) -> bool { a.strip.any { c => c.kind == .Phra
 priv fn fix_for(f: Field, after: str, code: bool) -> Option<typing.Fix> {
     let .Some(fix) = f.answer.fix else { return .None }
     let phrase = is_phrase(f.answer)
-    if !may_correct(f) || !phrase && (code || !f.rules.corrects) { return .None }
+    let may = if !phrase { may_correct(f) && !code && f.rules.corrects } else if f.place.kind == .Email { after == " " && is_clear(f) } else { may_correct(f) }
+    if !may { return .None }
     // An address begins so.
     if after == ":" && std.text.lower(f.word) is "http" | "https" { return .None }
     // "its." has nothing after it that could make it "it's", nor has "were."
@@ -186,7 +187,8 @@ priv fn swap(mut f: Field, gone: str, put: str, from: dataset.From = .Typing) {
 pub fn Field.pick(mut f: Field, i: u64) {
     let offers = f.offers()
     let .Some(offer) = offers.get_view(i) else { return }
-    let put = if f.word != "" && f.converts() { offer.text.clone() } else { "${offer.text} " }
+    let bare = f.word != "" && f.converts() || offer.kind == .Phrase && f.place.kind == .Email
+    let put = if bare { offer.text.clone() } else { "${offer.text} " }
     if f.word == "" {
         insert_as(mut f, put, .Picked, .Typing)
         if is_open(f) { wrote(mut f, offer.text) }
