@@ -41,6 +41,9 @@ https://www.instagram.com/p/ABC_123-xy/?img_index=2&igsh=drop&extra=keep#top	htt
 https://www.instagram.com/creator/reels/ABC_123-xy/?igsh=drop	https://www.instagram.com/creator/reels/ABC_123-xy/	https://sharing.sh/r/ABC_123-xy
 https://bsky.app/profile/Demo.example/post/3kexampleabcd?utm_campaign=discard#top	https://bsky.app/profile/Demo.example/post/3kexampleabcd#top	https://sharing.sh/b/demo.example/3kexampleabcd
 https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/post/3kexampleabcd	https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/post/3kexampleabcd	https://sharing.sh/b/did:plc:abcdefghijklmnopqrstuvwx/3kexampleabcd
+https://xsky.app/profile/demo.example/post/3kexampleabcd	https://xsky.app/profile/demo.example/post/3kexampleabcd	https://sharing.sh/b/demo.example/3kexampleabcd
+https://bskx.app/profile/demo.example/post/3kexampleabcd	https://bskx.app/profile/demo.example/post/3kexampleabcd	https://sharing.sh/b/demo.example/3kexampleabcd
+https://bskyx.app/profile/demo.example/post/3kexampleabcd	https://bskyx.app/profile/demo.example/post/3kexampleabcd	https://sharing.sh/b/demo.example/3kexampleabcd
 # Preserve YouTube selections, including a linked comment inside a playlist.
 https://youtu.be/ABC_d3FZ-01?t=120&list=PLdemo&index=4&si=drop	https://youtu.be/ABC_d3FZ-01?t=120&list=PLdemo&index=4	https://sharing.sh/ABC_d3FZ-01?t=120&list=PLdemo&index=4
 https://youtube.com/shorts/ABC_d3FZ-01?si=drop&lc=comment	https://www.youtube.com/watch?v=ABC_d3FZ-01&lc=comment	https://sharing.sh/ABC_d3FZ-01?lc=comment
