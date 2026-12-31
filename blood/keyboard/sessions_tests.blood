@@ -973,6 +973,28 @@ test "themes, languages and layouts change while a word is being written, and no
     }
 }
 
+test "a letter shows larger above the finger, unless someone turned that off or it is a password" {
+    let s = Stage.new(typing.Languages {}, "{}")
+    let off = "{\"key_preview\":false}"
+    for (json, place, larger) in [
+        ("{}", edit.Place {}, true), (off, edit.Place {}, false), ("{}", edit.Place { kind: .Password }, false)
+        ("{}", edit.Place { private: true }, true), ("{}", edit.Place { kind: .Number }, true)
+    ] {
+        s.k.reload(config.read(json), s.ms)
+        s.open(place, "x")
+        let word = if place.kind == .Number { "5" } else { "q" }
+        let at = s.key(word)
+        s.finger(1, .Down, at.0, at.1)
+        s.frame()
+        // Its letter at rest, on the key that is down over that, and in the preview.
+        let n: u64 = 0
+        for m in s.glass.marks() { if m is .Words { text, .. } && text == word { n += 1 } }
+        assert n == (if larger { 3 } else { 2 })
+        s.finger(1, .Up, at.0, at.1)
+        assert s.text() == "x$word"
+    }
+}
+
 @tag("hosted")
 test "a word typed while the settings app changes the words is kept, and clearing them clears it" {
     provide { std.sys.SystemFs } {

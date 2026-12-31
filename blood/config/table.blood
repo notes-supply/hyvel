@@ -7,7 +7,7 @@ pub enum Key {
     None
     Languages, Language, KanaFlick, WritingStyle, Autocorrect, Swipe, LearnTouch, FastTaps, LearnWords
     AndroidDictionary, ShareDictionary, WordPacks, PackOrder
-    Arrangement, Shortcuts, Accents, Menus, Theme, ThemeCustom, KeyboardHeight, NumberRow, SplitWide, Tools, CompactToolbar
+    Arrangement, Shortcuts, Accents, Menus, Theme, ThemeCustom, KeyboardHeight, NumberRow, SplitWide, KeyPreview, Tools, CompactToolbar
     Vibration, Haptics, ReleaseTick, GestureTicks, KeySound, HoldMs, CursorSpeed, DeleteRate, WordDeleteMs, WordPauseMs, WordDeleteRate
     Voice, VoiceEngine, VoiceConsent, VoiceLanguage, SentenceCapitals, FinalPeriod
     Endpoint, VoiceModel, SendNames, CleanUp, CleanupModel, FastCleanup, CleanupPrompt
@@ -114,7 +114,7 @@ pub fn Page.up(p: Page) -> Page {
 }
 
 /// A setting without a title is on its page all the same: among the rows of an `Own` beside it.
-pub const ROWS: [Row; 137] = [
+pub const ROWS: [Row; 138] = [
     Row { page: .Home, kind: .Go { to: .Languages, icon: "globe" }, words: "language keyboards locale" }
     Row { page: .Home, kind: .Go { to: .Look, icon: "palette" }, words: "appearance layout theme size design" }
     Row { page: .Home, kind: .Go { to: .Typing, icon: "keyboard" }, words: "writing" }
@@ -146,6 +146,7 @@ pub const ROWS: [Row; 137] = [
     Row { page: .Look, key: .KeyboardHeight, path: "keyboard_height", kind: .Number { is: 100, least: 75, most: 125, unit: "%" }, title: "Key height", words: "size bigger larger smaller taller resize keyboard" }
     Row { page: .Look, key: .NumberRow, path: "number_row", was: "appearance.number_row", kind: .Switch(true), title: "Number row", about: "Digits above the letters", words: "numbers top 123" }
     Row { page: .Look, key: .SplitWide, path: "wide_layout", kind: .Either { off: "full", on: "split", is: true }, title: "Split on wide screens", about: "Keeps the keys near your thumbs when unfolded", words: "fold unfolded tablet landscape halves thumbs" }
+    Row { page: .Look, key: .KeyPreview, path: "key_preview", kind: .Switch(true), title: "Key press preview", about: "Shows a letter larger above your finger, but never in password fields", words: "bubble popup pop-up balloon press letter magnifier enlarged show hide" }
     Row { page: .Themes, key: .Theme, path: "theme", was: "appearance.theme", kind: .Choice { is: "auto" } }
     Row { page: .Themes, kind: .Own("all themes") }
     Row { page: .EditTheme, key: .ThemeCustom, path: "theme_custom", kind: .Map }

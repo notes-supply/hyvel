@@ -467,7 +467,7 @@ priv fn Keyboard.marks(k: Keyboard) -> board.Field {
     let kind = k.field.place.kind
     let converts = k.field.converts()
     board.Field {
-        comma: match kind { .Email => "@", .Url => "/", _ => "" }, searches: kind == .Search && k.field.place.enter == .Act
+        comma: match kind { .Email => "@", .Url => "/", _ => "" }, secret: kind == .Password, searches: kind == .Search && k.field.place.enter == .Act
         converts, converting: converts && k.field.word != ""
         swipes: k.field.rules.reads && k.config.on(.Swipe) && kind.is_prose(), capital: k.field.sentence() == .Start, space, language
         tools: if k.board.shown() == .Editing { [board.Tool { word: t.face(), state: k.shelf.state(t), say: k.shelf.name(t) } for t in [shelf.Tool.Undo, .Redo, .Cut, .Copy, .Paste, .Clipboard, .SelectWord]] } else { [] }
