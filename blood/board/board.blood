@@ -6,6 +6,8 @@ namespace board
 pub struct Field {
     /// What the comma key types here ("": a comma).
     comma: str = ""
+    /// A password: no letter shows larger above the finger, where others could read it.
+    secret: bool = false
     /// Enter searches.
     searches: bool = false
     /// Japanese or Chinese is written by conversion here, and a word is waiting to be converted.

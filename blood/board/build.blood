@@ -14,6 +14,8 @@ pub struct Setup {
     numbers: bool = true
     /// Two halves where there is room.
     split: bool = true
+    /// A letter under a finger shows larger above it.
+    preview: bool = true
     /// Japanese on a kana grid.
     kana: bool = false
     /// By `shortcut`: the first hold on a letter, or the tap on a symbol.

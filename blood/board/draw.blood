@@ -112,7 +112,7 @@ priv fn Board.draw_fingers(b: Board, mut pen: paint.Pen, theme: paint.Theme, mut
         let items: Vec<str> = [k.word.clone()]
         items.append_cloned(k.menu)
         Menu { finger: .Some(f.id), key: f.key, items: move items, cells: b.compass(k.at), pick: if f.doing is .Flick(way) { way } else { .None } }.draw(mut pen, theme, -b.screen.above)
-    } else {
+    } else if b.setup.preview && !b.field.secret {
         for i in 0..keys.len() { if b.pressed(i) { b.draw_preview(mut pen, theme, keys[i], keycap(keys[i], cap)) } }
     }
 }
