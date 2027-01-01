@@ -713,6 +713,19 @@ public final class KeyboardTest {
         assertEquals(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT, asks.getRequestedFrameRate(), 0);
     }
 
+    @Test public void aChatThatWantsNoSuggestionsButCapitalsOrCorrectionsIsStillWrittenInAsText() throws Exception {
+        open("{\"writing_style\":\"sentences\"}", 0x2ac001, "");
+        swipe("HELLO", true);
+        swipe("world", true);
+        assertEquals("Hello world", text().trim());
+    }
+
+    @Test public void aFieldThatOnlyWantsNoSuggestionsIsLeftAlone() throws Exception {
+        open("{}", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, "");
+        swipe("hello", true);
+        assertNotEquals("hello", text().trim().toLowerCase());
+    }
+
     @Test public void aSwipeIsAWordWhenItLifts() throws Exception {
         open("{}", TEXT, "");
         swipe("hello", true);

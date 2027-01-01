@@ -237,7 +237,7 @@ public class KeyboardService extends InputMethodService {
                 case InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> 3;
                 case InputType.TYPE_TEXT_VARIATION_URI -> 4;
                 case InputType.TYPE_TEXT_VARIATION_FILTER, InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS -> 2;
-                default -> (type & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0 ? 2 : (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH ? 1 : 0;
+                default -> (type & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0 && (type & (InputType.TYPE_TEXT_FLAG_AUTO_CORRECT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)) == 0 ? 2 : (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH ? 1 : 0;
             };
             default -> 5;
         };
