@@ -64,6 +64,8 @@ pub fn EmojiPanel.browse(mut p: EmojiPanel, c: Catalogue, own: Recents) {
         }
         p.cells.push(.Emoji(i))
     }
+    p.deck.cells.clear()
+    p.deck.cells.reserve(p.cells.len())
     p.renew()
 }
 

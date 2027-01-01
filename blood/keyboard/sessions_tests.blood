@@ -1380,5 +1380,5 @@ test "only saved languages load and the emoji table lives just while it is open"
     k.stock(shelf.Catalogue.on("1111", EMOJI), "", 5)
     assert !k.shelf.catalogue.all.is_empty()
     k.show(.Keys)
-    assert k.shelf.catalogue.all.is_empty()
+    assert k.shelf.catalogue.all.is_empty() && k.shelf.emoji.cells.is_empty() && k.shelf.emoji.deck.cells.is_empty()
 }

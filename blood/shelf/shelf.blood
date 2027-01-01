@@ -223,7 +223,11 @@ pub fn Shelf.lending(s: Shelf, ms: u64) -> f32 {
 
 pub fn Shelf.show(mut s: Shelf, open: Open) {
     if s.open == .Gifs { s.gifs.leave() }
-    if s.open == .Emoji && open != .Emoji { s.catalogue = Catalogue {} }
+    if s.open == .Emoji && open != .Emoji {
+        s.catalogue = Catalogue {}
+        s.emoji.tabs.forget()
+        s.emoji = EmojiPanel { tabs: std.mem.replace(mut s.emoji.tabs, Bar {}) }
+    }
     s.clips.now = .None
     // The cards are copies of copies: they go with the panel.
     s.clip_panel.cards.clear()
