@@ -53,7 +53,7 @@ pub enum News {
     Sealed { name: str, ok: bool }
     Found { name: str, is: Kept, text: str }
     Forgot { name: str, ok: bool }
-    Listed { with: str, status: u32, body: str }
+    Listed { with: str, ticket: u64, status: u32, body: str }
     Spent { month: str, ledger: str }
     Read { name: str, text: str }
     Say(str)
@@ -150,7 +150,8 @@ pub struct App {
     trying: bool = false
     keys: Map<str, Kept> = Map.new()
     lists: Map<str, config.Catalog> = Map.new()
-    asked: Vec<str> = []
+    asked: Map<str, u64> = Map.new()
+    tickets: u64 = 0
     denied: Vec<str> = []
     month: str = ""
     bills: Vec<config.Bill> = []
@@ -328,7 +329,7 @@ pub fn App.hear(mut a: App, move news: News) {
             if ok { a.keys.insert(move name, .Nothing); a.shut() }
             a.say(if ok { "API key cleared" } else { "Not cleared: writing to app storage failed" })
         }
-        .Listed { with, status, body } => a.listed(with, status, body)
+        .Listed { with, ticket, status, body } => a.listed(with, ticket, status, body)
         .Spent { month, ledger } => {
             a.month = move month
             a.bills = config.bills(ledger)

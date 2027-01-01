@@ -938,14 +938,14 @@ public final class KeyboardTest {
         var app = RuntimeEnvironment.getApplication();
         Errands settings = new Errands(app, (what, n, text) -> told.add(what + " " + n + " " + text));
         String at = "https://opencode.ai/inference/openai/v1";
-        String[] list = {at + "/models", "opencode key", at, "Authorization: Bearer "};
+        String[] list = {at + "/models", "opencode key", at, "Authorization: Bearer ", "7"};
         settings.run(43, 0, list);
         Thread.sleep(200);
         assertEquals(List.of(), asked);
         new Vault(app).write("opencode key", at, "synthetic-key");
         settings.run(43, 0, list);
         until(() -> !told.isEmpty());
-        assertEquals("42 200 " + at + "\0{\"data\":[]}", told.get(0));
+        assertEquals("42 200 " + at + "\0" + "7\0{\"data\":[]}", told.get(0));
         assertEquals(at + "/models", asked.get(0).url());
         assertEquals("Bearer synthetic-key", asked.get(0).with().get("Authorization"));
         assertEquals("Hyvel", asked.get(0).with().get("User-Agent"));

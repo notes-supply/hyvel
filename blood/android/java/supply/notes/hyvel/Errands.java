@@ -117,7 +117,7 @@ final class Errands {
                 if (!mine.get()) told.by(28, how, t[1]);
             }); }
             case 32 -> { another(); parts(""); MODELS.execute(() -> parts("")); }
-            case 43 -> LISTS.execute(() -> list(t[0], t[1], t[2], t[3]));
+            case 43 -> LISTS.execute(() -> list(t[0], t[1], t[2], t[3], t[4]));
             case 44 -> KeyboardService.DISK.execute(() -> {
                 if (n == 1) spent(c).delete();
                 told.by(43, 0, month() + '\0' + read(spent(c)));
@@ -133,7 +133,7 @@ final class Errands {
     private static final ExecutorService LISTS = Executors.newCachedThreadPool();
     private static final int LONGEST_LIST = 2 << 20;
 
-    private void list(String url, String name, String with, String shows) {
+    private void list(String url, String name, String with, String shows, String ticket) {
         int status = 0;
         String body = "";
         HttpURLConnection line = null;
@@ -147,7 +147,7 @@ final class Errands {
             if (status == 200) try (InputStream in = line.getInputStream()) { body = text(in, LONGEST_LIST); }
         } catch (IOException | RuntimeException e) { status = 0; }
         finally { if (line != null) line.disconnect(); }
-        told.by(42, status, with + '\0' + body);
+        told.by(42, status, with + '\0' + ticket + '\0' + body);
     }
 
     private static File spent(Context c) { return new File(c.getNoBackupFilesDir(), "spent.tsv"); }

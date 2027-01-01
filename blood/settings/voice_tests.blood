@@ -490,10 +490,10 @@ test "what a provider has is looked up once its key is here, and can be chosen w
     a.press("Save")
     a.hear(.Sealed { name: "opencode key", ok: true })
     assert a.hears() && a.show().sheet is .None && a.looks_up(ZEN) == 1
-    assert a.orders.contains(.List { url: "$ZEN/models", name: "opencode key", with: ZEN, shows: "Authorization: Bearer " })
+    assert a.orders.contains(.List { url: "$ZEN/models", name: "opencode key", with: ZEN, shows: "Authorization: Bearer ", ticket: 1 })
     assert a.find("Model") is .Some(m) && m.about == "GPT Transcribe · $$0.27 an hour" && a.find("Fast cleanup") is .None
     a.press("Model")
-    a.hear(.Listed { with: ZEN, status: 200, body: r#"{"data":[{"id":"gpt-transcribe","type":"transcription","name":"GPT-Transcribe"},{"id":"hears-well","type":"transcription","name":"Hears Well","cost":{"audio":{"input":{"unit":"minute","price":0.001}}}},{"id":"tidy-one","type":"chat","name":"Tidy One","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":0.1},"output":{"price":0.5}}}}]}"# })
+    a.hear(.Listed { with: ZEN, ticket: a.tickets, status: 200, body: r#"{"data":[{"id":"gpt-transcribe","type":"transcription","name":"GPT-Transcribe"},{"id":"hears-well","type":"transcription","name":"Hears Well","cost":{"audio":{"input":{"unit":"minute","price":0.001}}}},{"id":"tidy-one","type":"chat","name":"Tidy One","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":0.1},"output":{"price":0.5}}}}]}"# })
     assert a.find("Whisper Large v3") is .None
     a.press("Hears Well")
     assert a.saved().word(.VoiceModel) == "hears-well" && a.find("Model") is .Some(now) && now.about == "Hears Well · $$0.06 an hour"
@@ -516,9 +516,9 @@ test "a key that the provider refuses is said to be, and one that may not list i
     a.hear(.Found { name: "key", is: .Secret, text: "" })
     a.go(.Voice)
     let at = "https://api.openai.com/v1"
-    a.hear(.Listed { with: at.clone(), status: 403, body: "" })
+    a.hear(.Listed { with: at.clone(), ticket: a.tickets, status: 403, body: "" })
     assert a.find("API key") is .Some(k) && k.about == "Saved" && a.find("Model") is .Some(m) && m.about == "GPT Transcribe · $$0.27 an hour"
-    a.hear(.Listed { with: at.clone(), status: 401, body: "" })
+    a.hear(.Listed { with: at.clone(), ticket: a.tickets, status: 401, body: "" })
     assert a.find("API key") is .Some(no) && no.about == "OpenAI doesn’t accept it" && a.hears()
     a.press("API key")
     a.did("sheet", "another-key", true)
@@ -526,8 +526,10 @@ test "a key that the provider refuses is said to be, and one that may not list i
     a.orders.clear()
     a.hear(.Sealed { name: "key", ok: true })
     assert a.find("API key") is .Some(yes) && yes.about == "Saved" && a.looks_up(at) == 1
+    a.hear(.Listed { with: at.clone(), ticket: a.tickets - 1, status: 401, body: "" })
+    assert a.find("API key") is .Some(still) && still.about == "Saved"
     a.orders.clear()
-    a.hear(.Listed { with: at.clone(), status: 0, body: "" })
+    a.hear(.Listed { with: at.clone(), ticket: a.tickets, status: 0, body: "" })
     a.hear(.Found { name: "key", is: .Secret, text: "" })
     assert a.looks_up(at) == 1
     a.press("API key")

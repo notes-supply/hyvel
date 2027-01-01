@@ -114,7 +114,7 @@ pub fn listed(of: Option<Provider>, body: [u8]) -> Option<Catalog> {
 }
 
 pub fn dollars(nanos: u64) -> str {
-    let cents = (nanos + 5_000_000) / 10_000_000
+    let cents = nanos.saturating_add(5_000_000) / 10_000_000
     if nanos == 0 { return "$$0" }
     if cents == 0 { return "under $$0.01" }
     "$$${cents / 100}.${if cents % 100 < 10 { "0" } else { "" }}${cents % 100}"
