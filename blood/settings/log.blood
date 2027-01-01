@@ -4,8 +4,11 @@ namespace settings
 const NEVER: str = "Hyvel skips password, private (incognito) and other sensitive fields, terminals, numbers, web addresses and email. It excludes clipboard contents, dictation and text already in the app. The log stays on this phone and is excluded from backups and diagnostics."
 const READABLE: str = "everything you typed while recording, readable word by word, with timing and touch positions"
 
+fn empty(g: dataset.Stored) -> bool { g.known && !g.on && g.files == 0 }
+
 priv fn stored(g: dataset.Stored) -> str {
     if !g.known { return "Stored: unknown (storage busy or unreadable)." }
+    if empty(g) && g.lost_batches == 0 && g.errors == 0 && !g.full && !g.phone_low { return "Nothing recorded yet" }
     let (whole, tenths) = (g.bytes >> 20, (g.bytes & 0xF_FFFF) * 10 >> 20)
     let out = "Stored: $whole.$tenths MB in ${g.files} ${if g.files == 1 { "segment" } else { "segments" }}"
     if g.lost_batches > 0 { out.push("\nNot stored: ${g.lost_batches} batches, ${g.lost_lines} records") }

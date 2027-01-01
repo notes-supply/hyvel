@@ -100,7 +100,7 @@ fn App.table_row(a: App, mut out: Vec<Row>, r: config.Row, id: str) {
         .Aside => aside(mut out, id, r.about)
         .Go { to, icon } => out.push(a.go_row(id, to, icon))
         // What deletes is red.
-        .Do(what) => out.push(Row { ink: if what is "forget" | "clear log" { a.theme.danger } else { 0 }, ..link(id, r.title, r.about, a.deed(what)) })
+        .Do(what) => out.push(Row { live: !(what is "log" | "hex" | "clear log") || !empty(a.log), ink: if what is "forget" | "clear log" { a.theme.danger } else { 0 }, ..link(id, r.title, r.about, a.deed(what)) })
         .Own(name) => a.own(mut out, name)
         .List(_) | .Map => {}
     }
@@ -149,8 +149,8 @@ priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
 }
 
 const CLEAN: [str; 2] = [
-    "Copy a link that tracks you, and Clean link beside the suggestions pastes it without the tracking. It also cleans a link that is in the text already. In other apps, choose Share → Clean link."
-    "For Reddit, YouTube, TikTok, Google Maps, GitHub and many other sites, sharing.sh pastes a link with a preview. Hold it to choose lines or a translation. Hyvel makes these links on the phone; opening one, or an app that shows its preview, contacts sharing.sh."
+    "Copy a link that tracks you, and Clean link beside the suggestions pastes it without the tracking. In other apps, choose Share → Clean link."
+    "For sites like Reddit, YouTube and GitHub, sharing.sh pastes a link with a preview. Hold it to choose lines or a translation. The link is made on this phone; whoever opens it, or an app that shows its preview, contacts sharing.sh."
 ]
 
 /// Something to do, by its name in the table.

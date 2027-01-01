@@ -27,6 +27,7 @@ const FULL: str = r#"{"languages": ["en", "sv", "ja"], "gif_search": true, "clip
 test "every named action and custom row in the table has an implementation" {
     let a = phone(FULL)
     a.phone.aside = true
+    a.log = dataset.Stored { known: true, files: 1 }
     let names: Set<str> = Set.new()
     let missing: Vec<str> = []
     for r in config.ROWS {
