@@ -416,6 +416,7 @@ pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f
         if !s.covered { s.header.draw(mut pen, theme, mut s.faces, ms); s.draw_caret(mut pen, theme) }
         if s.marked() { s.strip.after.draw(mut pen, theme, mut s.faces, ms) }
         s.enter_body(mut pen, ms)
+        if s.typing { pen.enter(s.came.at(ms)) }
         match s.open {
             .Clips => s.clip_panel.draw(mut pen, theme, mut s.faces, s.clips.full(), ms), .Emoji => s.emoji.draw(mut pen, theme, s.catalogue, mut s.faces, ms)
             .Gifs => s.gifs.draw(mut pen, theme, mut s.faces, ms), _ => s.conversions.draw(mut pen, theme, mut s.faces, ms)
