@@ -226,23 +226,23 @@ test "what stands in front keeps a finger from the page, and goes with a tap bes
 
 @tag("hosted")
 test "a field is there to be written in where it was tapped, and what is in it is stored once it is left" {
-    let h = hands(FULL)
+    let h = hands(FULL.replace("\"mode\": \"clean\"", "\"mode\": \"clean\", \"cleanup_prompt\": \"Keep it short.\""))
     h.a.go(.Voice)
     h.settle()
-    h.press("Cleanup model")
-    assert h.s.field() is .Some(f) && f.0.id == "voice.cleanup_model" && f.0.value == "gpt-6-luna" && f.1.w > 200.0
+    h.press("Cleanup prompt (empty: the built-in one)")
+    assert h.s.field() is .Some(f) && f.0.id == "voice.cleanup_prompt" && f.0.value == "Keep it short." && f.1.w > 200.0
     // Its words are Android's now.
-    assert !h.seen().contains("gpt-6-luna")
-    h.s.wrote("another-model")
+    assert !h.seen().contains("Keep it short.")
+    h.s.wrote("Keep my style.")
     h.settle()
-    assert h.a.config.word(.CleanupModel) == "gpt-6-luna"
+    assert h.a.config.word(.CleanupPrompt) == "Keep it short."
     h.press("Keep final periods")
-    assert h.a.config.word(.CleanupModel) == "another-model" && h.s.writing == "" && !h.a.config.on(.FinalPeriod)
+    assert h.a.config.word(.CleanupPrompt) == "Keep my style." && h.s.writing == "" && !h.a.config.on(.FinalPeriod)
     // Why something was refused is news to a screen reader, also while the field is Android's.
-    h.press("Cleanup model")
-    h.s.wrote("no model")
+    h.press("Cleanup prompt (empty: the built-in one)")
+    h.s.wrote("x".repeat(8193))
     h.press("Keep final periods")
-    for _ in 0u64..2 { assert h.s.nodes().any({ n => n.news && n.role == .Words && n.name.contains("64 characters") }); h.press("Cleanup model") }
+    for _ in 0u64..2 { assert h.s.nodes().any({ n => n.news && n.role == .Words && n.name.contains("8192 characters") }); h.press("Cleanup prompt (empty: the built-in one)") }
     // The search is there to be written in at once, and its field stays while what is found changes.
     h.a.go(.Search)
     h.settle()
@@ -443,4 +443,19 @@ test "a frame allocates nothing, whatever the page has" {
         h.scroll_again()
         assert h.s.panes[1].scroll.at == at
     }
+}
+
+@tag("hosted")
+test "a page follows the finger that goes back, and turns around with it" {
+    let h = hands(FULL)
+    h.press("Typing")
+    let _ = h.s.told(PULL, 500, [])
+    h.frame()
+    let half = (h.pen.layers[0].by.x, h.pen.layers[0].much)
+    let _ = h.s.told(PULL, 900, [])
+    h.frame()
+    assert half.0 > 0.0 && h.pen.layers[0].by.x > half.0 && h.pen.layers[0].much < half.1 && h.pen.layers.all({ l => !l.stale })
+    let _ = h.s.told(PULL, 0, [])
+    h.wait(400)
+    assert h.pen.layers[0].by.x == 0.0 && h.pen.layers[0].much == 1.0 && h.s.wake(h.ms) is .None
 }

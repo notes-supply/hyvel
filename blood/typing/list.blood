@@ -1,29 +1,33 @@
 /// The word lists beside a model: `word` or `word<TAB>value` a line, sorted by their bytes.
 namespace typing
 
-struct List {
-    text: Vec<u8>
-    /// A bit for the hash of each word, among as many as the text has bytes: a word it lacks, as most asked for are, is
-    /// seldom looked for.
-    seen: Vec<u64>
+@derive(Copy)
+struct List { at: u64, len: u64 }
+
+fn List.after(l: List) -> u64 { l.at + l.len + l.len / 8 + 1 }
+
+fn List.read(data: [u8], at: u64) -> List {
+    List { at: at + 4, len: std.bytes.load_u32_le(data, at).to_u64() }
 }
 
 fn is_closed(text: [u8]) -> bool { text.len() == 0 || text[text.len() - 1] == '\n' }
 
 /// `text` must end in a new line, or be empty.
-fn List.of(move text: Vec<u8>) -> List {
-    let seen = Vec.filled<u64>(text.len() / 64 + 1, 0)
+fn append_list(mut data: Vec<u8>, text: [u8]) {
+    data.push_u32_le(text.len().to_u32())
+    data.push_bytes(text)
+    let seen = data.len()
+    let size = text.len() / 8 + 1
+    data.resize_u8(seen + size, 0)
     let at: u64 = 0
     while at < text.len() {
         let end = std.bytes.find_byte(text, at, text.len(), '\n')
-        let bit = hash(text[at..std.bytes.find_byte(text, at, end, '\t')]) % (64 * seen.len())
-        seen[bit / 64] = seen[bit / 64] | 1u64 << bit % 64
+        let bit = hash(text[at..std.bytes.find_byte(text, at, end, '\t')]) % (8 * size)
+        let i = seen + bit / 8
+        data[i] = data[i] | 1u8 << (bit % 8).to_u8()
         at = end + 1
     }
-    List { text, seen }
 }
-
-fn List.len(l: List) -> u64 { l.text.len() }
 
 priv fn hash(word: [u8]) -> u64 {
     let h = std.hash.fnv1a(word)
@@ -31,10 +35,12 @@ priv fn hash(word: [u8]) -> u64 {
 }
 
 /// The value beside `word`, or nothing when it has none.
-fn entry(l: List, word: [u8]) -> Option<[u8]> from { l } {
-    let bit = hash(word) % (64 * l.seen.len())
-    if l.seen[bit / 64] >> bit % 64 & 1 == 0 { return .None }
-    let list: [u8] = l.text
+fn Model.entry(m: Model, l: List, word: [u8]) -> Option<[u8]> from { m } {
+    let data = m.file.view_of()
+    let bit = hash(word) % (8 * (l.len / 8 + 1))
+    let seen = l.at + l.len
+    if data[seen + bit / 8] >> (bit % 8).to_u8() & 1 == 0 { return .None }
+    let list = data[l.at..seen]
     let lo: u64 = 0
     let hi = list.len()
     while lo < hi {

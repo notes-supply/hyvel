@@ -1,113 +1,206 @@
-/// The emoji Hyvel offers, from the packaged `emoji.tsv`: by category, by name in English and Swedish, with tones.
 namespace shelf
 
-pub struct Emoji {
-    text: str
-    name: str
-    /// Index in `categories`.
-    category: u64
-    /// Tones and other variants follow their base directly. A variant has none.
-    variants: u64 = 0
-    /// Index of the base, including for the base itself.
-    base: u64
-    /// Both names, then every word it is found by, each after a space. Empty for a variant.
-    english_key: str = ""
-    swedish_key: str = ""
-    words: str = ""
-}
-
 pub struct Catalogue {
-    all: Vec<Emoji> = []
+    file: std.ReadMap = std.ReadMap.empty()
+    start: u64 = 0
+    count: u64 = 0
     categories: Vec<str> = []
-    /// Where each emoji is, spelled without the mark that asks for colour.
-    places: Map<str, u64> = Map.new()
-    /// By how a word starts, its first byte or its first two: the bases with such a word.
-    starts: Map<u64, Vec<u32>> = Map.new()
+    drawn: Vec<u8> = []
 }
 
-/// Rows of category, emoji, Unicode name, English name, Swedish name, keywords and base ("-" for a base). A file with
-/// one bad row is refused whole.
-pub fn Catalogue.read(text: str, drawn: str = "") -> Option<Catalogue> {
-    let c = Catalogue {}
+struct Strings {
+    data: Vec<u8> = []
+    at: Map<str, u16> = Map.new()
+}
+
+priv fn Strings.add(mut s: Strings, text: str) -> Option<u16> {
+    if s.at.get_view(text) is .Some(i) { return .Some(i) }
+    if s.data.len() > 65535 || text.len() > 255 { return .None }
+    let i = s.data.len().to_u16()
+    s.at.insert(text.clone(), i)
+    s.data.push(text.len().to_u8())
+    s.data.push_bytes(text)
+    .Some(i)
+}
+
+pub fn prepare_emoji(text: str) -> Option<Vec<u8>> {
+    let names = Strings {}
+    let words = Strings {}
+    let categories = Strings {}
     let lines = text.lines()
     lines.retain { line => line != "" && !line.starts_with("#") }
-    let base: u64 = 0
+    if lines.len() > 65535 { return .None }
+    let start = 16 + 4 * (lines.len() + 1)
+    let out = Vec.filled<u8>(start, 0)
+    std.bytes.store_u32_le_slice(mut out, 0, lines.len().to_u32())
     let original = ""
-    for row in 0..lines.len() {
-        let f = lines[row].split_views("\t")
-        if f.len() != 7 || f[0] == "" || f[1] == "" || f[2] == "" { return .None }
-        let i = c.all.len()
+    let name = ""
+    let base: u64 = 0
+    let variants: u64 = 0
+    for i in 0..lines.len() {
+        let f = lines[i].split_views("\t")
+        if f.len() != 7 || f[0] == "" || f[1] == "" || f[1].len() > 255 || f[2] == "" { return .None }
+        let label = if f[3] == "" { f[2].to_owned() } else { f[3].to_owned() }
+        let offset = out.len().to_u32()
+        std.bytes.store_u32_le_slice(mut out, 16 + 4 * i, offset)
+        out.push(f[1].len().to_u8())
+        out.push_bytes(f[1])
         if f[6] == "-" {
-            if c.categories.is_empty() || c.categories[c.categories.len() - 1] != f[0] { c.categories.push(f[0].to_owned()) }
+            let _ = categories.add(f[0].to_owned())?
+            if categories.at.len() > 255 { return .None }
             original = f[1].to_owned()
+            name = label.clone()
             base = i
+            variants = out.len() + 2
         } else {
-            if row == 0 || f[6] != original { return .None }
-            // The font skipped the base, so it loses the variants too.
-            if base == i { continue }
+            if i == 0 || f[6] != original || i - base > 255 { return .None }
+            out[variants] += 1
         }
-        if drawn.len() == lines.len() && drawn.byte(row) != '1' { continue }
-        let name = if f[3] == "" { f[2].to_owned() } else { f[3].to_owned() }
-        let e = Emoji { text: f[1].to_owned(), name, category: c.categories.len() - 1, base }
-        if base == i {
-            e.english_key = searchable(e.name)
-            e.swedish_key = searchable(f[4])
-            e.words = " ${searchable("${f[2]} ${e.name} ${f[4]} ${f[5]}")}"
-            c.index(e.words, i)
-        } else { c.all[base].variants += 1 }
-        let key = bare(e.text)
-        if !c.places.contains(key) { c.places.insert(move key, i) }
-        c.all.push(e)
-    }
-    .Some(c)
-}
-
-priv fn Catalogue.index(mut c: Catalogue, words: str, i: u64) {
-    let at: u64 = 0
-    while at < words.len() {
-        let (from, end) = std.text.next_word(words, at)
-        at = end
-        for length in 1..=2u64 {
-            let key = start(words[from..end], length)
-            if c.starts.get_view(key) is .Some(l) && l[l.len() - 1] == i { continue }
-            c.starts.push_entry(key, i.to_u32())
+        out.push((categories.at.len() - 1).to_u8())
+        out.push((i - base).to_u8())
+        out.push(0)
+        let short = base != i && label.starts_with(name)
+        out.push(if short { 1 } else { 0 })
+        out.push_u16_le(names.add(label[if short { name.len() } else { 0 }..].clone())?)
+        if i != base { continue }
+        for key in [searchable(name), searchable(f[4])] {
+            if key.len() > 255 { return .None }
+            out.push(key.len().to_u8())
+            out.push_bytes(key)
+        }
+        let seen = Set.new<u16>()
+        for word in searchable("${f[2]} $name ${f[4]} ${f[5]}").split(" ") {
+            let id = words.add(word)?
+            if seen.insert(id) { out.push_u16_le(id) }
         }
     }
+    let offset = out.len().to_u32()
+    std.bytes.store_u32_le_slice(mut out, 16 + 4 * lines.len(), offset)
+    for (i, section) in [(4u64, names.data), (8, words.data), (12, categories.data)] {
+        let offset = out.len().to_u32()
+        std.bytes.store_u32_le_slice(mut out, i, offset)
+        out.push_bytes(section)
+    }
+    .Some(out)
 }
 
-priv fn bare(emoji: str) -> str { emoji.replace("\u{FE0F}", "") }
+pub fn Catalogue.open(move file: std.ReadMap, start: u64, size: u64) -> Catalogue {
+    let c = Catalogue { file: move file, start }
+    let d = c.file.view_of()[start..start + size]
+    c.count = std.bytes.load_u32_le(d, 0).to_u64()
+    let at = std.bytes.load_u32_le(d, 12).to_u64()
+    while at < size {
+        let group = string_at(d, at)
+        c.categories.push(std.text.from_utf8_lossy(group))
+        at += 1 + group.len()
+    }
+    c
+}
 
-/// How `word` starts, by up to `length` bytes: 1 or 2.
-priv fn start(word: [u8], length: u64) -> u64 { word[0].to_u64() << 8 | (if length > 1 && word.len() > 1 { word[1].to_u64() } else { 0 }) }
+pub fn Catalogue.close(move c: Catalogue) { c.file.close() ?? () }
 
-/// Those of the table that a phone can draw: `drawn` has a "1" for each that it can.
-pub fn Catalogue.on(drawn: str, table: str) -> Catalogue { Catalogue.read(table, drawn) ?? Catalogue {} }
+pub fn Catalogue.read(text: str, drawn: str = "") -> Option<Catalogue> {
+    let data = prepare_emoji(text)?
+    let size = data.len()
+    let c = Catalogue.open(std.ReadMap.from_bytes(std.bytes.Bytes.from_vec(move data)), 0, size)
+    if drawn.len() == c.count { c.drawn = std.bytes.of_str(drawn) }
+    .Some(move c)
+}
 
-pub fn Catalogue.find(c: Catalogue, emoji: str) -> Option<u64> { c.places.lookup(bare(emoji)) }
+pub fn Catalogue.on(drawn: str, table: str) -> Catalogue {
+    let .Some(c) = Catalogue.read(table, drawn) else { return Catalogue {} }
+    c
+}
+
+fn string_at(d: [u8], at: u64) -> [u8] { d[at + 1..at + 1 + d[at].to_u64()] }
+
+fn Catalogue.row(c: Catalogue, i: u64) -> [u8] {
+    let d = c.file.view_of()[c.start..]
+    let at = 16 + 4 * i
+    d[std.bytes.load_u32_le(d, at).to_u64()..std.bytes.load_u32_le(d, at + 4).to_u64()]
+}
+
+pub fn Catalogue.text(c: Catalogue, i: u64) -> str { std.text.from_utf8_lossy(string_at(c.row(i), 0)) }
+
+fn Catalogue.info(c: Catalogue, i: u64) -> [u8] {
+    let row = c.row(i)
+    row[1 + row[0].to_u64()..]
+}
+
+pub fn Catalogue.base(c: Catalogue, i: u64) -> u64 { i - c.info(i)[1].to_u64() }
+
+fn Catalogue.variants(c: Catalogue, i: u64) -> u64 { c.info(i)[2].to_u64() }
+
+fn Catalogue.tones(c: Catalogue, i: u64) -> bool {
+    for tone in 0..c.variants(i) { if c.shows(i + tone + 1) { return true } }
+    false
+}
+
+pub fn Catalogue.name(c: Catalogue, i: u64) -> str {
+    let d = c.file.view_of()[c.start..]
+    let info = c.info(i)
+    let label = std.text.from_utf8_lossy(string_at(d, std.bytes.load_u32_le(d, 4).to_u64() + std.bytes.load_u16_le(info, 4).to_u64()))
+    if info[3] == 0 { label } else { "${c.name(c.base(i))}$label" }
+}
+
+fn Catalogue.shows(c: Catalogue, i: u64) -> bool { c.drawn.len() != c.count || c.drawn[i] != '0' }
+
+priv fn same_emoji(text: [u8], bare: [u8]) -> bool {
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < text.len() {
+        if text[i] == 0xef && std.bytes.starts_with(text[i..], "\u{FE0F}") { i += 3; continue }
+        if j == bare.len() || text[i] != bare[j] { return false }
+        i += 1
+        j += 1
+    }
+    j == bare.len()
+}
+
+pub fn Catalogue.find(c: Catalogue, emoji: str) -> Option<u64> {
+    let bare = emoji.replace("\u{FE0F}", "")
+    if bare == "" { return .None }
+    for i in 0..c.count {
+        let text = string_at(c.row(i), 0)
+        if text[0] == bare.byte(0) && same_emoji(text, bare) && c.shows(i) && c.shows(c.base(i)) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn begins(dictionary: [u8], ids: [u8], prefix: [u8]) -> bool {
+    for i in 0..ids.len() / 2 {
+        let id = std.bytes.load_u16_le(ids, 2 * i).to_u64()
+        if std.bytes.starts_with(string_at(dictionary, id), prefix) { return true }
+    }
+    false
+}
 
 /// Bases where every word of `query` starts a word of theirs: exact names first, then names that start so, then the
 /// rest. An emoji finds itself, a tone its base.
 pub fn Catalogue.search(c: Catalogue, query: str, most: u64) -> Vec<u64> {
-    if c.find(query.trim()) is .Some(i) { return [c.all[i].base] }
+    if c.count == 0 { return [] }
+    if c.find(query.trim()) is .Some(i) { return [c.base(i)] }
     let key = searchable(query)
-    let ranks: [Vec<u64>; 3] = [[], [], []]
     if key == "" { return [] }
-    let words = [" $w" for w in key.split(" ")]
-    // Only the bases with a word that starts like the rarest of these need a look.
-    let rarest: [u32] = []
-    for w in words {
-        let .Some(l) = c.starts.get_view(start(w[1..], 2)) else { return [] }
-        if rarest.is_empty() || l.len() < rarest.len() { rarest = l.view_of() }
-    }
-    for at in rarest {
-        let i = at.to_u64()
-        let e: view Emoji = c.all[i]
-        if !words.all({ w => e.words.contains(w) }) { continue }
-        let rank: u64 = if e.english_key == key || e.swedish_key == key { 0 } else if e.english_key.starts_with(key) || e.swedish_key.starts_with(key) { 1 } else { 2 }
-        ranks[rank].push(i)
+    let words = key.split_views(" ")
+    let d = c.file.view_of()[c.start..]
+    let dictionary = d[std.bytes.load_u32_le(d, 8).to_u64()..]
+    let ranks: [Vec<u64>; 3] = [[], [], []]
+    let i: u64 = 0
+    while i < c.count {
+        let base = i
+        let info = c.info(i)
+        i += 1 + info[2].to_u64()
+        if !c.shows(base) { continue }
+        let en = string_at(info, 6)
+        let sv = string_at(info, 7 + en.len())
+        let ids = info[8 + en.len() + sv.len()..]
+        if !words.all({ w => begins(dictionary, ids, w) }) { continue }
+        let rank: u64 = if std.bytes.eq(en, key) || std.bytes.eq(sv, key) { 0 } else if std.bytes.starts_with(en, key) || std.bytes.starts_with(sv, key) { 1 } else { 2 }
+        ranks[rank].push(base)
     }
     let found: Vec<u64> = []
-    for rank in ranks { for i in rank { if found.len() < most { found.push(i) } } }
+    for rank in ranks { for at in rank { if found.len() < most { found.push(at) } } }
     found
 }
 

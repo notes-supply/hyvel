@@ -39,17 +39,19 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
     private final Gifs gifs;
     final Reader reader;
     private final List<Layer> layers = new ArrayList<>();
+    private final List<Room> rooms = new ArrayList<>();
     /** What Blood says of all layers, and the marks of one. */
     private final ByteBuffer list = room(1 << 14);
     private ByteBuffer marks = room(1 << 16);
     private Insets bars = Insets.NONE;
     /** The height that the window didn't have when it was last asked for. */
     private int missed;
-    private boolean asked, moving;
+    private boolean asked, moving, changed;
     /** What the last frame was for (`Doing`), and at what rate something in it wants to move. */
     private int doing;
     private float rate, asks = REQUESTED_FRAME_RATE_CATEGORY_DEFAULT;
     private final View pulse;
+    private int spotX, spotY;
 
     /** `gifs` may be null: then there are no pictures. */
     Surface(Context c, Drawn keys, boolean whole, Gifs gifs) {
@@ -90,35 +92,18 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
     /** One part of the screen. Android keeps what was drawn here, so that moving it costs nothing, and only what changed is drawn again. */
     private final class Layer {
         private final RenderNode node = new RenderNode("layer");
-        /** Where what can be seen of it is, and whether that matters. */
-        private final Rect room = new Rect();
-        private boolean cut;
-        private float much;
         private final ToIntFunction<ByteBuffer> made;
+        private int left, top;
 
         Layer(int number) { made = out -> Core.marks(keys.core, number, out); }
 
         /** Takes its place from Blood's list, and is drawn again if that says so. True if it looks different now. */
-        boolean place() {
-            boolean old = list.getInt() == 1;
-            float wants = list.getFloat();
-            much = list.getFloat();
+        boolean place(boolean old, int right, int down, float much) {
             float x = f(), y = f(), w = f(), h = f();
-            int left = (int) Math.floor(x), top = (int) Math.floor(y);
-            boolean moves = node.setPosition(left + bars.left, top, (int) Math.ceil(x + w) + bars.left, (int) Math.ceil(y + h));
-            // Whole pixels: words between two would shimmer as they move.
-            int right = Math.round(f()), down = Math.round(f());
-            moves |= node.setTranslationX(right) | node.setTranslationY(down) | node.setAlpha(much);
-            x = f();
-            y = f();
-            w = f();
-            h = f();
-            cut = w >= 0;
-            room.set(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
-            room.offset(-left - right, -top - down);
-            moves |= node.setClipRect(cut ? room : null);
+            left = (int) Math.floor(x) + bars.left;
+            top = (int) Math.floor(y);
+            boolean moves = node.setPosition(left, top, (int) Math.ceil(x + w) + bars.left, (int) Math.ceil(y + h)) | node.setTranslationX(right) | node.setTranslationY(down) | node.setAlpha(much);
             if (old || !node.hasDisplayList()) record();
-            if (moves || old) rate = Math.max(rate, wants);
             return moves || old;
         }
 
@@ -127,45 +112,121 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
             node.endRecording();
         }
 
-        private float f() { return list.getFloat() * density; }
-
-        void draw(Canvas on) {
-            if (on.isHardwareAccelerated()) {
-                // Android throws them all away when the keyboard is hidden.
-                if (!node.hasDisplayList()) record();
-                ((RecordingCanvas) on).drawRenderNode(node);
-                return;
-            }
-            if (much == 1) on.save(); else on.saveLayerAlpha(null, Math.round(255 * much));
-            on.translate(node.getLeft() + node.getTranslationX(), node.getTop() + node.getTranslationY());
-            on.clipRect(0, 0, node.getWidth(), node.getHeight());
-            if (cut) on.clipRect(room);
-            play(on);
-            on.restore();
-        }
-
         private void play(Canvas c) {
             marks = Core.all(marks, made);
-            c.translate(bars.left - node.getLeft(), -node.getTop());
+            c.translate(bars.left - left, -top);
             c.scale(density, density);
             player.play(c, marks);
         }
+
+        void draw(Canvas on) {
+            if (on instanceof RecordingCanvas c) {
+                // Android throws them all away when the keyboard is hidden.
+                if (!node.hasDisplayList()) record();
+                c.drawRenderNode(node);
+                return;
+            }
+            if (node.getAlpha() == 1) on.save(); else on.saveLayerAlpha(null, Math.round(255 * node.getAlpha()));
+            on.translate(left + node.getTranslationX(), top + node.getTranslationY());
+            on.clipRect(0, 0, node.getWidth(), node.getHeight());
+            play(on);
+            on.restore();
+        }
     }
 
-    /** All layers. Once this has run, Android has them, and nothing here is drawn again: they change and move by themselves. */
+    private final class Room {
+        private final RenderNode room = new RenderNode("room"), inside = new RenderNode("inside");
+        private final int[] was = new int[8];
+        private int first, count, edge = -1;
+        private boolean cut;
+
+        int place(int n, int all) {
+            int from = list.position() + 4;
+            boolean moves = edge != bars.left;
+            for (int i = 0; i < was.length; i++) {
+                int now = list.getInt(from + 4 * i);
+                if (now != was[i] && i > 0) moves = true;
+                was[i] = now;
+            }
+            float much = Float.intBitsToFloat(was[1]);
+            // Whole pixels: words between two would shimmer as they move.
+            int right = Math.round(at(2)), down = Math.round(at(3)), end = n;
+            if (moves) {
+                edge = bars.left;
+                cut = at(6) >= 0;
+                int left = cut ? Math.round(at(4)) + edge : 0, top = cut ? Math.round(at(5)) : 0;
+                room.setPosition(left, top, cut ? Math.round(at(4) + at(6)) + edge : 0, cut ? Math.round(at(5) + at(7)) : 0);
+                room.setClipToBounds(cut);
+                room.setAlpha(cut ? much : 1);
+                inside.setClipToBounds(false);
+                inside.setTranslationX(cut ? right - left : 0);
+                inside.setTranslationY(cut ? down - top : 0);
+            }
+            do {
+                boolean old = (list.getInt() & 1) == 1;
+                list.position(list.position() + 32);
+                moves |= layers.get(end++).place(old, cut ? 0 : right, cut ? 0 : down, cut ? 1 : much);
+            } while (end < all && (list.getInt(list.position()) & 2) == 2);
+            if (first != n || count != end - n || !room.hasDisplayList()) {
+                first = n;
+                count = end - n;
+                record();
+                moves = true;
+            }
+            if (moves) {
+                changed = true;
+                rate = Math.max(rate, Float.intBitsToFloat(was[0]));
+                Layer one = layers.get(n);
+                spotX = cut ? room.getLeft() + room.getWidth() / 2 : one.left + right + one.node.getWidth() / 2;
+                spotY = cut ? room.getTop() + room.getHeight() / 2 : one.top + down + one.node.getHeight() / 2;
+            }
+            return end;
+        }
+
+        private float at(int i) { return Float.intBitsToFloat(was[i]) * density; }
+
+        private void record() {
+            RecordingCanvas c = inside.beginRecording();
+            for (int i = first; i < first + count; i++) layers.get(i).draw(c);
+            inside.endRecording();
+            room.beginRecording().drawRenderNode(inside);
+            room.endRecording();
+        }
+
+        void draw(Canvas on) {
+            if (on instanceof RecordingCanvas c) {
+                if (!room.hasDisplayList()) record();
+                c.drawRenderNode(room);
+                return;
+            }
+            float much = room.getAlpha();
+            if (much == 1) on.save(); else on.saveLayerAlpha(null, Math.round(255 * much));
+            if (cut) on.clipRect(room.getLeft(), room.getTop(), room.getRight(), room.getBottom());
+            on.translate(room.getLeft() + inside.getTranslationX(), room.getTop() + inside.getTranslationY());
+            for (int i = first; i < first + count; i++) layers.get(i).draw(on);
+            on.restore();
+        }
+    }
+
+    private float f() { return list.getFloat() * density; }
+
+    /** All of them. Once this has run, Android has them, and nothing here is drawn again: they change and move by themselves. */
     @Override protected void dispatchDraw(Canvas c) {
-        for (Layer l : layers) l.draw(c);
+        for (Room r : rooms) r.draw(c);
         super.dispatchDraw(c);
     }
 
     /**
      * Has Android show what changed. That takes a view that is to be drawn again, and Android then draws all that is under or
-     * over it: so this is one of a single pixel, with nothing on it.
+     * over it: so this is one of a single pixel, with nothing on it. It stands in what changed, because Android draws the whole box
+     * around that and all else that is new.
      */
     private void beat() {
         // To Android a number is film: it fits the screen to that, and may leave out what it does for a finger. So this never asks for one.
         asks = rate == 0 ? REQUESTED_FRAME_RATE_CATEGORY_DEFAULT : rate >= FAST ? REQUESTED_FRAME_RATE_CATEGORY_HIGH : REQUESTED_FRAME_RATE_CATEGORY_NORMAL;
         if (Build.VERSION.SDK_INT >= 35) pulse.setRequestedFrameRate(asks);
+        pulse.setTranslationX(spotX);
+        pulse.setTranslationY(spotY);
         pulse.invalidate();
     }
 
@@ -212,11 +273,15 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
         list.position(0);
         doing = list.getInt();
         int count = list.getInt();
-        if (layers.size() < count) invalidate();
         while (layers.size() < count) layers.add(new Layer(layers.size()));
-        boolean changed = false;
+        changed = false;
         rate = 0;
-        for (int i = 0; i < count; i++) changed |= layers.get(i).place();
+        int used = 0;
+        for (int i = 0; i < count; used++) {
+            if (used == rooms.size()) { rooms.add(new Room()); invalidate(); }
+            i = rooms.get(used).place(i, count);
+        }
+        if (used < rooms.size()) { rooms.subList(used, rooms.size()).clear(); invalidate(); }
         if (changed) beat();
         Times.busy(Times.ELSE);
         // What moves asks for its next frame while it is drawn, or just before.

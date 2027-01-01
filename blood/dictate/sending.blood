@@ -86,6 +86,7 @@ fn Dictation.sent(mut d: Dictation, answer: Answer, here: Here) {
                 return
             }
             if status is 400 | 415 | 422 { d.plain = "" }
+            if status == 200 { d.orders.push(.Spent(d.options.spent(d.options.model, d.spoken ?? 0, body))) }
             match try heard_by(status, body) {
                 .Ok(text) => d.heard(text, here)
                 .Err(_) if passes(status) => d.again(status, here)

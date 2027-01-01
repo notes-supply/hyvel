@@ -1,0 +1,61 @@
+namespace paint
+
+test "one curve: pushed from rest, it slows down all the way and stops where it should" {
+    let g = Glide.start(10.0, 110.0, 1000, EASY)
+    let (last, fast): (f32, f32) = (10.0, 1000.0)
+    for ms in 1000..=1000 + EASY {
+        let (at, going) = (g.at(ms), g.going(ms))
+        assert at >= last && going <= fast + 0.0001
+        last = at
+        fast = going
+    }
+    assert g.at(0) == 10.0 && g.at(1000 + EASY) == 110.0 && g.at(99_999) == 110.0 && !g.moves(1000 + EASY) && g.going(1000 + EASY) == 0.0
+    assert (settled(0.5) - 0.875).abs() < 0.0001 && settled(0.0) == 0.0 && settled(1.0) == 1.0
+}
+
+test "turned around on its way it keeps its place and its speed, and never leaps" {
+    for turn in [1020u64, 1060, 1110, 1200] {
+        let g = Glide.start(0.0, 100.0, 1000, EASY)
+        let (at, going) = (g.at(turn), g.going(turn))
+        g.go(0.0, turn, EASY)
+        assert (g.at(turn) - at).abs() < 0.001 && (g.going(turn) - going).abs() < 0.001
+        let last = at
+        for ms in turn..=turn + EASY { assert (g.at(ms) - last).abs() < 1.6 && g.at(ms) > -0.01 && g.at(ms) < 112.0; last = g.at(ms) }
+        assert g.at(turn + EASY) == 0.0
+        let same = g
+        g.go(0.0, turn + 50, EASY)
+        assert g == same
+    }
+}
+
+test "a fling goes on as fast as the finger, further the faster, and lands softly at the end of the content" {
+    let far: f32 = 0.0
+    for speed in [0.1f32, 0.5, 1.0, 3.0, 8.0] {
+        let g = Glide.fling(0.0, speed, 100_000.0, 500)
+        assert (g.going(500) - speed).abs() < 0.001 && g.to > far
+        far = g.to
+        let back = Glide.fling(50_000.0, -speed, 100_000.0, 500)
+        assert (50_000.0 - back.to - g.to).abs() < 0.1
+    }
+    let short = Glide.fling(0.0, 3.0, 200.0, 500)
+    assert short.to == 200.0 && (short.going(500) - 3.0).abs() < 0.05 && short.takes < 220
+    assert !Glide.fling(0.0, -2.0, 200.0, 500).moves(500) && !Glide.fling(40.0, 0.01, 200.0, 500).moves(500)
+}
+
+test "whatever speed it has, it goes past nothing it is thrown at, and no frame is asked for in which nothing could be seen" {
+    for speed in [-4.0f32, -0.5, 0.0, 0.2, 2.0, 30.0] {
+        let g = Glide.start(0.0, 100.0, 0, EASY, speed)
+        let (ms, last, frames): (u64, f32, u64) = (0, 0.0, 0)
+        while g.wake(ms) is .Some(at) {
+            ms = std.num.max(at, ms + 8)
+            frames += 1
+            assert g.at(ms) <= 100.001
+            last = g.at(ms)
+        }
+        assert last == 100.0 && frames <= EASY / 8 + 2
+    }
+    let slow = Glide.fling(0.0, 0.9, 10_000.0, 0)
+    let (ms, frames): (u64, u64) = (0, 0)
+    while slow.wake(ms) is .Some(at) { ms = std.num.max(at, ms + 8); frames += 1 }
+    assert frames + 3 < slow.takes / 8
+}

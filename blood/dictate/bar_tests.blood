@@ -159,7 +159,7 @@ test "what the bar says stands in up to two lines, none of them empty" {
 /// The lines in the tools' place, each with how much of it stands.
 priv fn shown(written: str, open: str) -> str {
     let (bar, pen, theme) = (Bar {}, paint.Pen.new(), paint.Theme.of(paint.Look {}, true))
-    bar.write(mut pen, AT, Dictation { written: written.clone(), open: open.clone(), state: .Paused, aim: .Some(1) }, HERE, theme, true, 1.0)
+    bar.write(mut pen, AT, Dictation { written: written.clone(), open: open.clone(), state: .Paused, aim: .Some(1) }, HERE, theme, true)
     flowing(pen, theme)
 }
 
@@ -178,45 +178,45 @@ test "a finger reads back in what was said, and a tap leads to the end again" {
     let (bar, pen, theme) = (Bar {}, paint.Pen.new(), paint.Theme.of(paint.Look {}, true))
     let d = Dictation { written: "one two three four five six seven ".repeat(12).trim(), state: .Paused, aim: .Some(1) }
     let here = HERE
-    bar.write(mut pen, AT, d, here, theme, true, 1.0)
+    bar.write(mut pen, AT, d, here, theme, true)
     let end = flowing(pen, theme)
     bar.slide(1, .Down, 100.0, 120.0, 2000)
     for i in 1u64..=30 { bar.slide(1, .Move, 100.0, 120.0 + 10.0 * i.to_f32(), 2000 + 100 * i) }
     bar.slide(1, .Up, 100.0, 420.0, 6000)
     pen.clear()
-    bar.write(mut pen, AT, d, here, theme, true, 1.0)
+    bar.write(mut pen, AT, d, here, theme, true)
     let top = flowing(pen, theme)
     assert top != end && top.starts_with("one two three")
     // More of it comes, and what is being read stays where it is.
     d.written.push(" and more")
     d.drafts += 1
     pen.clear()
-    bar.write(mut pen, AT, d, here, theme, true, 1.0)
+    bar.write(mut pen, AT, d, here, theme, true)
     assert flowing(pen, theme) == top
     bar.slide(1, .Down, 100.0, 120.0, 7000)
     bar.slide(1, .Up, 100.0, 120.0, 7050)
     here.ms = 9000
     pen.clear()
-    bar.write(mut pen, AT, d, here, theme, true, 1.0)
+    bar.write(mut pen, AT, d, here, theme, true)
     assert flowing(pen, theme).contains("and more")
 }
 
 test "what is being read back stays in sight when the bar gets wider" {
     let (bar, pen, theme) = (Bar {}, paint.Pen.new(), paint.Theme.of(paint.Look {}, true))
     let d = Dictation { written: "one two three four five six seven ".repeat(12).trim(), state: .Paused, aim: .Some(1) }
-    bar.write(mut pen, AT, d, HERE, theme, true, 1.0)
+    bar.write(mut pen, AT, d, HERE, theme, true)
     bar.slide(1, .Down, 100.0, 120.0, 2000)
     for y in [130.0f32, 160.0] { bar.slide(1, .Move, 100.0, y, 2100) }
     bar.slide(1, .Up, 100.0, 160.0, 6000)
     assert bar.written.held.is_some()
     let here = Here { ms: 7000, ..HERE }
     let wide = paint.Rect { w: 2.2 * AT.w, ..AT }
-    for _ in 0u64..2 { pen.clear(); bar.write(mut pen, wide, d, here, theme, true, 1.0) }
+    for _ in 0u64..2 { pen.clear(); bar.write(mut pen, wide, d, here, theme, true) }
     let end = flowing(pen, theme)
     assert end.split("|").len() == 2 && end.split("|")[1].contains("seven")
     d.written.push(" and one more line of what is said, which goes on for so long that it needs a place of its own at this width too")
     d.drafts += 1
-    for _ in 0u64..2 { pen.clear(); bar.write(mut pen, wide, d, here, theme, true, 1.0) }
+    for _ in 0u64..2 { pen.clear(); bar.write(mut pen, wide, d, here, theme, true) }
     assert flowing(pen, theme).contains("this width too")
 }
 
@@ -225,15 +225,15 @@ test "what was dictated fades with its place, but is gone at once where it is pr
     for (there, stays) in [(HERE, true), (Here { private: true, ..HERE }, false), (Here { locked: true, ..HERE }, false)] {
         let (bar, pen) = (Bar {}, paint.Pen.new())
         let d = Dictation { written: "See you at five", state: .Paused, aim: .Some(1) }
-        bar.write(mut pen, AT, d, HERE, theme, true, 1.0)
+        bar.write(mut pen, AT, d, HERE, theme, true)
         assert flowing(pen, theme) != ""
         d.aim = .None
         pen.clear()
-        bar.write(mut pen, AT, d, there, theme, true, 0.5)
+        bar.write(mut pen, AT, d, there, theme, true)
         assert (flowing(pen, theme) != "") == stays
         d.aim = .Some(1)
         pen.clear()
-        bar.write(mut pen, AT, d, HERE, theme, true, 1.0)
+        bar.write(mut pen, AT, d, HERE, theme, true)
         assert flowing(pen, theme) == "See you at five 0+"
     }
 }

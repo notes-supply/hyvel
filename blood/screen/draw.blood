@@ -5,11 +5,8 @@ namespace screen
 /// What a pane has to know besides itself. `pane` parts what moves in one from what does in another.
 priv struct How {
     ms: u64
-    pane: Option<Which>
+    pane: Which
     of: Section = .Body
-    by: paint.Shift = paint.Shift {}
-    much: f32 = 1.0
-    fast: bool = false
     /// What everything stands on.
     ground: u32
     pressed: Option<Place> = .None
@@ -20,6 +17,9 @@ priv struct How {
     carry: Option<Carry> = .None
 }
 
+const AWAY: f32 = 48.0
+const FADES: f32 = 0.6
+
 /// The phone's bar at the bottom has buttons if it is this high.
 const BUTTONS: f32 = 36.0
 
@@ -29,49 +29,46 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     pen.top = 0.0
     s.step(ms)
     let t: view paint.Theme = s.theme
-    let turned: f32 = if s.turn is .Some(k) { paint.part(ms, k.since, TURNS) } else { 1.0 }
-    if turned == 1.0 { s.turn = .None }
-    let side: f32 = if s.turn is .Some(k) && k.back { -1.0 } else { 1.0 }
-    // A new page comes from the side one went to, once the old one has mostly gone: two texts over each other are none.
-    let come = paint.settled(std.f32.max(0.0, (turned - 0.2) / 0.8))
-    let fast = s.turn is .Some(_) || s.moves.moving(ms)
-    if s.turn is .Some(k) {
-        let gone = How { ms, pane: .None, by: paint.Shift { x: -24.0 * paint.settled(turned) * side }, much: std.f32.max(0.0, 1.0 - 3.6 * turned), fast: true, ground: t.page }
-        k.old.draw(mut pen, mut s.moves, t, gone)
-    }
+    let (come, side) = if s.turn is .Some(k) { (k.come.at(ms), k.side) } else { (1.0f32, 1.0f32) }
+    if come == 1.0 { s.turn = .None }
     let how = How {
         ms
-        pane: .Some(.Menu)
-        fast
+        pane: .Menu
         ground: t.page
         pressed: s.pressed()
         writing: number(s.writing)
         focus: number(s.focus)
         lit: if s.lit is .Some(l) && ms < l.1 + GLOWS { .Some((number(l.0), l.1)) } else { .None }
     }
+    let pulled = s.pull.at(ms)
+    let (page, sheet) = if s.pane(.Front).on { (0.0f32, pulled) } else { (pulled, 0.0f32) }
+    if page > 0.0 { come = 1.0 - FADES * page; side = 1.0 }
     let carry = if s.under is .Some(u) && u.pane == .Main { s.carry } else { Option<Carry>.None }
-    let away = How { pane: .Some(.Main), carry, by: paint.Shift { x: 40.0 * (1.0 - come) * side }, much: come, ..how }
     // Beside another pane only the page turns; the first page stays.
-    let two = s.pane(.Menu).on && s.pane(.Main).on
-    s.panes[Which.Menu.n()].draw(mut pen, mut s.moves, t, if two { how } else { How { pane: .Some(.Menu), ..away } })
-    s.panes[Which.Main.n()].draw(mut pen, mut s.moves, t, away)
+    pen.enter(if s.pane(.Main).on { 1.0 } else { come }, paint.Shift { x: AWAY * side })
+    s.panes[Which.Menu.n()].draw(mut pen, mut s.moves, t, how)
+    pen.enter(come, paint.Shift { x: AWAY * side })
+    s.panes[Which.Main.n()].draw(mut pen, mut s.moves, t, How { pane: .Main, carry, ..how })
+    pen.enter(1.0)
     // The phone's own buttons are easier to see on nothing else. A line to swipe on takes no room of its own.
     pen.top = 0.0
     pen.layer()
     if s.room.bottom >= BUTTONS { pen.fill(paint.Rect { x: 0.0, y: s.room.h - s.room.bottom, w: s.room.w, h: s.room.bottom }, paint.faint(t.page, 0.95), 0.0) }
     // What stands in front, over all that is dimmed.
-    let rise = s.moves.turn(Moving { what: .Rise }, s.pane(.Front).on, ms, EASY, .Some(0.0))
+    let rise = s.moves.turn(Moving { what: .Rise }, s.pane(.Front).on, ms, paint.EASY, .Some(0.0))
     let popup = paint.mix(t.card, t.page_text, 0.03)
-    let by = paint.Shift { y: (1.0 - rise) * 48.0 }
-    pen.layer(.None, paint.Shift {}, 0.0, rise)
+    pen.enter(rise)
+    pen.layer()
     if rise > 0.0 { pen.fill(paint.Rect { x: 0.0, y: 0.0, w: s.room.w, h: s.room.h }, 0x99000000, 0.0) }
-    pen.layer(.None, by, paint.FAST, rise)
+    pen.enter(rise * (1.0 - FADES * sheet), paint.Shift { y: AWAY })
+    pen.layer()
     if rise > 0.0 {
         let r = s.pane(.Front).room
         pen.fill(r, popup, 28.0)
         pen.frame(r.inset(0.5), paint.mix(popup, t.page_text, 0.08), 27.5, 1.0)
-        s.panes[Which.Front.n()].draw(mut pen, mut s.moves, t, How { pane: .Some(.Front), by, much: rise, ground: popup, lit: .None, ..how })
+        s.panes[Which.Front.n()].draw(mut pen, mut s.moves, t, How { pane: .Front, ground: popup, lit: .None, ..how })
     } else { for _ in 0u64..3 { pen.layer() } }
+    pen.enter(1.0)
     s.words(mut pen, ms)
     pen.finish()
 }
@@ -84,9 +81,9 @@ priv fn Screen.pressed(s: Screen) -> Option<Place> {
 
 priv fn Pane.draw(p: Pane, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: How) {
     let view = p.view()
-    let rate = if p.scroll.moves() || h.fast { paint.FAST } else { 0.0 }
+    let rate = if p.scroll.moves() { paint.FAST } else { 0.0 }
     pen.top = 0.0
-    pen.layer(.Some(paint.Rect { x: view.x + h.by.x, y: view.y + h.by.y, ..view }), paint.Shift { x: h.by.x, y: h.by.y - p.scroll.at }, rate, h.much)
+    pen.layer(.Some(view), paint.Shift { y: -p.scroll.at }, rate)
     if p.on {
         // More than can be seen, so that scrolling a little only moves it.
         let half = std.f32.max(view.h / 2.0, 100.0)
@@ -94,9 +91,9 @@ priv fn Pane.draw(p: Pane, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
         p.body.draw(mut pen, mut m, t, h, view.y, from, from + 4.0 * half)
     }
     pen.top = 0.0
-    pen.layer(.None, h.by, rate, h.much)
+    pen.layer(.None, paint.Shift {}, rate)
     if p.on {
-        if h.pane != .Some(.Front) {
+        if h.pane != .Front {
             pen.fill(paint.Rect { x: view.x, y: p.room.y, w: view.w, h: view.y - p.room.y }, h.ground, 0.0)
             // A line under it once something has gone behind it.
             let line = std.f32.min(p.scroll.at / 24.0, 1.0)
@@ -106,10 +103,10 @@ priv fn Pane.draw(p: Pane, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
     }
     // How far down the page one is, while it moves.
     pen.top = 0.0
-    let shown = if p.scroll.reach > 1.0 { m.turn(Moving { pane: h.pane, what: .Bar }, p.scroll.moves(), h.ms, 400, .Some(0.0)) } else { 0.0 }
+    let shown = if p.scroll.reach > 1.0 { m.turn(Moving { pane: .Some(h.pane), what: .Bar }, p.scroll.moves(), h.ms, paint.EASY, .Some(0.0)) } else { 0.0 }
     let room = view.h - 16.0
     let high = std.f32.max(32.0, room * view.h / (view.h + p.scroll.reach))
-    pen.layer(.None, paint.Shift { y: h.by.y + if shown > 0.0 { (room - high) * p.scroll.at / p.scroll.reach } else { 0.0 } }, rate, shown * h.much)
+    pen.layer(.None, paint.Shift { y: if shown > 0.0 { (room - high) * p.scroll.at / p.scroll.reach } else { 0.0 } }, rate, shown)
     if p.on && shown > 0.0 { pen.fill(paint.Rect { x: view.right() - 6.0, y: view.y + 8.0, w: 3.0, h: high }, paint.faint(t.page_hint, 0.7), 1.5) }
 }
 
@@ -126,15 +123,15 @@ priv fn Laid.draw(d: Laid, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
 priv fn Laid.band(d: Laid, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: How, origin: f32, n: u64, from: f32, to: f32) {
     let b: view Band = d.bands[n]
     let main: view Item = d.items[b.from]
-    let id = Moving { pane: h.pane, of: h.of, what: .Place, row: main.id }
+    let id = Moving { pane: .Some(h.pane), of: h.of, what: .Place, row: main.id }
     let held = h.carry is .Some(c) && c.band == n
     let goal = b.at.y + if h.carry is .Some(c) { d.aside(c, n) } else { 0.0 }
     if held { m.put(id, goal) }
     pen.top = origin + m.to(id, goal, h.ms) - b.at.y
-    let down = if h.pressed is .Some(p) && h.pane == .Some(p.pane) && p.of == h.of { p.n } else { d.items.len() }
+    let down = if h.pressed is .Some(p) && h.pane == p.pane && p.of == h.of { p.n } else { d.items.len() }
     // A button, a tile and a slider show for themselves that they are pressed.
     let whole = !(main.row.kind is .Button | .Tile | .Chip | .Cap | .Pill | .Slider | .Field | .Picture | .Heading)
-    let press = m.turn(Moving { what: .PlatePress, ..id }, whole && down == b.from && usable(main.row), h.ms, QUICK, .Some(0.0))
+    let press = m.turn(Moving { what: .PlatePress, ..id }, whole && down == b.from && usable(main.row), h.ms, paint.QUICK, .Some(0.0))
     let on = if main.row.kind is .Radio | .Link { m.turn(Moving { what: .PlateOn, ..id }, main.row.on, h.ms) } else { 0.0 }
     let ground = h.ground
     let plate = if !b.card { h.ground } else if b.fill != 0 { b.fill } else { t.card }
@@ -182,13 +179,13 @@ priv fn Text.draw(x: Text, mut pen: paint.Pen, argb: u32, from: f32, to: f32) {
 
 priv fn Item.draw(i: Item, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: How, ground: u32, pressed: bool, from: f32, to: f32) {
     let r: view settings.Row = i.row
-    let id = Moving { pane: h.pane, what: .Press, row: i.id }
+    let id = Moving { pane: .Some(h.pane), what: .Press, row: i.id }
     let writes = h.writing == i.id
     let s = i.spot
     let much: f32 = if r.live { 1.0 } else { 0.38 }
     // How much of it is chosen now.
-    let on: f32 = if r.kind is .Switch | .Radio | .Check | .Tile | .Chip | .Pill { m.turn(Moving { what: .On, ..id }, r.on, h.ms, 200) } else { 0.0 }
-    let press: f32 = if r.kind is .Action | .Button | .Tile | .Chip | .Cap | .Pill | .Slider | .Grip | .Picture { m.turn(id, pressed && usable(r), h.ms, QUICK, .Some(0.0)) } else { 0.0 }
+    let on: f32 = if r.kind is .Switch | .Radio | .Check | .Tile | .Chip | .Pill { m.turn(Moving { what: .On, ..id }, r.on, h.ms, paint.QUICK) } else { 0.0 }
+    let press: f32 = if r.kind is .Action | .Button | .Tile | .Chip | .Cap | .Pill | .Slider | .Grip | .Picture { m.turn(id, pressed && usable(r), h.ms, paint.QUICK, .Some(0.0)) } else { 0.0 }
     match r.kind {
         .Switch => {
             let track = paint.mix(paint.mix(ground, t.page_text, 0.16), t.filled, on)
@@ -210,8 +207,8 @@ priv fn Item.draw(i: Item, mut pen: paint.Pen, mut m: Moves, t: paint.Theme, h: 
         }
         .Slider => if i.part == .All { i.slide(mut pen, t, ground, press) }
         .Field => {
-            let ring = m.turn(Moving { what: .Ring, ..id }, writes || r.wrong != "", h.ms, QUICK, .Some(0.0))
-            let round = if r.title == "" && h.pane != .Some(.Front) { s.h / 2.0 } else { 14.0f32 }
+            let ring = m.turn(Moving { what: .Ring, ..id }, writes || r.wrong != "", h.ms, paint.QUICK, .Some(0.0))
+            let round = if r.title == "" && h.pane != .Front { s.h / 2.0 } else { 14.0f32 }
             let fill = if r.title == "" && ground == t.page { t.card } else { paint.mix(ground, t.page_text, 0.06) }
             pen.fill(s, fill, round)
             if ring > 0.0 { pen.frame(s.inset(1.0), paint.faint(t.control, ring), round - 1.0, 2.0) }
@@ -317,21 +314,22 @@ priv fn Screen.words(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     pen.top = 0.0
     let .Some((words, since)) = s.toast.clone() else { pen.layer(); return }
     if ms >= since + STAYS { s.toast = .None; pen.layer(); return }
-    let much = if s.room.still { 1.0 } else { std.f32.min(paint.part(ms, since, QUICK), 1.0 - paint.part(ms, since + STAYS - EASY, EASY)) }
+    let much = if s.room.still { 1.0 } else { paint.settled(paint.part(ms, since, paint.EASY)) - paint.settled(paint.part(ms, since + STAYS - paint.EASY, paint.EASY)) }
     let room = std.f32.min(s.room.w - 48.0, 520.0)
     let size = 14.5 * s.room.text
     let lines = s.letters.lines(words, 500, size, room - 40.0)
     let wide = widest(lines)
     let high = lines.len().to_f32() * size * 1.4 + 28.0
     let at = paint.Rect { x: (s.room.w - wide - 40.0) / 2.0, y: s.room.h - s.room.bottom - 20.0 - high, w: wide + 40.0, h: high }
-    pen.layer(.None, paint.Shift { y: 16.0 * (1.0 - paint.settled(much)) }, paint.FAST, much)
+    pen.enter(much, paint.Shift { y: AWAY })
+    pen.layer()
     pen.fill(at, s.theme.page_text, std.f32.min(high / 2.0, 24.0))
     Text { lines, x: at.x + 20.0, y: at.y + 14.0, size, lead: size * 1.4, shade: .Words }.draw(mut pen, s.theme.page, -1.0, 100000.0)
 }
 
 /// When the next frame is due, if nothing else happens: `ms` itself while something moves.
 pub fn Screen.wake(s: Screen, ms: u64) -> Option<u64> {
-    if s.turn is .Some(_) || s.moves.moving(ms) || s.lit is .Some(l) && ms < l.1 + GLOWS { return .Some(ms) }
+    if s.turn is .Some(_) || s.pull.moves(ms) || s.moves.moving(ms) || s.lit is .Some(l) && ms < l.1 + GLOWS { return .Some(ms) }
     for p in s.panes {
         // What is under way without saying how far.
         let goes = !s.room.still && p.body.items.any({ i => i.row.kind == .Progress && i.row.now < 0 })
@@ -339,6 +337,6 @@ pub fn Screen.wake(s: Screen, ms: u64) -> Option<u64> {
     }
     if s.carry is .Some(_) { return .Some(ms) }
     let .Some((_, since)) = s.toast else { return .None }
-    let going = since + STAYS - EASY
-    .Some(if ms < since + QUICK || ms >= going { ms } else { going })
+    let going = since + STAYS - paint.EASY
+    .Some(if ms < since + paint.EASY || ms >= going { ms } else { going })
 }

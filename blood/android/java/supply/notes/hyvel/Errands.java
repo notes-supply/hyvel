@@ -117,6 +117,11 @@ final class Errands {
                 if (!mine.get()) told.by(28, how, t[1]);
             }); }
             case 32 -> { another(); parts(""); MODELS.execute(() -> parts("")); }
+            case 43 -> LISTS.execute(() -> list(t[0], t[1], t[2], t[3], t[4]));
+            case 44 -> KeyboardService.DISK.execute(() -> {
+                if (n == 1) spent(c).delete();
+                told.by(43, 0, month() + '\0' + read(spent(c)));
+            });
             default -> { return false; }
         }
         return true;
@@ -124,6 +129,33 @@ final class Errands {
 
     /** The keyboard reads again what it was told of the vault: whether there is a GIPHY key, and the words to listen for. */
     private void heard() { c.getMainExecutor().execute(KeyboardService::reload); }
+
+    private static final ExecutorService LISTS = Executors.newCachedThreadPool();
+    private static final int LONGEST_LIST = 2 << 20;
+
+    private void list(String url, String name, String with, String shows, String ticket) {
+        int status = 0;
+        String body = "";
+        HttpURLConnection line = null;
+        try {
+            byte[] key = vault.key(name, with);
+            if (key == null) return;
+            line = line(url, 10_000, 15_000);
+            String[] as = shows.split(": ", 2);
+            line.setRequestProperty(as[0], as[1] + new String(key, StandardCharsets.US_ASCII));
+            status = line.getResponseCode();
+            if (status == 200) try (InputStream in = line.getInputStream()) { body = text(in, LONGEST_LIST); }
+        } catch (IOException | RuntimeException e) { status = 0; }
+        finally { if (line != null) line.disconnect(); }
+        told.by(42, status, with + '\0' + ticket + '\0' + body);
+    }
+
+    private static File spent(Context c) { return new File(c.getNoBackupFilesDir(), "spent.tsv"); }
+    private static String month() { return java.time.YearMonth.now().toString(); }
+
+    static void spend(Context c, String what) {
+        replace(spent(c), Core.text(out -> Core.spend(bytes(month() + '\0' + what + '\0' + read(spent(c))), out)));
+    }
 
     /** The model on its way is given up for another, which this can stop. */
     private static AtomicBoolean another() {
@@ -305,6 +337,7 @@ final class Errands {
         c.setUseCaches(false);
         c.setConnectTimeout(connect);
         c.setReadTimeout(read);
+        c.setRequestProperty("User-Agent", "Hyvel");
         return c;
     }
 
@@ -313,7 +346,6 @@ final class Errands {
         for (int hops = 0; hops < 5; hops++) {
             HttpURLConnection c = line(at.toString(), 15_000, 30_000);
             c.setInstanceFollowRedirects(strays);
-            c.setRequestProperty("User-Agent", "Hyvel");
             if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
             if (stopped instanceof Update update) update.line = c;
             if (stopped.get()) throw new IOException("cancelled");

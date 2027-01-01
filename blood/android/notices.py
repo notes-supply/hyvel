@@ -184,7 +184,7 @@ Swedish typing model (sv.pressed, fetched)
   source at tag v0.8.0-alpha);
   the other listed spellings, with costs, in sv.valid.
 
-Emoji catalogue and search metadata (assets/emoji.tsv)
+Emoji catalogue and search metadata (assets/emoji.bin)
   Existing Unicode emoji-test snapshot base list (labelled 18.0 by its
   original generator); fully-qualified tone sequences from Unicode 17.0:
   https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt

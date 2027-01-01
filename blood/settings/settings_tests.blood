@@ -125,25 +125,22 @@ test "a field keeps what is written until it is left, and a refusal changes noth
 test "an API key goes to the Keystore for one address, and stays in its field if that fails" {
     let a = phone(r#"{"voice": {"enabled": true, "consent_version": 1}}"#)
     a.press("Dictation")
+    a.press("API key")
     a.orders.clear()
-    a.enter("API key", "short")
-    a.press("Save key")
-    assert a.said("8-512 printable characters")
-    a.orders.clear()
-    a.enter("API key", " synthetic-key ")
-    a.press("Save key")
+    a.did("sheet", " synthetic-key ", true)
+    a.press("Save")
     assert a.orders == [Order.Seal { name: "key", with: "https://api.openai.com/v1", text: "synthetic-key" }]
     a.hear(.Sealed { name: "key", ok: false })
-    assert a.said("could not encrypt") && a.find("API key") is .Some(kept) && kept.value == " synthetic-key "
+    assert a.said("could not encrypt") && a.show().sheet is .Some(f) && f.rows[0].value == " synthetic-key "
     a.hear(.Sealed { name: "key", ok: true })
-    assert a.find("API key (saved)") is .Some(done) && done.value == ""
+    assert a.show().sheet is .None && a.find("API key") is .Some(done) && done.about == "Saved"
     a.press("Provider")
     a.press("Another address")
     a.did("sheet", "https://example.com/v1", true)
     a.press("Save")
     assert a.orders.contains(Order.Unseal { name: "own key", with: "https://example.com/v1", tell: false })
     a.hear(.Found { name: "own key", is: .Other, text: "" })
-    assert a.find("API key (saved for another provider)") is .Some(_)
+    assert a.find("Add your example.com key") is .Some(_)
 }
 
 @tag("hosted")

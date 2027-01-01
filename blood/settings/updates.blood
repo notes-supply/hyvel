@@ -272,8 +272,7 @@ fn App.update(a: App, mut out: Vec<Row>) {
     let u = a.updates
     let (title, about, press) = a.update_words()
     let busy = u.step != .Rest
-    out.push(Row { news: true, ..heading("update", title, 20) })
-    out.push(Row { under: true, ..note("update about", about) })
+    out.push(Row { id: "update", kind: .Words, title: title.clone(), about: about.clone(), news: true })
     if u.problem != "" { out.push(Row { under: true, news: true, ink: a.theme.danger, ..note("problem", u.problem) }) }
     if busy {
         out.push(Row { id: "progress", kind: .Progress, under: true, now: if u.step == .Downloading { a.fetched.to_i64() } else { -1 } })

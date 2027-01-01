@@ -5,14 +5,14 @@ const NOW: u64 = 100_000_000
 
 priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool needs { std.sys.Fs } {
     if !full.starts_with("shelf-") { return false }
-    let s = shelf.Shelf { compact: full.contains("-compact") }
+    let s = shelf.Shelf { compact: full.contains("-compact"), catalogue: shelf.Catalogue.on("", std.sys.Fs.read_text("$ASSETS/emoji.tsv") ?? "") }
+    defer s.catalogue.close()
     let theme = paint.Theme.of(paint.Look {}, !full.ends_with("-light"))
     s.now = shelf.Now { takes: true, undo: true, language: "SV" }
     s.clips.policy = shelf.Policy { history: true, keep: .Day, secrets: true }
     s.clips.look(shelf.Clock { ms: NOW - 7_300_000, wall: 1_800_000_000_000, boot: 1 }, false)
     s.enter(.Some(shelf.Place {}))
     s.clips.opened(.Some("[\"https://github.com/o/r/blob/main/README.md#L2\",\"Synthetic street 12\\n123 45 Exampletown\"]"), "[]")
-    s.catalogue = shelf.Catalogue.on("", std.sys.Fs.read_text("$ASSETS/emoji.tsv") ?? "")
     s.recents = shelf.Recents.read("😂\u{1}👋🏽\u{1}❤️\u{1}🎉")
     let name = full.replace("shelf-", "").replace("-light", "").replace("-compact", "")
     match name {
@@ -24,7 +24,7 @@ priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool
         "link-old" => { s.copied("https://x.com/demo/status/42?s=20", .App, NOW - 900_000); s.typed(NOW); s.suggest(words(["the", "I", "and"])) }
         "link-here" => { s.reads("https://x.com/demo/status/42?s=20"); s.suggest(words(["the", "I", "and"])) }
         "private" => { s.enter(.Some(shelf.Place { private: true })); s.now.secrecy = .Chosen; s.now.takes = false; s.now.editing = true; s.strip.log = .Recording }
-        "tools" => { s.suggest(words(["tesr", "test", "tester"])); s.revealed = true; s.revealed_at = 1 }
+        "tools" => { s.suggest(words(["tesr", "test", "tester"])); s.revealed = true; s.out = paint.Glide.rest(1.0) }
         "clips" | "clip-choices" | "clip-slide" | "pins" | "clip-options" | "clip-empty" | "clip-now" | "voice" => {
             if name == "clip-now" { s.clips.choose(shelf.Policy {}) } else if name != "clip-empty" { fill(mut s) }
             s.show(.Clips)
@@ -57,24 +57,30 @@ priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool
         _ => return false
     }
     draw(mut s, theme, k, mut pen)
+    draw(mut s, theme, k, mut pen, NOW + 400)
     if name == "clip-choices" { tap(mut s, 380.0, 120.0); draw(mut s, theme, k, mut pen) }
     if name == "clip-slide" { s.touch(1, .Down, 300.0, 200.0, NOW); s.touch(1, .Move, 205.0, 203.0, NOW + 50); draw(mut s, theme, k, mut pen) }
     if name == "emoji-tones" {
-        let at = s.emoji.deck.at(s.emoji.cells.find_index({ c => c is .Emoji(i) && s.catalogue.all[s.catalogue.all[i].base].variants > 0 }) ?? 0)
+        let at = s.emoji.deck.at(s.emoji.cells.find_index({ c => c is .Emoji(i) && s.catalogue.variants(s.catalogue.base(i)) > 0 }) ?? 0)
         s.touch(1, .Down, at.mid_x(), at.mid_y(), NOW)
         s.step(NOW + 500)
-        draw(mut s, theme, k, mut pen)
+        draw(mut s, theme, k, mut pen, NOW + 900)
     }
-    if name == "emoji-scrolled" { tap(mut s, 250.0, 350.0); draw(mut s, theme, k, mut pen) }
+    if name == "emoji-scrolled" {
+        tap(mut s, 250.0, 350.0)
+        draw(mut s, theme, k, mut pen)
+        s.step(NOW + 400)
+        draw(mut s, theme, k, mut pen, NOW + 400)
+    }
     true
 }
 
-priv fn draw(mut s: shelf.Shelf, theme: paint.Theme, k: keyboard.Keyboard, mut pen: paint.Pen) {
+priv fn draw(mut s: shelf.Shelf, theme: paint.Theme, k: keyboard.Keyboard, mut pen: paint.Pen, ms: u64 = NOW) {
     pen.clear()
     pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 400.0 }, theme.background, 0.0)
     if !s.covers_keys() { k.board.draw(mut pen, theme, mut s.faces, s.height(), 0) }
-    s.draw(mut pen, theme, WIDTH, k.board.height(board.Screen { width: WIDTH }), NOW)
-    s.draw_offers(mut pen, theme)
+    s.draw(mut pen, theme, WIDTH, k.board.height(board.Screen { width: WIDTH }), ms)
+    s.draw_offers(mut pen, theme, ms)
 }
 
 priv fn tap(mut s: shelf.Shelf, x: f32, y: f32) {

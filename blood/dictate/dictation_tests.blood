@@ -27,7 +27,9 @@ priv fn waiting(text: str) -> Dictation { let d = transcribing(Options {}); d.le
 priv fn taken(mut d: Dictation) -> str {
     let out: Vec<str> = []
     for o in d.orders {
+        if o is .Spent(_) { continue }
         out.push(match o {
+            .Spent(_) => ""
             .Record { more, .. } => if more { "more" } else { "record" }
             .Stop(_) => "stop", .Cancel(_) => "cancel", .Decode { .. } => "decode", .Follow { .. } => "follow", .Call { .. } => "call", .Send { .. } => "send", .Keep(_) => "keep", .Drop => "drop", .Save { .. } => "save"
             .Insert { .. } => "insert", .Copy(_) => "copy", .Busy => "busy", .Warn(_) => "warn", .Settings => "settings", .Recent => "recent", .Reach { packs, .. } => if packs { "reach+" } else { "reach" }

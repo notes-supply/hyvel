@@ -78,10 +78,12 @@ final class Vault {
     byte[] key(String name, String with) throws IOException {
         synchronized (ONE) {
             byte[] mine = read(name, with);
-            if (mine != null || !name.endsWith(" key") || !file("key").exists()) return mine;
-            try { mine = read("key", with); } catch (IOException another) { return null; }
-            write(name, with, mine, mine.length);
-            Files.delete(file("key").toPath());
+            for (String old : new String[] {"key", "own key"}) {
+                if (mine != null || !name.endsWith(" key") || name.equals(old) || !file(old).exists()) continue;
+                try { mine = read(old, with); } catch (IOException another) { continue; }
+                write(name, with, mine, mine.length);
+                Files.delete(file(old).toPath());
+            }
             return mine;
         }
     }

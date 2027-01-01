@@ -25,7 +25,7 @@ struct Literal { cost: f64, word: Option<u64>, known: bool, listed: bool }
 
 fn Reader.literal(r: Reader, typed: str, yours: bool) -> Literal {
     let m = r.model
-    let word = m.list.find(r.typed)
+    let word = m.list().find(r.typed)
     let listed: Option<f64> = if word.is_some() || yours { .None } else { m.listed_cost(typed) }
     let known = word.is_some() || yours || m.listed(typed)
     let cost: f64 = if word is .Some(w) { m.cost(r.before, w) - r.fits(w) } else { listed ?? (if known { LISTED } else { UNKNOWN }) }
@@ -55,7 +55,7 @@ fn Reader.readings(
     }
     if yours is .Some(w) {
         for f in r.search(0, n, r.before, .Own) {
-            if m.yours.list.spelled(f.word) == r.typed.view_of() { continue }
+            if m.yours.list.read().spelled(f.word) == r.typed.view_of() { continue }
             out.push(Reading { text: w.saved[m.yours.ids[f.word]].text.clone(), cost: f.cost + m.tongue.weight * YOURS })
         }
     }
@@ -91,9 +91,9 @@ fn Reader.with_endings(r: Reader, most: f64, mut out: Vec<Reading>) {
                 let cost = r.weigh(std.f64.max(LISTED, m.cost(r.before, f.word) + ENDING), 1.0)
                 let all = f.cost + tail + cost
                 if !(all < most) { continue }
-                let word = m.list.spelled(f.word).to_vec()
+                let word = m.list().spelled(f.word).to_vec()
                 word.push_bytes(e.letters)
-                if word != r.typed && m.list.find(word).is_none() { out.push(Reading { text: "${m.text(f.word)}${e.text}", cost: all }) }
+                if word != r.typed && m.list().find(word).is_none() { out.push(Reading { text: "${m.text(f.word)}${e.text}", cost: all }) }
             }
         }
     }
@@ -107,7 +107,7 @@ fn Reader.half(r: Reader, from: u64, end: u64, before: u64, how: Search = .Half)
 
 fn Reader.as_typed(r: Reader, from: u64, end: u64) -> Vec<Found> {
     let letters = r.typed.view_range(from, end)
-    if r.model.list.find(letters) is .Some(word) && r.stands_alone(word) && !r.model.bars(NONE, word) {
+    if r.model.list().find(letters) is .Some(word) && r.stands_alone(word) && !r.model.bars(NONE, word) {
         return [Found { word, cost: r.exact(from, letters) }]
     }
     []
@@ -234,7 +234,7 @@ priv fn Reader.leads(r: Reader, other: Reader) -> bool { r.here == 0.0 && (other
 
 /// Whether `word` has the letters that were tapped, but for their accents.
 priv fn Reader.same_letters(r: Reader, word: u64) -> bool {
-    let letters = r.model.list.spelled(word)
+    let letters = r.model.list().spelled(word)
     if letters.len() != r.typed.len() { return false }
     for i in 0..letters.len() { if r.model.bases[letters[i].to_u64()] != r.model.bases[r.typed[i].to_u64()] { return false } }
     true

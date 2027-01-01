@@ -5,6 +5,7 @@ namespace keyboard
 test "japanese is converted on the strip and in its panel, a part of it too" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(typing.Languages {}, "{\"languages\": [\"ja\"], \"language\": \"ja\"}")
+        defer s.k.end()
         s.kana = std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?
         s.open(edit.Place {})
         s.types("nihongo ")
@@ -35,6 +36,7 @@ test "japanese is converted on the strip and in its panel, a part of it too" {
 @tag("hosted")
 test "packs and your own words are offered in a language without a model, and nothing is changed" {
     let s = Stage.new(typing.Languages {}, "{\"languages\": [\"nl\"], \"language\": \"nl\", \"word_packs\": [\"infra\"]}")
+    defer s.k.end()
     s.k.know("{\"version\": 2, \"accepted\": {\"kubecost\": {\"display\": \"Kubecost\", \"count\": 1}}}", s.ms)
     s.open(edit.Place {})
     s.types("kub")
@@ -48,6 +50,7 @@ test "packs and your own words are offered in a language without a model, and no
 test "british english spells its completions, and developers' words are known" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\": [\"en-GB\"], \"language\": \"en-GB\"}")
+        defer s.k.end()
         s.open(edit.Place {})
         s.types("my favorit")
         assert s.k.shelf.strip.words.any { w => w.text == "favourite" }

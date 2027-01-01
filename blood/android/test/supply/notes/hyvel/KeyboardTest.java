@@ -298,6 +298,55 @@ public final class KeyboardTest {
         assertEquals("the ", field.getText().toString().toLowerCase(java.util.Locale.ROOT));
     }
 
+    private void correctsAfterRestart() throws Exception {
+        open("{}", TEXT, "");
+        type("teh ");
+        assertEquals("the ", text().toLowerCase(java.util.Locale.ROOT));
+        service.onDestroy();
+    }
+
+    @Test public void aPreparedLanguageIsReusedUntilItsSourceChangesOrTheFileIsLostOrDamaged() throws Exception {
+        correctsAfterRestart();
+        var cache = service.getCodeCacheDir().toPath().resolve("en.laid");
+        byte[] whole = Files.readAllBytes(cache);
+        var stamp = java.nio.file.attribute.FileTime.fromMillis(1234000);
+        Files.setLastModifiedTime(cache, stamp);
+        correctsAfterRestart();
+        assertEquals(stamp, Files.getLastModifiedTime(cache));
+
+        byte[] bad = whole.clone();
+        bad[bad.length / 2] ^= 1;
+        Files.write(cache, bad);
+        correctsAfterRestart();
+        assertArrayEquals(whole, Files.readAllBytes(cache));
+        Files.write(cache, java.util.Arrays.copyOf(whole, whole.length / 2));
+        correctsAfterRestart();
+        assertArrayEquals(whole, Files.readAllBytes(cache));
+
+        long box = Core.models();
+        assertTrue(Core.learn(box, Errands.map(new File("out/test/pressed/es.pressed")), Errands.bytes(cache.toString())));
+        Core.equip(0, box, 0);
+        assertFalse(java.util.Arrays.equals(whole, Files.readAllBytes(cache)));
+        correctsAfterRestart();
+        assertArrayEquals(whole, Files.readAllBytes(cache));
+
+        Files.delete(cache);
+        var part = cache.resolveSibling(".en.laid.blood-tmp-999999-1");
+        Files.write(part, new byte[128]);
+        correctsAfterRestart();
+        assertFalse(Files.exists(part));
+        assertArrayEquals(whole, Files.readAllBytes(cache));
+    }
+
+    @Test public void whenTheCacheCannotBeWrittenTheModelWorksInMemoryAndTheNextStartTriesAgain() throws Exception {
+        var cache = RuntimeEnvironment.getApplication().getCodeCacheDir().toPath().resolve("en.laid");
+        Files.createDirectory(cache);
+        correctsAfterRestart();
+        Files.delete(cache);
+        correctsAfterRestart();
+        assertTrue(Files.size(cache) > 0);
+    }
+
     @Test public void aSentenceIsCorrectedAndUndone() throws Exception {
         open("{\"writing_style\":\"sentences\"}", TEXT, "");
         type("i saw teh ");
@@ -437,8 +486,15 @@ public final class KeyboardTest {
 
     @Test public void anEmojiGoesIntoTheFieldAndBackClosesThePanel() throws Exception {
         open("{}", TEXT, "");
-        press("Emoji");
-        until(() -> says("grinning face"));
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        KeyboardService.DISK.execute(() -> { try { gate.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } });
+        try {
+            Reader.Node key = node("Emoji");
+            finger(MotionEvent.ACTION_DOWN, key);
+            finger(MotionEvent.ACTION_UP, key);
+            draw();
+            node("grinning face");
+        } finally { gate.countDown(); }
         press("grinning face");
         assertEquals("\uD83D\uDE00", text());
         // The panel waits for the key to lift, which some apps only get as a call: then the keyboard must not go with it.
@@ -713,6 +769,19 @@ public final class KeyboardTest {
         assertEquals(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT, asks.getRequestedFrameRate(), 0);
     }
 
+    @Test public void aChatThatWantsNoSuggestionsButCapitalsOrCorrectionsIsStillWrittenInAsText() throws Exception {
+        open("{\"writing_style\":\"sentences\"}", 0x2ac001, "");
+        swipe("HELLO", true);
+        swipe("world", true);
+        assertEquals("Hello world", text().trim());
+    }
+
+    @Test public void aFieldThatOnlyWantsNoSuggestionsIsLeftAlone() throws Exception {
+        open("{}", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, "");
+        swipe("hello", true);
+        assertNotEquals("hello", text().trim().toLowerCase());
+    }
+
     @Test public void aSwipeIsAWordWhenItLifts() throws Exception {
         open("{}", TEXT, "");
         swipe("hello", true);
@@ -858,6 +927,40 @@ public final class KeyboardTest {
 
     private boolean says(String name) { return names().contains(name); }
 
+    private static String spent(android.content.Context app) { return Errands.read(new File(app.getNoBackupFilesDir(), "spent.tsv")); }
+
+    @Test public void whatAProviderHasIsAskedForWithItsKeyAndWhatWasSpentCanBeReadAndForgotten() throws Exception {
+        Phoney.keystore(true);
+        List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        Phoney.server(a -> { asked.add(a); return "{\"data\":[]}"; });
+        List<String> told = java.util.Collections.synchronizedList(new ArrayList<>());
+        open("{}", TEXT, "");
+        var app = RuntimeEnvironment.getApplication();
+        Errands settings = new Errands(app, (what, n, text) -> told.add(what + " " + n + " " + text));
+        String at = "https://opencode.ai/inference/openai/v1";
+        String[] list = {at + "/models", "opencode key", at, "Authorization: Bearer ", "7"};
+        settings.run(43, 0, list);
+        Thread.sleep(200);
+        assertEquals(List.of(), asked);
+        new Vault(app).write("opencode key", at, "synthetic-key");
+        settings.run(43, 0, list);
+        until(() -> !told.isEmpty());
+        assertEquals("42 200 " + at + "\0" + "7\0{\"data\":[]}", told.get(0));
+        assertEquals(at + "/models", asked.get(0).url());
+        assertEquals("Bearer synthetic-key", asked.get(0).with().get("Authorization"));
+        assertEquals("Hyvel", asked.get(0).with().get("User-Agent"));
+        Errands.spend(app, "OpenCode\0gpt-transcribe\0" + 9000 + "\0" + 675_000);
+        Errands.spend(app, "OpenCode\0gpt-transcribe\0" + 1000 + "\0");
+        String month = java.time.YearMonth.now().toString(), line = month + "\tOpenCode\tgpt-transcribe\t2\t10000\t675000\t1\n";
+        assertEquals(line, spent(app));
+        told.clear();
+        settings.run(44, 0, new String[] {""});
+        settings.run(44, 1, new String[] {""});
+        until(() -> told.size() == 2);
+        assertEquals(List.of("43 0 " + month + "\0" + line, "43 0 " + month + "\0"), told);
+        assertEquals("", spent(app));
+    }
+
     private static String kept(android.content.Context app) { return String.join(" ", new File(app.getNoBackupFilesDir(), "vault").list()); }
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})
@@ -881,9 +984,12 @@ public final class KeyboardTest {
         assertEquals(2, asked.size());
         assertTrue(asked.get(0).url().equals("https://api.openai.com/v1") && asked.get(0).body().length == 0 && asked.get(0).with().get("Authorization") == null);
         assertEquals("Bearer synthetic-key", asked.get(1).with().get("Authorization"));
+        assertEquals("Hyvel", asked.get(1).with().get("User-Agent"));
         String sent = new String(asked.get(1).body(), "ISO-8859-1");
         assertTrue(sent.contains("filename=\"recording.ogg\"") && sent.contains("OpusHead") && sent.contains("OpusTags") && asked.get(1).body().length < 6000);
         until(() -> !kept(app).contains("sound"));
+        until(() -> spent(app).split("\t").length == 7);
+        assertTrue(spent(app), spent(app).startsWith(java.time.YearMonth.now() + "\tOpenAI\tgpt-transcribe\t1\t"));
         assertFalse(Voice.held);
         type(" and");
         assertTrue(text(), text().endsWith(" and"));
@@ -901,6 +1007,11 @@ public final class KeyboardTest {
         Vault vault = new Vault(app);
         vault.write("key", "https://api.elevenlabs.io/v1", "synthetic-key");
         assertNull(vault.key("groq key", "https://api.groq.com/openai/v1"));
+        String zen = "https://opencode.ai/inference/openai/v1";
+        vault.write("own key", zen, "synthetic-zen-key");
+        assertNull(vault.key("groq key", "https://api.groq.com/openai/v1"));
+        assertEquals("synthetic-zen-key", new String(vault.key("opencode key", zen)));
+        assertFalse(new File(app.getNoBackupFilesDir(), "vault/own key").exists());
         open("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"endpoint\":\"https://api.elevenlabs.io/v1\",\"model\":\"scribe_v3\"}}", TEXT, "I said ");
         press("Dictate");
         speak(60);

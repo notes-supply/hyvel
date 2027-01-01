@@ -61,7 +61,7 @@ fn Reader.exact(r: Reader, from: u64, letters: [u8]) -> f64 {
     cost
 }
 
-fn Reader.stands_alone(r: Reader, word: u64) -> bool { r.model.list.len(word) > 1 || r.model.rarity(word) < 56 }
+fn Reader.stands_alone(r: Reader, word: u64) -> bool { r.model.list().len(word) > 1 || r.model.rarity(word) < 56 }
 
 /// What leaving out each tap costs: more for a clearly aimed one than for a repeat or one between two keys.
 fn Reader.extra(r: Reader, from: u64, end: u64) -> [f64; 32] {
@@ -96,7 +96,7 @@ fn Reader.search(r: Reader, from: u64, end: u64, before: u64, how: Search = .Wor
     let least = if how == .Stem { STEM } else { 0 }
     let m = r.model
     let mark = m.code('\'').to_u64()
-    let list: view Lexicon = if how == .Own { m.yours.list } else { m.list }
+    let list = if how == .Own { m.yours.list.read() } else { m.list() }
     let deepest = end - from + slips.to_u64() + 2
     let extra = if slips == 0 { [0.0f64; 32] } else { r.extra(from, end) }
     // A slip may stay at this depth or swap two taps. Nothing reaches further ahead than that.

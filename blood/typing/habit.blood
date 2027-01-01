@@ -105,5 +105,5 @@ fn Languages.cost_in(l: Languages, language: str, lower: str) -> f64 {
     let .Some(i) = l.models.find_index({ m => m.tongue.code == language }) else { return std.f64.INFINITY }
     let m: view Model = l.models[i]
     if m.word(lower) is .Some(w) { return m.alone(w) }
-    m.listed_cost(lower) ?? if entry(m.valid, lower).is_some() { UNCOUNTED } else { std.f64.INFINITY }
+    m.listed_cost(lower) ?? if m.entry(m.valid, lower).is_some() { UNCOUNTED } else { std.f64.INFINITY }
 }

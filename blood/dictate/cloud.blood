@@ -24,8 +24,8 @@ pub fn endpoint(text: str) -> str fails { Problem } {
 fn post(o: Options, path: str, kind: str, head: str) -> Post {
     let base = endpoint(o.endpoint) ?? OPENAI
     let (key, shows) = match config.provider(base) {
-        .Some(p) => (p.key.clone(), match p.speaks { .Eleven => "xi-api-key: ", .Deepgram => "Authorization: Token ", _ => "Authorization: Bearer " })
-        .None => ("own key", "Authorization: Bearer ")
+        .Some(p) => (p.key.clone(), p.speaks.shows())
+        .None => ("own key", config.Speaks.OpenAi.shows())
     }
     Post { url: "$base/$path", endpoint: base, kind: kind.clone(), head: head.clone(), key, shows: shows.clone() }
 }
@@ -75,8 +75,8 @@ pub fn listen(o: Options, shares: bool, sound: Sound) -> Post {
         path = "stt"
         if languages.len() == 1 { head.push(part("language", if languages[0] == "no" { "nb" } else { languages[0] })) }
         for n in names { if std.text.char_count(n) <= 50 { head.push(part("keyterm", n)) } }
-    } else if o.model == "gpt-transcribe" {
-        for l in languages { head.push(part("languages[]", l)) }
+    } else if o.model == "gpt-transcribe" || speaks == .OpenCode && !o.model.contains("whisper") {
+        if o.model == "gpt-transcribe" || languages.len() == 1 { for l in languages { head.push(part("languages[]", l)) } }
         for n in names { head.push(part("keywords[]", n)) }
     } else {
         if languages.len() == 1 { head.push(part("language", languages[0])) }
@@ -105,8 +105,38 @@ pub fn tidy(o: Options, place: Place, words: str) -> Post {
         return post(o, "chat/completions", "application/json", "{\"model\":$model,\"store\":false,\"n\":1,\"messages\":[{\"role\":\"system\",\"content\":$system},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":$said}]}],\"prediction\":{\"type\":\"content\",\"content\":$expected},\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{$schema}}}")
     }
     // Fast is an explicit paid choice.
-    let tier = if o.fast && direct && o.cleanup_model == "gpt-6-luna" { ",\"service_tier\":\"fast\"" } else { "" }
+    let tier = if o.hurries() { ",\"service_tier\":\"fast\"" } else { "" }
     post(o, "responses", "application/json", "{\"model\":$model,\"store\":false,\"reasoning\":{\"effort\":\"none\"},\"max_output_tokens\":8192,\"tools\":[],\"instructions\":$system,\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":$said}]}],\"text\":{\"format\":{\"type\":\"json_schema\",$schema}}$tier}")
+}
+
+@derive(Copy, std.Json)
+priv struct Usage { cost: Option<f64> = .None, seconds: Option<f64> = .None, input_tokens: u64 = 0, output_tokens: u64 = 0, prompt_tokens: u64 = 0, completion_tokens: u64 = 0 }
+@derive(Copy, std.Json)
+priv struct Used { usage: Usage }
+
+@derive(Eq, Show)
+pub struct Spent { provider: str, model: str, ms: u64, nanos: Option<u64> }
+
+priv fn Options.hurries(o: Options) -> bool { o.fast && (endpoint(o.endpoint) ?? "") == OPENAI && o.cleanup_model == "gpt-6-luna" }
+
+fn Options.spent(o: Options, model: str, ms: u64, answer: [u8]) -> Spent {
+    let u = (std.json.decode_bytes<Used>(answer) catch { std.json.Bad { .. } => Used { usage: Usage {} } }).usage
+    let p = config.provider(o.endpoint)
+    let long = if u.seconds is .Some(s) { std.f64.clamp(s * 1000.0, 0.0, 86_400_000.0).round().to_u64() } else { ms }
+    let price: config.Price = if p is .Some(p) { p.price(model) } else { .Unknown }
+    let nanos: Option<u64> = if u.cost is .Some(c) {
+        .Some(std.f64.clamp(c * 1000000000.0, 0.0, 1000000000000.0).round().to_u64())
+    } else {
+        match price {
+            .Minute(n) if long > 0 => .Some(n * long / 60_000)
+            .Tokens { reads, writes } if u.input_tokens > 0 || u.prompt_tokens > 0 => {
+                let (read, written) = (u.input_tokens.saturating_add(u.prompt_tokens), u.output_tokens.saturating_add(u.completion_tokens))
+                .Some(reads.saturating_mul(read).saturating_add(writes.saturating_mul(written)).saturating_mul(if o.hurries() { 2 } else { 1 }))
+            }
+            _ => .None
+        }
+    }
+    Spent { provider: if p is .Some(p) { p.name } else { config.host(o.endpoint) }, model: model.clone(), ms: if ms > 0 { ms } else { long }, nanos }
 }
 
 @derive(std.Json)

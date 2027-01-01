@@ -81,7 +81,7 @@ test "a held key opens its menu, and sliding picks from it" {
     let a = mid(b, "a")
     let _ = tap(mut b, "shift", 0)
     let _ = b.touch(1, .Down, a.0, a.1, 1000)
-    assert b.wake() == .Some(1300) && b.tick(1299) == [] && b.tick(1300) == [Event.Felt(.Hold)] && b.wake().is_none()
+    assert b.wake() == .Some(1300) && b.tick(1299) == [] && b.tick(1300) == [Event.Felt(.Hold)] && b.wake(1300) == .Some(1300) && b.wake(1300 + paint.QUICK).is_none()
     let cells = b.nodes().view_of()[b.keys().len()..]
     let to = cells[cells.find_index({ c => c.say == "À" }) ?? 99].at
     assert b.touch(1, .Move, to.mid_x(), to.mid_y(), 1400) == [Event.Felt(.Tick)]
@@ -170,7 +170,7 @@ test "a finger alone on the letters swipes a word" {
     assert b.touch(1, .Up, h.0 - 60.0, h.1, 1060) == [Event.Swiping, .Swiped { capital: false }] && b.path.len() == 3
     // The trail fades, then goes.
     assert b.wake().is_some() && b.tick(1200) == [] && b.path.len() == 3
-    let _ = b.tick(1260)
+    let _ = b.tick(1060 + paint.EASY)
     assert b.path.is_empty() && b.wake().is_none()
     // Right after a tap, typing fast, it takes a whole key.
     let _ = tap(mut b, "a", 2000)

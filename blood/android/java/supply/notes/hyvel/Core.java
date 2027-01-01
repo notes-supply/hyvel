@@ -16,6 +16,7 @@ final class Core {
             HINTS = 22, CHOSEN = 23, BACK = 24, PRESS = 25, FOCUS = 26, PAGE = 27, FILLS = 28, KEPT = 29, TYPED = 30, LOG = 31, TOUCH = 32, SET_UP = 33, SHOWN = 34, SEEN = 35, OWN_GIFS = 36;
 
     static native long open();
+    static native void trim();
     /** The settings app. It goes through the same doors, with the numbers of `settings/orders.blood` and `screen/wire.blood`. */
     static native long settings();
     /** Frees it. Whoever has its number takes 0 instead, which stands for a keyboard that has ended. */
@@ -56,6 +57,7 @@ final class Core {
     static native int imported(ByteBuffer file, byte[] digest, ByteBuffer out);
     /** The files that the settings need and the APK hasn't, one to a line: its name, size, digest and address. */
     static native int wanted(byte[] settings, ByteBuffer out);
+    static native int spend(byte[] what, ByteBuffer out);
 
     /** All that one of those has to say, from here to the limit: in `room`, or in a larger one that takes its place. */
     static ByteBuffer all(ByteBuffer room, ToIntFunction<ByteBuffer> from) {
@@ -77,18 +79,13 @@ final class Core {
 
     /** An empty box for typing models. Any thread, and one at a time for each box. */
     static native long models();
-    /** A language from its mapped file, for `learn`, or 0. Any thread, and more than one at a time. */
-    static native long read(ByteBuffer file);
-    /** Adds the language to the box. False if there is none. */
-    static native boolean learn(long models, long language);
+    static native boolean learn(long models, ByteBuffer file, byte[] path);
     /** Unpacks a dictionary, for `convert`, and says how long it is: 0 if it is damaged, more than `out` holds if that is too small. Any thread. */
     static native int unpack(ByteBuffer file, ByteBuffer out);
     /** Hands the box over; to nobody when `host` is 0. */
     static native void equip(long host, long models, long ms);
-    /** A box with the emoji of the table for which `drawn` has a "1". Any thread. */
-    static native long emoji(byte[] drawn, byte[] table);
-    /** Hands the box over, with the emoji used last; to nobody when `host` is 0. */
-    static native void stock(long host, long emoji, byte[] recents, long ms);
+    static native void stock(long host, int source, long start, long size, byte[] drawn, byte[] recents, long ms);
+    static native void glyphs(long host, byte[] drawn);
     /** Answers order 47 with the language's dictionary, a mapped file, or null if there is none. */
     static native void convert(long host, ByteBuffer dictionary, long ms);
 

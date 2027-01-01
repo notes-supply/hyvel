@@ -53,6 +53,8 @@ pub enum News {
     Sealed { name: str, ok: bool }
     Found { name: str, is: Kept, text: str }
     Forgot { name: str, ok: bool }
+    Listed { with: str, ticket: u64, status: u32, body: str }
+    Spent { month: str, ledger: str }
     Read { name: str, text: str }
     Say(str)
     /// The words' file, or the copy of it; empty if there is none.
@@ -147,6 +149,12 @@ pub struct App {
     layer: board.Page = .Letters
     trying: bool = false
     keys: Map<str, Kept> = Map.new()
+    lists: Map<str, config.Catalog> = Map.new()
+    asked: Map<str, u64> = Map.new()
+    tickets: u64 = 0
+    denied: Vec<str> = []
+    month: str = ""
+    bills: Vec<config.Bill> = []
     updates: Updates = Updates {}
     /// How much of an update is here, in percent.
     fetched: u64 = 0, transfer: u64 = 0
@@ -238,7 +246,10 @@ fn App.go(mut a: App, to: config.Page) {
     match to {
         // A list that is replacing theirs goes on, wherever they go meanwhile.
         .Words | .Files if a.words.swap == .Rest => a.words = Words { all: std.mem.take(mut a.words.all), broken: a.words.broken, wants: std.mem.take(mut a.words.wants) }
-        .Voice | .Toolbar | .Privacy => a.find_keys()
+        .Voice | .Toolbar | .Privacy => {
+            a.find_keys()
+            if to == .Voice { a.orders.push(.Spending { clear: false }) }
+        }
         .Installed => a.orders.push(.Read("release.md"))
         .About => a.orders.push(.Seen)
         _ => {}
@@ -315,8 +326,13 @@ pub fn App.hear(mut a: App, move news: News) {
         .Sealed { name, ok } => a.sealed(name, ok)
         .Found { name, is, text } => if name == HINTS { a.write_hints(text, is) } else { a.keyed(name, is) }
         .Forgot { name, ok } => if CLIPS.any({ c => c == name }) { if !ok { a.say("Not deleted: writing to app storage failed") } } else {
-            if ok { a.keys.insert(move name, .Nothing) }
+            if ok { a.keys.insert(move name, .Nothing); a.shut() }
             a.say(if ok { "API key cleared" } else { "Not cleared: writing to app storage failed" })
+        }
+        .Listed { with, ticket, status, body } => a.listed(with, ticket, status, body)
+        .Spent { month, ledger } => {
+            a.month = move month
+            a.bills = config.bills(ledger)
         }
         .Read { name, text } => a.opened(name, move text)
         .Say(words) => a.say(words)

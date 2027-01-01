@@ -51,6 +51,8 @@ pub enum Order {
     /// A model, from where an earlier try stopped, and try what it `runs` with. Or give it up, with what is here of it.
     Get { url: str, name: str, size: u64, digest: str, runs: str }
     Quit
+    List { url: str, name: str, with: str, shows: str, ticket: u64 }
+    Spending { clear: bool }
     /// One of `config.FILES` that couldn't be had, now.
     Again
     /// What to call the model just picked; empty throws it away.
@@ -123,6 +125,8 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Get { url, name, size, digest, runs } => (31, 0, "$url$NEXT$name$NEXT$size$NEXT$digest$NEXT$runs")
         .Quit => (32, 0, "")
         .Again => (34, 0, "")
+        .List { url, name, with, shows, ticket } => (43, 0, "$url$NEXT$name$NEXT$with$NEXT$shows$NEXT$ticket")
+        .Spending { clear } => (44, yes(clear), "")
         .Record(on) => (40, yes(on), "")
         .Export { hex, type, name, ending } => (41, yes(hex), "$type$NEXT$name$NEXT$ending")
         .ClearLog => (42, 0, "")
@@ -170,6 +174,8 @@ pub fn App.told(mut a: App, what: u32, number: u64, bytes: [u8]) {
         }
         27 => .Getting { name: text, bytes: n }
         28 => .Got { name: text, how: ended(n) }
+        42 => .Listed { with: part[0].clone(), ticket: std.num.parse_u64(part[1]) ?? 0, status: n.to_u32(), body: part[2].clone() }
+        43 => .Spent { month: part[0].clone(), ledger: part[1].clone() }
         40 => .Log(std.json.decode<dataset.Stored>(text) ?? dataset.Stored {})
         41 => .Exported { ok: n == 1, words: text }
         _ => .Say(text)

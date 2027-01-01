@@ -85,7 +85,7 @@ priv fn centre(letter: u32) -> Tap {
     Tap { x: 184.0, y: 234.5 }
 }
 
-fn Typist.new(files: Vec<Files>) -> Typist fails { BadModel } {
+fn test_keys() -> Keys {
     let all: Vec<Key> = [Key { letter: ' ', x: 65.0, y: 212.0, w: 238.0, h: 45.0 }]
     for row in ROWS {
         for c in row.chars() {
@@ -93,13 +93,18 @@ fn Typist.new(files: Vec<Files>) -> Typist fails { BadModel } {
             all.push(Key { letter: c, x: at.x - 19.75, y: at.y - 28.0, w: 39.5, h: 56.0 })
         }
     }
+    Keys.of(all)
+}
+
+fn Typist.new(files: Vec<Files>) -> Typist fails { BadModel } {
     let l = Languages {}
+    errdefer l.close()
     let in_use: Vec<InUse> = []
     for f in files {
         in_use.push(InUse { language: f.language.clone() })
         l.load(f.clone(), "*\tswear\thell\nen\tslur\tthe deli\n")?
     }
-    Typist { languages: move l, keys: Keys.of(all), in_use: move in_use }
+    Typist { languages: move l, keys: test_keys(), in_use: move in_use }
 }
 
 /// The word being typed, tapped on its keys; ä, å and ö come from their hold menus.
@@ -128,6 +133,7 @@ fn Typist.types(mut t: Typist, words: str, space: Tap) {
 
 priv fn typed(files: Vec<Files>, words: str) -> str fails { BadModel } {
     let t = Typist.new(files)?
+    defer t.languages.close()
     t.types(words, centre(' '))
     t.text
 }
@@ -142,6 +148,7 @@ test "slips, missing apostrophes, missed spaces and names" {
 
 test "whoever wants their i small can keep it so" {
     let t = Typist.new([english()])?
+    defer t.languages.close()
     t.languages.keep([], [], ["i"])
     t.types("i dont knwo", centre(' '))
     assert t.text == "i don't know "
@@ -153,6 +160,7 @@ test "the next word shows what the one before was" {
     assert typed([english()], "i think its fine")? == "I think it's fine "
     // The space between them was tapped on the edge of the row above.
     let t = Typist.new([english()])?
+    defer t.languages.close()
     t.types("deli ate", Tap { x: 162.0, y: 206.0 })
     assert t.text == "delicate "
 }
@@ -165,10 +173,12 @@ test "both languages read every word, and the one before it tells them apart" {
     assert typed([swedish()], "jag är")? == "jag är "
     // Words of one language make it surer; "i" is both's.
     let t = Typist.new(both)?
+    defer t.languages.close()
     t.in_use = t.languages.in_use(["en", "sv"], ["bor", "liten", "i"], Habit {})
     assert t.in_use[0].sure < 0.3 && t.in_use[1].sure > 0.7
     // A language that isn't loaded but likelier keeps its words.
     let t = Typist.new([english()])?
+    defer t.languages.close()
     t.in_use.push(InUse { language: "fi", sure: 0.2 })
     t.types("teh", centre(' '))
     assert t.text == "teh "
@@ -176,6 +186,7 @@ test "both languages read every word, and the one before it tells them apart" {
 
 test "the strip has the word as typed, what a space puts in, and completions" {
     let t = Typist.new([english()])?
+    defer t.languages.close()
     assert t.shows("teh") == ["teh", "the"]
     assert t.shows("thin")[1] == "think"
     assert t.shows("Lo").contains("Look")
@@ -188,6 +199,7 @@ test "the strip has the word as typed, what a space puts in, and completions" {
 
 test "one word outside the model can start several pairs that are never offered" {
     let m = Model.open(english(), "en\tslur\tzork cat\nen\tslur\tzork mat\nen\tslur\tzork blorp")?
+    defer m.close()
     let before = m.before("zork")
     for word in ["cat", "mat", "blorp"] { assert m.bars_text(before, word) && !m.bars_text(m.before("other"), word) }
     assert m.bars_after(before, m.word("mat") ?? NONE)
@@ -195,6 +207,7 @@ test "one word outside the model can start several pairs that are never offered"
 
 test "between words" {
     let t = Typist.new([english()])?
+    defer t.languages.close()
     assert t.shows("") == ["I", "the", "I'm"]
     t.text = "i "
     assert t.shows("")[..2] == ["think", "want"][..]
@@ -229,6 +242,7 @@ test "completions count letters and keep equal lengths in spelling order" {
 
 test "your words, and what you turned down" {
     let t = Typist.new([english()])?
+    defer t.languages.close()
     t.languages.keep(["Zork", "GitHub"], ["think"], ["dont"])
     t.types("zork github dont", centre(' '))
     assert t.text == "Zork GitHub dont "
@@ -256,6 +270,7 @@ test "damaged files are refused" {
             _ => f.capitals = b"london\t100"
         }
         let l = Languages {}
+        defer l.close()
         assert (try l.load(f, "")).is_err()
     }
 }
@@ -280,6 +295,7 @@ test "files with wrong bytes in them are refused, or read as other words" (seed:
             }
         }
         let t = Typist.new([swedish()])?
+        defer t.languages.close()
         let known = (try t.languages.load(move f, "en\tslur\tthe deli\n")).is_ok()
         t.in_use.push(InUse { language: "en" })
         t.types("teh deli ate i dont fien", centre(' '))
@@ -290,7 +306,8 @@ test "files with wrong bytes in them are refused, or read as other words" (seed:
 
 test "a word list has its words, long tails and all, and no others" {
     let words: Vec<Vec<u8>> = [[1], [1, 2, 3], [1, 2, 3, 4], [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], [2, 62], [3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]
-    let l = Lexicon.of(words)
+    let own = Personal.of(words)
+    let l = own.read()
     for i in 0..words.len() {
         let w = words[i]
         assert l.find(w) == .Some(i)
@@ -301,5 +318,5 @@ test "a word list has its words, long tails and all, and no others" {
         assert l.find(longer).is_none() && l.under(longer) == Span { lo: 0, hi: 0 }
     }
     assert l.under([1, 2]) == Span { lo: 1, hi: 4 } && l.under([]) == Span { lo: 0, hi: 6 } && l.under([2]) == Span { lo: 4, hi: 5 }
-    assert Lexicon.of([[4, 5]]).find([4, 5]) == .Some(0) && Lexicon.of([]).find([4]).is_none()
+    assert Personal.of([[4, 5]]).read().find([4, 5]) == .Some(0) && Personal.of([]).read().find([4]).is_none()
 }

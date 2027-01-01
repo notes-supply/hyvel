@@ -7,7 +7,9 @@ pub enum Sheet {
     /// What hears a person.
     Hears
     Providers
-    Models
+    Models(config.Key)
+    Key(str)
+    Spent
     Write(config.Key)
     List { title: str, choices: Vec<(str, Msg)>, now: u64 }
     /// The languages picked so far.
@@ -33,7 +35,7 @@ fn App.open(mut a: App, sheet: Sheet) {
         .Shortcut { id, original, .. } => config.find(a.config.map(.Shortcuts), id) ?? original.clone()
         .Colour(name) => a.colour(name)
         .Write(.Endpoint) => if a.config.provider() is .None { a.config.word(.Endpoint) } else { "" }
-        .Write(key) => if config.find(a.config.provider_models(), a.config.word(key)) is .None { a.config.word(key) } else { "" }
+        .Write(key) => if a.offer(key, a.config.word(key)) is .None { a.config.word(key) } else { "" }
         _ => ""
     }
     a.drafts.insert("sheet", text)
@@ -95,7 +97,9 @@ fn App.front(a: App, sheet: Sheet) -> Front {
         }
         .Hears => a.choices(mut f)
         .Providers => a.providers(mut f)
-        .Models => a.provider_models(mut f)
+        .Models(key) => a.provider_models(key, mut f)
+        .Spent => buttons = a.spent(mut f)
+        .Key(name) => buttons = a.key_sheet(name, mut f)
         .Write(key) => {
             let address = key == .Endpoint
             f.title = if address { "Another address" } else { "Another model" }

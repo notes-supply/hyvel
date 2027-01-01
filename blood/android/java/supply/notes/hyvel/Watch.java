@@ -48,7 +48,6 @@ public class Watch extends JobService {
         int end = saved.indexOf('\n');
         try {
             var line = Errands.line(url, 15_000, 30_000);
-            line.setRequestProperty("User-Agent", "Hyvel");
             if (end > 0) line.setRequestProperty("If-None-Match", saved.substring(0, end));
             int code = line.getResponseCode();
             if (code == 304 && end > 0) return saved.substring(end + 1);

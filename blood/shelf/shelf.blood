@@ -96,7 +96,7 @@ pub struct Shelf {
     covered: bool = false
     /// It writes in the tools' room too.
     written: bool = false
-    lent_at: u64 = 0
+    lent: paint.Glide = paint.Glide {}
     open: Open = .Keys
     /// A query is typed in the open panel, with the keys back below it.
     typing: bool = false
@@ -106,11 +106,14 @@ pub struct Shelf {
     clip_panel: ClipPanel = ClipPanel {}
     emoji: EmojiPanel = EmojiPanel {}
     gifs: GifPanel = GifPanel {}
+    came: paint.Glide = paint.Glide.rest(1.0)
+    shown: Option<Open> = .None
+    from: f32 = 0.0
     conversions: Bar = Bar { size: 19.0 }
     header: Bar = Bar {}
     arrow: Bar = Bar { tray: true }
     revealed: bool = false
-    revealed_at: u64 = 0
+    out: paint.Glide = paint.Glide {}
     /// When the tools fold again after one of them was used; 0 while nobody did.
     folds: u64 = 0
     /// How the buttons with states look, here and among the keys.
@@ -128,7 +131,7 @@ pub struct Shelf {
 }
 
 pub const ROW: f32 = 48.0
-const UNFOLD: u64 = 190
+const COMES: f32 = 22.0
 /// Unfolded tools stay this long after a tap, to show what came of it or to be used again.
 const LINGER: u64 = 1200
 /// Between two that a held Backspace takes.
@@ -173,6 +176,8 @@ pub fn Shelf.enter(mut s: Shelf, at: Option<Place>) {
 pub fn Shelf.settle(mut s: Shelf) {
     s.faces.rest()
     s.revealed = false
+    s.out = paint.Glide {}
+    s.shown = .None
     s.folds = 0
     s.erases = 0
 }
@@ -204,25 +209,38 @@ pub fn Shelf.typed(mut s: Shelf, ms: u64) {
     if s.found { s.show(.Keys) }
 }
 
-priv fn Shelf.fold(mut s: Shelf, ms: u64) { if s.revealed { s.revealed = false; s.revealed_at = ms } }
+priv fn Shelf.fold(mut s: Shelf, ms: u64) { if s.revealed { s.reveal(false, ms) } }
+
+priv fn Shelf.takes(s: Shelf) -> u64 { if s.faces.still { 0 } else { paint.EASY } }
+
+priv fn Shelf.reveal(mut s: Shelf, on: bool, ms: u64) { s.revealed = on; s.out.turn(on, ms, s.takes()) }
 
 pub fn Shelf.lend(mut s: Shelf, written: bool, ms: u64) -> bool {
     if written == s.written { return false }
     s.written = written
-    s.lent_at = ms
+    s.lent.turn(written, ms, s.takes())
     s.tools.deck.rest()
     true
 }
 
-const LENDS: u64 = 200
+pub fn Shelf.lending(s: Shelf, ms: u64) -> f32 { s.lent.at(ms) }
 
-pub fn Shelf.lending(s: Shelf, ms: u64) -> f32 {
-    let part = if s.faces.still || s.lent_at == 0 { 1.0 } else { paint.settled(paint.part(ms, s.lent_at, LENDS)) }
-    if s.written { part } else { 1.0 - part }
+pub fn Shelf.enter_body(mut s: Shelf, mut pen: paint.Pen, ms: u64) {
+    let now = if s.covers_keys() { s.open } else { Open.Keys }
+    if s.shown != .Some(now) {
+        s.from = if now == .Keys { -s.from } else if now == .Emoji { COMES } else { -COMES }
+        s.came = if s.shown is .None || s.faces.still { paint.Glide.rest(1.0) } else { paint.Glide.come(ms, if now == .Keys { paint.QUICK } else { paint.EASY }) }
+        s.shown = .Some(now)
+    }
+    pen.enter(s.came.at(ms), paint.Shift { y: s.from })
 }
 
 pub fn Shelf.show(mut s: Shelf, open: Open) {
     if s.open == .Gifs { s.gifs.leave() }
+    if s.open == .Emoji && open != .Emoji {
+        s.emoji.tabs.forget()
+        s.emoji = EmojiPanel { tabs: std.mem.replace(mut s.emoji.tabs, Bar {}) }
+    }
     s.clips.now = .None
     // The cards are copies of copies: they go with the panel.
     s.clip_panel.cards.clear()
@@ -328,7 +346,7 @@ pub fn Shelf.lay(mut s: Shelf, width: f32, keys: f32, ms: u64) {
     s.header.lay(paint.Rect { w: left, ..s.row })
     match s.open {
         .Clips => if s.stale { s.clip_panel.fill(s.clips, s.spoken, s.body, ms) }
-        .Emoji => s.emoji.lay(s.catalogue, if s.typing { results } else { s.body }, s.typing)
+        .Emoji => { s.emoji.still = s.faces.still; s.emoji.lay(s.catalogue, if s.typing { results } else { s.body }, s.typing, ms) }
         .Gifs => s.gifs.lay(if s.typing { results } else { s.body }, s.typing)
         .Conversions => s.conversions.flow(s.body, 52.0)
         .Keys => {}
@@ -381,11 +399,7 @@ priv fn Shelf.draw_caret(s: Shelf, mut pen: paint.Pen, theme: paint.Theme) {
 }
 
 /// How far the tools have unfolded over the suggestions, 0 to 1.
-fn Shelf.unfolded(s: Shelf, ms: u64) -> f32 {
-    if !s.compact || s.revealed_at == 0 { return 0.0 }
-    let eased = if s.faces.still { 1.0 } else { paint.settled(paint.part(ms, s.revealed_at, UNFOLD)) }
-    if s.revealed { eased } else { 1.0 - eased }
-}
+fn Shelf.unfolded(s: Shelf, ms: u64) -> f32 { if s.compact { s.out.at(ms) } else { 0.0 } }
 
 pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f32, keys: f32, ms: u64) {
     s.lay(width, keys, ms)
@@ -393,14 +407,21 @@ pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f
     let private = s.faces.pose("shield", s.state(.Private), ms).on()
     s.tools.rail = paint.mix(theme.rail, theme.accent, 0.24 * private)
     s.strip.after.rail = s.tools.rail
-    if !s.compact && s.lending(ms) < 1.0 { s.tools.draw(mut pen, theme, mut s.faces, ms, 1.0 - s.lending(ms)) }
+    if !s.compact && s.lending(ms) < 1.0 {
+        pen.enter(1.0 - s.lending(ms))
+        s.tools.draw(mut pen, theme, mut s.faces, ms)
+        pen.enter(1.0)
+    }
     if s.open != .Keys {
         if !s.covered { s.header.draw(mut pen, theme, mut s.faces, ms); s.draw_caret(mut pen, theme) }
         if s.marked() { s.strip.after.draw(mut pen, theme, mut s.faces, ms) }
+        s.enter_body(mut pen, ms)
+        if s.typing { pen.enter(s.came.at(ms)) }
         match s.open {
             .Clips => s.clip_panel.draw(mut pen, theme, mut s.faces, s.clips.full(), ms), .Emoji => s.emoji.draw(mut pen, theme, s.catalogue, mut s.faces, ms)
             .Gifs => s.gifs.draw(mut pen, theme, mut s.faces, ms), _ => s.conversions.draw(mut pen, theme, mut s.faces, ms)
         }
+        pen.enter(1.0)
         return
     }
     if s.covered { return }
@@ -421,8 +442,12 @@ pub fn Shelf.draw(mut s: Shelf, mut pen: paint.Pen, theme: paint.Theme, width: f
 }
 
 /// What an emoji can be instead, once everything it may cover has been drawn.
-pub fn Shelf.draw_offers(s: Shelf, mut pen: paint.Pen, theme: paint.Theme) {
-    if s.offers() && s.emoji.held is .Some(h) { pen.layer(); h.menu.draw(mut pen, theme, 0.0, .None, 0.66) }
+pub fn Shelf.draw_offers(s: Shelf, mut pen: paint.Pen, theme: paint.Theme, ms: u64) {
+    if s.offers() && s.emoji.held is .Some(h) {
+        h.menu.enter(mut pen, ms)
+        pen.layer()
+        h.menu.draw(mut pen, theme, 0.0, .None, 0.66)
+    }
 }
 
 /// A finger that went down elsewhere is nothing to the shelf.
@@ -501,11 +526,9 @@ pub fn Shelf.wake(s: Shelf, ms: u64) -> Option<u64> {
     let parts = [
         s.tools.deck.scroll.wake(ms), s.strip.before.deck.scroll.wake(ms), s.strip.slots.deck.scroll.wake(ms), s.strip.after.deck.scroll.wake(ms), s.header.deck.scroll.wake(ms)
         s.clip_panel.deck.scroll.wake(ms), s.emoji.deck.scroll.wake(ms), s.emoji.tabs.deck.scroll.wake(ms), s.gifs.deck.scroll.wake(ms), s.conversions.deck.scroll.wake(ms), s.clips.wake()
-        s.faces.wake(ms), if s.folds > 0 { .Some(s.folds) } else { .None }, if s.erases > 0 { .Some(s.erases) } else { .None }
+        s.faces.wake(ms), s.came.wake(ms, 0.01), if s.emoji.held is .Some(h) { h.menu.came.wake(ms, 0.01) } else { .None }, s.lent.wake(ms, 0.01), if s.compact { s.out.wake(ms, 0.002) } else { .None }, if s.folds > 0 { .Some(s.folds) } else { .None }, if s.erases > 0 { .Some(s.erases) } else { .None }
     ]
     for at in parts { if at is .Some(t) { first = std.num.min<u64>(first, t) } }
-    if s.compact && !s.faces.still && s.revealed_at > 0 && ms < s.revealed_at + UNFOLD { first = ms }
-    if !s.faces.still && s.lent_at > 0 && ms < s.lent_at + LENDS { first = ms }
     if first == std.u64.MAX { .None } else { .Some(first) }
 }
 
@@ -560,7 +583,7 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
             else if s.typing || s.open == .Emoji && s.query != "" { s.typing = false; s.found = false; s.query = ""; s.searched() }
             else { s.show(.Keys) }
         }
-        .Reveal => { s.revealed = !s.revealed; s.revealed_at = ms; s.folds = 0; if s.revealed { s.tools.deck.top() } }
+        .Reveal => { s.reveal(!s.revealed, ms); s.folds = 0; if s.revealed { s.tools.deck.top() } }
         .Clips(page) => s.clip_panel.show(page)
         .Options => s.clip_panel.options = !s.clip_panel.options
         .ClearClips => { s.clip_panel.options = false; if s.clips.barred().is_none() { s.clips.clear(ms) } }
@@ -572,15 +595,16 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
         }
         .Delete(id) => { s.clip_panel.opened = .None; s.clips.delete(id, ms) }
         .Emoji(tab) => { if s.query != "" { s.query = ""; s.searched() }; s.emoji.goal = .Some(.Tab(tab)) }
+        .Insert(i) if !s.catalogue.shows(i) => {}
         .Insert(i) => {
-            let text = s.catalogue.all[i].text.clone()
+            let text = s.catalogue.text(i)
             s.found = s.typing
             if !s.clips.here.private { s.recents.add(text); s.orders.push(.Recents(s.recents.saved())) }
             return .Emoji(text)
         }
         .Favour(i) => {
             // Unlike what is used there, this is kept from a private field too: someone asked for it.
-            s.recents.favour(s.catalogue.all[i].text)
+            s.recents.favour(s.catalogue.text(i))
             s.orders.push(.Recents(s.recents.saved()))
             s.emoji.again(s.catalogue, s.recents, i)
             return .Felt(.Tick)
@@ -606,9 +630,17 @@ pub fn Shelf.have(mut s: Shelf, move gifs: Vec<str>) {
 
 /// The emoji there are, once Android has read them, and the ones used last.
 pub fn Shelf.stock(mut s: Shelf, move all: Catalogue, move recents: Recents) {
-    s.catalogue = move all
+    std.mem.replace(mut s.catalogue, move all).close()
     s.recents = move recents
     if s.open == .Emoji { s.searched() }
+}
+
+pub fn Shelf.glyphs(mut s: Shelf, drawn: [u8]) -> bool {
+    if drawn.len() != s.catalogue.count { return false }
+    s.catalogue.drawn = drawn.to_vec()
+    if s.open != .Emoji || s.emoji.deck.scroll.at != 0.0 || s.emoji.deck.under.is_some() || s.offers() { return s.open == .Emoji }
+    s.searched()
+    true
 }
 
 /// What Android must do since the last time.

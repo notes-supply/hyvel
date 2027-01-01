@@ -19,9 +19,7 @@ pub struct Flow {
     priv all: f32 = 0.0
     priv at: u64 = 0
     priv until: u64 = 0
-    priv from: f32 = 0.0
-    priv to: f32 = 0.0
-    priv since: u64 = 0
+    priv glide: Glide = Glide {}
     held: Option<f32> = .None
 }
 
@@ -29,8 +27,6 @@ const NIB: f32 = 5.0
 const LEAST: f32 = 24.0
 const LAG: f32 = 160.0
 const DRIES: u64 = 900
-const TURNS: u64 = 260
-const GLIDES: u64 = 280
 const COVERS: f32 = 5.0
 const FADES: f32 = 3.5
 
@@ -130,14 +126,13 @@ pub fn Flow.reach(f: Flow) -> f32 {
     (row + 1).saturating_sub(SHOWN).to_f32() * f.lead()
 }
 
-pub fn Flow.off(f: Flow, ms: u64) -> f32 { f.held ?? f.from + (f.to - f.from) * settled(part(ms, f.since, GLIDES)) }
+pub fn Flow.off(f: Flow, ms: u64) -> f32 { f.held ?? f.glide.at(ms) }
 
 pub fn Flow.release(mut f: Flow, ms: u64) {
     let .Some(at) = f.held else { return }
     f.held = .None
-    f.from = at
-    f.since = ms
-    f.until = std.num.max(f.until, ms + GLIDES)
+    f.glide = Glide.start(at, f.glide.to, ms, EASY)
+    f.until = std.num.max(f.until, ms + EASY)
 }
 
 priv fn Flow.step(mut f: Flow, still: bool, ms: u64) {
@@ -152,11 +147,9 @@ priv fn Flow.step(mut f: Flow, still: bool, ms: u64) {
         }
     }
     let to = f.reach()
-    if still { f.from = to; f.to = to; f.since = 0 } else if to != f.to {
-        f.from = f.off(ms)
-        f.to = to
-        f.since = ms
-        f.until = std.num.max(f.until, ms + GLIDES)
+    if still { f.glide = Glide.rest(to) } else if to != f.glide.to {
+        f.glide.go(to, ms, EASY)
+        f.until = std.num.max(f.until, ms + EASY)
     }
 }
 
@@ -164,7 +157,7 @@ pub fn Flow.wake(f: Flow, still: bool) -> Option<u64> { if still || f.is_empty()
 
 priv fn Word.colour(w: Word, how: Manner, ms: u64) -> u32 {
     let (now, was) = if w.stands { (how.ink, how.pale) } else { (how.pale, how.ink) }
-    let base = if how.still || w.turned == 0 { now } else { mix(was, now, part(ms, w.turned, TURNS)) }
+    let base = if how.still || w.turned == 0 { now } else { mix(was, now, settled(part(ms, w.turned, EASY))) }
     let wet = if how.still { 0.0 } else if w.came == 0 { 1.0 } else { 1.0 - part(ms, w.came, DRIES) }
     if wet <= 0.0 { base } else { mix(base, how.wet, wet * wet) }
 }
@@ -200,7 +193,7 @@ priv fn Flow.stops(f: Flow, r: Row, how: Manner, ms: u64) -> Vec<Stop> {
     kept
 }
 
-pub fn Flow.draw(mut f: Flow, mut pen: Pen, at: Rect, how: Manner, ms: u64, much: f32 = 1.0) {
+pub fn Flow.draw(mut f: Flow, mut pen: Pen, at: Rect, how: Manner, ms: u64) {
     f.step(how.still, ms)
     let lead = f.lead()
     let off = f.off(ms)
@@ -208,10 +201,10 @@ pub fn Flow.draw(mut f: Flow, mut pen: Pen, at: Rect, how: Manner, ms: u64, much
     let top = at.mid_y() - (if how.most == SHOWN { shown } else { SHOWN.to_f32() }) * lead / 2.0 + lead / 2.0
     let first = (off / lead - 0.99).max(0.0).to_u64()
     let head = std.f32.min(f.head, f.all)
-    let moves = f.held.is_some() || ms < f.since + GLIDES
+    let moves = f.held.is_some() || f.glide.moves(ms)
     let wide = Rect { x: at.x - 8.0, w: at.w + 16.0, ..at }
     for slot in 0..SLOTS {
-        pen.layer(.Some(wide), Shift { y: -off }, if moves { FAST } else { 60.0 }, much)
+        pen.layer(.Some(wide), Shift { y: -off }, if moves { FAST } else { 60.0 })
         for i in first..std.num.min(f.rows.len(), first + SLOTS) {
             if i % SLOTS != slot { continue }
             let r = f.rows[i]
@@ -223,8 +216,8 @@ pub fn Flow.draw(mut f: Flow, mut pen: Pen, at: Rect, how: Manner, ms: u64, much
             pen.flowing(Ink { argb: how.ink, size: f.size, align: .Left, room: at.w }, at.x, top + i.to_f32() * lead, if cut { "$line…" } else { line }, stops, if here && how.tail != 0 { how.tail } else { 0 }, if here { how.tall } else { 0.0 })
         }
     }
-    pen.layer(.None, Shift {}, 0.0, much)
-    let (above, below) = ((off / lead).min(1.0), ((f.to - off) / lead).clamp(0.0, 1.0))
+    pen.layer()
+    let (above, below) = ((off / lead).min(1.0), ((f.glide.to - off) / lead).clamp(0.0, 1.0))
     pen.fade(Rect { h: COVERS, ..wide }, how.ground, above, above)
     pen.fade(Rect { y: at.y + COVERS, h: FADES, ..wide }, how.ground, above, 0.0)
     pen.fade(Rect { y: at.bottom() - COVERS - FADES, h: FADES, ..wide }, how.ground, 0.0, below)

@@ -85,6 +85,8 @@ pub const NOWHERE: Rect = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 /// Whatever is drawn moves down by `top`, so that a part of the screen can draw itself from 0.
 pub struct Pen {
     top: f32 = 0.0
+    come: f32 = 1.0
+    from: Shift = Shift {}
     /// Those of the last frame, until `layer` or `finish` has closed them again.
     layers: Vec<Layer> = []
     /// How many are closed in this frame, and the open one.
@@ -102,7 +104,11 @@ priv struct Ends { left: f32 = 1000000.0, top: f32 = 1000000.0, right: f32 = -10
 
 pub fn Pen.new() -> Pen { Pen {} }
 /// Starts a new frame, or a new picture.
-pub fn Pen.clear(mut p: Pen) { p.used = 0; p.empty() }
+pub fn Pen.clear(mut p: Pen) { p.used = 0; p.enter(1.0); p.empty() }
+pub fn Pen.enter(mut p: Pen, come: f32, from: Shift = Shift {}) {
+    p.come = come
+    p.from = Shift { x: from.x * (1.0 - come), y: from.y * (1.0 - come) }
+}
 /// A picture's marks.
 pub fn Pen.bytes(p: Pen) -> [u8] from { p } { p.next.bytes() }
 
@@ -110,7 +116,13 @@ pub fn Pen.bytes(p: Pen) -> [u8] from { p } { p.next.bytes() }
 /// the last frame, so a layer that comes and goes is best kept, empty.
 pub fn Pen.layer(mut p: Pen, room: Option<Rect> = .None, by: Shift = Shift {}, rate: f32 = 0.0, much: f32 = 1.0) {
     if p.used > 0 || !p.next.marks.is_empty() { p.close() }
-    p.next = Layer { room: if room is .Some(r) { .Some(Rect { y: r.y + p.top, ..r }) } else { .None }, by, rate, much, marks: std.mem.take(mut p.next.marks) }
+    p.next = Layer {
+        room: if room is .Some(r) { .Some(Rect { x: r.x + p.from.x, y: r.y + p.top + p.from.y, ..r }) } else { .None }
+        by: Shift { x: by.x + p.from.x, y: by.y + p.from.y }
+        rate: if p.come < 1.0 { FAST } else { rate }
+        much: much * p.come
+        marks: std.mem.take(mut p.next.marks)
+    }
 }
 
 /// Ends the frame. Layers that the last one had besides are empty now.

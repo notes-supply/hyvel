@@ -161,10 +161,10 @@ priv fn Film.roll_words(mut f: Film, mut pen: paint.Pen, ms: u64, keeps: bool) {
     while f.here.ms < until {
         f.here.ms += 16
         f.hear()
-        f.bar.write(mut paint.Pen.new(), paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d, f.here, theme, false, 1.0)
+        f.bar.write(mut paint.Pen.new(), paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d, f.here, theme, false)
     }
     if keeps {
-        f.bar.write(mut pen, paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d, f.here, theme, false, 1.0)
+        f.bar.write(mut pen, paint.Rect { x: 0.0, y: f.row, w: WIDTH, h: 48.0 }, f.d, f.here, theme, false)
         f.row += 52.0
     }
 }

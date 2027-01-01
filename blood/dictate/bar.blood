@@ -13,7 +13,7 @@ pub struct Bar {
     written: paint.Flow = paint.Flow.new()
     said: paint.Flow = paint.Flow.new()
     scroll: shelf.Scroll = shelf.Scroll {}
-    loud: f32 = 0.0
+    loud: paint.Glide = paint.Glide {}
     draft: u64 = 0
     room: f32 = 0.0
 }
@@ -73,13 +73,12 @@ pub fn Bar.wake(b: Bar, look: Look, still: bool) -> Option<u64> {
     .Some(b.at + if stage == .Working || b.scope.settled(stage) { SLOW_MS } else { STEP_MS })
 }
 
-const BEAT: u64 = 480
 
 /// The button swells once: this is what must be finished first.
 pub fn Bar.ask(mut b: Bar, ms: u64) { b.beat = ms }
-priv fn Bar.asks(b: Bar, ms: u64) -> bool { b.beat > 0 && ms < b.beat + BEAT }
+priv fn Bar.asks(b: Bar, ms: u64) -> bool { b.beat > 0 && ms < b.beat + paint.LONG }
 /// When to draw it again for that.
-pub fn Bar.swells(b: Bar, ms: u64, still: bool) -> Option<u64> { if !b.asks(ms) { .None } else if still { .Some(b.beat + BEAT) } else { .Some(ms) } }
+pub fn Bar.swells(b: Bar, ms: u64, still: bool) -> Option<u64> { if !b.asks(ms) { .None } else if still { .Some(b.beat + paint.LONG) } else { .Some(ms) } }
 
 /// Two minutes of speech outlast most screen timeouts, which would end the recording.
 pub fn Look.awake(look: Look) -> bool { look.shows is .Listening { .. } | .Working }
@@ -136,7 +135,7 @@ pub fn Bar.draw(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, he
     }
     // Skipping is a shortcut, not the recommended step.
     let solid = look.button != .Nothing && look.button != .Skip
-    let swell = if !b.asks(here.ms) { 0.0 } else if still { 4.0 } else { 4.0 * std.f32.sin(std.f32.PI * here.ms.saturating_sub(b.beat).to_f32() / BEAT.to_f32()) }
+    let swell = if !b.asks(here.ms) { 0.0 } else if still { 4.0 } else { 4.0 * std.f32.sin(std.f32.PI * here.ms.saturating_sub(b.beat).to_f32() / paint.LONG.to_f32()) }
     disc(mut pen, right, if down == 2 { 14.0 } else { 15.5 + swell }, if solid { theme.accent } else { theme.key })
     if look.ring >= 0.0 {
         arc(mut pen, right, 1.0, theme.divider)
@@ -176,7 +175,7 @@ priv fn Bar.manner(b: Bar, theme: paint.Theme, still: bool) -> paint.Manner {
     paint.Manner { sizes: [14.0, 13.0, 12.0, 11.0], most: 2, ink: theme.strip_text, pale: theme.strip_hint, wet: theme.lit(theme.strip_text, theme.background), ground: theme.background, still }
 }
 
-pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, here: Here, theme: paint.Theme, still: bool, much: f32) {
+pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, here: Here, theme: paint.Theme, still: bool) {
     if !d.writes(here) && (here.private || here.locked) { b.written.clear(); b.room = 0.0; return }
     let room = paint.Rect { x: at.x + SIDES, w: at.w - 2.0 * SIDES, ..at }
     let look = d.look(here)
@@ -189,9 +188,9 @@ pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, h
     }
     if look.shows is .Listening { db, .. } {
         let loud = std.f32.clamp((db + 55.0) / 35.0, 0.0, 1.0)
-        b.loud = if still { 0.5 } else { b.loud + (loud - b.loud) * 0.3 }
+        if still { b.loud = paint.Glide.rest(0.5) } else { b.loud.go(loud, here.ms, paint.QUICK) }
         how.tail = how.wet
-        how.tall = (16.0 + 16.0 * b.loud).round() / 2.0
+        how.tall = (16.0 + 16.0 * b.loud.at(here.ms)).round() / 2.0
     } else if look.shows is .Paused {
         how.tail = theme.paused
         how.tall = 12.0
@@ -203,7 +202,7 @@ pub fn Bar.write(mut b: Bar, mut pen: paint.Pen, at: paint.Rect, d: Dictation, h
         b.written.held = .Some(b.scroll.at)
         if b.scroll.at < was && b.scroll.motion is .Rest { b.settle(false, here.ms) }
     }
-    b.written.draw(mut pen, paint.Rect { y: at.y + 6.0 * (1.0 - much), ..room }, how, here.ms, much)
+    b.written.draw(mut pen, room, how, here.ms)
 }
 
 pub fn Bar.slide(mut b: Bar, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) {
@@ -223,7 +222,7 @@ priv fn Bar.settle(mut b: Bar, tapped: bool, ms: u64) { if b.written.held.is_som
 pub fn Bar.slides(b: Bar) -> bool { b.scroll.moves() }
 
 pub fn Bar.step(mut b: Bar, ms: u64) {
-    if !(b.scroll.motion is .Coast { .. }) { return }
+    if !(b.scroll.motion is .Coast(_)) { return }
     b.scroll.step(ms)
     b.written.held = .Some(b.scroll.at)
     if !b.slides() { b.settle(false, ms) }

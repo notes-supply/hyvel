@@ -13,7 +13,7 @@ pub struct Words {
 }
 
 /// Your words in one model's letters, and which of `Words` each is; a word with other letters is left out.
-struct Own { list: Lexicon = Lexicon.of([]), ids: Vec<u64> = [] }
+struct Own { list: Personal = Personal.of([]), ids: Vec<u64> = [] }
 
 /// The first spelling of a word counts, and your own before a lent one. Words are 2 to 32 letters and apostrophes.
 pub fn Words.of(own: Vec<str>, lent: Vec<str> = []) -> Words {
@@ -87,7 +87,7 @@ fn Words.allows(w: Words, f: Fix, m: Moment) -> bool {
 
 /// Words read from a swipe beside the model's: contractions, which the books split in two ("do n't"), and your own.
 struct Beside {
-    list: Lexicon = Lexicon.of([])
+    list: Personal = Personal.of([])
     words: Vec<Extra> = []
 }
 
@@ -122,13 +122,13 @@ fn Model.keep(mut m: Model, w: Words) {
         if letters.contains(0) { continue }
         own.push(letters.clone())
         ids.push(i)
-        let same = m.list.find(letters) ?? NONE
+        let same = m.list().find(letters) ?? NONE
         // "Will" is your word, but "will" is one too.
         let ordinary = same != NONE && !inner_capital(saved.text) && !(m.is_name(saved.plain) ?? false)
         let text = if ordinary { saved.plain.clone() } else { saved.text.clone() }
         all.push((move letters, Extra { text, cost: 0.92 + YOURS, same }))
     }
-    m.yours = Own { list: Lexicon.of(own), ids }
+    m.yours = Own { list: Personal.of(own), ids }
     // The first of two with the same letters counts.
     all.sort_by { a, b => std.bytes.cmp(a.0, b.0) }
     let letters: Vec<Vec<u8>> = []
@@ -140,5 +140,5 @@ fn Model.keep(mut m: Model, w: Words) {
         if extra.same != NONE { m.never.words[extra.same] = m.never.words[extra.same] | BESIDE }
         m.beside.words.push(move extra)
     }
-    m.beside.list = Lexicon.of(letters)
+    m.beside.list = Personal.of(letters)
 }

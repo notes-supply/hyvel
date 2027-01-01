@@ -24,6 +24,7 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Send { job, post } => (6, job, std.text.join([post.url.clone(), post.endpoint.clone(), post.kind.clone(), match post.sound { .Nothing => "", .Wave => "wave", .Opus => "opus", .Small => "small" }, post.head.clone(), post.tail.clone(), post.key.clone(), post.shows.clone()], NEXT))
         .Keep(draft) => (7, 0, draft.clone())
         .Drop => (8, 0, "")
+        .Spent(s) => (19, 0, std.text.join([s.provider.clone(), s.model.clone(), "${s.ms}", if s.nanos is .Some(n) { "$n" } else { "" }], NEXT))
         .Save { job, list } => (9, job, list.clone())
         .Insert { job, text } => (10, job, text.clone())
         .Copy(text) => (11, 0, text.clone())

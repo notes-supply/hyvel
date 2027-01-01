@@ -1,7 +1,7 @@
 namespace config
 
 @derive(Copy, Eq, Show)
-pub enum Speaks { OpenAi, Eleven, Mistral, Grok, Deepgram }
+pub enum Speaks { OpenAi, OpenCode, Eleven, Mistral, Grok, Deepgram }
 
 pub struct Provider {
     name: str
@@ -9,42 +9,54 @@ pub struct Provider {
     speaks: Speaks = .OpenAi
     models: str
     live: str = ""
+    cleans: str = ""
+    lists: bool = true
+    minutes: str = ""
+    tokens: str = ""
     key: str
     keys: str
     room: u64 = std.u64.MAX
 }
 
-pub const PROVIDERS: [Provider; 6] = [
+pub const PROVIDERS: [Provider; 7] = [
     // https://developers.openai.com/api/docs/guides/speech-to-text
     Provider {
         name: "OpenAI", at: "https://api.openai.com/v1", key: "key", keys: "https://platform.openai.com/api-keys"
-        models: "gpt-transcribe=GPT Transcribe|gpt-live-transcribe=GPT Live Transcribe", live: "gpt-live-transcribe"
+        models: "gpt-transcribe=GPT Transcribe|gpt-live-transcribe=GPT Live Transcribe", live: "gpt-live-transcribe", cleans: "gpt-6-luna=GPT-6 Luna"
+        minutes: "gpt-transcribe=4500000|gpt-live-transcribe=17000000", tokens: "gpt-6-luna=100/500"
+    }
+    // https://opencode.ai/docs/console/api/inference/#speech-to-text
+    Provider {
+        name: "OpenCode", at: "https://opencode.ai/inference/openai/v1", speaks: .OpenCode, key: "opencode key", keys: "https://opencode.ai/console"
+        models: "gpt-transcribe=GPT Transcribe|grok-voice-transcribe-2.0=Grok Voice Transcribe 2|gemini-transcribe-1=Gemini Transcribe 1|voxtral-small-transcribe-3=Voxtral Small 3|voxtral-mini-transcribe-3=Voxtral Mini 3|whisper-large-v3-turbo=Whisper Large v3 Turbo|whisper-large-v3=Whisper Large v3"
+        cleans: "gpt-6-luna=GPT-6 Luna", tokens: "gpt-6-luna=100/500"
+        minutes: "gpt-transcribe=4500000|grok-voice-transcribe-2.0=1666700|gemini-transcribe-1=3000000|voxtral-small-transcribe-3=4000000|voxtral-mini-transcribe-3=3500000|whisper-large-v3-turbo=200000|whisper-large-v3=450000"
     }
     // https://elevenlabs.io/docs/api-reference/speech-to-text/convert
     Provider {
         name: "ElevenLabs", at: "https://api.elevenlabs.io/v1", speaks: .Eleven, key: "elevenlabs key", keys: "https://elevenlabs.io/app/developers/api-keys"
-        models: "scribe_v3=Scribe v3|scribe_v2=Scribe v2"
+        models: "scribe_v3=Scribe v3|scribe_v2=Scribe v2", lists: false, minutes: "scribe_v2=3666700"
     }
     // https://console.groq.com/docs/speech-to-text
     Provider {
         name: "Groq", at: "https://api.groq.com/openai/v1", key: "groq key", keys: "https://console.groq.com/keys"
-        models: "whisper-large-v3-turbo=Whisper Large v3 Turbo|whisper-large-v3=Whisper Large v3"
+        models: "whisper-large-v3-turbo=Whisper Large v3 Turbo|whisper-large-v3=Whisper Large v3", minutes: "whisper-large-v3-turbo=666670|whisper-large-v3=1850000"
     }
     // https://docs.mistral.ai/studio/audio/speech-to-text/transcribe-files
     Provider {
         name: "Mistral", at: "https://api.mistral.ai/v1", speaks: .Mistral, room: 2000, key: "mistral key", keys: "https://console.mistral.ai/api-keys"
-        models: "voxtral-mini-transcribe-3=Voxtral Mini 3|voxtral-small-transcribe-3=Voxtral Small 3"
+        models: "voxtral-mini-transcribe-3=Voxtral Mini 3|voxtral-small-transcribe-3=Voxtral Small 3", minutes: "voxtral-mini-transcribe-3=3500000|voxtral-small-transcribe-3=4000000"
     }
     // https://docs.grok.com/developers/model-capabilities/audio/speech-to-text
     Provider {
         name: "Grok", at: "https://api.grok.com/v1", speaks: .Grok, key: "grok key", keys: "https://console.x.ai"
-        models: "grok-voice-transcribe-2.0=Grok Voice Transcribe 2"
+        models: "grok-voice-transcribe-2.0=Grok Voice Transcribe 2", minutes: "grok-voice-transcribe-2.0=1666700"
     }
     // https://developers.deepgram.com/docs/pre-recorded-audio
     // https://developers.deepgram.com/docs/keyterm
     Provider {
         name: "Deepgram", at: "https://api.deepgram.com/v1", speaks: .Deepgram, room: 500, key: "deepgram key", keys: "https://console.deepgram.com"
-        models: "nova-3=Nova-3"
+        models: "nova-3=Nova-3", minutes: "nova-3=4300000|nova-3-medical=4300000|nova-2=4300000"
     }
 ]
 
@@ -53,6 +65,13 @@ pub fn provider(url: str) -> Option<Provider> {
     for p in PROVIDERS { if p.at == at { return .Some(p.clone()) } }
     .None
 }
+
+pub fn provider_called(name: str) -> Option<Provider> {
+    for p in PROVIDERS { if p.name == name { return .Some(p.clone()) } }
+    .None
+}
+
+pub fn Speaks.shows(s: Speaks) -> str { match s { .Eleven => "xi-api-key: ", .Deepgram => "Authorization: Token ", _ => "Authorization: Bearer " } }
 
 pub fn host(url: str) -> str {
     let at = base(url)
@@ -77,5 +96,7 @@ pub fn Config.whole_model(c: Config) -> str { if c.is_live(c.word(.VoiceModel)) 
 
 pub fn Config.tidies(c: Config) -> bool {
     let .Some(p) = c.provider() else { return true }
-    p.key == "key" || p.speaks == .OpenAi && c.word(.CleanupModel) != "gpt-6-luna"
+    p.cleans != "" || p.speaks == .OpenAi && c.word(.CleanupModel) != "gpt-6-luna"
 }
+
+pub fn Config.hurries(c: Config) -> bool { c.on(.CleanUp) && c.provider() is .Some(p) && p.key == "key" && c.word(.CleanupModel) == "gpt-6-luna" }

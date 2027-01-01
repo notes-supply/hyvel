@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import android.content.Intent;
 import android.graphics.Rect;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -37,6 +38,8 @@ public final class SettingsTest {
 
     /** Every test is another phone. */
     @Before public void forget() { TypingLog.one = null; }
+
+    private static final String PROMPT = "Cleanup prompt (empty: the built-in one)";
 
     @Test public void aSwitchIsStoredAndTurnsWhereItIs() throws Exception {
         Hand h = new Hand("{}");
@@ -83,19 +86,19 @@ public final class SettingsTest {
         new Vault(RuntimeEnvironment.getApplication()).write("key", "https://api.openai.com/v1", "synthetic-key");
         Hand h = new Hand(CLOUD.replace("}}", ",\"mode\":\"clean\"}}"));
         h.press("Dictation");
-        EditText field = h.write("Cleanup model", "no model");
+        String wrong = "no ".repeat(2731);
+        EditText field = h.write(PROMPT, wrong);
         assertTrue(field.hasFocus() && Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
-        assertFalse("nothing is stored while someone writes", Hand.saved().contains("no model"));
-        field.onEditorAction(EditorInfo.IME_ACTION_DONE);
-        Hand.settle();
+        assertFalse("nothing is stored while someone writes", Hand.saved().contains("no no"));
+        h.press("Keep sentence capitals");
         assertNull(h.field());
         assertFalse(Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
-        assertTrue(h.all().toString(), h.find("Cleanup model").state().equals("no model") && !Hand.saved().contains("no model"));
-        h.write("Cleanup model", "another-model");
+        assertTrue(h.all().toString(), h.find(PROMPT).state().equals(wrong) && !Hand.saved().contains("no no"));
+        h.write(PROMPT, "Keep my style.");
         // Going on to something else leaves it.
         h.press("Keep final periods");
         Phoney.keystore(false);
-        assertTrue(Hand.saved().contains("another-model") && Hand.saved().contains("\"final_period\":false"));
+        assertTrue(Hand.saved().contains("Keep my style.") && Hand.saved().contains("\"final_period\":false"));
     }
 
     @Test public void aScreenReaderMovesASliderAndHearsWhereItIs() throws Exception {
@@ -131,6 +134,7 @@ public final class SettingsTest {
         h.write("Word or name", "Quivora");
         h.press("Add");
         h.press("Back");
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200));
         assertTrue(said(ears).toString(), said(ears).contains("2 words"));
     }
 
@@ -140,19 +144,23 @@ public final class SettingsTest {
 
     @Test public void aFieldThatScrolledBehindTheHeadLeavesItsButtonsAlone() throws Exception {
         RuntimeEnvironment.setQualifiers("w411dp-h260dp");
-        Hand h = new Hand("{\"gif_search\":true}");
-        h.press("Toolbar");
-        h.press("API key");
+        Phoney.keystore(true);
+        new Vault(RuntimeEnvironment.getApplication()).write("key", "https://api.openai.com/v1", "synthetic-key");
+        Hand h = new Hand(CLOUD.replace("}}", ",\"mode\":\"clean\"}}"));
+        h.press("Dictation");
+        h.press(PROMPT);
         EditText field = h.field();
-        Rect button = h.find("Try keys").at(), page = new Rect();
+        Rect button = h.find("Back").at(), page = new Rect();
         h.page().getGlobalVisibleRect(page);
         // Until the field, which Android lays over the page, is right under the button.
         for (int i = 0; i < 40 && field.getTranslationY() > button.centerY() - field.getHeight() / 2f; i++) h.drag(page.centerX(), page.bottom - 60, page.centerX(), page.bottom - 90);
-        float x = button.centerX(), y = button.centerY();
-        assertTrue(field.getTranslationY() + " by " + field.getHeight() + " at " + button, field.getTranslationY() < y && field.getTranslationY() + field.getHeight() > y && field.getTranslationX() + field.getWidth() > x);
+        float x = Math.max(button.centerX(), field.getTranslationX() + 2), y = button.centerY();
+        assertTrue(button.contains((int) x, (int) y));
+        assertTrue(field.getTranslationY() + " by " + field.getHeight() + " at " + button, field.getTranslationY() < y && field.getTranslationY() + field.getHeight() > y && field.getTranslationX() < x && field.getTranslationX() + field.getWidth() > x);
         for (int phase : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) h.root().dispatchTouchEvent(MotionEvent.obtain(0, 20, phase, x, y, 0));
         Hand.settle();
-        assertNotNull(h.names().toString(), h.find("Hide keys"));
+        Phoney.keystore(false);
+        assertNotNull(h.names().toString(), h.find("Search settings"));
     }
 
     @Test public void tabLeavesAFieldAndGoesOnFromThere() throws Exception {
@@ -165,7 +173,8 @@ public final class SettingsTest {
         assertTrue(Hand.saved(), Hand.saved().contains("https://example.com/v1"));
         h.press("Model");
         h.press("Cancel");
-        h.write("API key", "synthetic-key");
+        h.press("Add your example.com key");
+        h.field().setText("synthetic-key");
         for (int phase : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) h.screen.get().dispatchKeyEvent(new KeyEvent(phase, KeyEvent.KEYCODE_TAB));
         Hand.settle();
         assertNull(h.field());
@@ -214,10 +223,16 @@ public final class SettingsTest {
         // There is no AndroidKeyStore on the computer, which is one way for it to fail.
         Hand h = new Hand(CLOUD);
         h.press("Dictation");
-        h.write("API key", "synthetic-key");
-        h.press("Save key");
-        assertEquals("a secret is never read out", "", h.find("API key").state());
-        h.press("API key");
+        h.press("Add your OpenAI key");
+        h.field().setText("synthetic-key");
+        h.field().onEditorAction(EditorInfo.IME_ACTION_DONE);
+        Hand.settle();
+        assertNull(h.field());
+        assertFalse(Shadows.shadowOf(h.screen.get().getSystemService(InputMethodManager.class)).isSoftInputVisible());
+        assertNotNull(h.names().toString(), h.find("Paste it here"));
+        assertEquals("a secret is never read out", "", h.find("Paste it here").state());
+        h.press("Save");
+        h.press("Paste it here");
         assertEquals("synthetic-key", h.field().getText().toString());
         assertTrue(h.says("Not saved: the Android keystore could not encrypt the key"));
         assertFalse(Hand.saved().contains("synthetic"));
