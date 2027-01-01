@@ -92,6 +92,7 @@ test "what a request cost is what the provider says, or else its length or its w
     assert said == Spent { provider: "OpenCode", model: "gpt-transcribe", ms: 8760, nanos: .Some(675_000) }
     assert zen.spent("whisper-large-v3-turbo", 1, "{\"usage\":{\"cost\":2.92e-05}}").nanos == .Some(29_200)
     let openai = Options {}
+    assert openai.spent("gpt-transcribe", 0, "{\"usage\":{\"type\":\"duration\",\"seconds\":30}}") == Spent { provider: "OpenAI", model: "gpt-transcribe", ms: 30_000, nanos: .Some(2_250_000) }
     assert openai.spent("gpt-transcribe", 60_000, "{\"text\":\"Hi\"}").nanos == .Some(4_500_000) && openai.spent("gpt-transcribe", 1, "{\"usage\":{\"type\":\"duration\",\"seconds\":120}}").nanos == .Some(9_000_000)
     assert openai.spent("gpt-6-luna", 0, "{\"usage\":{\"input_tokens\":400,\"output_tokens\":60}}").nanos == .Some(70_000)
     let fast = Options { fast: true }

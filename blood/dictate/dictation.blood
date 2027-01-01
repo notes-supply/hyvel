@@ -507,7 +507,8 @@ priv fn Dictation.told_live(mut d: Dictation, job: u64, i: u64, news: News, here
     if d.parts[i].words.is_some() || news is .Nothing { return }
     if news is .More(text) { d.parts[i].said.push(text); d.write("", ""); return }
     d.orders.push(.Cancel(job))
-    if news is .All(_) { d.orders.push(.Spent(d.options.spent(d.options.live, (d.spoken ?? 0).saturating_sub(d.parts[i].from), []))) }
+    let end = if i + 1 < d.parts.len() { d.parts[i + 1].from } else { d.spoken ?? 0 }
+    if news is .All(_) { d.orders.push(.Spent(d.options.spent(d.options.live, end.saturating_sub(d.parts[i].from), []))) }
     d.answer(job, if news is .All(text) { .Words(text.clone()) } else { .Failed("") }, here)
 }
 

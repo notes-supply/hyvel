@@ -595,6 +595,7 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
         }
         .Delete(id) => { s.clip_panel.opened = .None; s.clips.delete(id, ms) }
         .Emoji(tab) => { if s.query != "" { s.query = ""; s.searched() }; s.emoji.goal = .Some(.Tab(tab)) }
+        .Insert(i) if !s.catalogue.shows(i) => {}
         .Insert(i) => {
             let text = s.catalogue.text(i)
             s.found = s.typing
@@ -637,7 +638,7 @@ pub fn Shelf.stock(mut s: Shelf, move all: Catalogue, move recents: Recents) {
 pub fn Shelf.glyphs(mut s: Shelf, drawn: [u8]) -> bool {
     if drawn.len() != s.catalogue.count { return false }
     s.catalogue.drawn = drawn.to_vec()
-    if s.open != .Emoji || s.emoji.deck.scroll.at != 0.0 || s.emoji.deck.under.is_some() || s.offers() { return false }
+    if s.open != .Emoji || s.emoji.deck.scroll.at != 0.0 || s.emoji.deck.under.is_some() || s.offers() { return s.open == .Emoji }
     s.searched()
     true
 }

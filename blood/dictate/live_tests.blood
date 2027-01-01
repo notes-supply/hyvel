@@ -54,12 +54,15 @@ test "a pause ends one line and going on opens another, and the words come toget
     d.act(.Resume, ON)
     let second = follower(d)
     assert second != first && d.orders[d.orders.len() - 3] is .Call { .. } && d.orders[d.orders.len() - 2] is .Reach { packs: false, .. }
+    let before = d.spoken ?? 0
+    speak(mut d, 4)
     d.answer(second, more(" Af"), ON)
     assert d.written == "Before. Af"
     d.answer(first, all("Before."), ON)
     assert d.written == "Before. Af"
     d.act(.Transcribe, ON)
     d.answer(second, all("After."), ON)
+    assert [s.ms for o in d.orders if o is .Spent(s)] == [before, (d.spoken ?? 0) - before] && before > 0
     assert d.recent[0].original == "Before. After." && sends(d).is_empty()
 }
 

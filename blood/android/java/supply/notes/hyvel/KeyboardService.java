@@ -92,7 +92,10 @@ public class KeyboardService extends InputMethodService {
         // After all that the first key may want.
         Fetch.tidy(this);
         // An update starts the keyboard, and few people open the settings after one.
-        DISK.execute(() -> Watch.keep(this));
+        DISK.execute(() -> {
+            emojis();
+            Watch.keep(this);
+        });
     }
 
     @Override public void onDestroy() {

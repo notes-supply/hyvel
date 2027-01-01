@@ -136,7 +136,7 @@ fn Options.spent(o: Options, model: str, ms: u64, answer: [u8]) -> Spent {
             _ => .None
         }
     }
-    Spent { provider: if p is .Some(p) { p.name } else { config.host(o.endpoint) }, model: model.clone(), ms, nanos }
+    Spent { provider: if p is .Some(p) { p.name } else { config.host(o.endpoint) }, model: model.clone(), ms: if ms > 0 { ms } else { long }, nanos }
 }
 
 @derive(std.Json)

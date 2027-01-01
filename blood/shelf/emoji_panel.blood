@@ -189,6 +189,7 @@ pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c:
                 if p.cells[i] is .Head(head) && at.w > 0.0 { pen.words(paint.Ink { argb: theme.strip_hint, size: 12.5, weight: 600, align: .Left }, at.x + 14.0, at.mid_y() + if at.h == HEAD { 2.0 } else { 0.0 }, title(c, head)) }
                 continue
             }
+            if !c.shows(k) { continue }
             let text = c.text(k)
             if p.deck.pressed(i) { pen.fill(at.inset(2.0), theme.pressed, 10.0) }
             pen.words(paint.Ink { argb: theme.strip_text, size: 28.0 }, at.mid_x(), at.mid_y(), text)

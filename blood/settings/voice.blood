@@ -73,7 +73,7 @@ fn App.usable(a: App, engine: str) -> bool {
     }
 }
 
-priv fn App.chose_cloud(a: App) -> bool { a.config.on(.Voice) && a.config.word(.VoiceEngine) == "cloud" }
+fn App.chose_cloud(a: App) -> bool { a.config.on(.Voice) && a.config.word(.VoiceEngine) == "cloud" }
 
 /// They agreed to a provider that has no key, or not for this address.
 priv fn App.keyless(a: App) -> bool { a.hearing.wanted == "cloud" || a.hearing.wanted == "" && a.chose_cloud() && !a.usable("cloud") }

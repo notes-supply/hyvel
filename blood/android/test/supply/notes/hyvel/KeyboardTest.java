@@ -1007,6 +1007,11 @@ public final class KeyboardTest {
         Vault vault = new Vault(app);
         vault.write("key", "https://api.elevenlabs.io/v1", "synthetic-key");
         assertNull(vault.key("groq key", "https://api.groq.com/openai/v1"));
+        String zen = "https://opencode.ai/inference/openai/v1";
+        vault.write("own key", zen, "synthetic-zen-key");
+        assertNull(vault.key("groq key", "https://api.groq.com/openai/v1"));
+        assertEquals("synthetic-zen-key", new String(vault.key("opencode key", zen)));
+        assertFalse(new File(app.getNoBackupFilesDir(), "vault/own key").exists());
         open("{\"voice\":{\"enabled\":true,\"engine\":\"cloud\",\"consent_version\":1,\"endpoint\":\"https://api.elevenlabs.io/v1\",\"model\":\"scribe_v3\"}}", TEXT, "I said ");
         press("Dictate");
         speak(60);

@@ -513,8 +513,8 @@ test "what a provider has is looked up once its key is here, and can be chosen w
 @tag("hosted")
 test "a key that the provider refuses is said to be, and one that may not list its models isn't" {
     let a = fresh([], r#"{"voice": {"engine": "cloud", "enabled": true, "consent_version": 1}}"#)
-    a.hear(.Found { name: "key", is: .Secret, text: "" })
     a.go(.Voice)
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
     let at = "https://api.openai.com/v1"
     a.hear(.Listed { with: at.clone(), ticket: a.tickets, status: 403, body: "" })
     assert a.find("API key") is .Some(k) && k.about == "Saved" && a.find("Model") is .Some(m) && m.about == "GPT Transcribe · $$0.27 an hour"
@@ -557,4 +557,17 @@ test "what was spent this month is on the page, by model and by month" {
     assert a.orders.contains(.Spending { clear: true }) && a.show().sheet is .None
     a.hear(.Spent { month: "2027-01", ledger: "" })
     assert a.find("Spent this month") is .Some(r) && r.about == "Nothing yet"
+}
+
+@tag("hosted")
+test "nobody is asked for models unless dictation is on with them, and its page is open" {
+    for (voice, page) in [
+        ("\"enabled\": false, \"engine\": \"cloud\"", config.Page.Voice), ("\"enabled\": false, \"engine\": \"cloud\"", .Privacy)
+        ("\"enabled\": true, \"engine\": \"tiny\"", .Voice), ("\"enabled\": true, \"engine\": \"cloud\", \"consent_version\": 1", .Privacy), ("\"enabled\": true, \"engine\": \"cloud\", \"consent_version\": 1", .Toolbar)
+    ] {
+        let a = fresh([], "{\"voice\": {$voice}}")
+        a.go(page)
+        a.hear(.Found { name: "key", is: .Secret, text: "" })
+        assert !a.orders.any({ o => o is .List { .. } })
+    }
 }
