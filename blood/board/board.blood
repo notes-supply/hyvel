@@ -86,6 +86,7 @@ pub struct Board {
     focus: Option<u32> = .None
     /// Something visible changed since this was last cleared.
     stale: bool = true
+    still: bool = false
     /// Someone keeps a log.
     watched: bool = false
     /// Another number whenever the keys are others or elsewhere.

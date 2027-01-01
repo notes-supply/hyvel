@@ -25,7 +25,7 @@ import java.util.function.Consumer;
 /** The settings app as Blood draws it (`screen`), and the one field that a person writes in, which is Android's own. */
 final class Pages extends Drawn {
     /** What `screen/wire.blood` calls these. */
-    private static final int FIT = 60, MEASURED = 61, WROTE = 62, DONE = 63, KEY = 64, PRESS = 65, LEAF = 66, ANOTHER = 67, WHEEL = 68;
+    private static final int FIT = 60, MEASURED = 61, WROTE = 62, DONE = 63, KEY = 64, PRESS = 65, LEAF = 66, ANOTHER = 67, WHEEL = 68, PULL = 69;
 
     /** What Blood says of the page besides what it draws: `Screen.stage`. */
     record Stage(int due, int page, boolean dark, boolean back, int keys, int words, int quiet, int control, int card, String sample, String title, Field field) {
@@ -140,6 +140,8 @@ final class Pages extends Drawn {
         surface.reader.changed();
     }
     private final Runnable again = () -> surface.ask();
+
+    void pull(float by) { Core.told(core, PULL, Math.round(1000 * by), NOTHING); surface.ask(); }
 
     @Override boolean wheel(float x, float y, float down) {
         tell(WHEEL, 0, bytes(x, y, down));

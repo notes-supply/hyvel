@@ -339,7 +339,7 @@ pub fn Keyboard.wake(k: Keyboard, ms: u64) -> Option<u64> {
     let flows = if k.seen && !k.shelf.compact && k.shelf.lending(ms) > 0.0 { k.bar.flows(k.phone.still, ms) } else { Option<u64>.None }
     let swells = if k.shelf.covered && k.seen { k.bar.swells(ms, k.phone.still) } else { Option<u64>.None }
     let left = if k.here && k.seen { k.log_minute(ms) } else { Option<u64>.None }
-    for at in [k.board.wake(), k.shelf.wake(ms), k.dictation.due(), k.keep_at, k.log.wake(), left, swells, bar, speaks, flows, if k.asked_app is .Some(a) { .Some(a.until) } else { .None }] {
+    for at in [k.board.wake(ms), k.shelf.wake(ms), k.dictation.due(), k.keep_at, k.log.wake(), left, swells, bar, speaks, flows, if k.asked_app is .Some(a) { .Some(a.until) } else { .None }] {
         if at is .Some(t) { first = std.num.min(first, t) }
     }
     if first == std.u64.MAX { .None } else { .Some(first) }
@@ -558,10 +558,18 @@ pub fn Keyboard.draw(mut k: Keyboard, mut pen: paint.Pen, began: u64) {
     k.shelf.draw(mut pen, k.theme, s.width, s.height, ms)
     if k.shelf.covered { k.bar.draw(mut pen, k.shelf.row, k.dictation, k.around(ms), k.theme, k.phone.still) }
     let lent = k.shelf.lending(ms)
-    if lent > 0.0 && !k.shelf.compact { k.bar.write(mut pen, k.shelf.top, k.dictation, k.around(ms), k.theme, k.phone.still, lent) }
+    if lent > 0.0 && !k.shelf.compact {
+        pen.enter(lent, paint.Shift { y: 6.0 })
+        k.bar.write(mut pen, k.shelf.top, k.dictation, k.around(ms), k.theme, k.phone.still)
+        pen.enter(1.0)
+    }
     // A hold menu may cover the shelf.
-    if !k.shelf.covers_keys() { k.board.draw(mut pen, k.theme, mut k.shelf.faces, s.above, ms) }
-    k.shelf.draw_offers(mut pen, k.theme)
+    if !k.shelf.covers_keys() {
+        k.shelf.enter_body(mut pen, ms)
+        k.board.draw(mut pen, k.theme, mut k.shelf.faces, s.above, ms)
+        pen.enter(1.0)
+    }
+    k.shelf.draw_offers(mut pen, k.theme, ms)
     pen.finish()
     // Whatever changed until now has been drawn.
     if k.seen { k.stale = false; k.board.stale = false; k.orders.retain { o => o != .Redraw } }

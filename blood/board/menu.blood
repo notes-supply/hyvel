@@ -13,7 +13,12 @@ pub struct Menu {
     pick: Option<u64> = .Some(0)
     /// The finger hasn't moved: the first item stays picked, wherever it is.
     still: bool = true
+    came: paint.Glide = paint.Glide.rest(1.0)
 }
+
+pub fn Menu.enter(m: Menu, mut pen: paint.Pen, ms: u64) { pen.enter(m.came.at(ms), paint.Shift { y: RISES }) }
+pub fn Menu.come(mut m: Menu, ms: u64) { m.came = paint.Glide.come(ms, paint.QUICK) }
+const RISES: f32 = 16.0
 
 fn Board.menu_of(b: Board, key: u64, finger: Option<u32>) -> Menu {
     let k = b.keys()[key]
@@ -27,13 +32,15 @@ fn Board.menu_of(b: Board, key: u64, finger: Option<u32>) -> Menu {
 pub fn Menu.over(at: paint.Rect, room: paint.Rect, move items: Vec<str>, across: u64, finger: u32) -> Menu { Menu { finger: .Some(finger), key: 0, cells: spread(at, at.w, items.len(), across, room), items: move items } }
 
 /// The finger held its key long enough.
-fn Board.unfold(mut b: Board, i: u64) {
+fn Board.unfold(mut b: Board, i: u64, ms: u64) {
     let f = b.fingers[i].clone()
     if f.page != b.shown() {
         b.fingers[i].doing = .Tap(.None)
         return
     }
-    b.menu = .Some(b.menu_of(f.key, .Some(f.id)))
+    let m = b.menu_of(f.key, .Some(f.id))
+    if !b.still { m.come(ms) }
+    b.menu = .Some(move m)
     b.fingers[i].doing = .Choose
     b.did.push(.Felt(.Hold))
     b.stale = true

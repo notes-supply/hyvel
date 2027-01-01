@@ -47,11 +47,7 @@ pub struct Faces {
 
 pub fn Faces.new() -> Faces { Faces {} }
 
-const FADE: u64 = 160
 const CHECK: u64 = 1000
-const SHAKE: u64 = 420
-const SPRING: u64 = 420
-const ROLL: u64 = 220
 
 /// What an icon does when it is tapped, besides springing back: how far it turns, and how far it goes to the right and down.
 const GESTURES: [(str, f32, f32, f32); 7] = [
@@ -89,17 +85,12 @@ pub fn Faces.roll(mut f: Faces, name: str, word: str, ms: u64) -> f32 {
         f.all[i].rolled = if f.all[i].word == "" || word == "" { 0 } else { ms }
         f.all[i].old = std.mem.replace(mut f.all[i].word, word.clone())
     }
-    if f.still || f.all[i].rolled == 0 { 1.0 } else { part(ms, f.all[i].rolled, ROLL) }
+    if f.still || f.all[i].rolled == 0 { 1.0 } else { settled(part(ms, f.all[i].rolled, EASY)) }
 }
 pub fn Faces.letters(f: Faces, name: str) -> str { if f.all.find_index({ k => k.name == name }) is .Some(i) { f.all[i].old.clone() } else { "" } }
 
 /// What this button answered last, and when.
 pub fn Faces.answered(f: Faces, name: str) -> Option<(Answer, u64)> { if f.all.find_index({ k => k.name == name }) is .Some(i) { f.all[i].answer } else { .None } }
-
-/// How much of what began at `since` and takes `of` is over.
-pub fn part(ms: u64, since: u64, of: u64) -> f32 { (ms.saturating_sub(since).to_f32() / of.to_f32()).min(1.0) }
-/// Quick at first, then ever slower.
-pub fn settled(t: f32) -> f32 { 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t) }
 
 /// How the button looks now, when its state is this. Another state than the last time starts to show from here.
 pub fn Faces.pose(mut f: Faces, name: str, state: State, ms: u64) -> Pose {
@@ -111,23 +102,20 @@ pub fn Faces.pose(mut f: Faces, name: str, state: State, ms: u64) -> Pose {
         f.all[i].since = ms
     }
     let k: view Face = f.all[i]
-    let pose = Pose { state, was: k.was, turned: if f.still || k.was == state { 1.0 } else { part(ms, k.since, FADE) } }
+    let pose = Pose { state, was: k.was, turned: if f.still || k.was == state { 1.0 } else { settled(part(ms, k.since, QUICK)) } }
     match k.answer {
-        .Some((.Done, at)) if ms < at + CHECK => pose.check = if f.still { 1.0 } else { part(ms, at, FADE).min(1.0 - part(ms, at + CHECK - FADE, FADE)) }
-        .Some((.No, at)) if ms < at + SHAKE => {
-            let t = part(ms, at, SHAKE)
+        .Some((.Done, at)) if ms < at + CHECK => pose.check = if f.still { 1.0 } else { settled(part(ms, at, QUICK)).min(1.0 - settled(part(ms, at + CHECK - QUICK, QUICK))) }
+        .Some((.No, at)) if ms < at + LONG => {
             pose.no = true
-            pose.aside = if f.still { 0.0 } else { 4.0 * std.f32.sin(3.0 * std.f32.TAU * t) * (1.0 - t) }
+            pose.aside = if f.still { 0.0 } else { 4.5 * swing(part(ms, at, LONG), 3.0).0 }
         }
         _ => {}
     }
-    if k.tapped is .Some(at) && !f.still && ms < at + SPRING {
-        let t = part(ms, at, SPRING)
-        let left = (1.0 - t) * (1.0 - t)
+    if k.tapped is .Some(at) && !f.still && ms < at + LONG {
         // Out, a little too far back, and home.
-        let swing = 1.7 * std.f32.sin(std.f32.TAU * t) * left
-        pose.size = 1.0 - SQUEEZE * std.f32.cos(std.f32.TAU * t) * left
-        if GESTURES.find_index({ g => g.0 == name }) is .Some(g) { pose.turn = GESTURES[g].1 * swing; pose.by = Shift { x: GESTURES[g].2 * swing, y: GESTURES[g].3 * swing } }
+        let (out, back) = swing(part(ms, at, LONG), 1.0)
+        pose.size = 1.0 - SQUEEZE * back
+        if GESTURES.find_index({ g => g.0 == name }) is .Some(g) { pose.turn = 1.7 * GESTURES[g].1 * out; pose.by = Shift { x: 1.7 * GESTURES[g].2 * out, y: 1.7 * GESTURES[g].3 * out } }
     }
     pose
 }
@@ -139,11 +127,11 @@ pub const SQUEEZE: f32 = 0.12
 pub fn Faces.wake(f: Faces, ms: u64) -> Option<u64> {
     let first = std.u64.MAX
     for k in f.all {
-        if !f.still && (k.was != k.state && ms < k.since + FADE || k.rolled > 0 && ms < k.rolled + ROLL || k.tapped is .Some(at) && ms < at + SPRING) { return .Some(ms) }
+        if !f.still && (k.was != k.state && ms < k.since + QUICK || k.rolled > 0 && ms < k.rolled + EASY || k.tapped is .Some(at) && ms < at + LONG) { return .Some(ms) }
         let .Some((answer, at)) = k.answer else { continue }
-        let end = at + if answer == .No { SHAKE } else { CHECK }
+        let end = at + if answer == .No { LONG } else { CHECK }
         if ms >= end { continue }
-        let next = if f.still { end } else if answer == .No || ms < at + FADE || ms >= end - FADE { ms } else { end - FADE }
+        let next = if f.still { end } else if answer == .No || ms < at + QUICK || ms >= end - QUICK { ms } else { end - QUICK }
         first = std.num.min<u64>(first, next)
     }
     if first == std.u64.MAX { .None } else { .Some(first) }

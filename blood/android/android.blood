@@ -171,8 +171,9 @@ priv fn give(bytes: [u8], mut out: [u8]) -> u64 {
 }
 
 /// Draws a frame that began at `ms`, and says what the view has to do for it: what it is for (`Doing`), how many layers
-/// there are, and for each, back to front, whether it must be played again, at how many frames a second it wants to move,
-/// how much of it there is, the box around it, how far it has moved, and the room it is seen in, whose width is below 0 if that doesn't matter.
+/// there are, and for each, back to front, whether it must be played again (1) and moves with the one before it in the same room (2), at how
+/// many frames a second it wants to move, how much of it there is, how far it has moved, the room it is seen in, whose width is below 0 if that
+/// doesn't matter, and the box around it.
 @export("hyvel_draw")
 pub fn draw(host: u64, ms: u64, mut out: [u8]) -> u64 {
     with<Host>(host) { mut h =>
@@ -190,10 +191,11 @@ priv fn layers(pen: paint.Pen, doing: u32, mut out: [u8]) -> u64 {
     std.bytes.store_u32_le_slice(mut out, 4, all.len().to_u32())
     for i in 0..all.len() {
         let l: view paint.Layer = all[i]
+        let with_last = i > 0 && l.room.is_some() && l.room == all[i - 1].room && l.by == all[i - 1].by && l.much == all[i - 1].much
         let (a, r) = (l.around, l.room ?? paint.Rect { x: 0.0, y: 0.0, w: -1.0, h: -1.0 })
-        std.bytes.store_u32_le_slice(mut out, 8 + 52 * i, if l.stale { 1 } else { 0 })
+        std.bytes.store_u32_le_slice(mut out, 8 + 52 * i, (if l.stale { 1 } else { 0 }) | if with_last { 2 } else { 0 })
         let at = 12 + 52 * i
-        for v in [l.rate, l.much, a.x, a.y, a.w, a.h, l.by.x, l.by.y, r.x, r.y, r.w, r.h] { std.bytes.store_u32_le_slice(mut out, at, v.to_bits()); at += 4 }
+        for v in [l.rate, l.much, l.by.x, l.by.y, r.x, r.y, r.w, r.h, a.x, a.y, a.w, a.h] { std.bytes.store_u32_le_slice(mut out, at, v.to_bits()); at += 4 }
     }
     n
 }

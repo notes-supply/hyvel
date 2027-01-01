@@ -92,6 +92,7 @@ priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.s
         "held" => { let at = h.k.board.keys()[13].at; h.touch(.Down, at.mid_x(), at.mid_y() + 96.0); h.wait(400) }
         _ => return .None
     }
+    if h.k.shelf.open != .Keys { h.wait(300) }
     pen.clear()
     h.k.draw(mut pen, h.ms)
     .Some((h.k.room.0, h.k.height()))

@@ -84,7 +84,7 @@ pub fn Board.tick(mut b: Board, ms: u64) -> Vec<Event> {
         let f = b.fingers[i].clone()
         b.whose(f.id)
         match f.doing {
-            .Tap(.Some(at)) if ms >= at => b.unfold(i)
+            .Tap(.Some(at)) if ms >= at => b.unfold(i, ms)
             .Repeat(at) if ms >= at => {
                 b.fingers[i].doing = .Repeat(next(at, REPEAT_EVERY, ms))
                 b.act(b.does(b.key(f)), .None, ms.saturating_sub(f.since))
@@ -100,14 +100,15 @@ pub fn Board.tick(mut b: Board, ms: u64) -> Vec<Event> {
     }
     if !b.path.is_empty() && !b.swiping() {
         b.stale = true
-        if ms >= b.swiped + FADE { b.path.clear() }
+        if ms >= b.swiped + paint.EASY { b.path.clear() }
     }
     std.mem.take(mut b.did)
 }
 
 /// When to call `tick`: at once if that has passed.
-pub fn Board.wake(b: Board) -> Option<u64> {
+pub fn Board.wake(b: Board, ms: u64 = 0) -> Option<u64> {
     let next = std.u64.MAX
+    if b.menu is .Some(m) && m.came.wake(ms, 0.01) is .Some(at) { next = at }
     if !b.path.is_empty() && !b.swiping() { next = 0 }
     for f in b.fingers {
         if f.doing is .Tap(.Some(at)) | .Repeat(at) | .Erase { next: .Some(at), .. } { next = std.num.min(next, at) }

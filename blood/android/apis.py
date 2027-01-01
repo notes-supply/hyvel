@@ -12,6 +12,7 @@ OLDEST = 31
 GUARDED = {
     "Haptics.vibrate": {"VibrationAttributes.createForUsage", "Vibrator.vibrate"},
     "KeyboardService.hold": {"Dialog.getOnBackInvokedDispatcher", "OnBackInvokedDispatcher.registerOnBackInvokedCallback", "OnBackInvokedDispatcher.unregisterOnBackInvokedCallback"},
+    "SettingsActivity$Pull.onBackProgressed": {"BackEvent.getProgress"},
     "SettingsActivity.backs": {"Activity.getOnBackInvokedDispatcher", "OnBackInvokedDispatcher.registerOnBackInvokedCallback", "OnBackInvokedDispatcher.unregisterOnBackInvokedCallback"},
     "Surface.beat": {"View.setRequestedFrameRate"},
     "Times.say": {"Display.hasArrSupport"},

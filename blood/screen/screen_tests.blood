@@ -444,3 +444,18 @@ test "a frame allocates nothing, whatever the page has" {
         assert h.s.panes[1].scroll.at == at
     }
 }
+
+@tag("hosted")
+test "a page follows the finger that goes back, and turns around with it" {
+    let h = hands(FULL)
+    h.press("Typing")
+    let _ = h.s.told(PULL, 500, [])
+    h.frame()
+    let half = (h.pen.layers[0].by.x, h.pen.layers[0].much)
+    let _ = h.s.told(PULL, 900, [])
+    h.frame()
+    assert half.0 > 0.0 && h.pen.layers[0].by.x > half.0 && h.pen.layers[0].much < half.1 && h.pen.layers.all({ l => !l.stale })
+    let _ = h.s.told(PULL, 0, [])
+    h.wait(400)
+    assert h.pen.layers[0].by.x == 0.0 && h.pen.layers[0].much == 1.0 && h.s.wake(h.ms) is .None
+}

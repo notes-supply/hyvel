@@ -7,54 +7,40 @@ namespace screen
 @derive(Copy, Eq, Hash)
 enum What { Place, PlatePress, PlateOn, Press, On, Ring, Bar, Rise }
 
-/// A number that moves. Without a pane it is the page's that is on its way out, or the screen's own.
+/// A number that moves. Without a pane it is the screen's own.
 @derive(Copy, Eq, Hash)
 struct Moving { pane: Option<Which> = .None, of: Section = .Body, what: What, row: u32 = 0 }
-
-@derive(Copy)
-priv struct Move { from: f32, to: f32, since: u64 = 0, takes: u64 = 0 }
 
 pub struct Moves {
     /// Animations are off: everything is where it should be at once.
     still: bool = false
-    priv all: Map<Moving, Move> = Map.new()
-}
-
-const QUICK: u64 = 140
-const EASY: u64 = 240
-
-priv fn Move.now(m: Move, ms: u64) -> f32 {
-    let gone = ms.saturating_sub(m.since)
-    if gone >= m.takes { return m.to }
-    std.f32.lerp(m.from, m.to, paint.settled(gone.to_f32() / m.takes.to_f32()))
+    priv all: Map<Moving, paint.Glide> = Map.new()
 }
 
 /// Where `id` is now, on its way to `goal`. One that wasn't there yet begins at `from`, or is there at once.
-fn Moves.to(mut m: Moves, id: Moving, goal: f32, ms: u64, takes: u64 = EASY, from: Option<f32> = .None) -> f32 {
+fn Moves.to(mut m: Moves, id: Moving, goal: f32, ms: u64, takes: u64 = paint.EASY, from: Option<f32> = .None) -> f32 {
     if m.still { return goal }
-    let start = from ?? goal
-    if m.all.get_view(id) is .Some(k) {
-        if k.to == goal { return k.now(ms) }
-        start = k.now(ms)
-    } else if from is .Some(_) && start == goal { return goal }
-    // What is where it belongs has nowhere to go, and nobody has to draw it again.
-    m.all.insert(id, Move { from: start, to: goal, since: ms, takes: if start == goal { 0 } else { takes } })
-    start
+    let g = m.all.get_cloned(id) ?? paint.Glide.rest(from ?? goal)
+    if g.to != goal || !m.all.contains(id) && from.is_none() {
+        g.go(goal, ms, takes)
+        m.all.insert(id, g)
+    }
+    g.at(ms)
 }
 
 /// The same for what is or isn't: 1 or 0.
-fn Moves.turn(mut m: Moves, id: Moving, on: bool, ms: u64, takes: u64 = EASY, from: Option<f32> = .None) -> f32 {
+fn Moves.turn(mut m: Moves, id: Moving, on: bool, ms: u64, takes: u64 = paint.EASY, from: Option<f32> = .None) -> f32 {
     m.to(id, if on { 1.0 } else { 0.0 }, ms, takes, from)
 }
 
 /// It is here now, wherever it was going: a finger has it.
-fn Moves.put(mut m: Moves, id: Moving, at: f32) { m.all.insert(id, Move { from: at, to: at }) }
+fn Moves.put(mut m: Moves, id: Moving, at: f32) { m.all.insert(id, paint.Glide.rest(at)) }
 
 /// Lets go of all in this pane: the next time it is where it should be at once.
 fn Moves.forget(mut m: Moves, pane: Which) { m.all.retain { k, _ => k.pane != .Some(pane) } }
 
 fn Moves.moving(m: Moves, ms: u64) -> bool {
     let any = false
-    m.all.for_each { _, k => if ms < k.since + k.takes { any = true } }
+    m.all.for_each { _, g => if g.moves(ms) { any = true } }
     any
 }

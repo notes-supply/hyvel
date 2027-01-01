@@ -18,8 +18,7 @@ priv enum Motion {
     Undecided { finger: u32, along: f32, across: f32, ms: u64, caught: bool }
     Drag { finger: u32, along: f32, ms: u64, speed: f32 }
     Slide { finger: u32, from: f32, by: f32 }
-    /// `speed` in dp/ms when the finger left at `from`.
-    Coast { from: f32, speed: f32, ms: u64 }
+    Coast(paint.Glide)
 }
 
 @derive(Copy)
@@ -35,18 +34,17 @@ pub struct Scroll {
 
 const SLOP: f32 = 8.0
 const HOLD: u64 = 320
-/// How long a fling takes to lose most of its speed.
-const GLIDE: f32 = 325.0
 const FASTEST: f32 = 8.0
 /// A finger that rested this long before lifting didn't fling.
 const RESTED: u64 = 60
+const NEAR: f32 = 96.0
 
 /// `along` runs the way the content moves, `across` the other way. A finger can lift before its last move: Android says where
 /// a moving finger will be a little later.
 pub fn Scroll.touch(mut s: Scroll, finger: u32, phase: board.Phase, along: f32, across: f32, ms: u64) -> Felt {
     if phase == .Down {
         s.step(ms)
-        s.motion = .Undecided { finger, along, across, ms, caught: s.motion is .Coast { .. } }
+        s.motion = .Undecided { finger, along, across, ms, caught: s.motion is .Coast(_) }
         return .Nothing
     }
     let mine = match s.motion {
@@ -73,7 +71,7 @@ pub fn Scroll.touch(mut s: Scroll, finger: u32, phase: board.Phase, along: f32, 
         (.Up, .Slide { by, .. }) => return .Slid(by)
         (.Up, .Drag { ms: since, speed, .. }) => {
             let left = if ms.saturating_sub(since) > RESTED { 0.0 } else { std.f32.clamp(speed, -FASTEST, FASTEST) }
-            s.motion = .Coast { from: s.at, speed: left, ms }
+            s.motion = .Coast(paint.Glide.fling(s.at, left, s.reach, ms))
             s.step(ms)
         }
         _ => {}
@@ -85,10 +83,9 @@ pub fn Scroll.touch(mut s: Scroll, finger: u32, phase: board.Phase, along: f32, 
 pub fn Scroll.step(mut s: Scroll, ms: u64) -> Felt {
     match s.motion {
         .Undecided { ms: since, caught, .. } => if !caught && s.holds && ms >= since + HOLD { s.motion = .Rest; return .Hold }
-        .Coast { from, speed, ms: since } => {
-            let left = speed * std.f32.exp(-ms.saturating_sub(since).to_f32() / GLIDE)
-            s.move_to(from + (speed - left) * GLIDE)
-            if std.f32.abs(left) < 0.02 || s.at == 0.0 && speed < 0.0 || s.at == s.reach && speed > 0.0 { s.motion = .Rest }
+        .Coast(g) => {
+            s.move_to(g.at(ms))
+            if !g.moves(ms) { s.motion = .Rest }
         }
         _ => {}
     }
@@ -98,17 +95,23 @@ pub fn Scroll.step(mut s: Scroll, ms: u64) -> Felt {
 /// When to look again, if nothing else happens: at once while coasting, when a rested finger becomes a hold.
 pub fn Scroll.wake(s: Scroll, ms: u64) -> Option<u64> {
     match s.motion {
-        .Coast { .. } => .Some(ms)
+        .Coast(g) => g.wake(ms)
         .Undecided { ms: since, caught, .. } => if caught || !s.holds { .None } else { .Some(since + HOLD) }
         _ => .None
     }
 }
 
-pub fn Scroll.moves(s: Scroll) -> bool { s.motion is .Drag { .. } | .Slide { .. } | .Coast { .. } }
+pub fn Scroll.moves(s: Scroll) -> bool { s.motion is .Drag { .. } | .Slide { .. } | .Coast(_) }
 
 /// How far the finger has slid the content across.
 pub fn Scroll.slide(s: Scroll) -> f32 { if s.motion is .Slide { by, .. } { by } else { 0.0 } }
 
 pub fn Scroll.pressed(s: Scroll) -> bool { if s.motion is .Undecided { caught, .. } { !caught } else { s.motion is .Slide { .. } } }
+
+pub fn Scroll.glide_to(mut s: Scroll, at: f32, ms: u64) {
+    let to = std.f32.clamp(at, 0.0, s.reach)
+    s.at = std.f32.clamp(s.at, to - NEAR, to + NEAR)
+    s.motion = .Coast(paint.Glide.start(s.at, to, ms, paint.EASY))
+}
 
 pub fn Scroll.move_to(mut s: Scroll, at: f32) { s.at = std.f32.clamp(at, 0.0, s.reach) }
