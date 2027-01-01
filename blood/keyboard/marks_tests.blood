@@ -389,11 +389,13 @@ const SETTINGS_OF_MARKS: str = "\"learn_words\":false,\"clipboard_history\":true
 test "marks never reach the typing log, whatever happens to it" (seed: u64) {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let languages = shipped()?
+        defer languages.close()
         let (kana, pinyin) = (std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?, std.sys.Fs.read("${rig.SHIPPED}/zh.pinyin")?)
         let seen: Map<str, u64> = Map.new()
         for session in 0..WRITERS {
             provide { std.sys.MemFs } {
-                let w = Writer { s: Stage.new(move languages, "{$SETTINGS_OF_MARKS}"), rng: std.rand.seeded(seed * WRITERS + session), seen: move seen }
+                let w = Writer { s: Stage.new(std.mem.replace(mut languages, typing.Languages {}), "{$SETTINGS_OF_MARKS}"), rng: std.rand.seeded(seed * WRITERS + session), seen: move seen }
+                defer w.s.k.languages.close()
                 w.s.k.meet(Phone { smallest: 411.0, density: 2.625, files: ["tiny-818710568da3=32152673"] }, w.s.ms)
                 w.s.kana = std.mem.take(mut kana)
                 w.s.pinyin = std.mem.take(mut pinyin)
@@ -416,7 +418,7 @@ test "marks never reach the typing log, whatever happens to it" (seed: u64) {
                 seen = w.seen.clone()
                 kana = std.mem.take(mut w.s.kana)
                 pinyin = std.mem.take(mut w.s.pinyin)
-                languages = w.s.close()
+                std.mem.swap(mut languages, mut w.s.k.languages)
             }
         }
         let all: Vec<str> = []

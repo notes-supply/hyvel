@@ -27,7 +27,6 @@ import java.net.HttpURLConnection;
 import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -91,8 +90,8 @@ final class Gifs implements Player.Pictures {
         work.execute(() -> {
             try {
                 if (!wanted.contains(number)) return;
-                byte[] bytes = bytes(c, source, small ? 1 << 20 : 4 << 20);
-                Drawable d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), (decoder, info, s) -> {
+                ByteBuffer bytes = bytes(c, source, small ? 1 << 20 : 4 << 20);
+                Drawable d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(bytes), (decoder, info, s) -> {
                     int most = Math.max(info.getSize().getWidth(), info.getSize().getHeight()), room = small ? 240 : 560;
                     if (most > room) decoder.setTargetSampleSize((most + room - 1) / room);
                 });
@@ -111,7 +110,10 @@ final class Gifs implements Player.Pictures {
 
     void drop(int number) {
         wanted.remove(number);
-        if (pictures.remove(number) instanceof AnimatedImageDrawable moving) moving.stop();
+        Drawable d = pictures.remove(number);
+        if (d == null) return;
+        d.setCallback(null);
+        if (d instanceof AnimatedImageDrawable moving) moving.stop();
     }
 
     boolean has(Drawable d) { return pictures.containsValue(d); }
@@ -133,14 +135,12 @@ final class Gifs implements Player.Pictures {
     }
 
     /** One of Hyvel's own, one of GIPHY's own addresses, which Blood has checked, or GIPHY's mark. */
-    private static byte[] bytes(Context c, String source, int most) throws IOException {
-        if (source.startsWith("https://")) return get(source, most);
-        if (!source.endsWith(".gif")) try (InputStream in = c.getAssets().open(source)) { return Errands.all(in, most); }
+    private static ByteBuffer bytes(Context c, String source, int most) throws IOException {
+        if (source.startsWith("https://")) return ByteBuffer.wrap(get(source, most));
+        if (!source.endsWith(".gif")) try (InputStream in = c.getAssets().open(source)) { return ByteBuffer.wrap(Errands.all(in, most)); }
         ByteBuffer file = Fetch.open(c, source);
         if (file == null) throw new IOException("not here");
-        byte[] all = new byte[file.remaining()];
-        file.get(all);
-        return all;
+        return file;
     }
 
     /** A message that starts with "!" is for the person. */
@@ -163,7 +163,7 @@ final class Gifs implements Player.Pictures {
                 File dir = new File(c.getCacheDir(), "gifs"), file = new File(dir, UUID.randomUUID() + ".gif");
                 dir.mkdirs();
                 for (File f : Errands.files(dir)) if (f.lastModified() < System.currentTimeMillis() - 86_400_000) f.delete();
-                Files.write(file.toPath(), bytes(c, source, 4 << 20));
+                Errands.replace(new File(file + ".part"), file, bytes(c, source, 4 << 20));
                 Uri uri = new Uri.Builder().scheme("content").authority(c.getPackageName() + ".gifs").appendPath(file.getName()).build();
                 c.getMainExecutor().execute(() -> {
                     if (!share && to == keys.field() && to != null && to.commitContent(new InputContentInfo(uri, new ClipDescription("GIF", new String[] {TYPE}), null), InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)) return;

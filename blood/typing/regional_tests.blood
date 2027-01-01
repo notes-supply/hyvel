@@ -24,6 +24,7 @@ priv fn offered(l: Languages, typed: str, english: Option<English>, before: str 
 
 test "the strip has the chosen spelling, and the word as typed stays" {
     let l = Languages {}
+    defer l.close()
     l.load(made("en", "color:40 colors:60 cold:30 the:16", "the+color:9"), "")?
     let british: Option<English> = .Some(.British)
     assert offered(l, "colo", .None) == ["colo", "color", "colors"] && offered(l, "colo", british) == ["colo", "colour", "colours"]

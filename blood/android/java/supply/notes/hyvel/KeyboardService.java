@@ -36,8 +36,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -150,6 +150,18 @@ public class KeyboardService extends InputMethodService {
         super.onConfigurationChanged(now);
         phone();
         bars();
+    }
+
+    static void trim() {
+        DISK.execute(() -> {
+            System.gc();
+            Core.trim();
+        });
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        DISK.execute(Core::trim);
     }
 
     @Override public void onWindowShown() { super.onWindowShown(); bars(); }
@@ -319,6 +331,10 @@ public class KeyboardService extends InputMethodService {
 
     /** While a panel is open, back is the panel's; and speech outlasts most screens. */
     private void hold(boolean open, boolean awake, boolean types) {
+        if (panel && !open) {
+            if (keys.surface != null && keys.surface.isHardwareAccelerated() && keys.surface.isShown()) keys.surface.getViewTreeObserver().registerFrameCommitCallback(KeyboardService::trim);
+            else trim();
+        }
         panel = open;
         searches = types;
         this.awake = awake;
@@ -388,15 +404,17 @@ public class KeyboardService extends InputMethodService {
     private void load(String[] all) {
         int mine = ++loading;
         new Thread(() -> {
-            Map<String, String> places = new java.util.LinkedHashMap<>(), words = new java.util.LinkedHashMap<>();
-            for (int i = 0; i + 1 < all.length; i += 2) (DICTIONARIES.contains(all[i]) ? words : places).put(all[i], all[i + 1]);
-            List<String> models = List.copyOf(places.keySet());
             long box = Core.models();
-            // Side by side, then in their order.
-            long[] read = models.parallelStream().mapToLong(l -> { ByteBuffer file = pressed(places.get(l)); return file == null ? 0 : Core.read(file); }).toArray();
-            for (int i = 0; i < read.length; i++) if (!Core.learn(box, read[i])) Log.w("Hyvel", "no words yet for " + models.get(i));
+            for (int i = 0; i + 1 < all.length; i += 2) {
+                String code = all[i];
+                if (DICTIONARIES.contains(code)) continue;
+                ByteBuffer file = pressed(all[i + 1]);
+                File path = new File(getCodeCacheDir(), code + ".laid");
+                if (file == null || !Core.learn(box, file, Errands.bytes(path.getPath()))) Log.w("Hyvel", "no words yet for " + code);
+            }
+            Core.trim();
             hand("the typing models", () -> Core.equip(mine == loading ? keys.core : 0, box, SystemClock.uptimeMillis()));
-            words.forEach(this::unpack);
+            for (int i = 0; i + 1 < all.length; i += 2) if (DICTIONARIES.contains(all[i])) unpack(all[i], all[i + 1]);
         }, "hyvel-models").start();
     }
 
@@ -460,14 +478,30 @@ public class KeyboardService extends InputMethodService {
 
     private android.content.SharedPreferences emojis() { return getSharedPreferences("hyvel-ui", MODE_PRIVATE); }
 
+    private byte[] glyphs;
+
     /** The emoji, which of them this phone's font has, and the ones used last. */
     private void emoji() {
         DISK.execute(() -> {
-            String table = Errands.asset(this, "emoji.tsv");
-            StringBuilder drawn = new StringBuilder();
-            Paint paint = new Paint();
-            for (String line : table.split("\n")) if (!line.isEmpty() && !line.startsWith("#")) drawn.append(paint.hasGlyph(line.split("\t", 3)[1]) ? '1' : '0');
-            long all = Core.emoji(Errands.bytes(drawn.toString()), Errands.bytes(table));
+            byte[] table;
+            try (var in = new java.io.DataInputStream(getAssets().open("emoji.tsv"))) {
+                table = new byte[in.available()];
+                in.readFully(table);
+            } catch (IOException e) { table = new byte[0]; }
+            if (glyphs == null && table.length > 0) {
+                Paint paint = new Paint();
+                StringBuilder drawn = new StringBuilder();
+                for (int i = 0, column = 0, start = 0; i < table.length; i++) {
+                    if (table[i] == '\n') column = 0;
+                    else if (table[i] == '#' && column == 0) column = -1;
+                    else if (table[i] == '\t' && column >= 0) {
+                        if (++column == 1) start = i + 1;
+                        if (column == 2) drawn.append(paint.hasGlyph(new String(table, start, i - start, StandardCharsets.UTF_8)) ? '1' : '0');
+                    }
+                }
+                glyphs = Errands.bytes(drawn.toString());
+            }
+            long all = Core.emoji(glyphs == null ? new byte[0] : glyphs, table);
             byte[] recents = Errands.bytes(emojis().getString("recent_emoji", ""));
             hand("the emoji", () -> Core.stock(keys.core, all, recents, SystemClock.uptimeMillis()));
         });

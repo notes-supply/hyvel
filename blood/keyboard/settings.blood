@@ -11,6 +11,8 @@ pub fn Keyboard.reload(mut k: Keyboard, move next: config.Config, ms: u64) {
     k.config = move next
     if k.log.run != "" { k.name_settings() }
     k.dress()
+    let all = k.config.all_models()
+    if all != k.asked { k.asked = all; k.order(.Load(k.asked.clone())) }
     k.shelf.clips.choose(shelf.Policy.of(k.config))
     k.shelf.stale = true
     k.dictation.changed(k.config.word(.VoiceEngine), k.around(ms))
@@ -45,8 +47,6 @@ fn Keyboard.dress(mut k: Keyboard) {
     k.apply(k.config.setup(), false)
     let selected = k.config.list(.WordPacks)
     k.languages.pack([(config.PACKS[p].id.clone(), config.PACKS[p].words.clone()) for p in k.config.packs() if selected.contains(config.PACKS[p].id)])
-    let all = k.config.all_models()
-    if all != k.asked { k.asked = all; k.order(.Load(k.asked.clone())) }
 }
 
 /// The preview has its own layout and no typing models.

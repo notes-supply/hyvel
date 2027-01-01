@@ -16,12 +16,12 @@ pub struct Languages {
 /// Adds a language, or replaces it. `never` is `never-suggest.tsv`.
 pub fn Languages.load(mut l: Languages, move files: Files, never: str) fails { BadModel } {
     let m = Model.open(move files, never)?
-    l.unload(m.tongue.code)
+    if l.models.find_index({ old => old.tongue.code == m.tongue.code }) is .Some(i) && l.models.try_remove(i) is .Some(old) { old.close() }
     m.keep(l.words)
     l.models.push(move m)
 }
 
-fn Languages.unload(mut l: Languages, language: str) { l.models.retain { m => m.tongue.code != language } }
+pub fn Languages.close(move l: Languages) { l.models.drain_with { move m => m.close() } }
 
 /// Replaces your own words, the words never offered and the words never changed. `lent` words are known as well as your own,
 /// but a pack may spell them otherwise: Android's dictionary, and `TECH`.

@@ -37,6 +37,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let languages = args[0].split(",")
     let n = trial.Noise { state: (std.text.parse_u64(args[2]) ?? 1) | 1 }
     let k = keyboard.Keyboard.new()
+    defer k.languages.close()
     let _ = k.fit(411.0, 800.0)
     k.equip(rig.models(languages)?, 1000)
     let keys = k.keys.clone()

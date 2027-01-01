@@ -180,6 +180,7 @@ priv fn Vandal.obey(mut v: Vandal, ms: u64) {
 @tag("edge", "hosted")
 test "whatever Java says, nothing of it ends the keyboard" (seed: u64) {
     let v = Vandal { k: Keyboard.new(), rng: std.rand.seeded(seed) }
+    defer v.k.languages.close()
     let now: u64 = 1_000_000
     // Letters are only swiped, and words corrected, with the models.
     if seed % 4 == 0 { provide { std.sys.SystemFs } { v.k.equip(shipped()?, now) } }

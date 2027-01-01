@@ -46,7 +46,11 @@ pub struct Model {
     tongue: Tongue
     /// The tongue's endings that its letters can spell.
     endings: Vec<Ending> = []
-    list: Lexicon
+    file: std.ReadMap
+    words: u64
+    starts: u64
+    spelled: u64
+    nodes: u64
     alphabet: u64
     /// By code: the letter, and the code of the letter without its accent.
     letters: [u32; 64]
@@ -95,8 +99,8 @@ pub fn layout(alphabet: u64, words: u64, count: u64) -> (u64, u64, u64, u64, u64
 }
 
 /// Opens a language's files, checking every number a reader follows. `never` is `never-suggest.tsv`.
-pub fn Model.open(move files: Files, never: str) -> Model fails { BadModel } {
-    let .Some(tongue) = TONGUES[..].find_index({ t => t.code == files.language }) else { fail .UnknownLanguage }
+pub fn Files.lay(files: Files, never: str, source: u64) -> Vec<u8> fails { BadModel } {
+    if !TONGUES[..].any({ t => t.code == files.language }) { fail .UnknownLanguage }
     let d: [u8] = files.model
     if d.len() < 36 { fail .NotAModel }
     let field = [0u64; 6]
@@ -104,32 +108,75 @@ pub fn Model.open(move files: Files, never: str) -> Model fails { BadModel } {
     let (words, count, size, alphabet) = (field[2], field[3], field[4], field[5])
     if field[0] != 0x4d54_5848 || field[1] != 3 { fail .NotAModel }
     if words == 0 || words > 250_000 || count > 2_000_000 || size == 0 || alphabet == 0 || alphabet > 62 { fail .Sizes }
-    let (starts, costs, rows, seconds, pairs, letters) = layout(alphabet, words, count)
+    let (starts, _, rows, seconds, _, letters) = layout(alphabet, words, count)
     if letters + size != d.len() { fail .Sizes }
     if std.text.from_utf8_lossy(d[24..28]).replace("\0", "") != files.language { fail .AnotherLanguage }
     if !rises(d, starts, words, size) || !rises(d, rows, words, count) { fail .Offsets }
     for i in 0..size { if d[letters + i] == 0 || d[letters + i] > alphabet { fail .Letters } }
     for i in 0..count { if std.bytes.load_u32_le(d, seconds + 4 * i) >= words { fail .Pairs } }
     if !is_closed(files.valid) || !is_closed(files.capitals) || !is_closed(files.spellings) { fail .List }
-    let m = Model {
-        tongue: TONGUES[tongue].clone(), alphabet, costs, rows, seconds, pairs
-        letters: [0; 64], bases: [0; 64], codes: [], never: Never {}
-        list: Lexicon { data: move files.model, words, starts, letters }
-        valid: List.of(move files.valid), capitals: List.of(move files.capitals), spellings: List.of(move files.spellings)
-    }
+    let list = Lexicon { data: d, words, starts, letters, nodes: [] }
+    for w in 1..words { if std.bytes.cmp(list.spelled(w - 1), list.spelled(w)) != .Less { fail .Order } }
+    let tree = list.grow()
+    let size = files.valid.len() + files.capitals.len() + files.spellings.len()
+    let out = Vec.with_capacity<u8>(aligned(d.len()) + 16 * tree.len() + size + size / 8 + never.len() + 27)
+    out.push_bytes(d)
+    out.resize_u8(aligned(d.len()), 0)
+    append_nodes(mut out, tree)
+    let lists = out.len()
+    append_list(mut out, files.valid)
+    append_list(mut out, files.capitals)
+    append_list(mut out, files.spellings)
+    out.push_bytes(never)
+    out.push_u32_le(lists.to_u32())
+    out.push_u64_le(std.hash.wyhash(out, source))
+    out
+}
+
+priv fn aligned(n: u64) -> u64 { (n + 7) / 8 * 8 }
+
+pub fn Model.open(move files: Files, never: str) -> Model fails { BadModel } {
+    let data = files.lay(never, 0)?
+    Model.read(std.ReadMap.from_bytes(std.bytes.Bytes.from_vec(move data)), 0)?
+}
+
+pub fn Model.close(move m: Model) { m.file.close() ?? () }
+
+pub fn Model.read(move file: std.ReadMap, source: u64) -> Model fails { BadModel } {
+    errdefer { file.close() ?? () }
+    let d = file.view_of()
+    if d.len() < 64 || std.hash.wyhash(d[..d.len() - 8], source) != std.bytes.load_u64_le(d, d.len() - 8) { fail .NotAModel }
+    let code = std.text.from_utf8_lossy(d[24..28]).replace("\0", "")
+    let .Some(tongue) = TONGUES[..].find_index({ t => t.code == code }) else { fail .UnknownLanguage }
+    let words = std.bytes.load_u32_le(d, 8).to_u64()
+    let count = std.bytes.load_u32_le(d, 12).to_u64()
+    let size = std.bytes.load_u32_le(d, 16).to_u64()
+    let alphabet = std.bytes.load_u32_le(d, 20).to_u64()
+    let (starts, costs, rows, seconds, pairs, spelled) = layout(alphabet, words, count)
+    let valid = List.read(d, std.bytes.load_u32_le(d, d.len() - 12).to_u64())
+    let capitals = List.read(d, valid.after())
+    let spellings = List.read(d, capitals.after())
+    let never = std.text.from_utf8_lossy(d[spellings.after()..d.len() - 12])
+    let letters = [0u32; 64]
+    let bases = [0u8; 64]
+    let codes: Vec<u8> = []
     for i in 1..=alphabet {
         let at = 20 + 8 * i
-        let scalar = m.list.u32(at)
-        let base = m.list.data[at + 5]
-        let next = scalar >= m.codes.len() && scalar <= 0xD7FF
-        if !next || m.list.data[at + 4] != i || base == 0 || base > alphabet { fail .Letters }
-        m.codes.resize_u8(scalar + 1, 0)
-        m.codes[scalar] = i.to_u8()
-        m.letters[i] = scalar.to_u32()
-        m.bases[i] = base
+        let scalar = std.bytes.load_u32_le(d, at).to_u64()
+        let base = d[at + 5]
+        let next = scalar >= codes.len() && scalar <= 0xD7FF
+        if !next || d[at + 4] != i || base == 0 || base > alphabet { fail .Letters }
+        codes.resize_u8(scalar + 1, 0)
+        codes[scalar] = i.to_u8()
+        letters[i] = scalar.to_u32()
+        bases[i] = base
     }
-    for w in 1..words { if std.bytes.cmp(m.list.spelled(w - 1), m.list.spelled(w)) != .Less { fail .Order } }
-    m.list.grow()
+    let m = Model {
+        tongue: TONGUES[tongue].clone(), alphabet, costs, rows, seconds, pairs
+        letters, bases, codes, never: Never {}
+        file: move file, words, starts, spelled, nodes: aligned(spelled + size)
+        valid, capitals, spellings
+    }
     for text in m.tongue.endings.split(" ") {
         let letters = m.encode(text)
         if text != "" && !letters.contains(0) { m.endings.push(Ending { text: text.clone(), letters }) }
@@ -151,7 +198,7 @@ priv fn rises(d: [u8], at: u64, n: u64, last: u64) -> bool {
 
 /// Reads `never-suggest.tsv`: language or `*`, category, then a word or two words.
 fn Model.bar(mut m: Model, never: str) {
-    m.never.words = Vec.filled(m.list.words, 0)
+    m.never.words = Vec.filled(m.words, 0)
     for line in never.lines() {
         if line.starts_with("#") { continue }
         let f = line.split("\t")
@@ -164,8 +211,8 @@ fn Model.bar(mut m: Model, never: str) {
         }
         // A word the model lacks still counts as the word before: a number past the model's own.
         let before = m.before(words[0])
-        if before == NONE { before = m.list.words + m.never.pairs.len() }
-        if before < m.list.words { m.never.words[before] = m.never.words[before] | STARTS }
+        if before == NONE { before = m.words + m.never.pairs.len() }
+        if before < m.words { m.never.words[before] = m.never.words[before] | STARTS }
         m.never.pairs.push(Pair { first: words[0].to_owned(), second: words[1].to_owned(), before, word: m.word(words[1]) ?? NONE })
     }
 }
@@ -183,7 +230,7 @@ pub fn Model.encode(m: Model, text: str) -> Vec<u8> {
 
 pub fn Model.text(m: Model, word: u64) -> str {
     let out: str = ""
-    for code in m.list.spelled(word) { out.push_char(std.text.Char(m.letters[code.to_u64()])) }
+    for code in m.list().spelled(word) { out.push_char(std.text.Char(m.letters[code.to_u64()])) }
     out
 }
 
@@ -192,11 +239,11 @@ pub fn Model.word(m: Model, text: str) -> Option<u64> {
     let node: u32 = 0
     let depth: u64 = 0
     for c in text.chars() {
-        node = m.list.child(node, depth, m.code(c).to_u64())
+        node = m.list().child(node, depth, m.code(c).to_u64())
         if node == NOWHERE { return .None }
         depth += 1
     }
-    m.list.ending(node, depth)
+    m.list().ending(node, depth)
 }
 
 /// What `text` is as the word before.
@@ -208,10 +255,10 @@ pub fn Model.before(m: Model, text: str) -> u64 {
 
 /// How rare a word is, in eighths of a nat.
 @inline
-fn Model.rarity(m: Model, word: u64) -> u64 { m.list.data[m.costs + word].to_u64() }
+fn Model.rarity(m: Model, word: u64) -> u64 { m.file.view_of()[m.costs + word].to_u64() }
 
 /// The first word from `word` up to `hi` that is commoner than `rarity`, else `hi`.
-fn Model.commoner(m: Model, word: u64, hi: u64, rarity: u64) -> u64 { below(m.list.data, m.costs + word, m.costs + hi, rarity) - m.costs }
+fn Model.commoner(m: Model, word: u64, hi: u64, rarity: u64) -> u64 { below(m.file.view_of(), m.costs + word, m.costs + hi, rarity) - m.costs }
 
 /// The first place from `at` up to `end` that holds less than `than`, else `end`.
 fn below(bytes: [u8], at: u64, end: u64, than: u64) -> u64 {
@@ -228,15 +275,15 @@ fn below(bytes: [u8], at: u64, end: u64, than: u64) -> u64 {
 
 /// Where the pairs of `before` lie.
 fn Model.after(m: Model, before: u64) -> Span {
-    if before >= m.list.words { return Span { lo: 0, hi: 0 } }
-    Span { lo: m.list.u32(m.rows + 4 * before), hi: m.list.u32(m.rows + 4 * before + 4) }
+    if before >= m.words { return Span { lo: 0, hi: 0 } }
+    Span { lo: m.list().u32(m.rows + 4 * before), hi: m.list().u32(m.rows + 4 * before + 4) }
 }
 
 @inline
-fn Model.second(m: Model, pair: u64) -> u64 { m.list.u32(m.seconds + 4 * pair) }
+fn Model.second(m: Model, pair: u64) -> u64 { m.list().u32(m.seconds + 4 * pair) }
 
 @inline
-fn Model.pair_cost(m: Model, pair: u64) -> u64 { m.list.data[m.pairs + pair].to_u64() }
+fn Model.pair_cost(m: Model, pair: u64) -> u64 { m.file.view_of()[m.pairs + pair].to_u64() }
 
 /// The first pair in `s` whose second word is `word` or later.
 fn Model.pair_from(m: Model, s: Span, word: u64) -> u64 {
@@ -278,25 +325,25 @@ priv fn number(digits: [u8]) -> u64 {
 }
 
 /// Whether a list knows a spelling the model lacks: a rare word or a name.
-pub fn Model.listed(m: Model, word: str) -> bool { entry(m.valid, word).is_some() || entry(m.capitals, word).is_some() }
+pub fn Model.listed(m: Model, word: str) -> bool { m.entry(m.valid, word).is_some() || m.entry(m.capitals, word).is_some() }
 
 /// Whether this language has the word at all.
 pub fn Model.has(m: Model, word: str) -> bool { m.word(word).is_some() || m.listed(word) }
 
 /// What a rare word outside the model costs by its count, where the list has counts.
 fn Model.listed_cost(m: Model, word: str) -> Option<f64> {
-    let cost = number(entry(m.valid, word)?)
+    let cost = number(m.entry(m.valid, word)?)
     if cost > 0 && cost <= 255 { .Some(0.92 + cost.to_f64() * 0.125) } else { .None }
 }
 
 /// Whether the books nearly always give this word a capital; `None` when they do so less than half the time.
 fn Model.is_name(m: Model, word: str) -> Option<bool> {
-    .Some(number(entry(m.capitals, word)?) >= 95)
+    .Some(number(m.entry(m.capitals, word)?) >= 95)
 }
 
 /// The word's own spelling: "chatgpt" is "ChatGPT".
 pub fn Model.spelling(m: Model, word: str) -> Option<str> {
-    .Some(std.text.from_utf8_lossy(entry(m.spellings, word)?))
+    .Some(std.text.from_utf8_lossy(m.entry(m.spellings, word)?))
 }
 
 /// `word`, a small one, as this language writes it inside a sentence.
@@ -308,7 +355,7 @@ fn Model.written(m: Model, word: str) -> str {
 /// Only the first words of banned pairs need a search, including those outside the model.
 @inline
 fn Model.starts_pair(m: Model, before: u64) -> bool {
-    before != NONE && (before >= m.list.words || m.never.words[before] & STARTS != 0)
+    before != NONE && (before >= m.words || m.never.words[before] & STARTS != 0)
 }
 
 /// Whether `word` right after `before` makes a pair that is never offered.

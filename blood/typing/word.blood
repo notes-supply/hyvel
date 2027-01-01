@@ -131,7 +131,7 @@ fn Word.written(w: Word, word: str) -> Option<str> {
     if w.claimed(word, w.previous, "") is .Some(i) {
         let m: view Model = w.readers[i].model
         if m.spelling(word) is .Some(s) { return .Some(s) }
-        if m.capitals.len() > 0 { return if m.is_name(word) ?? false { .Some(capital(word)) } else { .None } }
+        if m.capitals.len > 0 { return if m.is_name(word) ?? false { .Some(capital(word)) } else { .None } }
     }
     for r in w.readers {
         if r.model.spelling(word) is .Some(s) { return .Some(s) }
@@ -312,7 +312,7 @@ fn Reader.join(r: Reader, gap: u64, reach: f64, known: (bool, bool)) -> Option<F
     if apart == std.f64.INFINITY { return .None }
     let one = Found { word: NONE, cost: std.f64.INFINITY }
     for f in r.search(0, n, r.before) {
-        if m.list.len(f.word) <= std.num.max(gap, n - gap - 1) { continue }
+        if m.list().len(f.word) <= std.num.max(gap, n - gap - 1) { continue }
         let cost = f.cost + r.word_cost(r.before, f.word) + reach
         if cost < one.cost { one = Found { word: f.word, cost } }
     }
@@ -323,7 +323,7 @@ fn Reader.join(r: Reader, gap: u64, reach: f64, known: (bool, bool)) -> Option<F
 fn Reader.left_as(r: Reader, from: u64, end: u64, before: u64, known: bool) -> Found {
     let m = r.model
     let letters = r.typed.view_range(from, end)
-    let word = m.list.find(letters) ?? NONE
+    let word = m.list().find(letters) ?? NONE
     let cost = if word != NONE { m.cost(before, word) } else if known { LISTED } else { UNKNOWN }
     let best = Found { word, cost: r.exact(from, letters) + r.weigh(cost, 1.0) }
     for f in r.search(from, end, before) {

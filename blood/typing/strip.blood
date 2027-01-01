@@ -41,15 +41,15 @@ fn bar(best: Vec<Ranked>, most: u64) -> u64 { if best.len() < most { std.u64.MAX
 /// The three best words in a run of pairs after the word before, or among all words starting with the same letters.
 fn Model.best(m: Model, before: u64, start: [u8]) -> Vec<Ranked> {
     let pairs = start.is_empty()
-    let s = if pairs { m.after(before) } else { m.list.under(start) }
+    let s = if pairs { m.after(before) } else { m.list().under(start) }
     let best: Vec<Ranked> = []
     let base = if pairs { m.pairs } else { m.costs }
     let at = s.lo
     loop {
-        at = below(m.list.data, base + at, base + s.hi, bar(best, 3)) - base
+        at = below(m.file.view_of(), base + at, base + s.hi, bar(best, 3)) - base
         if at >= s.hi { return best }
         let word = if pairs { m.second(at) } else { at }
-        if !m.bars(before, word) { rank(mut best, Ranked { word, cost: m.list.data[base + at].to_u64() }, 3) }
+        if !m.bars(before, word) { rank(mut best, Ranked { word, cost: m.file.view_of()[base + at].to_u64() }, 3) }
         at += 1
     }
 }
@@ -61,7 +61,7 @@ fn alone(rarity: u64) -> u64 { (rarity + 7) * 256 + rarity }
 /// The two likeliest words after `before` that go on from one to three letters, by at most eight.
 fn Model.likely(m: Model, start: [u8], before: u64) -> Vec<Ranked> {
     let best: Vec<Ranked> = []
-    let s = m.list.under(start)
+    let s = m.list().under(start)
     let pairs = m.after(before)
     for at in m.pair_from(pairs, s.lo)..pairs.hi {
         let word = m.second(at)
@@ -86,7 +86,7 @@ fn Model.likely(m: Model, start: [u8], before: u64) -> Vec<Ranked> {
 
 /// Whether `word` goes on from `typed` letters by one to eight, and may be offered.
 fn Model.completes(m: Model, typed: u64, before: u64, word: u64) -> bool {
-    let n = m.list.len(word)
+    let n = m.list().len(word)
     n > typed && n <= typed + 8 && !m.bars(before, word)
 }
 

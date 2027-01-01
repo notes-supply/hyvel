@@ -53,7 +53,7 @@ fn Reader.run(r: Reader, spaces: Spaces, gap: f64, literal: f64) -> Option<Readi
         low.truncate(8)
         let p = r.divided(gap, low)?
         if p.cost > literal - 2.0 + r.model.tongue.weight * 10.0 * (p.count - 1).to_f64() { return .None }
-        if p.count == 1 && r.model.list.spelled(p.words[0]) == r.typed.view_of() { return .None }
+        if p.count == 1 && r.model.list().spelled(p.words[0]) == r.typed.view_of() { return .None }
         best = .Some(p)
     }
     let p = best?
@@ -66,8 +66,8 @@ fn Reader.slipped_second(r: Reader, gap: f64) -> Option<Path> {
     let n = r.typed.len()
     let best: Option<Path> = .None
     for at in 2..=n - 3 {
-        let .Some(left) = m.list.find(r.typed.view_range(0, at)) else { continue }
-        if !r.stands_alone(left) || m.bars(r.before, left) || m.list.find(r.typed.view_range(at, n)).is_some() { continue }
+        let .Some(left) = m.list().find(r.typed.view_range(0, at)) else { continue }
+        if !r.stands_alone(left) || m.bars(r.before, left) || m.list().find(r.typed.view_range(at, n)).is_some() { continue }
         let unknown = r.exact(at, r.typed.view_range(at, n)) + r.weigh(UNKNOWN, 1.0)
         let head = r.exact(0, r.typed.view_range(0, at)) + r.word_cost(r.before, left)
         for f in r.search(at, n, left, .Correction) {
@@ -102,9 +102,9 @@ fn Reader.divided(r: Reader, gap: f64, low: Vec<u64>) -> Option<Path> {
             let space: f64 = if start == 0 { 0.0 } else { gap }
             let found: Vec<Found> = []
             if low.is_empty() {
-                node = m.list.child(node, end - 1 - start, r.typed[end - 1].to_u64())
+                node = m.list().child(node, end - 1 - start, r.typed[end - 1].to_u64())
                 if node == NOWHERE { break }
-                let word = m.list.ending(node, end - start) ?? continue
+                let word = m.list().ending(node, end - start) ?? continue
                 if !r.stands_alone(word) || m.bars(NONE, word) { continue }
                 found.push(Found { word, cost: sums[end] - sums[start] })
             } else {

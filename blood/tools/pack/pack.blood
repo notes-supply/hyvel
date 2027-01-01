@@ -20,7 +20,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
         let pressed = press.press(l.clone())
         let .Some(again) = press.open(pressed) else { fail Lossy { file: code } }
         if l != again { fail Lossy { file: code } }
-        let _ = typing.Model.open(move again.files, again.never)?
+        typing.Model.open(move again.files, again.never)?.close()
         std.sys.Fs.write("$to/$code.pressed", pressed)?
     }
     dictionary(to, "ja", std.sys.Fs.read("$from/ja.kana")?)?

@@ -5,6 +5,7 @@ namespace keyboard
 test "a sentence is typed with its corrections, and they can be taken back" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         s.open(edit.Place {})
         s.types("i dont think teh cat")
         assert s.text() == "I don't think the cat" && s.k.shelf.strip.words[0].text == "cat"
@@ -34,6 +35,7 @@ test "a sentence is typed with its corrections, and they can be taken back" {
 test "a correction counts as turned down once the person writes on after what they typed, and im is I'm again in the next message" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         // On its way through a word Backspace says nothing about it, not even in the same message.
         for _ in 0..3 {
             s.open(edit.Place {})
@@ -107,6 +109,7 @@ const BOTH: str = "{\"languages\":[\"en\",\"sv\"],\"share_dictionary\":true}"
 test "a slip for one of the commonest words is one's own only once its correction was taken back in two messages" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
+        defer s.k.languages.close()
         for _ in 0..2 {
             s.open(edit.Place {})
             s.types("how are yoy ")
@@ -119,6 +122,7 @@ test "a slip for one of the commonest words is one's own only once its correctio
         assert s.text() == "yoy know " && s.k.field.words.saved(s.k.slips()) == ["yoy"] && s.shared == ["yoy"]
         // Saved after one, before there was this rule, here and in Android's dictionary.
         let old = Stage.new(s.close(), BOTH)
+        defer old.k.languages.close()
         old.k.know("{\"version\":2,\"accepted\":{\"yoy\":{\"display\":\"yoy\",\"count\":1}},\"undone\":[{\"from\":\"yoy\",\"to\":\"you\",\"times\":1}]}", old.ms)
         old.k.lookup([("yoy", "", "en")], old.ms)
         old.obey()
@@ -145,6 +149,7 @@ test "a slip for one of the commonest words is one's own only once its correctio
 test "we're that is taken back stays were in this message, and comes again in the next" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         for _ in 0..3 {
             s.open(edit.Place {})
             s.types("were <ready ok were ready ")
@@ -169,6 +174,7 @@ test "a word of the other language is a slip where only the first one is written
             ("en fr", "sorry im late => sorry I'm late|im here => I'm here")
         ] {
             let s = Stage.new(rig.models(codes.split(" "))?, "{\"languages\":[\"${codes.replace(" ", "\",\"")}\"]}")
+            defer s.k.languages.close()
             for text in texts.split("|") {
                 let (typed, want) = (text.split(" => ")[0].clone(), text.split(" => ")[1].clone())
                 s.open(edit.Place {})
@@ -178,6 +184,7 @@ test "a word of the other language is a slip where only the first one is written
         }
         // What the person said of a word goes for it here as well, and the word after it is still corrected.
         let s = Stage.new(shipped()?, BOTH)
+        defer s.k.languages.close()
         let _ = s.k.field.words.act("never_correct", "fot")
         s.k.tell_words()
         s.open(edit.Place {})
@@ -195,6 +202,7 @@ test "a word of the other language is a slip where only the first one is written
 test "whoever writes English gets no Swedish from words that both have, and Swedish again as soon as they write that" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
+        defer s.k.languages.close()
         for text in ["what are you doing", "this is the best one", "they said it was fine", "which one do you want", "she has never seen that"] { s.open(edit.Place {}); s.types("$text ") }
         for text in ["lang", "which lang do you use", "the gang is here", "star the repo", "an app for this", "far away", "manga is good", "aka the best one", "bat signal", "haha that lang", "man this is so bad"] {
             s.open(edit.Place {})
@@ -213,6 +221,7 @@ test "whoever writes English gets no Swedish from words that both have, and Swed
         }
         // From someone who writes Swedish, English words stay too, also the first one.
         let sv = Stage.new(s.close(), BOTH)
+        defer sv.k.languages.close()
         for text in ["vad gor du idag", "vi borde aka dit", "skicka den nar du ar klar", "hon har aldrig sett det", "hur mycket kostar det"] { sv.open(edit.Place {}); sv.types("$text ") }
         for text in ["for the record", "for you", "pet dog", "jam session", "lad from work", "so good", "which lang do you use"] {
             sv.open(edit.Place {})
@@ -248,6 +257,7 @@ test "a change of language finds its own words again, in other languages too" {
             ("en sv", "en", "bat man", "bat man"), ("en sv", "en", "gar i skolan", "gar i skolan"), ("en sv de", "sv", "the gang is here", "the gang is here")
         ] {
             let s = Stage.new(rig.models(codes.split(" "))?, "{\"languages\":[\"${codes.replace(" ", "\",\"")}\"]}")
+            defer s.k.languages.close()
             for line in said(before).split("|") { s.open(edit.Place {}); s.types("$line ") }
             s.open(edit.Place {})
             s.types("$typed ")
@@ -263,6 +273,7 @@ priv fn Stage.swedish(s: Stage) -> f32 { s.k.touch.habit().share(["en", "sv"])[1
 test "a language is learned from the words that the person wrote there, and from nothing else" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
+        defer s.k.languages.close()
         let last: f32 = 0.5
         assert s.swedish() == last
         // Typed, sent without a space after it, swiped one after another, picked.
@@ -317,11 +328,13 @@ test "a language is learned from the words that the person wrote there, and from
         s.obey()
         let stored = s.touch.clone()
         let next = Stage.new(s.close(), BOTH)
+        defer next.k.languages.close()
         next.k.remember(stored, next.ms)
         assert next.swedish() == last
         next.k.remember([], next.ms)
         assert next.swedish() == 0.5
         let quiet = Stage.new(next.close(), "{\"languages\":[\"en\",\"sv\"],\"learn_touch\":false}")
+        defer quiet.k.languages.close()
         quiet.open(edit.Place {})
         quiet.types("vad gor du idag ")
         assert quiet.swedish() == 0.5 && quiet.k.touch.store(true).is_none()
@@ -342,6 +355,7 @@ priv fn Stage.shouts(mut s: Stage, text: str) {
 test "in capitals everything is read as in small letters, and one word in capitals may be an abbreviation" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
+        defer s.k.languages.close()
         for text in [
             "im sitting here waiting", "yoy know what im", "its fine", "were going home", "were you there", "its battery died", "this is fot you", "fot the record", "wjat is tjis", "ok i cant belive it", "teh cat", "ive had enough"
             "jag ar arg", "det ar inte sant", "jag har ont i min fot", "whyyyy", "i am so mad", "see you at the station", "i tjink so", "an sorry"
@@ -428,6 +442,7 @@ test "in capitals everything is read as in small letters, and one word in capita
         assert s.k.field.words.about("mirvexo") is .Some(e) && e.form == "mirvexo"
         // British English in capitals is British.
         let gb = Stage.new(s.close(), "{\"languages\":[\"en-GB\"]}")
+        defer gb.k.languages.close()
         gb.open(edit.Place {})
         gb.shouts("GRY SKY")
         assert gb.text() == "GREY SKY "
@@ -458,8 +473,10 @@ priv fn Stage.unwinds(mut s: Stage) -> Vec<str> {
 test "an app that starts its field again while someone writes changes nothing, wherever they are" {
     provide { std.sys.SystemFs } {
         let all = shipped()?
+        defer all.close()
         for typed in ["im sitting here ", "fot the record ", "yoy know im ", "its fine ", "were going ", "i min fot ", "so knwo <<<<<<ok ", "so im<<it "] {
             let plain = Stage.new(move all, BOTH)
+            defer plain.k.languages.close()
             plain.open(edit.Place {})
             plain.types(typed)
             let want = plain.unwinds()
@@ -467,6 +484,7 @@ test "an app that starts its field again while someone writes changes nothing, w
             for restarts in [true, false] {
                 for at in 1..typed.len() {
                     let s = Stage.new(move all, BOTH)
+                    defer s.k.languages.close()
                     s.open(edit.Place {})
                     s.types(typed[..at])
                     s.fuss(restarts)
@@ -483,6 +501,7 @@ test "an app that starts its field again while someone writes changes nothing, w
 test "a word is not taken up again where it isn't the same any more: in another place, on other keys, or once it is private" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, BOTH)
+        defer s.k.languages.close()
         // The person went away from it and came back, on a phone that was turned.
         s.open(edit.Place {})
         s.types("hello")
@@ -514,11 +533,13 @@ test "a word is not taken up again where it isn't the same any more: in another 
 test "a saved im is corrected in every kind of English, and whichever language was on when it was saved" {
     provide { std.sys.SystemFs } {
         let all = shipped()?
+        defer all.close()
         let mine = edit.Words {}
         for word in ["im", "dont", "teh"] { let _ = mine.save(word) }
         for (languages, first) in [("\"en-GB\"", ""), ("\"en-GB\",\"sv\"", ""), ("\"en\",\"sv\"", "sv"), ("\"sv\",\"en-GB\"", "sv")] {
             for from in ["the settings", "Android", "a Backspace"] {
                 let s = Stage.new(move all, "{\"languages\":[$languages]}")
+                defer s.k.languages.close()
                 if first != "" { s.k.switch(first) }
                 s.open(edit.Place {})
                 match from {
@@ -541,6 +562,7 @@ test "a saved im is corrected in every kind of English, and whichever language w
 test "a copy is offered beside the words, and pasted from the panel" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"clipboard_history\":true,\"clipboard\":{\"retention\":\"day\"}}")
+        defer s.k.languages.close()
         s.open(edit.Place {}, "meet ")
         s.copy = "at the station"
         s.k.copying(.App, s.ms)
@@ -579,6 +601,7 @@ test "private mode shows on its button and on what it stops, and the words stay 
     provide { std.sys.SystemFs } {
         for compact in [false, true] {
             let s = Stage.new(shipped()?, "{\"gif_search\":true,\"compact_toolbar\":$compact,\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
+            defer s.k.languages.close()
             s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
             s.open(edit.Place {})
             s.types("see you ")
@@ -608,6 +631,7 @@ test "private mode shows on its button and on what it stops, and the words stay 
 test "copy, paste and the clipboard say what they can do, and what they did" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"clipboard_history\":true}")
+        defer s.k.languages.close()
         s.open(edit.Place {}, "one two")
         s.press("Paste, the clipboard is empty", true)
         assert s.answered("paste") == .Some(.No)
@@ -647,6 +671,7 @@ test "copy, paste and the clipboard say what they can do, and what they did" {
 test "the editing keys know what the toolbar knows, and undo is honest once it is used up" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         s.open(edit.Place {})
         s.press("Undo, nothing to undo")
         s.pass(600)
@@ -675,6 +700,7 @@ test "the editing keys know what the toolbar knows, and undo is honest once it i
 @tag("hosted")
 test "a twenty-first pin shakes its head, on the button or on the tab that is full" {
     let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
+    defer s.k.languages.close()
     s.open(edit.Place {})
     for i in 0u64..21 {
         s.copy = "copy number $i"
@@ -708,8 +734,10 @@ fn sound(loud: bool) -> Vec<u8> {
 test "the microphone opens by itself only where it was asked for, and only right after" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
+        defer languages.close()
         for (app, wait, done, opens) in [("org.example.notes", 500u64, true, true), ("org.example.mail", 500, true, false), ("org.example.notes", 11_000, true, false), ("org.example.notes", 500, false, false)] {
             let s = Stage.new(move languages, "{}")
+            defer s.k.languages.close()
             s.open(edit.Place {})
             s.press("Dictate")
             s.k.reload(config.read("{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}"), s.ms)
@@ -733,6 +761,7 @@ test "the microphone opens by itself only where it was asked for, and only right
 test "a dictation is paused, goes on, and lands in the field with its spaces" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
+        defer s.k.languages.close()
         s.open(edit.Place {}, "I said", " to you")
         // Without its model or the microphone it leads to setting it up, without a word. Back from there it starts by itself.
         for microphone in [true, false] {
@@ -785,6 +814,7 @@ test "a dictation is paused, goes on, and lands in the field with its spaces" {
 test "what is heard is written where the tools were, and they are back once it is in the field" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"unified\"}}")
+        defer s.k.languages.close()
         let phone = Phone { smallest: 411.0, files: ["unified-a8bf3de2b393=477274496"] }
         s.k.meet(phone, s.ms)
         s.open(edit.Place {}, "")
@@ -826,9 +856,11 @@ test "what is heard is written where the tools were, and they are back once it i
 test "TinyASR begins with the language someone is writing in" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
+        defer languages.close()
         let files = ["${m.file()}=${m.size}" for m in config.MODELS if m.runs == "tinyasr" || m.runs == ""]
         for (typed, before, first) in [("\"sv\",\"en\"", "Vi ses i morgon, och ", "sv,en"), ("\"sv\",\"en\"", "I think that we should ", "en,sv"), ("\"ja\",\"en\"", "", "ja,en")] {
             let s = Stage.new(move languages, "{\"languages\":[$typed],\"voice\":{\"enabled\":true,\"engine\":\"${if first.contains("ja") { "tinyasr-ja" } else { "tinyasr-sv" }}\",\"languages\":\"typed\"}}")
+            defer s.k.languages.close()
             s.k.meet(Phone { smallest: 411.0, files: files.clone() }, s.ms)
             s.open(edit.Place {}, before)
             s.press("Dictate")
@@ -842,8 +874,10 @@ test "TinyASR begins with the language someone is writing in" {
 test "a provider gets a person's names only while they allow it, also once the recording has begun" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
+        defer languages.close()
         for (then, now) in [(true, true), (true, false), (false, true), (false, false)] {
             let s = Stage.new(move languages, cloud(then))
+            defer s.k.languages.close()
             s.open(edit.Place {})
             s.k.told(22, 0, 0, s.ms, b"Quivora")
             s.press("Dictate")
@@ -864,6 +898,7 @@ test "a provider gets a person's names only while they allow it, also once the r
 test "without a network the bar says so at once, and works again once there is one" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, cloud(false))
+        defer s.k.languages.close()
         s.open(edit.Place {})
         s.press("Dictate")
         let job = s.work[0].0
@@ -879,7 +914,6 @@ test "without a network the bar says so at once, and works again once there is o
             s.obey()
             s.pass(200)
         }
-        let _ = s.close()
     }
 }
 
@@ -889,6 +923,7 @@ priv fn cloud(shares: bool) -> str { "{\"voice\":{\"enabled\":true,\"engine\":\"
 test "an emoji is searched for with the keys, which then write in the app again" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         s.open(edit.Place {}, "great ")
         s.tap("emoji")
         s.press("Search emoji")
@@ -914,6 +949,7 @@ test "an emoji is searched for with the keys, which then write in the app again"
 test "the emoji leave a running dictation in sight, and what one can be instead lies over it" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
+        defer s.k.languages.close()
         s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
         s.open(edit.Place {}, "so ")
         s.press("Dictate")
@@ -943,6 +979,7 @@ test "the emoji leave a running dictation in sight, and what one can be instead 
 test "themes, languages and layouts change while a word is being written, and nothing of it is lost" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"theme\":\"dark\"}")
+        defer s.k.languages.close()
         s.open(edit.Place {})
         s.types("hello wor")
         let dark = s.k.theme.background
@@ -975,6 +1012,7 @@ test "themes, languages and layouts change while a word is being written, and no
 
 test "a letter shows larger above the finger, unless someone turned that off or it is a password" {
     let s = Stage.new(typing.Languages {}, "{}")
+    defer s.k.languages.close()
     let off = "{\"key_preview\":false}"
     for (json, place, larger) in [
         ("{}", edit.Place {}, true), (off, edit.Place {}, false), ("{}", edit.Place { kind: .Password }, false)
@@ -999,6 +1037,7 @@ test "a letter shows larger above the finger, unless someone turned that off or 
 test "a word typed while the settings app changes the words is kept, and clearing them clears it" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         s.open(edit.Place {})
         s.types("zorblequa ")
         let empty = "{\"version\":2}"
@@ -1017,6 +1056,7 @@ test "a word typed while the settings app changes the words is kept, and clearin
 @tag("hosted")
 test "words that can't be read are said once, and never written over" {
     let s = Stage.new(typing.Languages {}, "{}")
+    defer s.k.languages.close()
     let words = "Your saved words couldn’t be read. They were left as they are."
     for _ in 0u64..3 { s.k.know("{\"version\":", s.ms); s.obey() }
     // Not before there is someone to read it.
@@ -1037,6 +1077,7 @@ test "words that can't be read are said once, and never written over" {
 test "a copied link that tracks is offered clean, in the address bar too, and one that doesn't isn't" {
     for kind in [edit.Kind.Text, .Url] {
         let s = Stage.new(typing.Languages {}, "{\"clipboard_history\": true}")
+        defer s.k.languages.close()
         s.open(edit.Place { kind })
         s.copy = "https://example.org/a?id=4&utm_source=mail"
         s.k.copying(.App, s.ms)
@@ -1057,6 +1098,7 @@ priv fn Stage.shows(s: Stage, text: str) -> bool { s.k.shelf.clip_panel.cards.an
 test "the open clipboard follows what is copied: nothing of the last copy once a secret is there, and what is pinned too is on it" {
     for history in ["", "\"clipboard_history\":true"] {
         let s = Stage.new(typing.Languages {}, "{$history}")
+        defer s.k.languages.close()
         s.open(edit.Place {}, "")
         s.copy = "first words"
         s.press("Clipboard")
@@ -1073,6 +1115,7 @@ test "the open clipboard follows what is copied: nothing of the last copy once a
         }
     }
     let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
+    defer s.k.languages.close()
     s.open(edit.Place {}, "")
     s.copy = "kept"
     s.look(false)
@@ -1092,6 +1135,7 @@ priv fn Stage.says(s: Stage, words: str) -> bool { s.k.shelf.nodes(s.ms).any { n
 test "what was copied in private, or cleared since, isn't on the clipboard page, and a lock hides it only while it is there" {
     for how in ["private", "password", "clear", "delete", "lock clears", "lock"] {
         let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true,\"clipboard\":{\"clear_on_lock\":${how == "lock clears"}}}")
+        defer s.k.languages.close()
         s.open(edit.Place { private: how == "private", kind: if how == "password" { .Password } else { .Text } }, "")
         s.copies("synthetic words")
         s.open(edit.Place {}, "")
@@ -1110,6 +1154,7 @@ test "what was copied in private, or cleared since, isn't on the clipboard page,
     }
     // Without a history it is only Android's, and there again after the lock.
     let s = Stage.new(typing.Languages {}, "{}")
+    defer s.k.languages.close()
     s.open(edit.Place {}, "")
     s.copies("synthetic words")
     s.press("Clipboard")
@@ -1124,6 +1169,7 @@ test "a link's offer ends when it was pasted, however that was, and not with ano
     let (link, short) = ("https://youtu.be/dQw4w9WgXcQ", "https://sharing.sh/dQw4w9WgXcQ")
     for how in ["held", "button", "app", "older"] {
         let s = Stage.new(typing.Languages {}, "{\"clipboard_history\":true}")
+        defer s.k.languages.close()
         s.open(edit.Place {}, "")
         s.copies("an older one")
         s.copies(link)
@@ -1144,6 +1190,7 @@ test "a link's offer ends when it was pasted, however that was, and not with ano
 @tag("hosted")
 test "a link that goes on beyond what the app has told is left alone" {
     let s = Stage.new(typing.Languages {}, "{}")
+    defer s.k.languages.close()
     s.app.context = 64
     s.open(edit.Place {}, "")
     let link = "https://example.org/?utm_source=x&a=${"b".repeat(100)}"
@@ -1163,9 +1210,11 @@ test "a link that goes on beyond what the app has told is left alone" {
 test "a link in the message becomes a sharing.sh link where it stands, wherever the cursor is in it, and undo puts it back" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
+        defer languages.close()
         let (link, short) = ("https://youtu.be/dQw4w9WgXcQ?si=share", "https://sharing.sh/dQw4w9WgXcQ")
         for (before, after, way) in [("see $link", "", ""), ("see ($link", ".) then", ""), ("see $link,https://example.org/a", "", ""), ("see $link  ", "then", "  "), ("see ${link[..12]}", "${link[12..]} then", ""), ("see (", "$link) then", "")] {
             let s = Stage.new(move languages, "{}")
+            defer s.k.languages.close()
             s.open(edit.Place {}, "")
             s.app.edit(0, 0, "$before$after")
             s.app.select(edit.utf16(before), edit.utf16(before))
@@ -1182,6 +1231,7 @@ test "a link in the message becomes a sharing.sh link where it stands, wherever 
         // Not where a link is an address to go to, and not in private.
         for place in [edit.Place { kind: .Url }, edit.Place { private: true }] {
             let s = Stage.new(move languages, "{}")
+            defer s.k.languages.close()
             s.open(place, link)
             s.frame()
             assert !s.k.nodes(s.ms).any({ n => n.say.contains("sharing.sh") })
@@ -1195,6 +1245,7 @@ test "a panel that closes under a finger, or while it still moves, keeps nobody 
     provide { std.sys.SystemFs } {
         for flings in [true, false] {
             let s = Stage.new(shipped()?, "{\"clipboard_history\":true}")
+            defer s.k.languages.close()
             s.open(edit.Place {}, "")
             let (x, y) = (s.k.room.0 / 2.0, s.k.shelf.height() + 160.0)
             s.k.stock(shelf.Catalogue.on("", std.sys.Fs.read_text("../data/emoji.tsv")?), "", s.ms)
@@ -1221,6 +1272,7 @@ test "a panel that closes under a finger, or while it still moves, keeps nobody 
 test "while a language still has no words nothing is corrected, and they come in the middle of one" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(rig.models(["en"])?, "{\"languages\":[\"en\",\"sv\"]}")
+        defer s.k.languages.close()
         s.open(edit.Place {}, "so ")
         s.types("teh ocg ")
         assert s.text() == "so teh ocg " && !s.k.field.offers().is_empty()
@@ -1250,6 +1302,7 @@ test "while a language still has no words nothing is corrected, and they come in
 @tag("hosted")
 test "a keyboard to try has what the person has set, not only its look" {
     let k = Keyboard.new()
+    defer k.languages.close()
     let _ = k.fit(411.0, 800.0)
     let c = config.read("{\"languages\":[\"sv\"],\"language\":\"sv\",\"vibration_style\":\"off\",\"key_sound\":false,\"toolbar\":[\"undo\",\"settings\"]}")
     let (setup, theme) = (c.setup(), config.theme(c.look(), false, []))
@@ -1267,6 +1320,7 @@ test "a keyboard to try has what the person has set, not only its look" {
 test "holding the period in a web address writes its ending" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         s.open(edit.Place { kind: .Url }, "")
         s.types("example")
         let at = s.key(".")
@@ -1281,9 +1335,11 @@ test "holding the period in a web address writes its ending" {
 test "a unit of time goes in as it is, also with Shift on, and nothing corrects it" {
     provide { std.sys.SystemFs } {
         let languages = shipped()?
+        defer languages.close()
         for (before, shift) in [("took 10 ", false), ("took 10", false), ("", true)] {
             for unit in ["ms", "µs", "ns", "ps"] {
                 let s = Stage.new(move languages, "{}")
+                defer s.k.languages.close()
                 s.open(edit.Place {}, "")
                 s.types(before)
                 if shift { let up = s.key("shift"); s.tap_at(up); assert s.k.board.capitals() }
@@ -1300,4 +1356,29 @@ test "a unit of time goes in as it is, also with Shift on, and nothing corrects 
             }
         }
     }
+}
+
+@tag("hosted")
+test "only saved languages load and the emoji table lives just while it is open" {
+    let k = Keyboard.new()
+    defer k.languages.close()
+    k.meet(Phone { smallest: 411.0 }, 1)
+    assert !k.orders.any { o => o is .Load(_) | .Emoji }
+    for _ in 0..2 { k.reload(config.read("{\"languages\":[\"en\",\"es\"]}"), 2) }
+    k.equip(typing.Languages {}, 3)
+    assert k.asked == ["en", "es"]
+    k.orders.retain { o => o is .Load(_) | .Emoji }
+    assert k.orders.len() == 1 && k.orders[0] is .Load(_)
+    k.orders.clear()
+    k.show(.Emoji)
+    k.show(.Emoji)
+    assert k.orders.len() == 1 && k.orders[0] is .Emoji
+    k.show(.Keys)
+    k.stock(shelf.Catalogue.on("1111", EMOJI), "", 4)
+    assert k.shelf.catalogue.all.is_empty()
+    k.show(.Emoji)
+    k.stock(shelf.Catalogue.on("1111", EMOJI), "", 5)
+    assert !k.shelf.catalogue.all.is_empty()
+    k.show(.Keys)
+    assert k.shelf.catalogue.all.is_empty()
 }

@@ -1,6 +1,10 @@
 // The doors between Java and Blood. Bytes cross in direct buffers, so nothing is copied twice.
 #include <android/log.h>
 #include <jni.h>
+#ifdef __ANDROID__
+#include <android/api-level.h>
+#include <malloc.h>
+#endif
 #include <stdint.h>
 #include <string.h>
 #include <sys/syscall.h>
@@ -28,8 +32,7 @@ uint64_t hyvel_ogg(const uint8_t *packets, size_t size, uint64_t samples, uint8_
 uint64_t hyvel_imported(const uint8_t *file, size_t size, const uint8_t *digest, size_t length, uint8_t *out, size_t cap);
 uint32_t hyvel_ink(uint64_t host, uint32_t which);
 uint64_t hyvel_models(void);
-uint64_t hyvel_read(const uint8_t *file, size_t size);
-bool hyvel_learn(uint64_t models, uint64_t language);
+bool hyvel_learn(uint64_t models, const uint8_t *file, size_t size, const uint8_t *path, size_t len);
 uint64_t hyvel_unpack(const uint8_t *file, size_t size, uint8_t *out, size_t cap);
 uint64_t hyvel_wanted(const uint8_t *settings, size_t len, uint8_t *out, size_t cap);
 void hyvel_equip(uint64_t host, uint64_t models, uint64_t ms);
@@ -120,9 +123,17 @@ static jint imported(JNIEnv *e, jclass, jobject file, jbyteArray digest, jobject
 
 // The typing models, dictionaries and emoji. All but `equip`, `convert` and `stock` run on threads of their own.
 
+static void trim(JNIEnv *, jclass) {
+#ifdef __ANDROID__
+    mallopt(android_get_device_api_level() >= 34 ? M_PURGE_ALL : M_PURGE, 0);
+#endif
+}
+
 static jlong models(JNIEnv *, jclass) { return sound(hyvel_models()); }
-static jlong read_(JNIEnv *e, jclass, jobject file) { return sound(hyvel_read(at(e, file), size(e, file))); }
-static jboolean learn(JNIEnv *, jclass, jlong box, jlong language) { return sound(hyvel_learn(box, language)); }
+static jboolean learn(JNIEnv *e, jclass, jlong box, jobject file, jbyteArray path) {
+    [[gnu::cleanup(let_go)]] Bytes p = bytes(e, path);
+    return sound(hyvel_learn(box, at(e, file), size(e, file), p.at, p.size));
+}
 static jint unpack(JNIEnv *e, jclass, jobject file, jobject out) { return sound(hyvel_unpack(at(e, file), size(e, file), at(e, out), size(e, out))); }
 static void equip(JNIEnv *, jclass, jlong host, jlong box, jlong ms) { hyvel_equip(host, box, ms); sound(0); }
 /// `dictionary` is a file that stays mapped, or null.
@@ -202,9 +213,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"place", "(JLjava/nio/ByteBuffer;)I", place},
         {"ogg", "([BILjava/nio/ByteBuffer;)I", ogg},
         {"imported", "(Ljava/nio/ByteBuffer;[BLjava/nio/ByteBuffer;)I", imported},
+        {"trim", "()V", trim},
         {"models", "()J", models},
-        {"read", "(Ljava/nio/ByteBuffer;)J", read_},
-        {"learn", "(JJ)Z", learn},
+        {"learn", "(JLjava/nio/ByteBuffer;[B)Z", learn},
         {"unpack", "(Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)I", unpack},
         {"wanted", "([BLjava/nio/ByteBuffer;)I", wanted},
         {"equip", "(JJJ)V", equip},

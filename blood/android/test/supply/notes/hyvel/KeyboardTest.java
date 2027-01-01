@@ -298,6 +298,55 @@ public final class KeyboardTest {
         assertEquals("the ", field.getText().toString().toLowerCase(java.util.Locale.ROOT));
     }
 
+    private void correctsAfterRestart() throws Exception {
+        open("{}", TEXT, "");
+        type("teh ");
+        assertEquals("the ", text().toLowerCase(java.util.Locale.ROOT));
+        service.onDestroy();
+    }
+
+    @Test public void aPreparedLanguageIsReusedUntilItsSourceChangesOrTheFileIsLostOrDamaged() throws Exception {
+        correctsAfterRestart();
+        var cache = service.getCodeCacheDir().toPath().resolve("en.laid");
+        byte[] whole = Files.readAllBytes(cache);
+        var stamp = java.nio.file.attribute.FileTime.fromMillis(1234000);
+        Files.setLastModifiedTime(cache, stamp);
+        correctsAfterRestart();
+        assertEquals(stamp, Files.getLastModifiedTime(cache));
+
+        byte[] bad = whole.clone();
+        bad[bad.length / 2] ^= 1;
+        Files.write(cache, bad);
+        correctsAfterRestart();
+        assertArrayEquals(whole, Files.readAllBytes(cache));
+        Files.write(cache, java.util.Arrays.copyOf(whole, whole.length / 2));
+        correctsAfterRestart();
+        assertArrayEquals(whole, Files.readAllBytes(cache));
+
+        long box = Core.models();
+        assertTrue(Core.learn(box, Errands.map(new File("out/test/pressed/es.pressed")), Errands.bytes(cache.toString())));
+        Core.equip(0, box, 0);
+        assertFalse(java.util.Arrays.equals(whole, Files.readAllBytes(cache)));
+        correctsAfterRestart();
+        assertArrayEquals(whole, Files.readAllBytes(cache));
+
+        Files.delete(cache);
+        var part = cache.resolveSibling(".en.laid.blood-tmp-999999-1");
+        Files.write(part, new byte[128]);
+        correctsAfterRestart();
+        assertFalse(Files.exists(part));
+        assertArrayEquals(whole, Files.readAllBytes(cache));
+    }
+
+    @Test public void whenTheCacheCannotBeWrittenTheModelWorksInMemoryAndTheNextStartTriesAgain() throws Exception {
+        var cache = RuntimeEnvironment.getApplication().getCodeCacheDir().toPath().resolve("en.laid");
+        Files.createDirectory(cache);
+        correctsAfterRestart();
+        Files.delete(cache);
+        correctsAfterRestart();
+        assertTrue(Files.size(cache) > 0);
+    }
+
     @Test public void aSentenceIsCorrectedAndUndone() throws Exception {
         open("{\"writing_style\":\"sentences\"}", TEXT, "");
         type("i saw teh ");

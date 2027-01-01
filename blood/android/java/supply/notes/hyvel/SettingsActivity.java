@@ -142,6 +142,7 @@ public final class SettingsActivity extends Activity {
         if (shown == this) shown = null;
         unregisterReceiver(installed);
         super.onDestroy();
+        if (isFinishing()) KeyboardService.trim();
     }
 
     /** A page by its name, or a text with a link that another app shares. */

@@ -459,7 +459,7 @@ priv fn Monkey.fetch(mut m: Monkey) {
     }
     let had = m.s.close()
     let all = std.mem.take(mut m.away)
-    all.append_move(std.mem.take(mut had.models))
+    had.models.drain_with { move model => all.push(move model) }
     let next = typing.Languages {}
     for l in move all { if m.rng.below(8) == 0 { m.away.push(move l) } else { next.models.push(move l) } }
     m.past.push("words of ${[l.tongue.code.clone() for l in next.models]}")
@@ -492,11 +492,13 @@ priv fn Monkey.hear(mut m: Monkey) {
 test "anything in any order loses no text, keeps nothing private, asks for every wake-up and stays in its place" (seed: u64) {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let languages = shipped()?
+        defer languages.close()
         let (kana, pinyin) = (std.sys.Fs.read("${rig.SHIPPED}/ja.kana")?, std.sys.Fs.read("${rig.SHIPPED}/zh.pinyin")?)
         let seen: Map<str, u64> = Map.new()
         let refusals: u64 = 0
         for session in 0..SESSIONS {
             let m = Monkey { s: Stage.new(move languages, "{}"), rng: std.rand.seeded(seed * SESSIONS + session), seen: move seen }
+            defer m.s.k.languages.close()
             m.s.kana = std.mem.take(mut kana)
             m.s.pinyin = std.mem.take(mut pinyin)
             m.s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, m.s.ms)
@@ -532,7 +534,7 @@ test "anything in any order loses no text, keeps nothing private, asks for every
             kana = std.mem.take(mut m.s.kana)
             pinyin = std.mem.take(mut m.s.pinyin)
             languages = m.s.close()
-            languages.models.append_move(std.mem.take(mut m.away))
+            m.away.drain_with { move model => languages.models.push(move model) }
         }
         let all: Vec<str> = ["edits refused by the app $refusals"]
         seen.for_each { what, n => all.push("$what $n") }

@@ -70,6 +70,7 @@ priv fn Stage.time_keys(mut s: Stage, who: str) -> u64 needs { std.sys.Stdio } {
 test "a key costs little, also with the typing log on" {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         s.late = true
         // A frame of a 120 Hz screen has 8.3 ms. This computer is faster than a phone, a build for tests slower.
         assert s.time_keys("plain") < 60_000_000
@@ -82,6 +83,7 @@ test "a key costs little, also with the typing log on" {
 test "a swipe costs little" {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         let names = ["a finger's move", "lifting it, with its word"]
         let times: [Vec<u64>; 2] = [[], []]
         for round in 0u64..6 {
@@ -141,6 +143,7 @@ priv fn cost(mut s: Stage, work: (mut Stage) -> ()) -> (u64, u64) {
 test "a key and a frame allocate and copy no more than they did" {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.languages.close()
         s.open(edit.Place {}, "")
         // The first time over, buffers grow and the engine meets the words.
         s.types(SAID)
@@ -171,6 +174,7 @@ priv fn Stage.finish_again(mut s: Stage) { s.k.finish(s.ms) }
 @tag("hosted")
 test "recent dictations stay current without copying the list on every event" {
     let s = Stage.new(typing.Languages {}, "{\"voice\":{\"enabled\":true,\"engine\":\"tiny\"}}")
+    defer s.k.languages.close()
     s.open(edit.Place {})
     let saved = dictate.Dictation {}
     for id in 1u64..=20 {
@@ -199,6 +203,7 @@ test "recent dictations stay current without copying the list on every event" {
 /// Hyvel and in Android's dictionary.
 priv fn kept(move languages: typing.Languages, words: u64) -> (typing.Languages, u64) {
     let s = Stage.new(move languages, "{}")
+    defer s.k.languages.close()
     let made = ["w${std.text.from_scalar(97 + (i / 26 % 26).to_u32())}${std.text.from_scalar(97 + (i % 26).to_u32())}${std.text.from_scalar(97 + (i / 676).to_u32())}rk" for i in 0..words]
     s.k.know("{\"version\":2,\"accepted\":{${std.text.join(["\"$w\":{\"display\":\"$w\",\"count\":1}" for w in made], ",")}}}", s.ms)
     s.k.lookup([("${w}s", "", "") for w in made], s.ms)
@@ -215,7 +220,8 @@ priv fn kept(move languages: typing.Languages, words: u64) -> (typing.Languages,
 test "no key costs more for someone with thousands of words" {
     provide { std.sys.SystemFs, std.sys.SystemStdio } {
         let (all, few) = kept(shipped()?, 10)
-        let (_, many) = kept(move all, 4000)
+        let (models, many) = kept(move all, 4000)
+        models.close()
         std.sys.Stdio.eprintln("a space that keeps a word: $few allocations with 10 words, $many with 4000")
         assert many <= few + 20
     }

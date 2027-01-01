@@ -3,10 +3,14 @@ namespace shelf
 
 const KEYS: f32 = 270.0
 
+priv fn test_catalogue() -> Catalogue {
+    Catalogue.read("hands\t👋\twaving hand\twaving hand\tvinkande hand\thello\t-\nhands\t👋🏽\twaving hand: medium\twaving hand: medium\tvinkande hand\thello\t👋\nfood\t☕\thot beverage\thot beverage\tkopp kaffe\tcoffee\t-") ?? Catalogue {}
+}
+
 priv fn shelf_with(names: str) -> Shelf {
     let s = Shelf {}
     s.clips = started(Policy { history: true, keep: .Day })
-    s.catalogue = Catalogue.read("hands\t👋\twaving hand\twaving hand\tvinkande hand\thello\t-\nhands\t👋🏽\twaving hand: medium\twaving hand: medium\tvinkande hand\thello\t👋\nfood\t☕\thot beverage\thot beverage\tkopp kaffe\tcoffee\t-") ?? Catalogue {}
+    s.catalogue = test_catalogue()
     let words: Vec<typing.Choice> = [typing.Choice { text: w.clone(), kind: .Word } for w in names.split(" ") if w != ""]
     s.suggest(words)
     show(mut s, 0)
@@ -295,6 +299,7 @@ test "emoji: a tone by holding, recents next time but never from a private field
     assert s.open == .Keys && !s.typing
     s.enter(.Some(Place { private: true }))
     s.take_orders()
+    s.catalogue = test_catalogue()
     s.show(.Emoji)
     show(mut s, 4000)
     let recent = at(s, "☕")
