@@ -1,0 +1,35 @@
+namespace config
+
+@derive(Eq, Show)
+pub struct Bill { month: str, provider: str, model: str, times: u64 = 0, ms: u64 = 0, nanos: u64 = 0, unpriced: u64 = 0 }
+
+const MONTHS: u64 = 12
+const MOST: u64 = 1 << 53
+
+pub fn bills(ledger: str) -> Vec<Bill> {
+    let out: Vec<Bill> = []
+    for line in ledger.lines() {
+        let f = line.split("\t")
+        if f.len() != 7 { continue }
+        let n = [std.num.min(std.num.parse_u64(t) ?? 0, MOST) for t in f[3..]]
+        out.push(Bill { month: f[0].clone(), provider: f[1].clone(), model: f[2].clone(), times: n[0], ms: n[1], nanos: n[2], unpriced: n[3] })
+    }
+    out
+}
+
+pub fn spend(ledger: str, month: str, provider: str, model: str, ms: u64, nanos: Option<u64>) -> str {
+    let all = bills(ledger)
+    let at = all.find_index({ b => b.month == month && b.provider == provider && b.model == model }) ?? all.len()
+    if at == all.len() { all.push(Bill { month: month.clone(), provider: provider.clone(), model: model.clone() }) }
+    all[at].times = std.num.min(all[at].times + 1, MOST)
+    all[at].ms = std.num.min(all[at].ms.saturating_add(ms), MOST)
+    all[at].nanos = std.num.min(all[at].nanos.saturating_add(nanos ?? 0), MOST)
+    if nanos is .None { all[at].unpriced = std.num.min(all[at].unpriced + 1, MOST) }
+    let months: Vec<str> = []
+    for b in all { if !months.contains(b.month) { months.push(b.month.clone()) } }
+    months.sort()
+    let oldest = if months.len() > MONTHS { months[months.len() - MONTHS].clone() } else { "" }
+    let out = ""
+    for b in all { if b.month.cmp(oldest) != .Less { out.push("${b.month}\t${b.provider}\t${b.model}\t${b.times}\t${b.ms}\t${b.nanos}\t${b.unpriced}\n") } }
+    out
+}

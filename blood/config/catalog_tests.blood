@@ -1,0 +1,72 @@
+namespace config
+
+priv fn of(name: str) -> Provider { for p in PROVIDERS { if p.name == name { return p.clone() } }; PROVIDERS[0].clone() }
+priv fn ids(all: Vec<Offer>) -> Vec<str> { [o.id.clone() for o in all] }
+
+const OPENCODE: str = r#"{"object":"list","data":[
+{"id":"glm-5.3-flash","type":"chat","name":"GLM-5.3-Flash","capabilities":{"tools":{"supported":true},"structured_output":true},"cost":{"text":{"input":{"price":0.15,"cache":{"read":0.03}},"output":{"price":0.5}}}},
+{"id":"big-pickle","type":"chat","name":"Big Pickle","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":0},"output":{"price":0}}}},
+{"id":"claude-fable-5","type":"chat","name":"Claude Fable 5","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":10},"output":{"price":50}}}},
+{"id":"minimax-m3","type":"chat","name":"MiniMax M3","capabilities":{},"cost":{"text":{"input":{"price":0.3},"output":{"price":1.2}}}},
+{"id":"gpt-6-luna","type":"chat","name":"GPT-6 Luna","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":0.1},"output":{"price":0.5}}}},
+{"id":"gpt-live-1.1","type":"realtime","name":"GPT-Live 1.1","cost":{"audio":{"input":{"unit":"minute","price":0.05}}}},
+{"id":"whisper-next","type":"transcription","name":"Whisper Next","cost":{"audio":{"input":{"unit":"minute","price":0.0002}}}},
+{"id":"gemini-transcribe-1","type":"transcription","name":"Gemini Transcribe 1","cost":{"text":{"input":{"price":1.25},"output":{"price":7.5}},"audio":{"input":{"price":1.25}}}},
+{"id":"gpt-transcribe","type":"transcription","name":"GPT-Transcribe","cost":{"audio":{"input":{"unit":"minute","price":0.005}}}},
+{"id":"grok-voice-tts-1.0","type":"speech","name":"Grok TTS"}]}"#
+
+test "a provider that says all about its models has them found, with what they cost today" {
+    let .Some(c) = listed(.Some(of("OpenCode")), OPENCODE) else { assert false; return }
+    assert ids(c.hears) == ["gpt-transcribe", "gemini-transcribe-1", "whisper-next"]
+    assert c.hears[0].name == "GPT Transcribe" && c.hears[0].price.words() == "$$0.30 an hour" && c.hears[1].price.words() == "$$0.18 an hour" && c.hears[2].price.words() == "$$0.01 an hour"
+    assert ids(c.cleans) == ["gpt-6-luna", "glm-5.3-flash"] && c.cleans[0].price.words() == "About $$0.07 for 1,000 dictations"
+}
+
+test "where a provider lists only names, those that hear are told by them, and its usual ones come first" {
+    let openai = "{\"object\":\"list\",\"data\":[${std.text.join(["{\"id\":\"$id\",\"object\":\"model\",\"created\":1,\"owned_by\":\"system\"}" for id in "whisper-1 gpt-6-luna gpt-6-luna-2026-11-02 gpt-realtime-whisper gpt-4o-transcribe-diarize gpt-7-transcribe gpt-live-transcribe gpt-transcribe gpt-5.4-nano gpt-audio-mini tts-1 gpt-6.3-astra".split(" ")], ",")}]}"
+    let .Some(c) = listed(.Some(of("OpenAI")), openai) else { assert false; return }
+    assert ids(c.hears) == ["gpt-transcribe", "gpt-live-transcribe", "whisper-1", "gpt-7-transcribe"] && c.hears[0].price == .Minute(4_500_000) && c.hears[3].price == .Unknown
+    assert ids(c.cleans) == ["gpt-6-luna", "gpt-5.4-nano"]
+    let groq = r#"{"data":[{"id":"whisper-large-v3","active":true},{"id":"whisper-old","active":false},{"id":"llama-5-70b","active":true}]}"#
+    assert listed(.Some(of("Groq")), groq) is .Some(g) && ids(g.hears) == ["whisper-large-v3"] && g.hears[0].price == .Minute(1_850_000)
+    assert listed(.None, r#"{"data":[{"id":"parakeet-tdt"},{"id":"mine"}]}"#) is .Some(own) && ids(own.hears) == ["parakeet-tdt"]
+}
+
+test "Mistral and Deepgram say which of theirs hear in words of their own" {
+    let mistral = r#"{"object":"list","data":[{"id":"voxtral-small-transcribe-3","name":"voxtral-small-transcribe-3","capabilities":{"completion_chat":false,"audio_transcription":true}},{"id":"voxtral-mini-transcribe-realtime-3","capabilities":{"audio_transcription":false,"audio_transcription_realtime":true}},{"id":"voxtral-tts-3","capabilities":{"audio_speech":true,"audio_transcription":false}}]}"#
+    assert listed(.Some(of("Mistral")), mistral) is .Some(m) && ids(m.hears) == ["voxtral-small-transcribe-3"] && m.hears[0].name == "Voxtral Small 3"
+    let deepgram = "{\"stt\":[${std.text.join(["{\"name\":\"general\",\"canonical_name\":\"$name\",\"batch\":${name != "nova-3-pharma"},\"languages\":[\"en\"]}" for name in "general whisper-large nova-general nova-2-general nova-3-medical nova-3-general nova-3-general nova-3-pharma".split(" ")], ",")}],\"tts\":[]}"
+    assert listed(.Some(of("Deepgram")), deepgram) is .Some(d) && ids(d.hears) == ["nova-3", "nova-3-medical", "nova-2"] && d.hears[1].name == "Nova-3 medical"
+}
+
+test "a list that isn't one changes nothing" {
+    for bad in ["", "{}", "[]", "{\"data\":7}", "{\"error\":{\"message\":\"no\"}}", "<html>"] {
+        for p in PROVIDERS { assert listed(.Some(p.clone()), bad) is .None }
+    }
+    assert listed(.Some(of("OpenAI")), "{\"data\":[]}") is .Some(none) && none.hears.is_empty()
+}
+
+test "every provider's own models have names, and each that can be paid for by the minute a price that can be read" {
+    for p in PROVIDERS {
+        let c = p.offers()
+        assert !c.hears.is_empty() && c.hears.all({ o => o.name != "" }) && c.cleans.all({ o => o.price is .Tokens { .. } })
+        for m in pairs(p.minutes) { assert p.price(m.0) is .Minute(n) && n >= 100_000 && n <= 50_000_000 }
+    }
+}
+
+test "what was spent adds up by month, provider and model, and a year of it is kept" {
+    let all = spend("", "2026-12", "OpenCode", "gpt-transcribe", 9_000, .Some(675_000))
+    all = spend(all, "2026-12", "OpenCode", "gpt-transcribe", 3_000, .Some(225_000))
+    all = spend(all, "2026-12", "example.com", "mine", 1_000, .None)
+    assert bills(all) == [
+        Bill { month: "2026-12", provider: "OpenCode", model: "gpt-transcribe", times: 2, ms: 12_000, nanos: 900_000 }
+        Bill { month: "2026-12", provider: "example.com", model: "mine", times: 1, ms: 1_000, unpriced: 1 }
+    ]
+    for m in 1..=12u64 { all = spend(all, "2027-${if m < 10 { "0" } else { "" }}$m", "OpenAI", "gpt-transcribe", 1, .Some(1)) }
+    assert bills(all).len() == 12 && bills(all)[0].month == "2027-01"
+    assert bills("nonsense\n\t\t\n2027-01\ta\tb\tx\t-1\t99999999999999999999\t0\n") == [Bill { month: "2027-01", provider: "a", model: "b" }]
+}
+
+test "money is said as people say it" {
+    for (nanos, words) in [(0u64, "$$0"), (1, "under $$0.01"), (270_000_000, "$$0.27"), (1_004_000_000, "$$1.00"), (12_345_000_000, "$$12.35")] { assert dollars(nanos) == words }
+}

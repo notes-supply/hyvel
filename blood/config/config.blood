@@ -94,6 +94,7 @@ pub fn Config.use_provider(mut c: Config, at: str) fails { Refused } {
     next.put(.Endpoint, .Word(at.clone()))
     let models = next.provider_models()
     let model = next.word(.VoiceModel)
+    if next.provider() is .Some(p) && p.cleans != "" && at != c.word(.Endpoint) { next.put(.CleanupModel, .Word(pairs(p.cleans)[0].0.clone())) }
     if models.len() > 0 && (find(models, model) is .None || next.is_live(model) && c.number(.VoiceConsent) < 2) { next.put(.VoiceModel, .Word(models[0].0.clone())) }
     c.apply(move next)?
 }
@@ -160,6 +161,7 @@ pub fn Config.lacks(c: Config, w: When) -> Option<(Key, str)> {
         .Asks => (if model(c.word(.VoiceEngine)) is .Some(m) { m.asks } else { true }, .VoiceEngine, "a model that can’t tell by itself")
         .Cloud => (c.word(.VoiceEngine) == "cloud", .VoiceEngine, "an online provider")
         .Tidies => if c.word(.VoiceEngine) == "cloud" { (c.tidies(), .Endpoint, "a provider that can tidy words") } else { (false, .VoiceEngine, "an online provider") }
+        .Hurries => (c.hurries(), if c.on(.CleanUp) { .CleanupModel } else { .CleanUp }, if c.on(.CleanUp) { "GPT-6 Luna at OpenAI" } else { "" })
         .Named => (c.word(.VoiceEngine) != "cloud" || c.on(.SendNames), .SendNames, "")
     }
     if there { .None } else { .Some((key, why)) }

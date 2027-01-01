@@ -858,6 +858,40 @@ public final class KeyboardTest {
 
     private boolean says(String name) { return names().contains(name); }
 
+    private static String spent(android.content.Context app) { return Errands.read(new File(app.getNoBackupFilesDir(), "spent.tsv")); }
+
+    @Test public void whatAProviderHasIsAskedForWithItsKeyAndWhatWasSpentCanBeReadAndForgotten() throws Exception {
+        Phoney.keystore(true);
+        List<Phoney.Asked> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        Phoney.server(a -> { asked.add(a); return "{\"data\":[]}"; });
+        List<String> told = java.util.Collections.synchronizedList(new ArrayList<>());
+        open("{}", TEXT, "");
+        var app = RuntimeEnvironment.getApplication();
+        Errands settings = new Errands(app, (what, n, text) -> told.add(what + " " + n + " " + text));
+        String at = "https://opencode.ai/inference/openai/v1";
+        String[] list = {at + "/models", "opencode key", at, "Authorization: Bearer "};
+        settings.run(43, 0, list);
+        Thread.sleep(200);
+        assertEquals(List.of(), asked);
+        new Vault(app).write("opencode key", at, "synthetic-key");
+        settings.run(43, 0, list);
+        until(() -> !told.isEmpty());
+        assertEquals("42 200 " + at + "\0{\"data\":[]}", told.get(0));
+        assertEquals(at + "/models", asked.get(0).url());
+        assertEquals("Bearer synthetic-key", asked.get(0).with().get("Authorization"));
+        assertEquals("Hyvel", asked.get(0).with().get("User-Agent"));
+        Errands.spend(app, "OpenCode\0gpt-transcribe\0" + 9000 + "\0" + 675_000);
+        Errands.spend(app, "OpenCode\0gpt-transcribe\0" + 1000 + "\0");
+        String month = java.time.YearMonth.now().toString(), line = month + "\tOpenCode\tgpt-transcribe\t2\t10000\t675000\t1\n";
+        assertEquals(line, spent(app));
+        told.clear();
+        settings.run(44, 0, new String[] {""});
+        settings.run(44, 1, new String[] {""});
+        until(() -> told.size() == 2);
+        assertEquals(List.of("43 0 " + month + "\0" + line, "43 0 " + month + "\0"), told);
+        assertEquals("", spent(app));
+    }
+
     private static String kept(android.content.Context app) { return String.join(" ", new File(app.getNoBackupFilesDir(), "vault").list()); }
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})
@@ -884,6 +918,8 @@ public final class KeyboardTest {
         String sent = new String(asked.get(1).body(), "ISO-8859-1");
         assertTrue(sent.contains("filename=\"recording.ogg\"") && sent.contains("OpusHead") && sent.contains("OpusTags") && asked.get(1).body().length < 6000);
         until(() -> !kept(app).contains("sound"));
+        until(() -> spent(app).split("\t").length == 7);
+        assertTrue(spent(app), spent(app).startsWith(java.time.YearMonth.now() + "\tOpenAI\tgpt-transcribe\t1\t"));
         assertFalse(Voice.held);
         type(" and");
         assertTrue(text(), text().endsWith(" and"));

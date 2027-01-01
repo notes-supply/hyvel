@@ -56,6 +56,7 @@ final class Core {
     static native int imported(ByteBuffer file, byte[] digest, ByteBuffer out);
     /** The files that the settings need and the APK hasn't, one to a line: its name, size, digest and address. */
     static native int wanted(byte[] settings, ByteBuffer out);
+    static native int spend(byte[] what, ByteBuffer out);
 
     /** All that one of those has to say, from here to the limit: in `room`, or in a larger one that takes its place. */
     static ByteBuffer all(ByteBuffer room, ToIntFunction<ByteBuffer> from) {

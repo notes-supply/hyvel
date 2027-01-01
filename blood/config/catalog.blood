@@ -1,0 +1,121 @@
+namespace config
+
+@derive(Copy, Eq, Show)
+pub enum Price { Unknown, Minute(u64), Tokens { reads: u64, writes: u64 } }
+
+@derive(Eq, Show)
+pub struct Offer { id: str, name: str, price: Price = .Unknown }
+
+@derive(Eq, Show)
+pub struct Catalog { hears: Vec<Offer> = [], cleans: Vec<Offer> = [] }
+
+@derive(std.Json)
+priv struct Rate { price: f64 = 0.0, unit: str = "" }
+@derive(std.Json)
+priv struct Rates { input: Option<Rate>, output: Option<Rate> }
+@derive(std.Json)
+priv struct Cost { text: Option<Rates>, audio: Option<Rates> }
+@derive(Copy, std.Json)
+priv struct Able { audio_transcription: Option<bool>, structured_output: bool = false }
+@derive(std.Json)
+priv struct Entry { id: str, name: Option<str>, @std.Json(rename: "type") kind: str = "", capabilities: Option<Able>, cost: Option<Cost>, active: bool = true }
+@derive(std.Json)
+priv struct Entries { data: Vec<Entry> }
+@derive(std.Json)
+priv struct Ear { canonical_name: str, batch: bool = false }
+@derive(std.Json)
+priv struct Ears { stt: Vec<Ear> }
+
+const DEAREST: u64 = 5000
+
+priv fn nanos(dollars: f64, over: f64) -> u64 { std.f64.clamp(dollars * over, 0.0, 1000000000000.0).round().to_u64() }
+
+priv fn price_of(c: Cost) -> Price {
+    if c.audio is .Some(a) && a.input is .Some(i) && i.unit == "minute" { return .Minute(nanos(i.price, 1000000000.0)) }
+    if c.text is .Some(t) && t.input is .Some(i) && t.output is .Some(o) { return .Tokens { reads: nanos(i.price, 1000.0), writes: nanos(o.price, 1000.0) } }
+    .Unknown
+}
+
+priv fn says(id: str, words: [str]) -> bool { words.any { w => id.contains(w) } }
+
+priv fn listens(e: Entry) -> bool {
+    if !(e.kind is "" | "model" | "base" | "fine-tuned") { return e.kind == "transcription" }
+    if e.capabilities is .Some(a) && a.audio_transcription is .Some(can) { return can }
+    let id = std.text.lower(e.id)
+    says(id, ["transcribe", "whisper", "scribe", "voxtral", "parakeet", "speech-to-text"]) && !says(id, ["realtime", "live", "diarize", "translate", "tts"])
+}
+
+priv fn dated(id: str) -> bool { id.split("-").any { part => part.len() >= 4 && part.starts_with("20") && std.slice.all<u8>(part, { c => c >= '0' && c <= '9' }) } }
+
+priv fn cleans(e: Entry, price: Price) -> bool {
+    if e.kind == "chat" { return e.capabilities is .Some(a) && a.structured_output && price is .Tokens { reads, writes } && reads > 0 && writes <= DEAREST }
+    e.kind == "" && e.id.starts_with("gpt-") && says(e.id, ["-luna", "-mini", "-nano"]) && !says(e.id, ["audio", "transcribe", "tts", "realtime", "codex", "search", "image", "live"]) && !dated(e.id)
+}
+
+priv fn usual_use(p: Price) -> u64 { if p is .Tokens { reads, writes } { reads * 400 + writes * 60 } else { 0 } }
+
+priv fn by_the_minute(p: Price) -> Price { if p is .Tokens { reads, writes } { .Minute(reads * 1500 + writes * 150) } else { p } }
+
+pub fn Provider.price(p: Provider, model: str) -> Price {
+    if find(pairs(p.minutes), model) is .Some(n) { return .Minute(std.num.parse_u64(n) ?? 0) }
+    let both = find(pairs(p.tokens), model) ?? return .Unknown
+    let two = both.split("/")
+    if two.len() == 2 { .Tokens { reads: std.num.parse_u64(two[0]) ?? 0, writes: std.num.parse_u64(two[1]) ?? 0 } } else { .Unknown }
+}
+
+pub fn Provider.offers(p: Provider) -> Catalog {
+    Catalog {
+        hears: [Offer { id: m.0.clone(), name: m.1.clone(), price: p.price(m.0) } for m in pairs(p.models)]
+        cleans: [Offer { id: m.0.clone(), name: m.1.clone(), price: p.price(m.0) } for m in pairs(p.cleans)]
+    }
+}
+
+priv fn known(usual: Vec<Offer>, found: Vec<Offer>) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    for u in usual {
+        if found.find_index({ f => f.id == u.id }) is .Some(i) { out.push(Offer { id: u.id.clone(), name: u.name.clone(), price: if found[i].price == .Unknown { u.price } else { found[i].price } }) }
+    }
+    for f in found { if !out.any({ o => o.id == f.id || o.name == f.name }) { out.push(f.clone()) } }
+    out
+}
+
+priv fn ears(p: Provider, body: [u8]) -> Option<Catalog> {
+    let found: Vec<Offer> = []
+    for e in (std.json.decode_bytes<Ears>(body) catch { std.json.Bad { .. } => return .None }).stt {
+        let id = e.canonical_name.replace("-general", "")
+        if !e.batch || id.len() < 6 || !id.starts_with("nova-") || id.byte(5) < '2' || id.byte(5) > '9' || found.any({ f => f.id == id }) { continue }
+        let rest = id[5..].clone()
+        found.push(Offer { id: id.clone(), name: "Nova-${rest.replace("-", " ")}", price: p.price(id) })
+    }
+    found.sort_by { a, b => if a.id.byte(5) == b.id.byte(5) { a.id.cmp(b.id) } else { b.id.byte(5).cmp(a.id.byte(5)) } }
+    .Some(Catalog { hears: known(p.offers().hears, found) })
+}
+
+pub fn listed(of: Option<Provider>, body: [u8]) -> Option<Catalog> {
+    if of is .Some(p) && p.speaks == .Deepgram { return ears(p, body) }
+    let usual: Catalog = if of is .Some(p) { p.offers() } else { Catalog {} }
+    let (hears, tidy): (Vec<Offer>, Vec<Offer>) = ([], [])
+    for e in (std.json.decode_bytes<Entries>(body) catch { std.json.Bad { .. } => return .None }).data {
+        if !e.active || e.id == "" || e.id.len() > 64 { continue }
+        let price: Price = if e.cost is .Some(c) { price_of(c) } else if of is .Some(p) { p.price(e.id) } else { .Unknown }
+        let offer = Offer { id: e.id.clone(), name: if e.name is .Some(n) && n != "" { n.clone() } else { e.id.clone() }, price }
+        if listens(e) || of is .Some(p) && p.live == e.id { hears.push(Offer { price: by_the_minute(price), ..move offer }) } else if cleans(e, price) { tidy.push(move offer) }
+    }
+    tidy.sort_by { a, b => usual_use(a.price).cmp(usual_use(b.price)) }
+    .Some(Catalog { hears: known(usual.hears, hears), cleans: known(usual.cleans, tidy) })
+}
+
+pub fn dollars(nanos: u64) -> str {
+    let cents = (nanos + 5_000_000) / 10_000_000
+    if nanos == 0 { return "$$0" }
+    if cents == 0 { return "under $$0.01" }
+    "$$${cents / 100}.${if cents % 100 < 10 { "0" } else { "" }}${cents % 100}"
+}
+
+pub fn Price.words(p: Price) -> str {
+    match p {
+        .Unknown => ""
+        .Minute(n) => if n == 0 { "Free" } else { "${dollars(n * 60)} an hour" }
+        .Tokens { .. } => "About ${dollars(usual_use(p) * 1000)} for 1,000 dictations"
+    }
+}

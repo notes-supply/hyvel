@@ -124,8 +124,10 @@ priv fn App.own(a: App, mut out: Vec<Row>, name: str) {
         "voice.engine" => a.voice(mut out)
         "aside" => a.set_aside(mut out)
         "voice.endpoint" => out.push(a.provider_row())
-        "voice.model" => out.push(a.model_row())
-        "key" => a.key_field(mut out, a.config.key_name())
+        "voice.model" => out.push(a.model_row(.VoiceModel))
+        "voice.cleanup_model" => out.push(a.model_row(.CleanupModel))
+        "key" => out.push(a.key_row(a.config.key_name()))
+        "spent" => out.push(link("spent", "Spent this month", a.spent_now(), .Ask(.Spent)))
         "example" => out.push(Row {
             id: "example"
             kind: .Sample

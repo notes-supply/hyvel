@@ -126,12 +126,15 @@ priv fn World.check(w: World, was: Option<str>) needs { std.r#test.Asserts } {
 
 /// Presses the filled button.
 priv fn World.go(mut w: World) {
-    for r in w.a.show().rows { if r.kind == .Field && r.now == Writes.Secret.number() { w.a.did(r.id, "synthetic-key", true) } }
     for r in w.a.show().rows {
         if r.kind == .Button && r.on {
             w.a.did(r.id)
             break
         }
+    }
+    if w.a.sheet is .Some(.Key(_)) {
+        w.a.did("sheet", "synthetic-key", true)
+        w.a.press("Save")
     }
     w.obey()
 }
@@ -356,9 +359,10 @@ test "a provider is agreed to, and takes over once it has a key" {
     a.press("What hears you")
     a.press("Online provider")
     a.press("I understand")
-    assert a.config.word(.VoiceEngine) == "tiny" && a.asks_for() == ["Save key"]
-    a.enter("API key", "synthetic-key")
-    a.press("Save key")
+    assert a.config.word(.VoiceEngine) == "tiny" && a.asks_for() == ["Add your OpenAI key"]
+    a.press("Add your OpenAI key")
+    a.did("sheet", "synthetic-key", true)
+    a.press("Save")
     a.hear(.Sealed { name: "key", ok: true })
     assert a.saved().word(.VoiceEngine) == "cloud" && a.saved().word(.Discard) == "draft" && a.find("Clean up") is .Some(_)
     assert a.find("Names and words") is .None
@@ -369,24 +373,27 @@ test "a provider is picked from a list, with its models, where to get a key, and
     let a = fresh([], r#"{"voice": {"engine": "cloud", "enabled": true, "consent_version": 1}}"#)
     a.hear(.Found { name: "key", is: .Secret, text: "" })
     a.go(.Voice)
-    assert a.hears() && a.find("Clean up") is .Some(_) && a.find("Get a key from OpenAI") is .None
-    a.enter("API key (saved)", "half-typed-key")
+    assert a.hears() && a.find("Clean up") is .Some(_) && a.find("API key") is .Some(k) && k.about == "Saved"
+    a.press("API key")
+    a.did("sheet", "half-typed-key", true)
+    a.press("Cancel")
     a.press("Provider")
     a.orders.clear()
     a.press("ElevenLabs")
-    assert a.find("API key") is .Some(f) && f.value == ""
     let c = a.saved()
     assert c.word(.Endpoint) == "https://api.elevenlabs.io/v1" && c.word(.VoiceModel) == "scribe_v3"
     assert a.orders.contains(Order.Unseal { name: "elevenlabs key", with: "https://api.elevenlabs.io/v1", tell: false })
     a.hear(.Found { name: "elevenlabs key", is: .Nothing, text: "" })
-    assert !a.hears() && a.asks_for() == ["Save key"]
+    assert !a.hears() && a.asks_for() == ["Add your ElevenLabs key"]
+    a.press("Add your ElevenLabs key")
+    assert a.show().sheet is .Some(f) && f.rows[0].value == ""
     a.press("Get a key from ElevenLabs")
     assert a.orders.any { o => o is .Open { data, .. } && data.starts_with("https://elevenlabs.io/") }
-    a.enter("API key", "synthetic-key")
-    a.press("Save key")
+    a.did("sheet", "synthetic-key", true)
+    a.press("Save")
     assert a.orders.contains(Order.Seal { name: "elevenlabs key", with: "https://api.elevenlabs.io/v1", text: "synthetic-key" })
     a.hear(.Sealed { name: "elevenlabs key", ok: true })
-    assert a.hears() && a.find("Clean up") is .None && a.find("Model") is .Some(m) && m.about == "Scribe v3"
+    assert a.hears() && a.find("Clean up") is .None && a.find("Model") is .Some(m) && m.about == "Scribe v3" && !a.orders.any({ o => o is .List { .. } })
     a.press("Model")
     a.press("Scribe v2")
     assert a.saved().word(.VoiceModel) == "scribe_v2"
@@ -408,7 +415,7 @@ test "a voice leaves while it speaks only after someone agreed to that" {
     a.hear(.Found { name: "key", is: .Secret, text: "" })
     a.go(.Voice)
     a.press("Model")
-    assert a.shows("gpt-live-transcribe · Writes as you speak")
+    assert a.shows("Writes as you speak · $$1.02 an hour") && a.shows("$$0.27 an hour")
     a.press("GPT Live Transcribe")
     assert a.asks_about("Send your voice while you speak?") && a.config.word(.VoiceModel) == "gpt-transcribe" && !a.config.streams()
     a.press("Cancel")
@@ -419,7 +426,7 @@ test "a voice leaves while it speaks only after someone agreed to that" {
     a.press("Save")
     assert a.asks_about("Send your voice while you speak?") && a.config.word(.VoiceModel) == "gpt-transcribe"
     a.press("I understand")
-    assert a.saved().streams() && a.saved().whole_model() == "gpt-transcribe" && a.show().sheet is .None && a.find("Model") is .Some(m) && m.about == "GPT Live Transcribe"
+    assert a.saved().streams() && a.saved().whole_model() == "gpt-transcribe" && a.show().sheet is .None && a.find("Model") is .Some(m) && m.about == "GPT Live Transcribe · $$1.02 an hour"
     a.press("Model")
     a.press("GPT Transcribe")
     assert !a.saved().streams() && a.show().sheet is .None
@@ -461,4 +468,91 @@ test "one tap is the whole setup: the microphone is asked for at once, and only 
     a.silence()
     a.turn(true)
     assert a.hears() && asks_microphone(a) == 2
+}
+
+const ZEN: str = "https://opencode.ai/inference/openai/v1"
+
+priv fn App.looks_up(a: App, at: str) -> u64 { a.orders.count { o => o is .List { url, .. } && url == "$at/models" } }
+
+@tag("hosted")
+test "what a provider has is looked up once its key is here, and can be chosen with what it costs" {
+    let a = fresh([], r#"{"voice": {"engine": "cloud", "enabled": true, "consent_version": 1, "mode": "clean"}}"#)
+    a.go(.Voice)
+    a.press("Provider")
+    a.press("OpenCode")
+    a.hear(.Found { name: "opencode key", is: .Nothing, text: "" })
+    assert a.looks_up(ZEN) == 0 && a.asks_for() == ["Add your OpenCode key"]
+    a.press("Add your OpenCode key")
+    a.did("sheet", "short", true)
+    a.press("Save")
+    assert a.show().sheet is .Some(f) && f.rows[0].wrong.contains("8 to 512") && !a.orders.any({ o => o is .Seal { .. } })
+    a.did("sheet", "synthetic-key", true)
+    a.press("Save")
+    a.hear(.Sealed { name: "opencode key", ok: true })
+    assert a.hears() && a.show().sheet is .None && a.looks_up(ZEN) == 1
+    assert a.orders.contains(.List { url: "$ZEN/models", name: "opencode key", with: ZEN, shows: "Authorization: Bearer " })
+    assert a.find("Model") is .Some(m) && m.about == "GPT Transcribe · $$0.27 an hour" && a.find("Fast cleanup") is .None
+    a.press("Model")
+    a.hear(.Listed { with: ZEN, status: 200, body: r#"{"data":[{"id":"gpt-transcribe","type":"transcription","name":"GPT-Transcribe"},{"id":"hears-well","type":"transcription","name":"Hears Well","cost":{"audio":{"input":{"unit":"minute","price":0.001}}}},{"id":"tidy-one","type":"chat","name":"Tidy One","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":0.1},"output":{"price":0.5}}}}]}"# })
+    assert a.find("Whisper Large v3") is .None
+    a.press("Hears Well")
+    assert a.saved().word(.VoiceModel) == "hears-well" && a.find("Model") is .Some(now) && now.about == "Hears Well · $$0.06 an hour"
+    a.press("Cleanup model")
+    a.press("Tidy One")
+    assert a.saved().word(.CleanupModel) == "tidy-one" && a.show().sheet is .None
+    a.press("Provider")
+    a.press("OpenAI")
+    assert a.saved().word(.CleanupModel) == "gpt-6-luna" && a.saved().word(.VoiceModel) == "gpt-transcribe"
+    a.go(.Home)
+    a.go(.Voice)
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
+    assert a.looks_up("https://api.openai.com/v1") == 1 && a.find("Fast cleanup") is .Some(_)
+}
+
+@tag("hosted")
+test "a key that the provider refuses is said to be, and one that may not list its models isn't" {
+    let a = fresh([], r#"{"voice": {"engine": "cloud", "enabled": true, "consent_version": 1}}"#)
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
+    a.go(.Voice)
+    let at = "https://api.openai.com/v1"
+    a.hear(.Listed { with: at.clone(), status: 403, body: "" })
+    assert a.find("API key") is .Some(k) && k.about == "Saved" && a.find("Model") is .Some(m) && m.about == "GPT Transcribe · $$0.27 an hour"
+    a.hear(.Listed { with: at.clone(), status: 401, body: "" })
+    assert a.find("API key") is .Some(no) && no.about == "OpenAI doesn’t accept it" && a.hears()
+    a.press("API key")
+    a.did("sheet", "another-key", true)
+    a.press("Save")
+    a.orders.clear()
+    a.hear(.Sealed { name: "key", ok: true })
+    assert a.find("API key") is .Some(yes) && yes.about == "Saved" && a.looks_up(at) == 1
+    a.orders.clear()
+    a.hear(.Listed { with: at.clone(), status: 0, body: "" })
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
+    assert a.looks_up(at) == 1
+    a.press("API key")
+    a.press("Clear")
+    assert a.orders.contains(.Forget("key"))
+    a.hear(.Forgot { name: "key", ok: true })
+    assert !a.hears() && a.show().sheet is .None && a.asks_for() == ["Add your OpenAI key"]
+}
+
+@tag("hosted")
+test "what was spent this month is on the page, by model and by month" {
+    let a = fresh([], r#"{"voice": {"engine": "cloud", "enabled": true, "consent_version": 1}}"#)
+    a.hear(.Found { name: "key", is: .Secret, text: "" })
+    a.go(.Voice)
+    assert a.orders.contains(.Spending { clear: false }) && a.find("Spent this month") is .Some(r) && r.about == "Nothing yet"
+    a.hear(.Spent { month: "2027-01", ledger: "2026-12\tOpenAI\tgpt-transcribe\t4\t600000\t45000000\t0\n" })
+    assert a.find("Spent this month") is .Some(r) && r.about == "Nothing yet"
+    a.hear(.Spent { month: "2027-01", ledger: "2026-12\tOpenAI\tgpt-transcribe\t4\t600000\t45000000\t0\n2027-01\tOpenCode\tgpt-transcribe\t9\t1860000\t139500000\t0\n2027-01\texample.com\tmine\t2\t30000\t0\t2\n2027-01\tOpenAI\tgpt-6-luna\t3\t0\t300000\t0\n" })
+    assert a.find("Spent this month") is .Some(r) && r.about == "$$0.14 · 31 minutes · some without a price"
+    a.press("Spent this month")
+    let .Some(f) = a.show().sheet else { assert false; return }
+    assert [x.title.clone() for x in f.rows if x.kind == .Words] == ["GPT Transcribe · OpenCode", "GPT-6 Luna · OpenAI", "mine · example.com", "2026-12"]
+    assert [x.about.clone() for x in f.rows if x.kind == .Words] == ["$$0.14 · 31 minutes", "under $$0.01", "Price unknown · under a minute", "$$0.05 · 10 minutes"]
+    a.press("Start over")
+    assert a.orders.contains(.Spending { clear: true }) && a.show().sheet is .None
+    a.hear(.Spent { month: "2027-01", ledger: "" })
+    assert a.find("Spent this month") is .Some(r) && r.about == "Nothing yet"
 }

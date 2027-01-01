@@ -308,8 +308,8 @@ priv fn App.on_its_way(a: App, mut out: Vec<Row>) {
     if h.stuck != "" { out.push(Row { news: true, ink: a.theme.danger, ..note("stuck", h.stuck) }) }
     if a.keyless() {
         out.push(a.provider_row())
-        if a.config.provider() is .None { out.push(a.model_row()) }
-        a.key_field(mut out, a.config.key_name())
+        if a.config.provider() is .None { out.push(a.model_row(.VoiceModel)) }
+        out.push(button("add key", "Add your ${a.config.provider_name()} key", main, .Ask(.Key(a.config.key_name()))))
         return
     }
     if h.coming is .Some(bytes) {
@@ -360,7 +360,7 @@ fn App.choices(a: App, mut f: Front) {
         }
     }
     f.rows.push(Row {
-        about: "OpenAI, ElevenLabs, Groq and others, with your own key. Your recordings are sent to it.${if a.config.spare(a.phone.files) is "" { "" } else { " Without a connection, a model on your phone steps in." }}"
+        about: "OpenAI, OpenCode, ElevenLabs and others, with your own key. Your recordings are sent to it.${if a.config.spare(a.phone.files) is "" { "" } else { " Without a connection, a model on your phone steps in." }}"
         ..radio("= cloud", "Online provider", mine == "cloud", .Then([.Hear("cloud")]))
     })
     f.rows.push(action("import", "plus", "Use a Whisper file", .Then([.Send(.PickModel)])))
@@ -368,8 +368,64 @@ fn App.choices(a: App, mut f: Front) {
 
 fn App.provider_row(a: App) -> Row { link("voice.endpoint", "Provider", a.config.provider_name(), .Ask(.Providers)) }
 
-fn App.model_row(a: App) -> Row {
-    link("voice.model", "Model", a.config.model_called(), .Ask(if a.config.provider_models().is_empty() { .Write(.VoiceModel) } else { .Models }))
+fn App.catalog(a: App) -> config.Catalog {
+    let at = config.base(a.config.word(.Endpoint))
+    if a.lists.get_cloned_str(at) is .Some(c) { return c }
+    if a.config.provider() is .Some(p) { p.offers() } else { config.Catalog {} }
+}
+
+fn App.offer(a: App, key: config.Key, id: str) -> Option<config.Offer> {
+    let c = a.catalog()
+    if key == .CleanupModel { c.cleans.find({ o => o.id == id }) } else { c.hears.find({ o => o.id == id }) }
+}
+
+fn App.model_row(a: App, key: config.Key) -> Row {
+    let id = a.config.word(key)
+    let c = a.catalog()
+    let about = if a.offer(key, id) is .Some(o) { priced(o.name, o.price) } else if key == .VoiceModel { a.config.model_called() } else { id }
+    let any = if key == .CleanupModel { !c.cleans.is_empty() } else { !c.hears.is_empty() }
+    link(if key == .CleanupModel { "voice.cleanup_model" } else { "voice.model" }, if key == .CleanupModel { "Cleanup model" } else { "Model" }, about, .Ask(if any { .Models(key) } else { .Write(key) }))
+}
+
+priv fn priced(what: str, price: config.Price) -> str { if price.words() == "" { what.clone() } else if what == "" { price.words() } else { "$what · ${price.words()}" } }
+
+fn App.spent_now(a: App) -> str {
+    let now = [b.clone() for b in a.bills if b.month == a.month]
+    if now.is_empty() { "Nothing yet" } else { sum(now) }
+}
+
+priv fn sum(bills: Vec<config.Bill>) -> str {
+    let (nanos, ms, unpriced): (u64, u64, u64) = (0, 0, 0)
+    for b in bills {
+        nanos = nanos.saturating_add(b.nanos)
+        ms = ms.saturating_add(b.ms)
+        unpriced = unpriced.saturating_add(b.unpriced)
+    }
+    let time = if ms == 0 { "" } else if ms < 60_000 { " · under a minute" } else { " · ${counted(ms / 60_000, "minute", "minutes")}" }
+    "${if nanos == 0 && unpriced > 0 { "Price unknown" } else { config.dollars(nanos) }}$time${if nanos > 0 && unpriced > 0 { " · some without a price" } else { "" }}"
+}
+
+fn App.spent(a: App, mut f: Front) -> Vec<(str, Msg)> {
+    f.title = "Spent this month"
+    let now = [b.clone() for b in a.bills if b.month == a.month]
+    now.sort_by { x, y => y.nanos.cmp(x.nanos) }
+    for b in now {
+        let c: config.Catalog = if config.provider_called(b.provider) is .Some(p) { a.lists.get_cloned_str(p.at) ?? p.offers() } else { config.Catalog {} }
+        let known = c.hears.find({ o => o.id == b.model }) ?? c.cleans.find({ o => o.id == b.model }) ?? config.Offer { id: b.model.clone(), name: b.model.clone() }
+        f.rows.push(Row { id: "${b.provider} ${b.model}", kind: .Words, title: "${known.name} · ${b.provider}", about: sum([b.clone()]) })
+    }
+    let months: Vec<str> = []
+    for b in a.bills { if b.month != a.month && !months.contains(b.month) { months.push(b.month.clone()) } }
+    months.sort()
+    months.reverse()
+    for m in months { f.rows.push(Row { id: m.clone(), kind: .Words, title: m.clone(), about: sum([b.clone() for b in a.bills if b.month == m]) }) }
+    f.rows.push(note("how", "Counted on this phone, from what the provider says a request cost, or else from its list price. Your bill may differ."))
+    [("Start over", .Then([.Send(.Spending { clear: true })])), ("OK", .Shut)]
+}
+
+priv fn some(names: Vec<str>) -> str {
+    if names.len() <= 3 { return std.text.join(names, ", ") }
+    "${names[0]}, ${names[1]} and ${names.len() - 2} more"
 }
 
 fn App.providers(a: App, mut f: Front) {
@@ -377,7 +433,7 @@ fn App.providers(a: App, mut f: Front) {
     let now = config.base(a.config.word(.Endpoint))
     for p in config.PROVIDERS {
         f.rows.push(Row {
-            about: std.text.join([m.1.clone() for m in config.pairs(p.models)], ", ")
+            about: some([m.1.clone() for m in config.pairs(p.models)])
             ..radio("= ${p.name}", p.name, p.at == now, .Then([.Provide(p.at.clone())]))
         })
     }
@@ -388,15 +444,16 @@ fn App.providers(a: App, mut f: Front) {
     })
 }
 
-fn App.provider_models(a: App, mut f: Front) {
-    f.title = "Model"
-    let now = a.config.word(.VoiceModel)
-    let all = a.config.provider_models()
-    for m in all {
-        f.rows.push(Row { about: "${m.0}${if a.config.is_live(m.0) { " · Writes as you speak" } else { "" }}", ..radio("= ${m.0}", m.1, m.0 == now, .Then([.Model(m.0.clone())])) })
+fn App.provider_models(a: App, key: config.Key, mut f: Front) {
+    f.title = if key == .CleanupModel { "Cleanup model" } else { "Model" }
+    let now = a.config.word(key)
+    let c = a.catalog()
+    for o in (if key == .CleanupModel { c.cleans.clone() } else { c.hears.clone() }) {
+        let about = priced(if a.config.is_live(o.id) { "Writes as you speak" } else { "" }, o.price)
+        f.rows.push(Row { about, ..radio("= ${o.id}", o.name, o.id == now, .Then([if key == .CleanupModel { .Pick(key, o.id.clone()) } else { .Model(o.id.clone()) }])) })
     }
-    let own = config.find(all, now) is .None
-    f.rows.push(Row { about: if own { now } else { "" }, ..radio("= own", "Another model", own, .Then([.Ask(.Write(.VoiceModel))])) })
+    let own = a.offer(key, now) is .None
+    f.rows.push(Row { about: if own { now } else { "" }, ..radio("= own", "Another model", own, .Then([.Ask(.Write(key))])) })
 }
 
 fn App.provide(mut a: App, at: str) {
@@ -406,7 +463,6 @@ fn App.provide(mut a: App, at: str) {
         return a.say("Not saved: $why")
     } }
     a.shut()
-    let _ = a.drafts.remove(KEY_ROW)
     a.save()
     a.find_keys()
 }

@@ -41,6 +41,7 @@ pub enum Order {
     Keep(str)
     /// Delete the draft and its sound.
     Drop
+    Spent(Spent)
     /// Replace the kept list of recent dictations.
     Save { job: u64, list: str }
     /// Put this at the cursor, spaced by `spaced`.
@@ -480,6 +481,7 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
             let .Some(i) = d.find(id) else { return }
             // It would go on waiting.
             if answer is .Line(_) { d.orders.push(.Cancel(d.job)) }
+            if answer is .Reply { status, body } && status == 200 { d.orders.push(.Spent(d.options.spent(d.options.cleanup_model, 0, body))) }
             let words: Option<str> = match answer {
                 .Reply { status, body } => tidied_by(status, body, d.recent[i].original, d.place)
                 _ => .None
@@ -505,6 +507,7 @@ priv fn Dictation.told_live(mut d: Dictation, job: u64, i: u64, news: News, here
     if d.parts[i].words.is_some() || news is .Nothing { return }
     if news is .More(text) { d.parts[i].said.push(text); d.write("", ""); return }
     d.orders.push(.Cancel(job))
+    if news is .All(_) { d.orders.push(.Spent(d.options.spent(d.options.live, (d.spoken ?? 0).saturating_sub(d.parts[i].from), []))) }
     d.answer(job, if news is .All(text) { .Words(text.clone()) } else { .Failed("") }, here)
 }
 

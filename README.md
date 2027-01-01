@@ -68,8 +68,10 @@ Dictation starts off. In **Dictation**, choose a model and Hyvel downloads
 and checks it, from Hugging Face. You can also use your own Whisper GGML
 file (Tiny, Base or Small, up to 512 MiB). Offline audio and vocabulary stay
 on the device. Cloud dictation requires consent and an API key from OpenAI,
-ElevenLabs, Groq, Mistral, Grok, Deepgram or any service that works like
-OpenAI’s. Each key is kept apart and only sent to its provider. Hyvel connects
+OpenCode, ElevenLabs, Groq, Mistral, Grok, Deepgram or any service that works
+like OpenAI’s. Each key is kept apart and only sent to its provider, which
+Hyvel then asks what models it has. What your dictations cost is counted on the
+phone. Hyvel connects
 to the provider when you start speaking, and sends the audio once you
 finish. Only with GPT Live Transcribe, which asks first, does your voice leave
 while you speak. Your names and words go along only if you turn that on. Optional

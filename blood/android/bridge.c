@@ -32,6 +32,7 @@ uint64_t hyvel_read(const uint8_t *file, size_t size);
 bool hyvel_learn(uint64_t models, uint64_t language);
 uint64_t hyvel_unpack(const uint8_t *file, size_t size, uint8_t *out, size_t cap);
 uint64_t hyvel_wanted(const uint8_t *settings, size_t len, uint8_t *out, size_t cap);
+uint64_t hyvel_spend(const uint8_t *what, size_t len, uint8_t *out, size_t cap);
 void hyvel_equip(uint64_t host, uint64_t models, uint64_t ms);
 uint64_t hyvel_emoji(const uint8_t *drawn, size_t count, const uint8_t *table, size_t size);
 void hyvel_stock(uint64_t host, uint64_t emoji, const uint8_t *recents, size_t len, uint64_t ms);
@@ -132,6 +133,10 @@ static jint wanted(JNIEnv *e, jclass, jbyteArray settings, jobject out) {
     [[gnu::cleanup(let_go)]] Bytes s = bytes(e, settings);
     return sound(hyvel_wanted(s.at, s.size, at(e, out), size(e, out)));
 }
+static jint spend(JNIEnv *e, jclass, jbyteArray what, jobject out) {
+    [[gnu::cleanup(let_go)]] Bytes s = bytes(e, what);
+    return sound(hyvel_spend(s.at, s.size, at(e, out), size(e, out)));
+}
 
 static jlong emoji(JNIEnv *e, jclass, jbyteArray drawn, jbyteArray table) {
     [[gnu::cleanup(let_go)]] Bytes d = bytes(e, drawn), t = bytes(e, table);
@@ -207,6 +212,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"learn", "(JJ)Z", learn},
         {"unpack", "(Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)I", unpack},
         {"wanted", "([BLjava/nio/ByteBuffer;)I", wanted},
+        {"spend", "([BLjava/nio/ByteBuffer;)I", spend},
         {"equip", "(JJJ)V", equip},
         {"convert", "(JLjava/nio/ByteBuffer;J)V", convert},
         {"emoji", "([B[B)J", emoji},

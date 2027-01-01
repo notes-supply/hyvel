@@ -60,6 +60,12 @@ test "each provider is asked in its own way, at its own address and with its own
     assert asked("https://api.deepgram.com/v1", "nova-3", "sv").url.contains("&language=sv&")
     let w = asked("https://api.groq.com/openai/v1", "whisper-large-v3-turbo", "en_sv")
     assert w.url == "https://api.groq.com/openai/v1/audio/transcriptions" && has(w, "prompt", "Hyvel, Côte d’Azur.") && !w.head.contains("name=\"language\"")
+    let zen = "https://opencode.ai/inference/openai/v1"
+    let o = asked(zen, "gpt-transcribe", "en_sv")
+    assert o.url == "$zen/audio/transcriptions" && o.key == "opencode key" && o.shows == "Authorization: Bearer " && has(o, "languages[]", "en") && has(o, "languages[]", "sv") && has(o, "keywords[]", "Hyvel")
+    let x = asked(zen, "grok-voice-transcribe-2.0", "en_sv")
+    assert !x.head.contains("language") && has(x, "keywords[]", "Hyvel") && has(asked(zen, "voxtral-small-transcribe-3", "sv"), "languages[]", "sv")
+    assert has(asked(zen, "whisper-large-v3-turbo", "sv"), "language", "sv") && has(asked(zen, "whisper-large-v3-turbo", "sv"), "prompt", "Hyvel, Côte d’Azur.")
     let own = asked("https://example.com/v1", "mine", "en")
     assert own.key == "own key" && own.shows == "Authorization: Bearer " && has(own, "model", "mine") && has(own, "language", "en")
     assert asked("https://api.openai.com/v1", "gpt-transcribe", "en").key == "key"
@@ -78,4 +84,17 @@ test "a provider hears of names in the way that its model takes them" {
     assert older.split("\"prompt\"").len() == 2 && older.contains("English and Swedish.") && older.contains("Names: Hyvel, New York.\r\n") && !older.contains("keywords")
     assert older.contains("filename=\"recording.wav\"\r\nContent-Type: audio/wav") && now.contains("filename=\"recording.ogg\"\r\nContent-Type: audio/ogg")
     assert !listen(Options { model: "gpt-4o-transcribe" }, true, .Opus).head.contains("\"prompt\"")
+}
+
+test "what a request cost is what the provider says, or else its length or its words at the usual price" {
+    let zen = Options { endpoint: "https://opencode.ai/inference/openai/v1" }
+    let said = zen.spent("gpt-transcribe", 8760, "{\"text\":\"Hi\",\"usage\":{\"type\":\"duration\",\"seconds\":9,\"cost\":0.000675,\"opencode\":{\"billing_source\":\"balance\"}}}")
+    assert said == Spent { provider: "OpenCode", model: "gpt-transcribe", ms: 8760, nanos: .Some(675_000) }
+    assert zen.spent("whisper-large-v3-turbo", 1, "{\"usage\":{\"cost\":2.92e-05}}").nanos == .Some(29_200)
+    let openai = Options {}
+    assert openai.spent("gpt-transcribe", 60_000, "{\"text\":\"Hi\"}").nanos == .Some(4_500_000) && openai.spent("gpt-transcribe", 1, "{\"usage\":{\"type\":\"duration\",\"seconds\":120}}").nanos == .Some(9_000_000)
+    assert openai.spent("gpt-6-luna", 0, "{\"usage\":{\"input_tokens\":400,\"output_tokens\":60}}").nanos == .Some(70_000)
+    assert openai.spent("gpt-transcribe", 0, "{}").nanos is .None && openai.spent("gpt-9", 60_000, "{\"usage\":{\"input_tokens\":4}}").nanos is .None
+    let own = Options { endpoint: "https://example.com/v1" }.spent("mine", 5000, "{\"usage\":\"none\"}")
+    assert own == Spent { provider: "example.com", model: "mine", ms: 5000, nanos: .None }
 }

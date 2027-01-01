@@ -124,6 +124,7 @@ final class Dictation {
                 Sound sound = followed = new Sound(true, null);
                 start(job, () -> follow(job, text.split("\0", -1), sound));
             }
+            case 19 -> KeyboardService.DISK.execute(() -> Errands.spend(keyboard, text));
             case 17 -> {
                 String[] f = text.split("\0", -1);
                 hush();

@@ -404,7 +404,7 @@ public final class MovingTest {
         h.press("Cancel");
         h.press("Back");
         h.press("Toolbar");
-        assertNotNull(h.names().toString(), h.find("API key (saved)"));
+        assertNotNull(h.names().toString(), h.find("GIPHY key\nSaved"));
         h.press("Back");
         h.press("Words");
         assertNotNull(h.names().toString(), h.find("Zorblequa"));
