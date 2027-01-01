@@ -61,6 +61,6 @@ fn Keyboard.situation(k: Keyboard, look: dictate.Look) -> str {
     if k.shelf.covered {
         return match look.shows { .Listening { .. } => "", .Working => if k.dictation.state is .Loading { .. } { "Reading what was dictated before" } else { "Transcribing" }, _ => look.says() }
     }
-    if k.shelf.open == .Emoji && k.shelf.emoji.held is .Some(h) { return "Choices for ${k.shelf.catalogue.all[h.base].name}" }
+    if k.shelf.open == .Emoji && k.shelf.emoji.held is .Some(h) { return "Choices for ${k.shelf.catalogue.name(h.base)}" }
     match k.shelf.open { .Keys => k.board.shown().name(), .Clips => "Clipboard", .Emoji => "Emoji", .Gifs => "GIFs", .Conversions => "Conversions" }
 }

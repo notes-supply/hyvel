@@ -6,7 +6,7 @@ test "the first sentences come out as well as they did" {
     provide { std.sys.SystemFs } {
         let wrong: Vec<str> = []
         let t = Typist.new(rig.models(["en", "sv"])?, STILL)
-        defer t.k.languages.close()
+        defer t.k.end()
         // Measured: 79.7% and 93.0% of the slips put right, and two words changed that were right.
         for (language, seed, least, most) in [("en", 1u64, 79.0f64, 3u64), ("sv", 2, 92.0, 0)] {
             let s = t.score(language, sentences(language)?.view_of()[..25], seed, .Steady, false, mut wrong)
@@ -26,7 +26,7 @@ test "common words come through their slips, and real words that we lack stay" {
     provide { std.sys.SystemFs } {
         let wrong: Vec<str> = []
         let t = Typist.new(rig.models(["en", "sv"])?, "{}")
-        defer t.k.languages.close()
+        defer t.k.end()
         let s = t.slips(5, mut wrong)?
         assert s.lost == []
         // Sloppy taps, swapped letters and letters left out that ended as the word that was meant: in English, then in Swedish.
@@ -54,7 +54,7 @@ priv fn Typist.does(mut t: Typist, all: str) -> str {
 test "a guess is settled by the next word, however that comes, and leaves no trace" {
     provide { std.sys.SystemFs } {
         let t = Typist.new(rig.models(["en", "sv"])?, STILL)
-        defer t.k.languages.close()
+        defer t.k.end()
         for (does, becomes) in [
             ("its fine.+", "it's fine."), ("its own.+", "its own."), ("its raining, is it", "it's raining, is it "), ("its fire.+", "it's fire.")
             ("its own ", "its own. "), ("its fine ", "it's fine. "), ("its OK to leave", "it's OK to leave "), ("its time she was told", "it's time she was told "), ("its possible he will leave", "it's possible he will leave "), ("its 2 batteries are dead", "its 2 batteries are dead "), ("its 10 am now", "it's 10 am now "), ("its 100", "it's 100 "), ("i think its just what is needed", "I think it's just what is needed ")

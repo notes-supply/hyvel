@@ -395,7 +395,7 @@ test "marks never reach the typing log, whatever happens to it" (seed: u64) {
         for session in 0..WRITERS {
             provide { std.sys.MemFs } {
                 let w = Writer { s: Stage.new(std.mem.replace(mut languages, typing.Languages {}), "{$SETTINGS_OF_MARKS}"), rng: std.rand.seeded(seed * WRITERS + session), seen: move seen }
-                defer w.s.k.languages.close()
+                defer w.s.k.end()
                 w.s.k.meet(Phone { smallest: 411.0, density: 2.625, files: ["tiny-818710568da3=32152673"] }, w.s.ms)
                 w.s.kana = std.mem.take(mut kana)
                 w.s.pinyin = std.mem.take(mut pinyin)

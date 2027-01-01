@@ -6,7 +6,7 @@ namespace android
 /// The pen lives as long as the keyboard: it has what the screen shows, layer by layer.
 priv struct Host { k: keyboard.Keyboard, pen: paint.Pen = paint.Pen.new() }
 
-priv fn Host.close(move h: Host) { h.k.languages.close() }
+priv fn Host.close(move h: Host) { h.k.end() }
 
 /// Java's clock, as the keyboard takes it.
 priv fn time(ms: u64) -> u64 { std.num.min(ms, keyboard.LATEST) }
@@ -128,17 +128,27 @@ pub fn equip(host: u64, models: u64, ms: u64) {
     std.hot.box_put<Host>(host, move h)
 }
 
-/// The emoji of the table that this phone can draw, for `stock`. Another thread reads them, as it does the models.
-@export("hyvel_emoji")
-pub fn emoji(drawn: [u8], table: [u8]) -> u64 { std.hot.box_new_shared(shelf.Catalogue.on(std.text.from_utf8_lossy(drawn), std.text.from_utf8_lossy(table))) }
-
-/// Hands them over, for good, with the ones used last. `host` is 0 when nobody wants them any more.
 @export("hyvel_stock")
-pub fn stock(host: u64, emoji: u64, recents: [u8], ms: u64) {
-    let .Some(all) = std.hot.try_box_into_inner<shelf.Catalogue>(emoji) else { return }
+pub fn stock(host: u64, source: i32, start: u64, size: u64, drawn: [u8], recents: [u8], ms: u64) {
     let .Some(h) = std.hot.try_box_take<Host>(host) else { return }
+    let file = provide { std.os.Libc } {
+        let fd = std.os.from_raw(source)
+        let mapped = try fd.borrow().mmap_ro_fd(start + size)
+        let _ = std.os.into_raw(move fd)
+        mapped
+    }
+    let all = match move file {
+        .Ok(f) => shelf.Catalogue.open(move f, start, size)
+        .Err(_) => shelf.Catalogue {}
+    }
+    if drawn.len() == all.count { all.drawn = drawn.to_vec() }
     h.k.stock(move all, std.text.from_utf8_lossy(recents), time(ms))
     std.hot.box_put<Host>(host, move h)
+}
+
+@export("hyvel_glyphs")
+pub fn glyphs(host: u64, drawn: [u8]) {
+    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h => h.k.glyphs(drawn) }
 }
 
 /// The dictionary that order 47 asked for, read while this runs.

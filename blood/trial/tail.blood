@@ -95,7 +95,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let best: Vec<Lift> = []
     for round in 0..rounds {
         let t = Typist { k: keyboard.Keyboard.new(), n: trial.Noise { state: 200_001 }, hasty: full }
-        defer t.k.languages.close()
+        defer t.k.end()
         let _ = t.k.fit(411.0, 800.0)
         t.k.appear(true, t.ms)
         t.k.reload(config.read(if full { "{\"fast_taps\":true}" } else { "{}" }), t.ms)

@@ -16,6 +16,7 @@ priv fn buttons(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> {
         pen.layer()
         pen.words(paint.Ink { argb: theme.strip_hint, size: 10.0, align: .Left }, 8.0, -2.0, scenes[i])
         let s = stage(i)
+        defer s.catalogue.close()
         s.draw(mut paint.Pen.new(), theme, WIDTH, 0.0, NOW)
         let ms = NOW + 5000
         match i {
@@ -40,6 +41,7 @@ priv fn taps(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> {
     pen.fill(paint.Rect { x: 0.0, y: 0.0, w: WIDTH, h: 2000.0 }, theme.background, 0.0)
     for i in 0..tools.len() {
         let s = stage(0)
+        defer s.catalogue.close()
         s.draw(mut paint.Pen.new(), theme, WIDTH, 0.0, NOW)
         s.faces.tap(tools[i].0, NOW)
         match tools[i].0 { "shield" => s.now.secrecy = .Chosen, "edit" => s.now.editing = true, "globe" => s.now.language = "EN", _ => {} }

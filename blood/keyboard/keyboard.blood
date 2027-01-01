@@ -164,6 +164,8 @@ pub fn Keyboard.new() -> Keyboard {
     k
 }
 
+pub fn Keyboard.end(move k: Keyboard) { k.languages.close(); k.shelf.catalogue.close() }
+
 /// The latest time (ms) that `android` lets through. Whatever is added to one fits, whatever clock Java read.
 pub const LATEST: u64 = 1 << 53
 

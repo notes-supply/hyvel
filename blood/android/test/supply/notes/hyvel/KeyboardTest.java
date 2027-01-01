@@ -486,8 +486,15 @@ public final class KeyboardTest {
 
     @Test public void anEmojiGoesIntoTheFieldAndBackClosesThePanel() throws Exception {
         open("{}", TEXT, "");
-        press("Emoji");
-        until(() -> says("grinning face"));
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        KeyboardService.DISK.execute(() -> { try { gate.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); } });
+        try {
+            Reader.Node key = node("Emoji");
+            finger(MotionEvent.ACTION_DOWN, key);
+            finger(MotionEvent.ACTION_UP, key);
+            draw();
+            node("grinning face");
+        } finally { gate.countDown(); }
         press("grinning face");
         assertEquals("\uD83D\uDE00", text());
         // The panel waits for the key to lift, which some apps only get as a call: then the keyboard must not go with it.

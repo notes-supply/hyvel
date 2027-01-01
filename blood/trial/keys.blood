@@ -9,7 +9,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let args = std.os.args()
     if args.len() != 2 { std.sys.Stdio.eprintln("keys|frames COUNT"); return 2 }
     let k = keyboard.Keyboard.new()
-    defer k.languages.close()
+    defer k.end()
     let ms: u64 = 1_000_000
     let _ = k.fit(411.0, 800.0)
     k.reload(config.read("{}"), ms)

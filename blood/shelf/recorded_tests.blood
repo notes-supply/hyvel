@@ -32,17 +32,26 @@ const CATALOGUE: str = "../data/emoji.tsv"
 @tag("hosted")
 test "emoji searches find what they found, in the same order" {
     provide { std.sys.SystemFs } {
-        let c = Catalogue.read(std.sys.Fs.read_text(CATALOGUE)?) ?? Catalogue {}
-        assert c.all.len() == 3953 && c.categories.len() == 9
-        check_recorded(EMOJI, 500, { q => std.text.join([c.all[i].text.clone() for i in c.search(q, 120)], " ") })?
+        let c = Catalogue.on("", std.sys.Fs.read_text(CATALOGUE)?)
+        defer c.close()
+        assert c.count == 3953 && c.categories.len() == 9
+        check_recorded(EMOJI, 500, { q => std.text.join([c.text(i) for i in c.search(q, 120)], " ") })?
     }
 }
 
 test "a phone needs the base before any of its tones, and an invalid row still spoils the table" {
     let table = "# test\n\nHands\t👋\twave\t\t\t\t-\nHands\t👋🏽\twave\t\t\t\t👋\nFood\t☕\tcup\t\t\t\t-"
-    assert Catalogue.on("011", table).search("wave", 1).is_empty()
-    assert Catalogue.on("101", table).find("👋🏽").is_none()
-    assert Catalogue.on("111", table).search("👋🏽", 1) == [0u64]
-    assert Catalogue.on("0", table).all.len() == 3
-    assert Catalogue.read(table.replace("\t👋\n", "\t☕\n"), "101").is_none()
+    let no_base = Catalogue.on("011", table)
+    defer no_base.close()
+    assert no_base.search("wave", 1).is_empty()
+    let no_tone = Catalogue.on("101", table)
+    defer no_tone.close()
+    assert no_tone.find("👋🏽").is_none() && !no_tone.tones(0)
+    let all = Catalogue.on("111", table)
+    defer all.close()
+    assert all.search("👋🏽", 1) == [0u64] && all.tones(0)
+    let other = Catalogue.on("0", table)
+    defer other.close()
+    assert other.count == 3
+    assert prepare_emoji(table.replace("\t👋\n", "\t☕\n")).is_none()
 }

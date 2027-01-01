@@ -361,10 +361,10 @@ priv fn Report.spaces(mut r: Report, who: str, s: Spaces) {
 /// The reaching hand before and after it was learned.
 priv fn Report.learning(mut r: Report, move languages: typing.Languages, all: [(str, Vec<Sentence>, u64)]) -> typing.Languages {
     let fresh = Typist.new(move languages, STILL)
-    defer fresh.k.languages.close()
+    defer fresh.k.end()
     let before = [fresh.score("${l.0}_before", l.1.view_of()[l.1.len() - ASKED..], l.2, .Reaching, false, mut r.wrong) for l in all]
     let t = Typist.new(fresh.close(), "{}")
-    defer t.k.languages.close()
+    defer t.k.end()
     let since: Option<u64> = .None
     let ignored: Vec<str> = []
     for i in 0..TAUGHT {
@@ -421,7 +421,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let r = Report {}
     let (en, sv) = (sentences("en")?, sentences("sv")?)
     let t = Typist.new(rig.models(["en", "sv"])?, STILL)
-    defer t.k.languages.close()
+    defer t.k.end()
     r.sentences("en", t.score("en", en, 1, .Steady, false, mut r.wrong))
     r.sentences("sv", t.score("sv", sv, 2, .Steady, true, mut r.wrong))
     r.spaces("en", t.miss("en", en, 21, mut r.wrong))
@@ -431,12 +431,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let cases = t.cases()?
     // One of the two languages is chosen.
     let alone = Typist.new(t.close(), "{\"learn_touch\":false,\"learn_words\":false,\"language\":\"en\"}")
-    defer alone.k.languages.close()
+    defer alone.k.end()
     r.spaces("en_mode", alone.miss("en_mode", en, 21, mut r.wrong))
     let languages = r.learning(alone.close(), [("en", move en, 11), ("sv", move sv, 12)])
     r.cases(cases)
     let single = Typist.new(move languages, "{}")
-    defer single.k.languages.close()
+    defer single.k.end()
     r.slips(single.slips(1, mut r.wrong)?)
     let folder = args[0].clone()
     std.sys.Fs.make_dir_all(folder)?

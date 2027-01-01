@@ -2,7 +2,7 @@
 namespace keyboard
 
 pub fn Keyboard.show(mut k: Keyboard, open: shelf.Open) {
-    if open == .Emoji && !k.reads_emoji && k.shelf.catalogue.all.is_empty() { k.reads_emoji = true; k.order(.Emoji) }
+    if open == .Emoji && !k.reads_emoji && k.shelf.catalogue.count == 0 { k.reads_emoji = true; k.order(.Emoji) }
     k.shelf.show(open)
     if k.shelf.covers_keys() { k.board.drop() }
 }
@@ -223,11 +223,13 @@ fn Keyboard.learn(mut k: Keyboard, ms: u64) {
     k.store_touch(false)
 }
 
-/// The emoji there are, which take too long to read for this thread, and the ones used last.
+pub fn Keyboard.glyphs(mut k: Keyboard, drawn: [u8]) {
+    if k.shelf.glyphs(drawn) { k.order(.Redraw) }
+}
+
 pub fn Keyboard.stock(mut k: Keyboard, move all: shelf.Catalogue, recents: str, ms: u64) {
-    let asked = std.mem.replace(mut k.reads_emoji, false)
-    if asked && k.shelf.open != .Emoji { return }
-    k.shelf.stock(all, shelf.Recents.read(recents))
+    k.reads_emoji = false
+    k.shelf.stock(move all, shelf.Recents.read(recents))
     k.stale = true
     k.finish(ms)
 }

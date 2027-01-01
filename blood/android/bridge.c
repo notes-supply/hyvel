@@ -36,8 +36,8 @@ bool hyvel_learn(uint64_t models, const uint8_t *file, size_t size, const uint8_
 uint64_t hyvel_unpack(const uint8_t *file, size_t size, uint8_t *out, size_t cap);
 uint64_t hyvel_wanted(const uint8_t *settings, size_t len, uint8_t *out, size_t cap);
 void hyvel_equip(uint64_t host, uint64_t models, uint64_t ms);
-uint64_t hyvel_emoji(const uint8_t *drawn, size_t count, const uint8_t *table, size_t size);
-void hyvel_stock(uint64_t host, uint64_t emoji, const uint8_t *recents, size_t len, uint64_t ms);
+void hyvel_stock(uint64_t host, int32_t source, uint64_t start, uint64_t size, const uint8_t *drawn, size_t count, const uint8_t *recents, size_t len, uint64_t ms);
+void hyvel_glyphs(uint64_t host, const uint8_t *drawn, size_t count);
 void hyvel_convert(uint64_t host, const uint8_t *dictionary, size_t size, uint64_t ms);
 uint64_t hyvel_take(uint64_t host);
 void hyvel_feel(uint64_t host, const float *how, size_t len);
@@ -121,7 +121,7 @@ static jint imported(JNIEnv *e, jclass, jobject file, jbyteArray digest, jobject
     return sound(hyvel_imported(at(e, file), size(e, file), sum.at, sum.size, at(e, out), size(e, out)));
 }
 
-// The typing models, dictionaries and emoji. All but `equip`, `convert` and `stock` run on threads of their own.
+// The typing models, dictionaries and emoji. All but `equip`, `convert`, `glyphs` and `stock` run on threads of their own.
 
 static void trim(JNIEnv *, jclass) {
 #ifdef __ANDROID__
@@ -144,14 +144,15 @@ static jint wanted(JNIEnv *e, jclass, jbyteArray settings, jobject out) {
     return sound(hyvel_wanted(s.at, s.size, at(e, out), size(e, out)));
 }
 
-static jlong emoji(JNIEnv *e, jclass, jbyteArray drawn, jbyteArray table) {
-    [[gnu::cleanup(let_go)]] Bytes d = bytes(e, drawn), t = bytes(e, table);
-    return sound(hyvel_emoji(d.at, d.size, t.at, t.size));
+static void stock(JNIEnv *e, jclass, jlong host, jint source, jlong start, jlong size, jbyteArray drawn, jbyteArray recents, jlong ms) {
+    [[gnu::cleanup(let_go)]] Bytes d = bytes(e, drawn), r = bytes(e, recents);
+    hyvel_stock(host, source, start, size, d.at, d.size, r.at, r.size, ms);
+    sound(0);
 }
 
-static void stock(JNIEnv *e, jclass, jlong host, jlong box, jbyteArray recents, jlong ms) {
-    [[gnu::cleanup(let_go)]] Bytes r = bytes(e, recents);
-    hyvel_stock(host, box, r.at, r.size, ms);
+static void glyphs(JNIEnv *e, jclass, jlong host, jbyteArray drawn) {
+    [[gnu::cleanup(let_go)]] Bytes d = bytes(e, drawn);
+    hyvel_glyphs(host, d.at, d.size);
     sound(0);
 }
 
@@ -220,8 +221,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"wanted", "([BLjava/nio/ByteBuffer;)I", wanted},
         {"equip", "(JJJ)V", equip},
         {"convert", "(JLjava/nio/ByteBuffer;J)V", convert},
-        {"emoji", "([B[B)J", emoji},
-        {"stock", "(JJ[BJ)V", stock},
+        {"stock", "(JIJJ[B[BJ)V", stock},
+        {"glyphs", "(J[B)V", glyphs},
         {"take", "(J)J", take},
         {"feel", "(J[F)V", feel},
         {"store", "([BJ)J", store},

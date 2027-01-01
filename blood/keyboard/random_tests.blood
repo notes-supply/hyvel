@@ -498,7 +498,7 @@ test "anything in any order loses no text, keeps nothing private, asks for every
         let refusals: u64 = 0
         for session in 0..SESSIONS {
             let m = Monkey { s: Stage.new(move languages, "{}"), rng: std.rand.seeded(seed * SESSIONS + session), seen: move seen }
-            defer m.s.k.languages.close()
+            defer m.s.k.end()
             m.s.kana = std.mem.take(mut kana)
             m.s.pinyin = std.mem.take(mut pinyin)
             m.s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, m.s.ms)

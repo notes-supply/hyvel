@@ -224,7 +224,6 @@ pub fn Shelf.lending(s: Shelf, ms: u64) -> f32 {
 pub fn Shelf.show(mut s: Shelf, open: Open) {
     if s.open == .Gifs { s.gifs.leave() }
     if s.open == .Emoji && open != .Emoji {
-        s.catalogue = Catalogue {}
         s.emoji.tabs.forget()
         s.emoji = EmojiPanel { tabs: std.mem.replace(mut s.emoji.tabs, Bar {}) }
     }
@@ -578,14 +577,14 @@ priv fn Shelf.mind(mut s: Shelf, inner: Inner, ms: u64) -> Did {
         .Delete(id) => { s.clip_panel.opened = .None; s.clips.delete(id, ms) }
         .Emoji(tab) => { if s.query != "" { s.query = ""; s.searched() }; s.emoji.goal = .Some(.Tab(tab)) }
         .Insert(i) => {
-            let text = s.catalogue.all[i].text.clone()
+            let text = s.catalogue.text(i)
             s.found = s.typing
             if !s.clips.here.private { s.recents.add(text); s.orders.push(.Recents(s.recents.saved())) }
             return .Emoji(text)
         }
         .Favour(i) => {
             // Unlike what is used there, this is kept from a private field too: someone asked for it.
-            s.recents.favour(s.catalogue.all[i].text)
+            s.recents.favour(s.catalogue.text(i))
             s.orders.push(.Recents(s.recents.saved()))
             s.emoji.again(s.catalogue, s.recents, i)
             return .Felt(.Tick)
@@ -611,9 +610,17 @@ pub fn Shelf.have(mut s: Shelf, move gifs: Vec<str>) {
 
 /// The emoji there are, once Android has read them, and the ones used last.
 pub fn Shelf.stock(mut s: Shelf, move all: Catalogue, move recents: Recents) {
-    s.catalogue = move all
+    std.mem.replace(mut s.catalogue, move all).close()
     s.recents = move recents
     if s.open == .Emoji { s.searched() }
+}
+
+pub fn Shelf.glyphs(mut s: Shelf, drawn: [u8]) -> bool {
+    if drawn.len() != s.catalogue.count { return false }
+    s.catalogue.drawn = drawn.to_vec()
+    if s.open != .Emoji || s.emoji.deck.scroll.at != 0.0 || s.emoji.deck.under.is_some() || s.offers() { return false }
+    s.searched()
+    true
 }
 
 /// What Android must do since the last time.

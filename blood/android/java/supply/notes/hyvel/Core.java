@@ -83,10 +83,8 @@ final class Core {
     static native int unpack(ByteBuffer file, ByteBuffer out);
     /** Hands the box over; to nobody when `host` is 0. */
     static native void equip(long host, long models, long ms);
-    /** A box with the emoji of the table for which `drawn` has a "1". Any thread. */
-    static native long emoji(byte[] drawn, byte[] table);
-    /** Hands the box over, with the emoji used last; to nobody when `host` is 0. */
-    static native void stock(long host, long emoji, byte[] recents, long ms);
+    static native void stock(long host, int source, long start, long size, byte[] drawn, byte[] recents, long ms);
+    static native void glyphs(long host, byte[] drawn);
     /** Answers order 47 with the language's dictionary, a mapped file, or null if there is none. */
     static native void convert(long host, ByteBuffer dictionary, long ms);
 

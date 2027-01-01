@@ -108,12 +108,13 @@ final class Gifs implements Player.Pictures {
         keys.tell(Core.PICTURE, number, 0, "");
     }
 
-    void drop(int number) {
+    boolean drop(int number) {
         wanted.remove(number);
         Drawable d = pictures.remove(number);
-        if (d == null) return;
+        if (d == null) return false;
         d.setCallback(null);
         if (d instanceof AnimatedImageDrawable moving) moving.stop();
+        return true;
     }
 
     boolean has(Drawable d) { return pictures.containsValue(d); }

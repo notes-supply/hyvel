@@ -7,6 +7,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     let args = std.os.args()
     if args.len() != 2 { std.sys.Stdio.eprintln("pack FROM TO, two folders, or a dictionary.pressed and the file to unpack it to"); return 2 }
     let (from, to) = (args[0].clone(), args[1].clone())
+    if from.ends_with("emoji.tsv") {
+        let .Some(data) = shelf.prepare_emoji(std.sys.Fs.read_text(from)?) else { fail Lossy { file: from } }
+        std.sys.Fs.write(to, data)?
+        return 0
+    }
     if from.ends_with(".pressed") {
         let .Some(d) = press.open_dictionary(std.sys.Fs.read(from)?) else { fail Lossy { file: from } }
         std.sys.Fs.write(to, convert.unfold(d))?

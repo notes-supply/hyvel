@@ -62,7 +62,7 @@ public class KeyboardService extends InputMethodService {
     private Fills fills;
     private PopupMenu menu;
     private OnBackInvokedCallback back;
-    private boolean panel, searches, awake;
+    private boolean panel, searches, awake, droppedPictures;
     /** Keys of a real keyboard that a panel took: the app never saw them go down. */
     private final java.util.Set<Integer> taken = new java.util.HashSet<>();
     /** Counts the times models were asked for: only the last ones are wanted. */
@@ -312,7 +312,7 @@ public class KeyboardService extends InputMethodService {
             case 41 -> clips.wipe(n);
             case 42 -> gifs.ask(n, text);
             case 43 -> gifs.load(n >> 1, text, (n & 1) == 1);
-            case 44 -> gifs.drop(n);
+            case 44 -> droppedPictures |= gifs.drop(n);
             case 45 -> emojis().edit().putString("recent_emoji", text).apply();
             case 46 -> { if (fills != null && keys.surface != null) fills.place(text.split(" ")); }
             case 47 -> Core.convert(keys.core, dictionary(text), SystemClock.uptimeMillis());
@@ -331,7 +331,8 @@ public class KeyboardService extends InputMethodService {
 
     /** While a panel is open, back is the panel's; and speech outlasts most screens. */
     private void hold(boolean open, boolean awake, boolean types) {
-        if (panel && !open) {
+        if (panel && !open && droppedPictures) {
+            droppedPictures = false;
             if (keys.surface != null && keys.surface.isHardwareAccelerated() && keys.surface.isShown()) keys.surface.getViewTreeObserver().registerFrameCommitCallback(KeyboardService::trim);
             else trim();
         }
@@ -478,33 +479,30 @@ public class KeyboardService extends InputMethodService {
 
     private android.content.SharedPreferences emojis() { return getSharedPreferences("hyvel-ui", MODE_PRIVATE); }
 
-    private byte[] glyphs;
-
-    /** The emoji, which of them this phone's font has, and the ones used last. */
     private void emoji() {
-        DISK.execute(() -> {
-            byte[] table;
-            try (var in = new java.io.DataInputStream(getAssets().open("emoji.tsv"))) {
-                table = new byte[in.available()];
-                in.readFully(table);
-            } catch (IOException e) { table = new byte[0]; }
-            if (glyphs == null && table.length > 0) {
-                Paint paint = new Paint();
-                StringBuilder drawn = new StringBuilder();
-                for (int i = 0, column = 0, start = 0; i < table.length; i++) {
-                    if (table[i] == '\n') column = 0;
-                    else if (table[i] == '#' && column == 0) column = -1;
-                    else if (table[i] == '\t' && column >= 0) {
-                        if (++column == 1) start = i + 1;
-                        if (column == 2) drawn.append(paint.hasGlyph(new String(table, start, i - start, StandardCharsets.UTF_8)) ? '1' : '0');
-                    }
-                }
-                glyphs = Errands.bytes(drawn.toString());
-            }
-            long all = Core.emoji(glyphs == null ? new byte[0] : glyphs, table);
-            byte[] recents = Errands.bytes(emojis().getString("recent_emoji", ""));
-            hand("the emoji", () -> Core.stock(keys.core, all, recents, SystemClock.uptimeMillis()));
-        });
+        try (var file = getAssets().openFd("emoji.bin"); var in = file.createInputStream()) {
+            long start = file.getStartOffset(), size = file.getLength();
+            ByteBuffer table = in.getChannel().map(FileChannel.MapMode.READ_ONLY, start, size).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            byte[] drawn = new byte[table.getInt(0)];
+            int first = Math.min(drawn.length, 128);
+            glyphs(table, drawn, 0, first);
+            Core.stock(keys.core, file.getParcelFileDescriptor().getFd(), start, size, drawn, Errands.bytes(emojis().getString("recent_emoji", "")), SystemClock.uptimeMillis());
+            DISK.execute(() -> {
+                glyphs(table, drawn, first, drawn.length);
+                hand("emoji in this font", () -> Core.glyphs(keys.core, drawn));
+            });
+        } catch (IOException e) { Log.w("Hyvel", "no emoji table", e); }
+    }
+
+    private static void glyphs(ByteBuffer table, byte[] drawn, int from, int to) {
+        Paint paint = new Paint();
+        byte[] text = new byte[255];
+        for (int i = from; i < to; i++) {
+            table.position(table.getInt(16 + 4 * i));
+            int n = table.get() & 255;
+            table.get(text, 0, n);
+            drawn[i] = (byte) (paint.hasGlyph(new String(text, 0, n, StandardCharsets.UTF_8)) ? '1' : '0');
+        }
     }
 
     /** The app behind Android's autofill service, else 1Password, else Android's own page to choose one. */

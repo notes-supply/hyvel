@@ -26,7 +26,7 @@ pub struct EmojiPanel {
 }
 
 /// What holding an emoji offers over its place: every tone it has, then the star. A finger slides to one, or lifts and taps one.
-pub struct Held { base: u64, at: paint.Rect, from: (f32, f32), menu: board.Menu }
+pub struct Held { base: u64, choices: Vec<u64>, at: paint.Rect, from: (f32, f32), menu: board.Menu }
 
 fn Held.star(h: Held) -> u64 { h.menu.items.len() - 1 }
 
@@ -55,9 +55,13 @@ pub fn EmojiPanel.browse(mut p: EmojiPanel, c: Catalogue, own: Recents) {
         here.truncate(most)
         if !here.is_empty() { p.cells.push(.Head(n)); p.cells.append_move(here) }
     }
-    for i in 0..c.all.len() {
-        if c.all[i].base != i { continue }
-        let category = c.all[i].category
+    let next: u64 = 0
+    while next < c.count {
+        let i = next
+        let info = c.info(i)
+        next += 1 + info[2].to_u64()
+        if !c.shows(i) { continue }
+        let category = info[0].to_u64()
         while p.starts.len() <= category {
             p.starts.push(p.cells.len())
             if p.starts.len() > category { p.cells.push(.Head(category + 2)) }
@@ -72,8 +76,8 @@ pub fn EmojiPanel.browse(mut p: EmojiPanel, c: Catalogue, own: Recents) {
 /// What a person has used or likes comes before the rest.
 pub fn EmojiPanel.find(mut p: EmojiPanel, c: Catalogue, own: Recents, query: str) {
     p.searching = true
-    let known = [c.all[i].base for e in own.favourites if c.find(e) is .Some(i)]
-    for e in own.list { if c.find(e) is .Some(i) { known.push(c.all[i].base) } }
+    let known = [c.base(i) for e in own.favourites if c.find(e) is .Some(i)]
+    for e in own.list { if c.find(e) is .Some(i) { known.push(c.base(i)) } }
     let found = c.search(query, std.u64.MAX)
     p.cells = [.Emoji(i) for i in found if known.contains(i)]
     for i in found { if p.cells.len() < FOUND && !known.contains(i) { p.cells.push(.Emoji(i)) } }
@@ -169,7 +173,7 @@ priv fn EmojiPanel.go(mut p: EmojiPanel, goal: Goal) {
 
 pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c: Catalogue, mut faces: paint.Faces, ms: u64) {
     pen.layer()
-    if p.cells.len() == 0 { say(mut pen, theme, p.deck.room, if c.all.len() == 0 { "Loading emoji…" } else if p.deck.sideways { "No matches" } else { "No matches. Try an English or Swedish name." }) }
+    if p.cells.len() == 0 { say(mut pen, theme, p.deck.room, if p.deck.sideways { "No matches" } else { "No matches. Try an English or Swedish name." }) }
     let visible = p.deck.visible()
     for n in 0..p.deck.rows() {
         p.deck.layer(mut pen)
@@ -180,11 +184,11 @@ pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c:
                 if p.cells[i] is .Head(head) && at.w > 0.0 { pen.words(paint.Ink { argb: theme.strip_hint, size: 12.5, weight: 600, align: .Left }, at.x + 14.0, at.mid_y() + if at.h == HEAD { 2.0 } else { 0.0 }, title(c, head)) }
                 continue
             }
-            let e: view Emoji = c.all[k]
+            let text = c.text(k)
             if p.deck.pressed(i) { pen.fill(at.inset(2.0), theme.pressed, 10.0) }
-            pen.words(paint.Ink { argb: theme.strip_text, size: 28.0 }, at.mid_x(), at.mid_y(), e.text)
+            pen.words(paint.Ink { argb: theme.strip_text, size: 28.0 }, at.mid_x(), at.mid_y(), text)
             // A corner says there are tones to hold for.
-            if e.variants > 0 { pen.fill(paint.Rect { x: at.right() - 9.5, y: at.bottom() - 9.5, w: 3.0, h: 3.0 }, theme.strip_hint, 1.5) }
+            if c.tones(k) { pen.fill(paint.Rect { x: at.right() - 9.5, y: at.bottom() - 9.5, w: 3.0, h: 3.0 }, theme.strip_hint, 1.5) }
         }
     }
     if !p.deck.sideways { p.tabs.draw(mut pen, theme, mut faces, ms) }
@@ -201,13 +205,15 @@ pub fn EmojiPanel.touch(mut p: EmojiPanel, finger: u32, phase: board.Phase, x: f
 pub fn EmojiPanel.step(mut p: EmojiPanel, c: Catalogue, own: Recents, ms: u64) -> Did {
     let did = p.tabs.step(ms)
     if p.deck.step(ms) is .Hold(i) && p.cells[i] is .Emoji(k) {
-        let base = c.all[k].base
+        let base = c.base(k)
         let at = p.deck.at(i)
-        let items: Vec<str> = if c.all[base].variants == 0 { [] } else { [c.all[i].text.clone() for i in base..=base + c.all[base].variants] }
-        items.push(if own.favourites.contains(c.all[base].text) { "★" } else { "☆" })
+        let choices = [i for i in base..=base + c.variants(base) if c.shows(i)]
+        if choices.len() == 1 { choices.clear() }
+        let items = [c.text(i) for i in choices]
+        items.push(if own.favourites.contains(c.text(base)) { "★" } else { "☆" })
         // Six tones and the star are one row, and the 26 pairs of people make three with it.
         let across: u64 = if items.len() > 9 { 9 } else { items.len() }
-        p.held = .Some(Held { base, at, from: (p.x, p.y), menu: board.Menu.over(at, p.over, items, across, 0) })
+        p.held = .Some(Held { base, choices, at, from: (p.x, p.y), menu: board.Menu.over(at, p.over, items, across, 0) })
         return .Felt(.Hold)
     }
     did
@@ -225,7 +231,7 @@ priv fn EmojiPanel.choose(mut p: EmojiPanel, phase: board.Phase, to: (f32, f32))
     let other = h.menu.slide(h.at, h.from, to)
     if phase == .Up && !h.menu.still {
         let .Some(i) = h.menu.pick else { return .Nothing }
-        return if i == h.star() { .Here(.Favour(h.base)) } else { .Here(.Insert(h.base + i)) }
+        return if i == h.star() { .Here(.Favour(h.base)) } else { .Here(.Insert(h.choices[i])) }
     }
     if phase == .Up { h.menu.pick = .None }
     p.held = .Some(move h)

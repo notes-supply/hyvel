@@ -5,14 +5,14 @@ const NOW: u64 = 100_000_000
 
 priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool needs { std.sys.Fs } {
     if !full.starts_with("shelf-") { return false }
-    let s = shelf.Shelf { compact: full.contains("-compact") }
+    let s = shelf.Shelf { compact: full.contains("-compact"), catalogue: shelf.Catalogue.on("", std.sys.Fs.read_text("$ASSETS/emoji.tsv") ?? "") }
+    defer s.catalogue.close()
     let theme = paint.Theme.of(paint.Look {}, !full.ends_with("-light"))
     s.now = shelf.Now { takes: true, undo: true, language: "SV" }
     s.clips.policy = shelf.Policy { history: true, keep: .Day, secrets: true }
     s.clips.look(shelf.Clock { ms: NOW - 7_300_000, wall: 1_800_000_000_000, boot: 1 }, false)
     s.enter(.Some(shelf.Place {}))
     s.clips.opened(.Some("[\"https://github.com/o/r/blob/main/README.md#L2\",\"Synthetic street 12\\n123 45 Exampletown\"]"), "[]")
-    s.catalogue = shelf.Catalogue.on("", std.sys.Fs.read_text("$ASSETS/emoji.tsv") ?? "")
     s.recents = shelf.Recents.read("😂\u{1}👋🏽\u{1}❤️\u{1}🎉")
     let name = full.replace("shelf-", "").replace("-light", "").replace("-compact", "")
     match name {
@@ -60,7 +60,7 @@ priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool
     if name == "clip-choices" { tap(mut s, 380.0, 120.0); draw(mut s, theme, k, mut pen) }
     if name == "clip-slide" { s.touch(1, .Down, 300.0, 200.0, NOW); s.touch(1, .Move, 205.0, 203.0, NOW + 50); draw(mut s, theme, k, mut pen) }
     if name == "emoji-tones" {
-        let at = s.emoji.deck.at(s.emoji.cells.find_index({ c => c is .Emoji(i) && s.catalogue.all[s.catalogue.all[i].base].variants > 0 }) ?? 0)
+        let at = s.emoji.deck.at(s.emoji.cells.find_index({ c => c is .Emoji(i) && s.catalogue.variants(s.catalogue.base(i)) > 0 }) ?? 0)
         s.touch(1, .Down, at.mid_x(), at.mid_y(), NOW)
         s.step(NOW + 500)
         draw(mut s, theme, k, mut pen)
