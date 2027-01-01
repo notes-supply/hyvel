@@ -915,6 +915,7 @@ public final class KeyboardTest {
         assertEquals(2, asked.size());
         assertTrue(asked.get(0).url().equals("https://api.openai.com/v1") && asked.get(0).body().length == 0 && asked.get(0).with().get("Authorization") == null);
         assertEquals("Bearer synthetic-key", asked.get(1).with().get("Authorization"));
+        assertEquals("Hyvel", asked.get(1).with().get("User-Agent"));
         String sent = new String(asked.get(1).body(), "ISO-8859-1");
         assertTrue(sent.contains("filename=\"recording.ogg\"") && sent.contains("OpusHead") && sent.contains("OpusTags") && asked.get(1).body().length < 6000);
         until(() -> !kept(app).contains("sound"));

@@ -15,8 +15,10 @@ priv struct Rate { price: f64 = 0.0, unit: str = "" }
 priv struct Rates { input: Option<Rate>, output: Option<Rate> }
 @derive(std.Json)
 priv struct Cost { text: Option<Rates>, audio: Option<Rates> }
-@derive(Copy, std.Json)
-priv struct Able { audio_transcription: Option<bool>, structured_output: bool = false }
+@derive(std.Json)
+priv struct Thinking { supported: bool = false, toggle: bool = false, effort: Option<Vec<str>> }
+@derive(std.Json)
+priv struct Able { audio_transcription: Option<bool>, structured_output: bool = false, reasoning: Option<Thinking> }
 @derive(std.Json)
 priv struct Entry { id: str, name: Option<str>, @std.Json(rename: "type") kind: str = "", capabilities: Option<Able>, cost: Option<Cost>, active: bool = true }
 @derive(std.Json)
@@ -48,8 +50,14 @@ priv fn listens(e: Entry) -> bool {
 priv fn dated(id: str) -> bool { id.split("-").any { part => part.len() >= 4 && part.starts_with("20") && std.slice.all<u8>(part, { c => c >= '0' && c <= '9' }) } }
 
 priv fn cleans(e: Entry, price: Price) -> bool {
-    if e.kind == "chat" { return e.capabilities is .Some(a) && a.structured_output && price is .Tokens { reads, writes } && reads > 0 && writes <= DEAREST }
-    e.kind == "" && e.id.starts_with("gpt-") && says(e.id, ["-luna", "-mini", "-nano"]) && !says(e.id, ["audio", "transcribe", "tts", "realtime", "codex", "search", "image", "live"]) && !dated(e.id)
+    if says(e.id, ["codex", "-pro"]) { return false }
+    if e.kind == "chat" { return e.capabilities is .Some(a) && a.structured_output && answers_at_once(a) && price is .Tokens { reads, writes } && reads > 0 && writes <= DEAREST }
+    e.kind == "" && e.id.starts_with("gpt-") && says(e.id, ["-luna", "-mini", "-nano"]) && !says(e.id, ["audio", "transcribe", "tts", "realtime", "search", "image", "live"]) && !dated(e.id)
+}
+
+priv fn answers_at_once(a: Able) -> bool {
+    let .Some(r) = a.reasoning else { return true }
+    !r.supported || r.toggle || r.effort is .Some(all) && all.contains("none")
 }
 
 priv fn usual_use(p: Price) -> u64 { if p is .Tokens { reads, writes } { reads * 400 + writes * 60 } else { 0 } }

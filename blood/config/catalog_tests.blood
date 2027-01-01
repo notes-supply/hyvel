@@ -8,7 +8,10 @@ const OPENCODE: str = r#"{"object":"list","data":[
 {"id":"big-pickle","type":"chat","name":"Big Pickle","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":0},"output":{"price":0}}}},
 {"id":"claude-fable-5","type":"chat","name":"Claude Fable 5","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":10},"output":{"price":50}}}},
 {"id":"minimax-m3","type":"chat","name":"MiniMax M3","capabilities":{},"cost":{"text":{"input":{"price":0.3},"output":{"price":1.2}}}},
-{"id":"gpt-6-luna","type":"chat","name":"GPT-6 Luna","capabilities":{"structured_output":true},"cost":{"text":{"input":{"price":0.1},"output":{"price":0.5}}}},
+{"id":"muse-ember-1.1","type":"chat","name":"Muse Ember 1.1","capabilities":{"reasoning":{"supported":true,"effort":["minimal","low"]},"structured_output":true},"cost":{"text":{"input":{"price":0.07},"output":{"price":0.35}}}},
+{"id":"deepseek-v4-pro","type":"chat","name":"DeepSeek V4 Pro","capabilities":{"reasoning":{"supported":true,"toggle":true},"structured_output":true},"cost":{"text":{"input":{"price":1.74},"output":{"price":3.48}}}},
+{"id":"claude-haiku-5-5","type":"chat","name":"Claude Haiku 5.5","capabilities":{"reasoning":{"supported":true,"toggle":true,"effort":["low","max"]},"structured_output":true},"cost":{"text":{"input":{"price":0.1},"output":{"price":0.5}}}},
+{"id":"gpt-6-luna","type":"chat","name":"GPT-6 Luna","capabilities":{"reasoning":{"supported":true,"effort":["none","low"]},"structured_output":true},"cost":{"text":{"input":{"price":0.1},"output":{"price":0.5}}}},
 {"id":"gpt-live-1.1","type":"realtime","name":"GPT-Live 1.1","cost":{"audio":{"input":{"unit":"minute","price":0.05}}}},
 {"id":"whisper-next","type":"transcription","name":"Whisper Next","cost":{"audio":{"input":{"unit":"minute","price":0.0002}}}},
 {"id":"gemini-transcribe-1","type":"transcription","name":"Gemini Transcribe 1","cost":{"text":{"input":{"price":1.25},"output":{"price":7.5}},"audio":{"input":{"price":1.25}}}},
@@ -19,7 +22,7 @@ test "a provider that says all about its models has them found, with what they c
     let .Some(c) = listed(.Some(of("OpenCode")), OPENCODE) else { assert false; return }
     assert ids(c.hears) == ["gpt-transcribe", "gemini-transcribe-1", "whisper-next"]
     assert c.hears[0].name == "GPT Transcribe" && c.hears[0].price.words() == "$$0.30 an hour" && c.hears[1].price.words() == "$$0.18 an hour" && c.hears[2].price.words() == "$$0.01 an hour"
-    assert ids(c.cleans) == ["gpt-6-luna", "glm-5.3-flash"] && c.cleans[0].price.words() == "About $$0.07 for 1,000 dictations"
+    assert ids(c.cleans) == ["gpt-6-luna", "claude-haiku-5-5", "glm-5.3-flash"] && c.cleans[0].price.words() == "About $$0.07 for 1,000 dictations"
 }
 
 test "where a provider lists only names, those that hear are told by them, and its usual ones come first" {

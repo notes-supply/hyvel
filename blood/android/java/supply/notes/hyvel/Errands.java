@@ -141,7 +141,6 @@ final class Errands {
             byte[] key = vault.key(name, with);
             if (key == null) return;
             line = line(url, 10_000, 15_000);
-            line.setRequestProperty("User-Agent", "Hyvel");
             String[] as = shows.split(": ", 2);
             line.setRequestProperty(as[0], as[1] + new String(key, StandardCharsets.US_ASCII));
             status = line.getResponseCode();
@@ -338,6 +337,7 @@ final class Errands {
         c.setUseCaches(false);
         c.setConnectTimeout(connect);
         c.setReadTimeout(read);
+        c.setRequestProperty("User-Agent", "Hyvel");
         return c;
     }
 
@@ -346,7 +346,6 @@ final class Errands {
         for (int hops = 0; hops < 5; hops++) {
             HttpURLConnection c = line(at.toString(), 15_000, 30_000);
             c.setInstanceFollowRedirects(strays);
-            c.setRequestProperty("User-Agent", "Hyvel");
             if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
             if (stopped instanceof Update update) update.line = c;
             if (stopped.get()) throw new IOException("cancelled");
