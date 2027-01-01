@@ -6,6 +6,7 @@ pub const SHIPPED: str = "../data/typing"
 /// These languages, loaded as the app does.
 pub fn models(codes: [str]) -> typing.Languages needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, typing.BadModel } {
     let all = typing.Languages {}
+    errdefer all.close()
     let never = std.sys.Fs.read_text("$SHIPPED/never-suggest.tsv")?
     for code in codes {
         all.load(typing.Files {

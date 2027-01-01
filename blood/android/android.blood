@@ -6,11 +6,13 @@ namespace android
 /// The pen lives as long as the keyboard: it has what the screen shows, layer by layer.
 priv struct Host { k: keyboard.Keyboard, pen: paint.Pen = paint.Pen.new() }
 
+priv fn Host.close(move h: Host) { h.k.end() }
+
 /// Java's clock, as the keyboard takes it.
 priv fn time(ms: u64) -> u64 { std.num.min(ms, keyboard.LATEST) }
 
 /// What `does` answers of the `T` that has this number; nothing when that is something else, or has ended.
-priv fn with<T: std.Storable>(host: u64, does: (mut T) -> u64) -> Option<u64> {
+priv fn with<T: std.Storable + ?Discard>(host: u64, does: (mut T) -> u64) -> Option<u64> {
     let .Some(it) = std.hot.try_box_take<T>(host) else { return .None }
     let n = does(mut it)
     std.hot.box_put<T>(host, move it)
@@ -18,11 +20,18 @@ priv fn with<T: std.Storable>(host: u64, does: (mut T) -> u64) -> Option<u64> {
 }
 
 @export("hyvel_open")
-pub fn open() -> u64 { std.hot.box_new(Host { k: keyboard.Keyboard.new() }) }
+pub fn open() -> u64 {
+    match move std.hot.try_box_new(Host { k: keyboard.Keyboard.new() }) {
+        .Ok(i) => i
+        .Err(h) => { h.close(); 0 }
+    }
+}
 
 /// The end of a keyboard, and of all it holds.
 @export("hyvel_close")
-pub fn close(host: u64) { let _ = std.hot.try_box_drop<Host>(host) }
+pub fn close(host: u64) {
+    if std.hot.try_box_into_inner<Host>(host) is .Some(h) { h.close() }
+}
 
 /// True if the finger was on a key until now, and not on a button.
 @export("hyvel_touch")
@@ -63,21 +72,35 @@ pub fn fit(host: u64, width: f32, height: f32) -> f32 {
 // The typing models take too long to read before the first key, so another thread fills a box of its own with them.
 
 @export("hyvel_models")
-pub fn models() -> u64 { std.hot.box_new_shared(typing.Languages {}) }
-
-/// A language from its file, for `learn`, or 0 if that is damaged. Any thread may, and more than one at a time.
-@export("hyvel_read")
-pub fn read(file: [u8]) -> u64 {
-    if press.open(file) is .Some(l) { std.hot.box_new_shared<press.Language>(l) } else { 0 }
+pub fn models() -> u64 {
+    match move std.hot.try_box_new_shared(typing.Languages {}) {
+        .Ok(i) => i
+        .Err(all) => { all.close(); 0 }
+    }
 }
 
-/// Adds a language, for good. False if there is none.
+priv fn mapped(path: str, source: u64) -> Option<typing.Model> needs { std.sys.Fs } {
+    let file = (try std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))).ok()?
+    let m = (try typing.Model.read(move file, source)).ok()?
+    m.file.advise(.DontNeed) ?? ()
+    .Some(move m)
+}
+
+priv fn read(file: [u8], path: str) -> Option<typing.Model> needs { std.sys.Fs } {
+    let source = std.hash.wyhash(file, 1)
+    if mapped(path, source) is .Some(m) { return .Some(move m) }
+    let l = press.open(file)?
+    let data = (try l.files.lay(l.never, source)).ok()?
+    if (try std.sys.Fs.write_durable(path, data, .Ordered)).is_ok() && mapped(path, source) is .Some(m) { return .Some(move m) }
+    (try typing.Model.read(std.ReadMap.from_bytes(std.bytes.Bytes.from_vec(move data)), source)).ok()
+}
+
 @export("hyvel_learn")
-pub fn learn(models: u64, language: u64) -> bool {
-    let .Some(l) = std.hot.try_box_into_inner<press.Language>(language) else { return false }
+pub fn learn(models: u64, file: [u8], path: [u8]) -> bool {
     let .Some(all) = std.hot.try_box_take<typing.Languages>(models) else { return false }
-    let never = std.mem.take(mut l.never)
-    let whole = (try all.load(move l.files, never)).is_ok()
+    let model = provide { std.sys.SystemFs } { read(file, std.text.from_utf8_lossy(path)) }
+    let whole = model.is_some()
+    if move model is .Some(m) { all.models.push(move m) }
     std.hot.box_put<typing.Languages>(models, move all)
     whole
 }
@@ -107,22 +130,32 @@ pub fn unpack(file: [u8], mut out: [u8]) -> u64 { if press.open_dictionary(file)
 @export("hyvel_equip")
 pub fn equip(host: u64, models: u64, ms: u64) {
     let .Some(all) = std.hot.try_box_into_inner<typing.Languages>(models) else { return }
-    let .Some(h) = std.hot.try_box_take<Host>(host) else { return }
+    let .Some(h) = std.hot.try_box_take<Host>(host) else { all.close(); return }
     h.k.equip(move all, time(ms))
     std.hot.box_put<Host>(host, move h)
 }
 
-/// The emoji of the table that this phone can draw, for `stock`. Another thread reads them, as it does the models.
-@export("hyvel_emoji")
-pub fn emoji(drawn: [u8], table: [u8]) -> u64 { std.hot.box_new_shared(shelf.Catalogue.on(std.text.from_utf8_lossy(drawn), std.text.from_utf8_lossy(table))) }
-
-/// Hands them over, for good, with the ones used last. `host` is 0 when nobody wants them any more.
 @export("hyvel_stock")
-pub fn stock(host: u64, emoji: u64, recents: [u8], ms: u64) {
-    let .Some(all) = std.hot.try_box_into_inner<shelf.Catalogue>(emoji) else { return }
+pub fn stock(host: u64, source: i32, start: u64, size: u64, drawn: [u8], recents: [u8], ms: u64) {
     let .Some(h) = std.hot.try_box_take<Host>(host) else { return }
+    let file = provide { std.os.Libc } {
+        let fd = std.os.from_raw(source)
+        let mapped = try fd.borrow().mmap_ro_fd(start + size)
+        let _ = std.os.into_raw(move fd)
+        mapped
+    }
+    let all = match move file {
+        .Ok(f) => shelf.Catalogue.open(move f, start, size)
+        .Err(_) => shelf.Catalogue {}
+    }
+    if drawn.len() == all.count { all.drawn = drawn.to_vec() }
     h.k.stock(move all, std.text.from_utf8_lossy(recents), time(ms))
     std.hot.box_put<Host>(host, move h)
+}
+
+@export("hyvel_glyphs")
+pub fn glyphs(host: u64, drawn: [u8]) {
+    let _ = std.hot.try_with_box_mut<Host, ()>(host) { mut h => h.k.glyphs(drawn) }
 }
 
 /// The dictionary that order 47 asked for, read while this runs.

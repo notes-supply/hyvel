@@ -24,6 +24,7 @@ priv fn Typist.reads(t: Typist, word: str) -> Vec<str> { [r.text.clone() for r i
 
 test "a path over its letters is a word, written as it goes in" {
     let t = Typist.new([english()])?
+    defer t.languages.close()
     for word in ["the", "think", "look", "delicate"] { assert t.reads(word)[0] == word }
     assert t.reads("london")[0] == "London" && t.reads("dont")[0] == "don't" && t.reads("im")[0] == "I'm"
     // "hell" is never offered, but it is also the way of "he'll".
@@ -36,6 +37,7 @@ test "a path over its letters is a word, written as it goes in" {
 
 test "a swipe read a little at a time has the same words, also when it starts over" {
     let t = Typist.new([english(), swedish()])?
+    defer t.languages.close()
     let s = Swipe {}
     for word in ["think", "liten", "dont", "stad", "t"] {
         for work in 1u64..=3 {
@@ -52,6 +54,7 @@ test "a swipe read a little at a time has the same words, also when it starts ov
 
 test "the word before tells apart words with the same way, and an accent has no key" {
     let t = Typist.new([made("sv", "har:20 här:30 jag:20 titta:50", "jag+har:6 titta+här:4")])?
+    defer t.languages.close()
     assert t.reads("har")[..2] == ["har", "här"][..]
     t.text = "titta "
     assert t.reads("har")[..2] == ["här", "har"][..]
@@ -59,9 +62,11 @@ test "the word before tells apart words with the same way, and an accent has no 
 
 test "swipes in two languages" {
     let t = Typist.new([english(), swedish()])?
+    defer t.languages.close()
     assert t.reads("think")[0] == "think" && t.reads("stad")[0] == "stad" && t.reads("liten")[0] == "liten"
     // The surer language's word is first, unless the other is much commoner.
     let both = Typist.new([made("en", "far:28 the:16", "the+far:40"), made("sv", "får:30 jag:20", "jag+får:40")])?
+    defer both.languages.close()
     both.in_use = [InUse { language: "en", sure: 0.3 }, InUse { language: "sv", sure: 0.7 }]
     assert both.reads("far") == ["får", "far"]
     both.in_use = [InUse { language: "en", sure: 0.5 }, InUse { language: "sv", sure: 0.5 }]
@@ -70,6 +75,7 @@ test "swipes in two languages" {
 
 test "your words are swiped your way, and hidden ones never" {
     let t = Typist.new([english()])?
+    defer t.languages.close()
     t.languages.keep(["GitHub", "Look"], ["think"], [])
     assert t.reads("github")[0] == "GitHub"
     // "Look" is yours, but "look" is a word too.
@@ -80,7 +86,9 @@ test "your words are swiped your way, and hidden ones never" {
 
 test "one word more is yours at once, and then the same as if all were learned again" {
     let t = Typist.new([english(), swedish()])?
+    defer t.languages.close()
     let all = Typist.new([english(), swedish()])?
+    defer all.languages.close()
     t.languages.keep(["Zork", "Abba"], [], [], ["github"])
     all.languages.keep(["Zork", "Abba", "Blorp", "GitHub"], [], [], ["github"])
     for word in ["Blorp", "GitHub", "x"] { t.languages.add(word) }
@@ -97,6 +105,7 @@ test "one word more is yours at once, and then the same as if all were learned a
 
 test "a split keyboard reads a letter on either of its keys, and taps on the first" {
     let t = Typist.new([made("en", "gas:40 good:45 has:20 hood:30", "")])?
+    defer t.languages.close()
     let g = centre('g')
     let all = [Key { letter: c.letter, x: c.x.to_f32() - 19.75, y: c.y.to_f32() - 28.0, w: 39.5, h: 56.0 } for c in t.keys.centres]
     all.push(Key { letter: 'g', x: 400.0, y: g.y - 28.0, w: 39.5, h: 56.0 })
@@ -118,6 +127,7 @@ test "a split keyboard reads a letter on either of its keys, and taps on the fir
 
 test "English words are swiped into the spelling you chose, also beside Swedish" {
     let t = Typist.new([made("en", "color:40 cool:60", ""), swedish()])?
+    defer t.languages.close()
     let british = Moment { english: .Some(.British), ..t.asks() }
     assert t.reads("color")[0] == "color" && t.languages.swipe(t.keys, swiped("color"), british)[0].text == "colour"
     t.languages.keep(["color"], [], [])

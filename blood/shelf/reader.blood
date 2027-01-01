@@ -10,7 +10,7 @@ pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
     let out: Vec<board.Node> = []
     if s.open == .Emoji && s.emoji.held is .Some(h) {
         for i in 0..h.menu.cells.len() {
-            let say = if i < h.star() { s.catalogue.all[h.base + i].name.clone() } else if h.menu.items[i] == "★" { "Remove from favourites" } else { "Add to favourites" }
+            let say = if i < h.star() { s.catalogue.name(h.choices[i]) } else if h.menu.items[i] == "★" { "Remove from favourites" } else { "Add to favourites" }
             out.push(board.Node { role: .Cell, id: IN_PANEL + i.to_u32(), at: h.menu.cells[i], say, picked: h.menu.pick == .Some(i) })
         }
         return out
@@ -32,7 +32,7 @@ pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
             let (from, to) = s.emoji.deck.visible()
             for i in from..to {
                 let .Emoji(k) = s.emoji.cells[i] else { continue }
-                out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.emoji.deck, i), say: s.catalogue.all[k].name.clone(), menu: if s.catalogue.all[k].variants > 0 { "Skin tones and favourites" } else { "Favourites" } })
+                out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.emoji.deck, i), say: s.catalogue.name(k), menu: if s.catalogue.tones(k) { "Skin tones and favourites" } else { "Favourites" } })
             }
             if !s.typing { s.bar(mut out, s.emoji.tabs, 6) }
         }

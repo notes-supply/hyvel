@@ -91,9 +91,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
     // A long text before the cursor, as in a note.
     let before = if full { "one two three. ".repeat(500) } else { "" }
     let languages = rig.models(["en", "sv"])?
+    defer languages.close()
     let best: Vec<Lift> = []
     for round in 0..rounds {
         let t = Typist { k: keyboard.Keyboard.new(), n: trial.Noise { state: 200_001 }, hasty: full }
+        defer t.k.end()
         let _ = t.k.fit(411.0, 800.0)
         t.k.appear(true, t.ms)
         t.k.reload(config.read(if full { "{\"fast_taps\":true}" } else { "{}" }), t.ms)
@@ -111,7 +113,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
             }
         }
         if round == 0 { best = std.mem.take(mut t.lifts) } else { for i in 0..best.len() { best[i].ns = std.num.min(best[i].ns, t.lifts[i].ns) } }
-        languages = std.mem.replace(mut t.k.languages, typing.Languages {})
+        std.mem.swap(mut languages, mut t.k.languages)
     }
     let out = std.bytes.Bytes.new()
     for l in best { out.push_str("${l.ns}\t${l.what}\t${l.word}\n") }

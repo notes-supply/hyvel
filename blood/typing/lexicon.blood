@@ -21,20 +21,33 @@ struct Node {
 const TAIL: u64 = 0x8000_0000_0000_0000
 const TAIL_LETTERS: u64 = 9
 
-pub struct Lexicon {
-    data: Vec<u8>
+@derive(Copy)
+struct Lexicon {
+    data: [u8]
     words: u64
-    /// Where in `data` each word's start is (u32 each, one more than there are words), and the letters they start in.
     starts: u64
     letters: u64
-    nodes: Vec<Node> = []
+    nodes: [u8]
+}
+
+struct Personal { data: Vec<u8>, words: u64, nodes: u64 }
+
+@inline(always)
+fn Personal.read(p: Personal) -> Lexicon {
+    Lexicon { data: p.data.view_of(), words: p.words, starts: 0, letters: 4 * (p.words + 1), nodes: p.data.view_of()[p.nodes..] }
+}
+
+@inline(always)
+fn Model.list(m: Model) -> Lexicon {
+    let data = m.file.view_of()
+    Lexicon { data, words: m.words, starts: m.starts, letters: m.spelled, nodes: data[m.nodes..] }
 }
 
 /// Nothing starts this way. The root is nobody's child.
 const NOWHERE: u32 = 0
 
 /// `words` as letter codes, sorted.
-fn Lexicon.of(words: Vec<Vec<u8>>) -> Lexicon {
+fn Personal.of(words: Vec<Vec<u8>>) -> Personal {
     let data: Vec<u8> = []
     let at: u64 = 0
     for w in words {
@@ -43,9 +56,11 @@ fn Lexicon.of(words: Vec<Vec<u8>>) -> Lexicon {
     }
     data.push_u32_le(at.to_u32())
     for w in words { data.push_bytes(w) }
-    let l = Lexicon { data, words: words.len(), starts: 0, letters: 4 * (words.len() + 1) }
-    l.grow()
-    l
+    let nodes = data.len()
+    let p = Personal { data, words: words.len(), nodes }
+    let tree = p.read().grow()
+    append_nodes(mut p.data, tree)
+    p
 }
 
 fn Lexicon.u32(l: Lexicon, at: u64) -> u64 { std.bytes.load_u32_le(l.data, at).to_u64() }
@@ -55,10 +70,10 @@ fn Lexicon.start(l: Lexicon, word: u64) -> u64 { l.letters + l.u32(l.starts + 4 
 fn Lexicon.len(l: Lexicon, word: u64) -> u64 { l.start(word + 1) - l.start(word) }
 
 /// The letters of `word`.
-fn Lexicon.spelled(l: Lexicon, word: u64) -> [u8] { l.data.view_range(l.start(word), l.start(word + 1)) }
+fn Lexicon.spelled(l: Lexicon, word: u64) -> [u8] { l.data[l.start(word)..l.start(word + 1)] }
 
 /// Builds the tree, one length of word after another.
-fn Lexicon.grow(mut l: Lexicon) {
+fn Lexicon.grow(l: Lexicon) -> Vec<Node> {
     // Room for just the nodes there are: one for each letter of a word that the next shares and the one ahead didn't,
     // and one for the rest of it, or more when that is long.
     let count: u64 = 1
@@ -70,26 +85,26 @@ fn Lexicon.grow(mut l: Lexicon) {
         count += if rest > TAIL_LETTERS + 1 { rest - TAIL_LETTERS } else { std.num.min(rest, 1) }
         ahead = next
     }
-    l.nodes = Vec.with_capacity(count)
+    let nodes = Vec.with_capacity<Node>(count)
     // Until a node gets its children, its child slot holds the end of its run of words.
-    l.nodes.push(Node { child: l.words.to_u32() })
+    nodes.push(Node { child: l.words.to_u32() })
     let depth: u64 = 0
     let level: u64 = 1
     let i: u64 = 0
-    while i < l.nodes.len() {
+    while i < nodes.len() {
         if i == level {
             depth += 1
-            level = l.nodes.len()
+            level = nodes.len()
         }
-        let word = l.nodes[i].word.to_u64()
-        let end = l.nodes[i].child.to_u64()
+        let word = nodes[i].word.to_u64()
+        let end = nodes[i].child.to_u64()
         // A tail is its own child, which the root can't be.
         if i > 0 && end - word == 1 && l.len(word) - depth <= TAIL_LETTERS {
-            l.nodes[i] = Node { next: l.tail(word, depth), child: depth.to_u32(), word: word.to_u32() }
+            nodes[i] = Node { next: l.tail(word, depth), child: depth.to_u32(), word: word.to_u32() }
             i += 1
             continue
         }
-        let n = Node { child: l.nodes.len().to_u32(), word: word.to_u32() }
+        let n = Node { child: nodes.len().to_u32(), word: word.to_u32() }
         if word < end && l.len(word) == depth {
             n.next = 1
             word += 1
@@ -100,11 +115,29 @@ fn Lexicon.grow(mut l: Lexicon) {
             let first = word.to_u32()
             word += 1
             while word < end && l.data[l.start(word) + depth] == code { word += 1 }
-            l.nodes.push(Node { word: first, child: word.to_u32() })
+            nodes.push(Node { word: first, child: word.to_u32() })
         }
-        l.nodes[i] = n
+        nodes[i] = n
         i += 1
     }
+    nodes
+}
+
+fn append_nodes(mut data: Vec<u8>, nodes: [Node]) {
+    data.reserve(16 * nodes.len())
+    for n in nodes {
+        data.push_u64_le(n.next)
+        data.push_u32_le(n.child)
+        data.push_u32_le(n.word)
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+fn Lexicon.node(l: Lexicon, i: u32) -> Node {
+    let at = 16 * i.to_u64()
+    let pair = std.bytes.load_u64_le(l.nodes, at + 8)
+    Node { next: std.bytes.load_u64_le(l.nodes, at), child: pair.to_u32(), word: (pair >> 32).to_u32() }
 }
 
 /// The letters of `word` from `depth` on, as a tail.
@@ -129,7 +162,7 @@ fn Node.ends(n: Node) -> bool { n.next & 1 == 1 }
 /// `node` after `depth` letters. A tail is its own child: past its last letter comes a 0, and bit 0 is where a word ends.
 @inline(always)
 fn Lexicon.here(l: Lexicon, node: u32, depth: u64) -> Node {
-    let n = l.nodes[node.to_u64()]
+    let n = l.node(node)
     if n.next < TAIL { return n }
     Node { next: 1u64 << (n.next >> (6 * (depth - n.child.to_u64()) & 63) & 63), child: node, word: n.word }
 }
@@ -156,9 +189,9 @@ fn Lexicon.under(l: Lexicon, letters: [u8]) -> Span {
         let code = letters[i].to_u64()
         if code == 0 || !n.goes_on(code) { return Span { lo: 0, hi: 0 } }
         node = n.child(code)
-        if n.next >> code > 1 { end = l.nodes[node.to_u64() + 1].word.to_u64() }
+        if n.next >> code > 1 { end = l.node(node + 1).word.to_u64() }
     }
-    Span { lo: l.nodes[node.to_u64()].word.to_u64(), hi: end }
+    Span { lo: l.node(node).word.to_u64(), hi: end }
 }
 
 /// The word of exactly these letters.

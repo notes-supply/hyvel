@@ -36,8 +36,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -62,7 +62,7 @@ public class KeyboardService extends InputMethodService {
     private Fills fills;
     private PopupMenu menu;
     private OnBackInvokedCallback back;
-    private boolean panel, searches, awake;
+    private boolean panel, searches, awake, droppedPictures;
     /** Keys of a real keyboard that a panel took: the app never saw them go down. */
     private final java.util.Set<Integer> taken = new java.util.HashSet<>();
     /** Counts the times models were asked for: only the last ones are wanted. */
@@ -150,6 +150,18 @@ public class KeyboardService extends InputMethodService {
         super.onConfigurationChanged(now);
         phone();
         bars();
+    }
+
+    static void trim() {
+        DISK.execute(() -> {
+            System.gc();
+            Core.trim();
+        });
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        DISK.execute(Core::trim);
     }
 
     @Override public void onWindowShown() { super.onWindowShown(); bars(); }
@@ -300,7 +312,7 @@ public class KeyboardService extends InputMethodService {
             case 41 -> clips.wipe(n);
             case 42 -> gifs.ask(n, text);
             case 43 -> gifs.load(n >> 1, text, (n & 1) == 1);
-            case 44 -> gifs.drop(n);
+            case 44 -> droppedPictures |= gifs.drop(n);
             case 45 -> emojis().edit().putString("recent_emoji", text).apply();
             case 46 -> { if (fills != null && keys.surface != null) fills.place(text.split(" ")); }
             case 47 -> Core.convert(keys.core, dictionary(text), SystemClock.uptimeMillis());
@@ -319,6 +331,11 @@ public class KeyboardService extends InputMethodService {
 
     /** While a panel is open, back is the panel's; and speech outlasts most screens. */
     private void hold(boolean open, boolean awake, boolean types) {
+        if (panel && !open && droppedPictures) {
+            droppedPictures = false;
+            if (keys.surface != null && keys.surface.isHardwareAccelerated() && keys.surface.isShown()) keys.surface.getViewTreeObserver().registerFrameCommitCallback(KeyboardService::trim);
+            else trim();
+        }
         panel = open;
         searches = types;
         this.awake = awake;
@@ -388,15 +405,17 @@ public class KeyboardService extends InputMethodService {
     private void load(String[] all) {
         int mine = ++loading;
         new Thread(() -> {
-            Map<String, String> places = new java.util.LinkedHashMap<>(), words = new java.util.LinkedHashMap<>();
-            for (int i = 0; i + 1 < all.length; i += 2) (DICTIONARIES.contains(all[i]) ? words : places).put(all[i], all[i + 1]);
-            List<String> models = List.copyOf(places.keySet());
             long box = Core.models();
-            // Side by side, then in their order.
-            long[] read = models.parallelStream().mapToLong(l -> { ByteBuffer file = pressed(places.get(l)); return file == null ? 0 : Core.read(file); }).toArray();
-            for (int i = 0; i < read.length; i++) if (!Core.learn(box, read[i])) Log.w("Hyvel", "no words yet for " + models.get(i));
+            for (int i = 0; i + 1 < all.length; i += 2) {
+                String code = all[i];
+                if (DICTIONARIES.contains(code)) continue;
+                ByteBuffer file = pressed(all[i + 1]);
+                File path = new File(getCodeCacheDir(), code + ".laid");
+                if (file == null || !Core.learn(box, file, Errands.bytes(path.getPath()))) Log.w("Hyvel", "no words yet for " + code);
+            }
+            Core.trim();
             hand("the typing models", () -> Core.equip(mine == loading ? keys.core : 0, box, SystemClock.uptimeMillis()));
-            words.forEach(this::unpack);
+            for (int i = 0; i + 1 < all.length; i += 2) if (DICTIONARIES.contains(all[i])) unpack(all[i], all[i + 1]);
         }, "hyvel-models").start();
     }
 
@@ -460,17 +479,30 @@ public class KeyboardService extends InputMethodService {
 
     private android.content.SharedPreferences emojis() { return getSharedPreferences("hyvel-ui", MODE_PRIVATE); }
 
-    /** The emoji, which of them this phone's font has, and the ones used last. */
     private void emoji() {
-        DISK.execute(() -> {
-            String table = Errands.asset(this, "emoji.tsv");
-            StringBuilder drawn = new StringBuilder();
-            Paint paint = new Paint();
-            for (String line : table.split("\n")) if (!line.isEmpty() && !line.startsWith("#")) drawn.append(paint.hasGlyph(line.split("\t", 3)[1]) ? '1' : '0');
-            long all = Core.emoji(Errands.bytes(drawn.toString()), Errands.bytes(table));
-            byte[] recents = Errands.bytes(emojis().getString("recent_emoji", ""));
-            hand("the emoji", () -> Core.stock(keys.core, all, recents, SystemClock.uptimeMillis()));
-        });
+        try (var file = getAssets().openFd("emoji.bin"); var in = file.createInputStream()) {
+            long start = file.getStartOffset(), size = file.getLength();
+            ByteBuffer table = in.getChannel().map(FileChannel.MapMode.READ_ONLY, start, size).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            byte[] drawn = new byte[table.getInt(0)];
+            int first = Math.min(drawn.length, 128);
+            glyphs(table, drawn, 0, first);
+            Core.stock(keys.core, file.getParcelFileDescriptor().getFd(), start, size, drawn, Errands.bytes(emojis().getString("recent_emoji", "")), SystemClock.uptimeMillis());
+            DISK.execute(() -> {
+                glyphs(table, drawn, first, drawn.length);
+                hand("emoji in this font", () -> Core.glyphs(keys.core, drawn));
+            });
+        } catch (IOException e) { Log.w("Hyvel", "no emoji table", e); }
+    }
+
+    private static void glyphs(ByteBuffer table, byte[] drawn, int from, int to) {
+        Paint paint = new Paint();
+        byte[] text = new byte[255];
+        for (int i = from; i < to; i++) {
+            table.position(table.getInt(16 + 4 * i));
+            int n = table.get() & 255;
+            table.get(text, 0, n);
+            drawn[i] = (byte) (paint.hasGlyph(new String(text, 0, n, StandardCharsets.UTF_8)) ? '1' : '0');
+        }
     }
 
     /** The app behind Android's autofill service, else 1Password, else Android's own page to choose one. */

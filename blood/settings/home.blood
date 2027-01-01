@@ -24,6 +24,7 @@ fn App.portrait(a: App) -> Row {
     let (space, language) = c.space()
     b.open(board.Field { space, language })
     let s = shelf.Shelf { compact: c.on(.CompactToolbar) }
+    defer s.catalogue.close()
     s.want(c.tools())
     s.now = shelf.Now { takes: true, undo: true, redo: true, selected: true, language: c.badge(), split: b.is_split() }
     let high = s.height() + b.height(screen)

@@ -3,10 +3,13 @@ namespace shelf
 
 const KEYS: f32 = 270.0
 
+priv fn test_catalogue() -> Catalogue {
+    Catalogue.on("", "hands\t👋\twaving hand\twaving hand\tvinkande hand\thello\t-\nhands\t👋🏽\twaving hand: medium\twaving hand: medium\tvinkande hand\thello\t👋\nfood\t☕\thot beverage\thot beverage\tkopp kaffe\tcoffee\t-")
+}
+
 priv fn shelf_with(names: str) -> Shelf {
-    let s = Shelf {}
+    let s = Shelf { catalogue: test_catalogue() }
     s.clips = started(Policy { history: true, keep: .Day })
-    s.catalogue = Catalogue.read("hands\t👋\twaving hand\twaving hand\tvinkande hand\thello\t-\nhands\t👋🏽\twaving hand: medium\twaving hand: medium\tvinkande hand\thello\t👋\nfood\t☕\thot beverage\thot beverage\tkopp kaffe\tcoffee\t-") ?? Catalogue {}
     let words: Vec<typing.Choice> = [typing.Choice { text: w.clone(), kind: .Word } for w in names.split(" ") if w != ""]
     s.suggest(words)
     show(mut s, 0)
@@ -77,6 +80,7 @@ test "three words share the room without cutting any, or keep their widths and s
 @tag("hosted")
 test "a word is picked by a tap and asked about by a hold, but never one that changed under the finger" {
     let s = shelf_with("the test words")
+    defer s.catalogue.close()
     assert tap(mut s, .Pick(1), 10) == .Pick(1)
     let at = button(s, .Pick(2))
     assert hold_at(mut s, at, 100) == .WordMenu(2)
@@ -92,6 +96,7 @@ test "nothing grows: every panel and search is drawn inside the room the keyboar
         for compact in [false, true] {
             for open in [Open.Keys, .Clips, .Emoji, .Gifs, .Conversions] {
                 let s = shelf_with("the test words")
+                defer s.catalogue.close()
                 s.compact = compact
                 s.now.split = width > 600.0
                 for i in 0u64..12 { s.copied("copy $i with some more words so that it needs a second line on a phone", .App, i) }
@@ -124,6 +129,7 @@ test "nothing grows: every panel and search is drawn inside the room the keyboar
 @tag("hosted")
 test "a copy is pasted by a tap, kept by a slide right, deleted by a slide left, and says what else it can" {
     let s = shelf_with("")
+    defer s.catalogue.close()
     s.copied("first", .App, 1)
     s.copied(POST, .App, 2)
     s.copied("last", .App, 3)
@@ -154,6 +160,7 @@ test "a copy is pasted by a tap, kept by a slide right, deleted by a slide left,
 test "the panel shows what is on the clipboard now, with history or without, and dictations only on their own page" {
     for history in [false, true] {
         let s = shelf_with("")
+        defer s.catalogue.close()
         s.clips.choose(Policy { history })
         s.spoken = [Spoken { id: 900, text: "dictated words", at: .Some(1) }]
         tap(mut s, .Tool(.Clipboard), 10)
@@ -174,6 +181,7 @@ test "the panel shows what is on the clipboard now, with history or without, and
     }
     // In private nothing is made of its link, also where copies may be used.
     let p = shelf_with("")
+    defer p.catalogue.close()
     p.clips.choose(Policy { history: true, private: true })
     p.copied(POST, .App, 1)
     p.enter(.Some(Place { private: true }))
@@ -181,6 +189,7 @@ test "the panel shows what is on the clipboard now, with history or without, and
     assert p.clip_panel.cards.len() == 1 && p.clip_panel.cards[0].link == "" && !p.clip_panel.cards[0].editable
     // What the history has is there once.
     let s = shelf_with("")
+    defer s.catalogue.close()
     s.clips.choose(Policy { history: true })
     s.copied(POST, .App, 1)
     tap(mut s, .Tool(.Clipboard), 10)
@@ -191,6 +200,7 @@ test "the panel shows what is on the clipboard now, with history or without, and
 @tag("hosted")
 test "a link that nobody used stays beside the words for an hour, and only as a sign while someone types" {
     let s = shelf_with("a b c")
+    defer s.catalogue.close()
     s.copied("look $POST", .App, 0)
     show(mut s, 0)
     assert s.strip.before.buttons.len() == 2
@@ -215,6 +225,7 @@ test "a link that nobody used stays beside the words for an hour, and only as a 
 @tag("hosted")
 test "a link in the text can become its sharing.sh one there, which comes before any copy" {
     let s = shelf_with("a b c")
+    defer s.catalogue.close()
     s.copied("https://youtu.be/dQw4w9WgXcQ", .App, 0)
     assert s.reads("($POST),") && !s.reads("($POST),")
     show(mut s, 1)
@@ -233,6 +244,7 @@ test "a link in the text can become its sharing.sh one there, which comes before
 @tag("hosted")
 test "a copy leaves the open panel and the chip at its minute, without a touch" {
     let s = shelf_with("a b c")
+    defer s.catalogue.close()
     s.clips.choose(Policy { history: true, keep: .TenMinutes })
     s.copied("brief", .App, 0)
     show(mut s, 0)
@@ -254,7 +266,7 @@ priv fn choices(s: Shelf) -> Vec<paint.Rect> { if s.emoji.held is .Some(h) { h.m
 
 /// Where this emoji is, the first time it is in the panel.
 priv fn at(s: Shelf, emoji: str) -> (f32, f32) {
-    mid(s.emoji.deck.at(s.emoji.cells.find_index({ k => k is .Emoji(i) && s.catalogue.all[i].text == emoji }) ?? 0))
+    mid(s.emoji.deck.at(s.emoji.cells.find_index({ k => k is .Emoji(i) && s.catalogue.text(i) == emoji }) ?? 0))
 }
 
 priv fn mid(at: paint.Rect) -> (f32, f32) { (at.mid_x(), at.mid_y()) }
@@ -262,6 +274,7 @@ priv fn mid(at: paint.Rect) -> (f32, f32) { (at.mid_x(), at.mid_y()) }
 @tag("hosted")
 test "emoji: a tone by holding, recents next time but never from a private field, and a search with the keys" {
     let s = shelf_with("")
+    defer s.catalogue.close()
     s.show(.Emoji)
     show(mut s, 0)
     let hand = at(s, "👋")
@@ -279,7 +292,7 @@ test "emoji: a tone by holding, recents next time but never from a private field
     assert s.touch(1, .Move, next.0, next.1, 2400) == .Felt(.Tick) && s.touch(1, .Up, next.0, next.1, 2450) == .Emoji("👋🏽") && choices(s).len() == 0
     s.show(.Emoji)
     show(mut s, 3000)
-    assert s.emoji.cells[0] == .Head(1) && s.emoji.cells[1] is .Emoji(i) && s.catalogue.all[i].text == "👋🏽"
+    assert s.emoji.cells[0] == .Head(1) && s.emoji.cells[1] is .Emoji(i) && s.catalogue.text(i) == "👋🏽"
     assert tap(mut s, .Here(.Query), 3100) == .Nothing && s.takes_typing() && !s.covers_keys()
     for c in ["k", "a", "f", "x"] { s.write(c) }
     s.erase()
@@ -304,7 +317,7 @@ test "emoji: a tone by holding, recents next time but never from a private field
 /// Where the last one of these is: in its category, below a person's own.
 priv fn last(s: Shelf, emoji: str) -> (f32, f32) {
     let n = s.emoji.cells.len()
-    while n > 0 && !(s.emoji.cells[n - 1] is .Emoji(i) && s.catalogue.all[i].text == emoji) { n -= 1 }
+    while n > 0 && !(s.emoji.cells[n - 1] is .Emoji(i) && s.catalogue.text(i) == emoji) { n -= 1 }
     mid(s.emoji.deck.at(n - 1))
 }
 
@@ -313,7 +326,8 @@ test "a favourite comes first from then on, in sight at the top, and further dow
     let table = ""
     for i in 0u32..200 { table.push("faces\t${std.text.from_scalar(0x1F400 + i)}\tface $i\tface $i\tansikte $i\tface\t-\n") }
     let s = shelf_with("")
-    s.catalogue = Catalogue.read(table) ?? Catalogue {}
+    defer s.catalogue.close()
+    std.mem.replace(mut s.catalogue, Catalogue.on("", table)).close()
     let (cow, late) = (std.text.from_scalar(0x1F404), std.text.from_scalar(0x1F47C))
     s.show(.Emoji)
     show(mut s, 0)
@@ -339,6 +353,7 @@ test "a favourite comes first from then on, in sight at the top, and further dow
 @tag("hosted")
 test "what an emoji can be instead is on top of whatever it covers" {
     let s = shelf_with("")
+    defer s.catalogue.close()
     s.show(.Emoji)
     show(mut s, 0)
     tap(mut s, .Here(.Query), 100)
@@ -355,6 +370,7 @@ test "what an emoji can be instead is on top of whatever it covers" {
 test "one way back from each place among the emoji, and every place has the bar below but the search" {
     for compact in [false, true] {
         let s = shelf_with("")
+        defer s.catalogue.close()
         s.compact = compact
         s.show(.Emoji)
         show(mut s, 0)
@@ -386,6 +402,7 @@ test "one way back from each place among the emoji, and every place has the bar 
 @tag("hosted")
 test "a held Backspace below the emoji goes on until the finger lifts" {
     let s = shelf_with("")
+    defer s.catalogue.close()
     s.show(.Emoji)
     show(mut s, 0)
     let at = button(s, .Erase)
@@ -403,6 +420,7 @@ test "a held Backspace below the emoji goes on until the finger lifts" {
 test "what is typed last stays in sight, also where a search shares its row" {
     for compact in [false, true] {
         let s = shelf_with("")
+        defer s.catalogue.close()
         s.compact = compact
         for (open, query) in [(Open.Emoji, "hand"), (.Gifs, "hand"), (.Emoji, "a rather long question about hands")] {
             s.show(open)
@@ -422,6 +440,7 @@ test "what is typed last stays in sight, also where a search shares its row" {
 @tag("hosted")
 test "folded tools unfold over the suggestions, and typing folds them again" {
     let s = shelf_with("a b c")
+    defer s.catalogue.close()
     s.compact = true
     show(mut s, 10)
     let word = button(s, .Pick(0))
@@ -447,6 +466,7 @@ const ANSWER: str = "{\"data\":[{\"title\":\"Wave\",\"url\":\"https://giphy.com/
 @tag("hosted")
 test "GIPHY is asked only on submit, and an answer nobody waits for changes nothing" {
     let s = shelf_with("")
+    defer s.catalogue.close()
     s.gifs.keyed = true
     s.gifs.takes = true
     s.have([f.file() for f in config.FILES])
@@ -502,6 +522,7 @@ test "reordering GIFs keeps loaded pictures once and drops only those that went 
 @tag("hosted")
 test "Hyvel's own GIFs come in their order whenever each arrives, and the one being looked at stays" {
     let s = shelf_with("")
+    defer s.catalogue.close()
     let files = [f.file() for f in config.gifs()]
     assert files.len() == PACK.len()
     s.show(.Gifs)
@@ -549,6 +570,7 @@ priv fn remembers(s: Shelf, text: str) -> bool {
 test "once a copy is gone no part of the screen still holds its words" {
     for how in ["expires", "locks", "private", "off"] {
         let s = shelf_with("a b c")
+        defer s.catalogue.close()
         s.clips.choose(Policy { history: true, keep: .TenMinutes, clear_on_lock: true })
         s.copied("zebra", .App, 0)
         show(mut s, 0)
@@ -575,6 +597,7 @@ test "once a copy is gone no part of the screen still holds its words" {
 @tag("hosted")
 test "GIPHY's mark is drawn once Android has it" {
     let s = shelf_with("")
+    defer s.catalogue.close()
     s.gifs.keyed = true
     s.show(.Gifs)
     s.gifs.open(true, "")
@@ -591,6 +614,7 @@ test "the bar has the tools someone wants, in their order, and a split one parts
     for n in 1..=faces.len() {
         for split in [false, true] {
             let s = Shelf { now: Now { split } }
+            defer s.catalogue.close()
             let wanted = [faces[(3 * i) % 10].clone() for i in 0..n]
             s.want(wanted)
             s.lay(if split { 700.0 } else { 411.0 }, 200.0, 0)
@@ -603,6 +627,7 @@ test "the bar has the tools someone wants, in their order, and a split one parts
     }
     for left in [faces[..].to_vec(), [f.clone() for f in faces if f != "gif"], [f.clone() for f in faces if f != "undo" && f != "redo"]] {
         let s = Shelf { now: Now { split: true } }
+        defer s.catalogue.close()
         s.want(left)
         s.lay(700.0, 200.0, 0)
         let gap = s.tools.buttons.find_index({ b => b.does == .Nothing }) ?? 0
@@ -610,6 +635,7 @@ test "the bar has the tools someone wants, in their order, and a split one parts
     }
     // What nobody knows is left out.
     let s = Shelf {}
+    defer s.catalogue.close()
     s.want(["undo", "teleport", "cut"])
     s.lay(411.0, 200.0, 0)
     assert tools_of(s) == ["undo"]

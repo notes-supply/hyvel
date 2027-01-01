@@ -9,4 +9,4 @@ giphy=${HYVEL_GIPHY_API_KEY:-}
 echo "package supply.notes.hyvel; final class Giphy { static final String KEY = \"$giphy\"; }" > "$to/gen/Giphy.java"
 "$tools/aapt2" compile --dir res -o "$to/res.zip"
 "$tools/aapt2" link -o "$to/app.apk" -I "$jar" --manifest "$says" --java "$to/gen" --custom-package supply.notes.hyvel \
-    --min-sdk-version 31 --target-sdk-version "$3" -0 pressed -A "$to/assets" "$to/res.zip"
+    --min-sdk-version 31 --target-sdk-version "$3" -0 pressed -0 bin -A "$to/assets" "$to/res.zip"

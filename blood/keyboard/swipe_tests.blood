@@ -26,6 +26,7 @@ fn Stage.swipes(mut s: Stage, word: str) -> str {
 test "swiped words settle a guess before them" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
+        defer s.k.end()
         for (typed, swiped, text) in [("its ", "battery is dead", "its battery is dead"), ("i ", "morgon kommer jag", "i morgon kommer jag"), ("its ", "not bad", "it's not bad"), ("were ", "you there", "were you there"), ("were ", "going home", "we're going home")] {
             s.open(edit.Place {})
             s.types(typed)
@@ -40,6 +41,7 @@ test "swiped words settle a guess before them" {
 test "words are swiped with their spaces, taken back whole and picked again" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.end()
         s.open(edit.Place {})
         assert s.swipes("hello") == "hello" && s.text() == "hello"
         assert s.strip()[0] == "hello" && s.strip().len() > 2
@@ -62,6 +64,7 @@ test "words are swiped with their spaces, taken back whole and picked again" {
         s.open(edit.Place { kind: .Password })
         assert s.swipes("hello") == ""
         let off = Stage.new(s.close(), "{\"swipe\":false}")
+        defer off.k.end()
         off.open(edit.Place {})
         assert off.swipes("hello") == "" && off.text() == "h"
     }
@@ -82,6 +85,7 @@ priv fn Stage.draws(mut s: Stage, word: str) {
 test "a guess waits for its turn, and is only for the finger that still moves" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
+        defer s.k.end()
         s.open(edit.Place {})
         s.busy = true
         s.draws("hel")
@@ -117,6 +121,7 @@ test "a guess waits for its turn, and is only for the finger that still moves" {
 test "a correction taken back is one's own word from the next key on, and swiped once a frame has passed" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{\"languages\":[\"en\",\"sv\"]}")
+        defer s.k.end()
         s.open(edit.Place {})
         s.busy = true
         s.types("kitchne <")
@@ -150,8 +155,10 @@ priv fn Stage.has_learned(s: Stage) -> bool { s.k.touch.keys(s.k.keys, s.k.learn
 test "the keys learn where someone lands and keep it, but not in private nor when they mustn't" {
     provide { std.sys.SystemFs } {
         let all = shipped()?
+        defer all.close()
         for (settings, private, learns) in [("{}", false, true), ("{\"learn_words\":false}", false, true), ("{}", true, false), ("{\"learn_touch\":false}", false, false)] {
             let s = Stage.new(move all, settings)
+            defer s.k.end()
             for _ in 0..7 {
                 s.open(edit.Place { private })
                 s.types_beside("we went to the store and then we went to the house and then we went home and then we ate and the ")
@@ -160,6 +167,7 @@ test "the keys learn where someone lands and keep it, but not in private nor whe
             s.obey()
             assert s.has_learned() == learns && s.touch.is_empty() != learns
             let next = Stage.new(s.close(), settings)
+            defer next.k.end()
             assert !next.has_learned()
             next.k.remember(s.touch, next.ms)
             assert next.has_learned() == learns
@@ -172,8 +180,10 @@ test "the keys learn where someone lands and keep it, but not in private nor whe
 test "a pick after fast taps forgives more, and a correction taken back less, but only where they are to be forgiven" {
     provide { std.sys.SystemFs } {
         let all = shipped()?
+        defer all.close()
         for (settings, private, wait, learns) in [("{\"fast_taps\":true}", false, 0u64, true), ("{\"fast_taps\":true}", false, 400, false), ("{\"fast_taps\":true}", true, 0, false), ("{\"fast_taps\":true,\"autocorrect\":false}", false, 0, false), ("{}", false, 0, false)] {
             let s = Stage.new(move all, settings)
+            defer s.k.end()
             s.open(edit.Place { private })
             let first = s.hurry()
             for c in ["t", "g", "e"] { s.pass(wait); s.tap(c) }
@@ -206,6 +216,7 @@ test "what the app before Blood learned is found again on the same keys, also wh
         // The file can come before the size of the screen, or after it.
         for first in [true, false] {
             let s = Stage.new(move all, "{}")
+            defer s.k.end()
             if first { s.k.remember(old, s.ms) }
             // Unfolded, and then folded.
             s.phone(840.0)
@@ -216,6 +227,7 @@ test "what the app before Blood learned is found again on the same keys, also wh
             s.k.leave(s.ms)
             s.obey()
             let next = Stage.new(s.close(), "{}")
+            defer next.k.end()
             next.k.remember(s.touch, next.ms)
             next.phone(411.2)
             assert next.has_learned() && next.k.touch.standing(next.k.keys).1 == 916
@@ -228,6 +240,7 @@ test "what the app before Blood learned is found again on the same keys, also wh
         // A damaged file is no file, and those who learn no words want no such rules.
         old[5000] = old[5000] ^ 1
         let s = Stage.new(move all, "{}")
+        defer s.k.end()
         s.phone(411.2)
         s.k.remember(old, s.ms)
         assert !s.has_learned() && s.hurry() < 0.21
@@ -244,6 +257,7 @@ test "what the app before Blood learned is found again on the same keys, also wh
 test "private mode in the middle of a word keeps both halves from teaching" {
     provide { std.sys.SystemFs } {
         let s = Stage.new(shipped()?, "{}")
+        defer s.k.end()
         s.open(edit.Place {})
         s.press("Private mode")
         s.types("zorble zor")

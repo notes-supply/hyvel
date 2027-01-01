@@ -173,7 +173,7 @@ fn Trail.route(t: Trail, m: Model) -> Route {
 
 /// A word's keys, skipping repeated stops. At the ends, use the key nearest the finger.
 fn Trail.line(t: Trail, m: Model, r: Route, g: Guess, mut out: [Dot]) -> u64 {
-    let list: view Lexicon = if g.extra { m.beside.list } else { m.list }
+    let list = if g.extra { m.beside.list.read() } else { m.list() }
     let last = NO_STOP
     let count: u64 = 0
     for code in list.spelled(g.word) {
@@ -306,19 +306,19 @@ fn Prefix.goes_on(p: Prefix, t: Trail, longest: f64) -> bool {
 /// Follows the tree along the path from where it was `left`, for `most` steps, and finds every word with a way about as long,
 /// and roughly what it costs. Says how many steps it took.
 fn Trail.follow(t: Trail, m: Model, r: Route, extra: bool, mut left: Vec<Prefix>, mut out: Vec<Guess>, most: u64) -> u64 {
-    let list: view Lexicon = if extra { m.beside.list } else { m.list }
+    let list = if extra { m.beside.list.read() } else { m.list() }
     let longest = LENGTHS.1 * t.length
     let steps: u64 = 0
     while steps < most {
         let p = left.try_pop() ?? break
         steps += 1
-        let n = list.nodes[p.node.to_u64()]
+        let n = list.node(p.node)
         let rest = n.next & r.open
         while rest != 0 {
             let code = rest.trailing_zeros()
             rest = rest & (rest - 1)
             let q = Prefix { node: n.child(code), ..p }
-            let node = list.nodes[q.node.to_u64()]
+            let node = list.node(q.node)
             if node.next < TAIL {
                 let ends = node.ends() && r.ends >> code & 1 == 1
                 if !ends && node.next & r.open == 0 { continue }
@@ -390,7 +390,7 @@ fn Model.swipe_cost(m: Model, before: u64, extra: bool, word: u64) -> f64 {
     if !extra { return m.cost(before, word) }
     let x: view Extra = m.beside.words[word]
     let cost = x.cost
-    if x.head != NONE && before < m.list.words {
+    if x.head != NONE && before < m.words {
         let alone = m.alone(x.head)
         cost += (if m.pair(before, x.head) is .Some(c) { c.to_f64() * 0.125 } else { alone + 3.0 }) - alone
     }

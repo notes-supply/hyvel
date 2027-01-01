@@ -150,10 +150,9 @@ fn Keyboard.place_keys(mut k: Keyboard) {
 
 /// The models that `Order.Load` asked for.
 pub fn Keyboard.equip(mut k: Keyboard, move languages: typing.Languages, ms: u64) {
-    k.languages = move languages
+    std.mem.replace(mut k.languages, move languages).close()
     k.dress()
     k.tell_words()
-    k.read_emoji()
     k.finish(ms)
 }
 

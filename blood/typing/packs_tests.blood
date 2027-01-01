@@ -6,6 +6,7 @@ priv fn strip_of(text: str, packs: str, words: Words = Words {}, caps: bool = fa
     let on: Vec<(str, str)> = []
     for id in packs.split(" ") { for p in config.PACKS { if p.id == id { on.push((p.id.clone(), p.words.clone())) } } }
     let l = Languages { words: words.clone() }
+    defer l.close()
     l.pack(on)
     let from = if text.contains(" ") { (text.rfind(" ") ?? 0) + 1 } else { 0 }
     l.read(Keys {}, Moment { typed: text[from..].clone(), before: text[..from].clone(), caps }).strip
@@ -52,6 +53,7 @@ test "slang follows your capitals, names keep theirs, and your own spelling wins
 
 test "without a model nothing is put in, not even your own spelling" {
     let l = Languages {}
+    defer l.close()
     l.keep(["tBh"], [], [])
     let a = l.read(Keys {}, Moment { typed: "tbh" })
     assert a.fix.is_none() && a.strip.len() == 1 && a.known

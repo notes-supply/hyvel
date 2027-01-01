@@ -4,5 +4,5 @@ Package {
     name: "pack"
     entry: "pack.main"
     caps: [.Env, .Fs, .Stdio]
-    deps: [Dep { name: "convert", caps: [] }, Dep { name: "press", caps: [] }, Dep { name: "typing", caps: [] }]
+    deps: [Dep { name: "shelf", caps: [] }, Dep { name: "convert", caps: [] }, Dep { name: "press", caps: [] }, Dep { name: "typing", caps: [] }]
 }

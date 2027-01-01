@@ -32,7 +32,7 @@ priv fn Someone.types(mut h: Someone, words: u64, dx: f32 = 0.25, typed: Typed =
     }
 }
 
-priv fn hand() -> Someone fails { BadModel } { Someone { touch: Touch.new(), keys: Typist.new([english()])?.keys } }
+priv fn hand() -> Someone { Someone { touch: Touch.new(), keys: test_keys() } }
 
 /// How far to the right of its key "t" is now taken to be, in keys.
 priv fn Someone.moved(h: Someone) -> f64 {
@@ -41,7 +41,7 @@ priv fn Someone.moved(h: Someone) -> f64 {
 }
 
 test "the centres move after 400 taps in three fields, and are kept as sums only" {
-    let h = hand()?
+    let h = hand()
     h.field()
     h.types(150)
     assert !h.touch.keys(h.keys, BOTH).learned
@@ -73,7 +73,7 @@ test "the centres move after 400 taps in three fields, and are kept as sums only
 }
 
 test "a private field teaches nothing, and neither does the word before it" {
-    let h = hand()?
+    let h = hand()
     h.field()
     h.types(300, 0.25, .InPrivate)
     assert h.touch.store(true).is_none()
@@ -86,7 +86,7 @@ test "a private field teaches nothing, and neither does the word before it" {
 }
 
 test "a word teaches once the next one shows that it stood" {
-    let h = hand()?
+    let h = hand()
     h.field()
     h.ends("the", .Stood)
     // Its last letters went.
@@ -108,7 +108,7 @@ test "a word teaches once the next one shows that it stood" {
 }
 
 test "a letter typed again shows where its first tap was meant" {
-    let h = hand()?
+    let h = hand()
     h.field()
     // "tje", back, "the": the tap on j was meant for h.
     h.touch.learn(.Erased { at: 2, tap: .Some(centre('e')) }, h.keys, BOTH, .Openly)
@@ -120,7 +120,7 @@ test "a letter typed again shows where its first tap was meant" {
 }
 
 test "another hand gets the drawn keys back, and then its own" {
-    let h = hand()?
+    let h = hand()
     for _ in 0..4 {
         h.field()
         h.types(60)
@@ -141,7 +141,7 @@ test "another hand gets the drawn keys back, and then its own" {
 }
 
 test "haste spreads taps by as much as your corrections show" {
-    let h = hand()?
+    let h = hand()
     let hasty: Vec<Option<Tap>> = [.Some(Tap { x: 9.0, y: 9.0, haste: haste(90) }) for _ in 0..3]
     let after = h.touch.keys(h.keys, BOTH).hurry
     h.touch.learn(.Word { typed: "tge", before: "", taps: hasty.clone(), end: .Picked("the") }, h.keys, BOTH, .Openly)
@@ -160,6 +160,7 @@ test "haste spreads taps by as much as your corrections show" {
 
 test "learned centres change what is offered, never a word the drawn ones would leave alone" {
     let t = Typist.new([made("en", "cat:60 vat:20 the:16", "")])?
+    defer t.languages.close()
     let own = t.keys.clone()
     own.learned = true
     // This hand lands on c when it means v.
@@ -184,7 +185,7 @@ test "what the app before Blood stored of touch is taken whatever numbers it has
     old.push_u32_le(rng.below(0x7F00_0000).to_u32())
     old.push_u64_le(std.hash.fnv1a(old))
     let t = Touch.read(old)
-    let keys = Typist.new([])?.keys
+    let keys = test_keys()
     t.known.refused.append_move([std.hash.fnv1a(pair) for pair in ["im\0i'm", "teh\0the"]])
     assert [t.refuses(Fix { gone: word.clone(), put: put.clone() }) for (word, put) in [("im", "I'm"), ("Teh", "The")]] == [false, true]
     assert t.known.refused.len() == 3 && t.keys(keys, BOTH).centres.len() == keys.centres.len()
@@ -204,7 +205,7 @@ test "what the app before Blood stored of touch is taken whatever numbers it has
 }
 
 test "the languages are kept with it, and what was stored before there were any is read as it was" {
-    let h = hand()?
+    let h = hand()
     h.field()
     h.types(150)
     for _ in 0..2 {
@@ -213,6 +214,7 @@ test "the languages are kept with it, and what was stored before there were any 
     }
     let stored = h.touch.store(true) ?? []
     let l = Languages {}
+    defer l.close()
     l.load(made("en", "cat:60 the:16", "the+cat:20"), "")?
     l.load(made("sv", "jag:20 stad:50", "jag+stad:20"), "")?
     let both: Vec<str> = ["en", "sv"]
