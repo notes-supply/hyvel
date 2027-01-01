@@ -34,6 +34,8 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.Toast;
+import android.window.BackEvent;
+import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -288,8 +290,14 @@ public final class SettingsActivity extends Activity {
     private void backs(boolean here) {
         if (Build.VERSION.SDK_INT < 33 || here == (back != null)) return;
         OnBackInvokedDispatcher d = getOnBackInvokedDispatcher();
-        if (here) d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back = this::back);
+        if (here) d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back = Build.VERSION.SDK_INT < 34 ? this::back : new Pull());
         else { d.unregisterOnBackInvokedCallback(back); back = null; }
+    }
+
+    private final class Pull implements OnBackAnimationCallback {
+        @Override public void onBackProgressed(BackEvent e) { pages.pull(e.getProgress()); }
+        @Override public void onBackCancelled() { pages.pull(0); }
+        @Override public void onBackInvoked() { back(); }
     }
 
     @SuppressWarnings("deprecation") // Android 12 only.

@@ -183,6 +183,24 @@ public class KeyboardService extends InputMethodService {
 
     @Override public boolean onEvaluateFullscreenMode() { return false; }
 
+    private final Insets covers = new Insets();
+    private final int[] stood = new int[4], stands = new int[4];
+
+    @Override public void onComputeInsets(Insets out) {
+        View all = getWindow().getWindow().getDecorView();
+        if (frame != null) frame.getLocationInWindow(stands);
+        stands[2] = all.getHeight();
+        stands[3] = isInputViewShown() ? 1 : 0;
+        if (!java.util.Arrays.equals(stands, stood) || frame == null) {
+            super.onComputeInsets(covers);
+            System.arraycopy(stands, 0, stood, 0, stands.length);
+        }
+        out.contentTopInsets = covers.contentTopInsets;
+        out.visibleTopInsets = covers.visibleTopInsets;
+        out.touchableInsets = covers.touchableInsets;
+        out.touchableRegion.set(covers.touchableRegion);
+    }
+
     // The field.
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {

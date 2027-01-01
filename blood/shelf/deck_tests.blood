@@ -43,15 +43,15 @@ test "coasting ends in the same place however often it is drawn, and never past 
     let ends: Vec<f32> = []
     for gap in [4u64, 16, 90] {
         let d = list()
-        d.scroll.motion = .Coast { from: 0.0, speed: 1.0, ms: 0 }
+        d.scroll.motion = .Coast(paint.Glide.fling(0.0, 1.0, d.scroll.reach, 0))
         let now: u64 = 0
-        while d.scroll.wake(now) is .Some(_) { now += gap; d.step(now) }
+        while d.scroll.wake(now) is .Some(at) { now = std.num.max(at, now + gap); d.step(now) }
         ends.push(d.scroll.at)
-        d.scroll.motion = .Coast { from: 0.0, speed: 8.0, ms: 0 }
+        d.scroll.motion = .Coast(paint.Glide.fling(0.0, 8.0, d.scroll.reach, 0))
         d.step(5000)
         assert d.scroll.at == d.scroll.reach
     }
-    assert std.f32.abs(ends[0] - ends[2]) < 8.0 && std.f32.abs(ends[0] - ends[1]) < 8.0
+    assert ends[0] == ends[2] && ends[0] == ends[1] && ends[0] > 100.0
 }
 
 test "a resting finger holds once, and a slide across moves only its own cell" {

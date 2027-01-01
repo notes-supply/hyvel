@@ -23,6 +23,7 @@ pub fn Keyboard.meet(mut k: Keyboard, move phone: Phone, ms: u64) {
     if phone == k.phone { return }
     k.phone = move phone
     k.shelf.faces.still = k.phone.still
+    k.board.still = k.phone.still
     k.log.density = k.phone.density.to_f32()
     k.touch.meet(k.keys, k.phone.density)
     k.dress()

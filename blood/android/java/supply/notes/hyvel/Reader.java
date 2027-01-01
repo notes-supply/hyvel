@@ -91,8 +91,21 @@ final class Reader extends AccessibilityNodeProvider {
         return found;
     }
 
-    /** Something was drawn. A screen reader keeps what it was told until it hears that it changed. */
+    /** Something was drawn. A screen reader keeps what it was told until it hears that it changed: at once, but not of every frame. */
     void changed() {
+        if (waits) return;
+        long since = SystemClock.uptimeMillis() - toldAt;
+        if (since >= APART || told.isEmpty()) tell(); else waits = view.postDelayed(later, APART - since);
+    }
+
+    private static final long APART = 200;
+    private final Runnable later = this::tell;
+    private boolean waits;
+    private long toldAt = -APART;
+
+    private void tell() {
+        waits = false;
+        toldAt = SystemClock.uptimeMillis();
         List<Node> now = listens() ? all() : List.of();
         if (now.equals(told)) return;
         // It may only have moved.

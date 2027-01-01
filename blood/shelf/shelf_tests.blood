@@ -38,7 +38,7 @@ priv fn tap(mut s: Shelf, did: Did, ms: u64) -> Did { let at = button(s, did); t
 
 priv fn hold_at(mut s: Shelf, at: (f32, f32), ms: u64) -> Did {
     s.touch(1, .Down, at.0, at.1, ms)
-    assert s.wake(ms) == .Some(ms + HOLD)
+    assert s.wake(ms) is .Some(due) && due <= ms + HOLD
     let did = s.step(ms + HOLD)
     s.touch(1, .Up, at.0, at.1, ms + 600)
     show(mut s, ms + 600)

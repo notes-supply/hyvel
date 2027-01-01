@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import android.content.Intent;
 import android.graphics.Rect;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -131,6 +132,7 @@ public final class SettingsTest {
         h.write("Word or name", "Quivora");
         h.press("Add");
         h.press("Back");
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200));
         assertTrue(said(ears).toString(), said(ears).contains("2 words"));
     }
 

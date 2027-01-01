@@ -190,7 +190,7 @@ fn Stage.due(s: Stage) -> Option<u64> {
     let k: view Keyboard = s.k
     let bar = if k.shelf.covered && k.seen { k.bar.wake(k.dictation.look(k.around(s.ms)), k.phone.still) } else { Option<u64>.None }
     let first: Option<u64> = .None
-    for at in [k.board.wake(), k.shelf.wake(s.ms), k.dictation.due(), k.keep_at, k.log.wake(), bar] { if at is .Some(t) { first = .Some(std.num.min(first ?? t, t)) } }
+    for at in [k.board.wake(s.ms), k.shelf.wake(s.ms), k.dictation.due(), k.keep_at, k.log.wake(), bar] { if at is .Some(t) { first = .Some(std.num.min(first ?? t, t)) } }
     first
 }
 
@@ -300,6 +300,7 @@ fn Stage.frame(mut s: Stage) {
     let (w, h) = (s.k.room.0, s.k.height())
     let clips: Vec<paint.Rect> = []
     let first = true
+    let low = h + if s.k.shelf.came.moves(s.ms) { 22.0 } else { 0.0 }
     for m in pen.marks() {
         if first { first = false; continue }
         match m {
@@ -307,9 +308,9 @@ fn Stage.frame(mut s: Stage) {
             .End => { let _ = clips.pop() ?? paint.NOWHERE }
             .Box { at, .. } | .Picture { at, .. } => {
                 let r = clips.get_cloned(clips.len().saturating_sub(1)) ?? at
-                if !(r.x >= -4.1 && r.y >= -0.1 && r.right() <= w + 4.1 && r.bottom() <= h + 3.1) { s.k.pretend("$m is outside $w by $h, in $r") }
+                if !(r.x >= -4.1 && r.y >= -0.1 && r.right() <= w + 4.1 && r.bottom() <= low + 3.1) { s.k.pretend("$m is outside $w by $h, in $r") }
             }
-            .Words { x, y, text, .. } => if !(clips.len() > 0 || x >= 0.0 && x <= w && y >= 0.0 && y <= h) { s.k.pretend("$text is outside $w by $h, at $x $y") }
+            .Words { x, y, text, .. } => if !(clips.len() > 0 || x >= 0.0 && x <= w && y >= 0.0 && y <= low) { s.k.pretend("$text is outside $w by $h, at $x $y") }
             _ => {}
         }
     }

@@ -11,6 +11,7 @@ const PRESS: u32 = 65
 const LEAF: u32 = 66
 const ANOTHER: u32 = 67
 const WHEEL: u32 = 68
+const PULL: u32 = 69
 /// What it is asked for, beside the orders of the settings.
 pub const TICK: u32 = 35
 pub const SAY: u32 = 36
@@ -38,6 +39,7 @@ pub fn Screen.told(mut s: Screen, what: u32, n: u64, bytes: [u8]) -> bool {
         PRESS => s.act((n >> 2 & 0x3FFF_FFFF).to_u32(), match n & 3 { 0 => .Press, 1 => .On, 2 => .Back, _ => .Look })
         LEAF => { let _ = s.leaf(n & 1 == 1, (n >> 1 & 0x3FFF_FFFF).to_u32()) }
         WHEEL => { let v = reals(bytes); if v.len() == 3 { s.wheel(v[0], v[1], v[2]) } }
+        PULL => s.draw_back(n.to_f32() / 1000.0)
         // Another window, whose letters may be others.
         ANOTHER => { s.letters = paint.Letters.new(); s.finger = .None; s.under = .None; s.carry = .None }
         _ => return false

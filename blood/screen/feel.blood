@@ -134,14 +134,23 @@ priv fn Screen.press(mut s: Screen, at: Place, value: str = "") {
     s.use_it(id, value)
 }
 
+fn Screen.draw_back(mut s: Screen, by: f32) {
+    if s.room.still { return }
+    if by > 0.0 { s.pull = paint.Glide.rest(paint.settled(by.min(1.0))) } else { s.pull.go(0.0, s.stepped, paint.EASY) }
+}
+
+const EDGES: f32 = 0.44
+
 /// Time goes by: what was flung goes on, and a line at the edge scrolls the page on.
 fn Screen.step(mut s: Screen, ms: u64) {
     for p in mut s.panes { let _ = p.scroll.step(ms) }
+    let passed = std.num.min<u64>(ms.saturating_sub(s.stepped), 32).to_f32()
+    s.stepped = ms
     let (.Some(_), .Some(u)) = (s.carry, s.under) else { return }
     let room = s.pane(u.pane).view()
-    let by: f32 = if s.y < room.y + 48.0 { -7.0 } else if s.y > room.bottom() - s.room.bottom - 48.0 { 7.0 } else { 0.0 }
+    let by: f32 = if s.y < room.y + 48.0 { -EDGES } else if s.y > room.bottom() - s.room.bottom - 48.0 { EDGES } else { 0.0 }
     if by != 0.0 {
-        s.roll(u.pane, by)
+        s.roll(u.pane, by * passed)
         s.carried()
     }
 }

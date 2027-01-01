@@ -41,8 +41,9 @@ pub enum Section { Head, Body, Foot }
 @derive(Copy, Eq, Show)
 pub struct Place { pane: Which, of: Section, n: u64 }
 
-/// The page before, on its way out: to the left when a person went on, to the right when they went back.
-priv struct Turn { old: Pane, back: bool, since: u64 }
+/// The page that comes: from the right when a person went on, from the left when they went back.
+@derive(Copy)
+priv struct Turn { side: f32, come: paint.Glide }
 
 /// A line in a hand: where on the page it was taken, how far it is from its place, the first and last line of its card, and
 /// the line whose place it would get.
@@ -58,6 +59,7 @@ pub struct Screen {
     /// By `Which`. What stands in front is here also while it goes away.
     panes: [Pane; 3] = [Pane {}, Pane {}, Pane {}]
     turn: Option<Turn> = .None
+    pull: paint.Glide = paint.Glide {}
     /// The pages behind this one, and how far each was scrolled.
     trail: Vec<str> = []
     places: Map<str, f32> = Map.new()
@@ -73,6 +75,7 @@ pub struct Screen {
     /// Where a slider was when it was taken, and is now.
     slid: Option<(i64, i64)> = .None
     carry: Option<Carry> = .None
+    stepped: u64 = 0
     /// For what doesn't scroll.
     tap: shelf.Scroll = shelf.Scroll { holds: false }
     /// The field that is being written in, and what is in it.
@@ -87,8 +90,7 @@ pub struct Screen {
 }
 
 const MARGIN: f32 = 16.0
-/// How long a page takes to turn, words stay, and a row that someone was led to glows.
-const TURNS: u64 = 260
+/// How long words stay, and a row that someone was led to glows.
 const STAYS: u64 = 4000
 const GLOWS: u64 = 1600
 
@@ -109,6 +111,8 @@ pub fn Screen.show(mut s: Screen, move page: settings.Page, theme: paint.Theme, 
     let (first, turned) = (s.page.key == "", s.page.place != page.place)
     let (another, opened) = (s.page.key != page.key, title_of(page) != title_of(s.page))
     let at: f32 = 0.0
+    if page.sheet.is_none() && s.page.sheet.is_some() && s.pull.to > 0.0 { s.moves.put(Moving { what: .Rise }, 1.0 - FADES * s.pull.to) }
+    if turned || opened || page.sheet.is_none() && s.page.sheet.is_some() { s.pull = paint.Glide {} }
     if turned && !first {
         let page_at = s.facing().n()
         s.places.insert(s.page.place.clone(), s.panes[page_at].scroll.at)
@@ -117,8 +121,8 @@ pub fn Screen.show(mut s: Screen, move page: settings.Page, theme: paint.Theme, 
             s.trail.truncate(i)
             at = s.places.get_cloned_str(page.place) ?? 0.0
         } else { s.trail.push(s.page.place.clone()) }
-        let old = std.mem.replace(mut s.panes[page_at], Pane {})
-        s.turn = if s.room.still { .None } else { .Some(Turn { old, back: back.is_some(), since: ms }) }
+        s.panes[page_at] = Pane {}
+        s.turn = if s.room.still { .None } else { .Some(Turn { side: if back.is_some() { -1.0 } else { 1.0 }, come: paint.Glide.come(ms) }) }
         s.moves.forget(.Main)
         s.carry = .None
         s.under = .None

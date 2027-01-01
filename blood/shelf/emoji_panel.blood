@@ -19,6 +19,8 @@ pub struct EmojiPanel {
     goal: Option<Goal> = .None
     held: Option<Held> = .None
     searching: bool = false
+    still: bool = false
+    heads: Option<u64> = .None
     /// Where the finger went down, and what may be drawn over.
     x: f32 = 0.0
     y: f32 = 0.0
@@ -106,12 +108,13 @@ priv fn title(c: Catalogue, head: u64) -> view str {
 
 /// The first cell on the screen says which category this is; 0 is a person's own.
 priv fn EmojiPanel.tab(p: EmojiPanel) -> u64 {
+    if p.heads is .Some(tab) && p.deck.scroll.moves() { return tab }
     let (first, _) = p.deck.visible()
     p.starts.view_of().partition_point { start => start <= first }
 }
 
 /// `room` is where the keys were while browsing, or a part of the row above them while a query is typed.
-pub fn EmojiPanel.lay(mut p: EmojiPanel, c: Catalogue, room: paint.Rect, row: bool) {
+pub fn EmojiPanel.lay(mut p: EmojiPanel, c: Catalogue, room: paint.Rect, row: bool, ms: u64) {
     let grid = if row { room } else { paint.Rect { h: room.h - TABS, ..room } }
     p.over = paint.Rect { x: 4.0, y: 0.0, w: room.right() - 8.0, h: room.bottom() }
     if p.deck.room != grid {
@@ -120,7 +123,7 @@ pub fn EmojiPanel.lay(mut p: EmojiPanel, c: Catalogue, room: paint.Rect, row: bo
         if row { p.deck.row(grid, [if k is .Emoji(_) { CELL } else { 0.0 } for k in p.cells]) } else { p.sections(grid) }
     }
     if row { return }
-    if std.mem.take(mut p.goal) is .Some(goal) { p.go(goal) }
+    if std.mem.take(mut p.goal) is .Some(goal) { p.go(goal, ms) }
     // What a search found is of every category.
     let now = if p.searching { std.u64.MAX } else { p.tab() }
     p.tabs.clear()
@@ -150,7 +153,7 @@ priv fn EmojiPanel.sections(mut p: EmojiPanel, room: paint.Rect) {
     p.deck.settle(room)
 }
 
-priv fn EmojiPanel.go(mut p: EmojiPanel, goal: Goal) {
+priv fn EmojiPanel.go(mut p: EmojiPanel, goal: Goal, ms: u64) {
     // The emoji may have become others since a finger went down on the tab.
     let to: Option<f32> = match goal {
         .Tab(tab) => {
@@ -162,7 +165,9 @@ priv fn EmojiPanel.go(mut p: EmojiPanel, goal: Goal) {
             if p.cells.view_of()[first..].find_index({ k => k == .Emoji(emoji) }) is .Some(i) { .Some(p.deck.cells[first + i].y - y) } else { .None }
         }
     }
-    if to is .Some(y) { p.deck.scroll.motion = .Rest; p.deck.scroll.move_to(y) }
+    let .Some(y) = to else { return }
+    p.heads = if goal is .Tab(tab) { .Some(tab) } else { .None }
+    if goal is .Tab(_) && !p.still { p.deck.scroll.glide_to(y, ms) } else { p.deck.scroll.motion = .Rest; p.deck.scroll.move_to(y) }
 }
 
 pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c: Catalogue, mut faces: paint.Faces, ms: u64) {
@@ -190,7 +195,7 @@ pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c:
 
 pub fn EmojiPanel.touch(mut p: EmojiPanel, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
     if p.held.is_some() { return p.choose(phase, (x, y)) }
-    if phase == .Down { p.x = x; p.y = y }
+    if phase == .Down { p.x = x; p.y = y; p.heads = .None }
     if !p.deck.sideways { let did = p.tabs.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
     if p.deck.touch(finger, phase, x, y, ms) is .Tap(i) && p.cells[i] is .Emoji(k) { return .Here(.Insert(k)) }
     .Nothing
@@ -205,7 +210,9 @@ pub fn EmojiPanel.step(mut p: EmojiPanel, c: Catalogue, own: Recents, ms: u64) -
         items.push(if own.favourites.contains(c.all[base].text) { "★" } else { "☆" })
         // Six tones and the star are one row, and the 26 pairs of people make three with it.
         let across: u64 = if items.len() > 9 { 9 } else { items.len() }
-        p.held = .Some(Held { base, at, from: (p.x, p.y), menu: board.Menu.over(at, p.over, items, across, 0) })
+        let menu = board.Menu.over(at, p.over, items, across, 0)
+        if !p.still { menu.come(ms) }
+        p.held = .Some(Held { base, at, from: (p.x, p.y), menu: move menu })
         return .Felt(.Hold)
     }
     did

@@ -1,0 +1,66 @@
+namespace paint
+
+pub const QUICK: u64 = 120
+pub const EASY: u64 = 220
+pub const LONG: u64 = 420
+const PUSH: f32 = 3.0
+const SEEN: f32 = 0.4
+const IDLE: u64 = 16
+
+pub fn part(ms: u64, since: u64, takes: u64) -> f32 { (ms.saturating_sub(since).to_f32() / takes.to_f32()).min(1.0) }
+
+pub fn settled(part: f32) -> f32 { Glide { to: 1.0, speed: PUSH, takes: 1 }.along(part) }
+
+pub fn swing(part: f32, turns: f32) -> (f32, f32) {
+    let (sin, cos) = std.f32.sin_cos(std.f32.TAU * turns * part)
+    let left = (1.0 - part) * (1.0 - part)
+    (sin * left, cos * left)
+}
+
+@derive(Copy, Eq, Show)
+pub struct Glide { from: f32 = 0.0, to: f32 = 0.0, speed: f32 = 0.0, since: u64 = 0, takes: u64 = 0 }
+
+pub fn Glide.rest(at: f32) -> Glide { Glide { from: at, to: at } }
+
+pub fn Glide.start(from: f32, to: f32, ms: u64, takes: u64, speed: f32 = 0.0) -> Glide {
+    let far = to - from
+    if far == 0.0 || takes == 0 { return Glide.rest(to) }
+    let most = PUSH * far / takes.to_f32()
+    if speed == 0.0 { return Glide { from, to, speed: most, since: ms, takes } }
+    let hurry = if speed * far > 0.0 && speed.abs() > most.abs() { (PUSH * far / speed).to_u64() + 1 } else { takes }
+    Glide { from, to, speed, since: ms, takes: hurry }
+}
+
+pub fn Glide.come(ms: u64, takes: u64 = EASY) -> Glide { Glide.start(SEEN, 1.0, ms, takes) }
+
+pub fn Glide.fling(at: f32, speed: f32, end: f32, ms: u64) -> Glide {
+    let takes = 550.0 * std.f32.pow(speed.abs(), 0.74)
+    let to = (at + speed * takes / PUSH).max(0.0).min(end)
+    if speed.abs() < 0.03 || to == at { Glide.rest(at) } else { Glide.start(at, to, ms, takes.to_u64() + 1, speed) }
+}
+
+pub fn Glide.go(mut g: Glide, to: f32, ms: u64, takes: u64) { if to != g.to { g = Glide.start(g.at(ms), to, ms, takes, g.going(ms)) } }
+
+pub fn Glide.turn(mut g: Glide, on: bool, ms: u64, takes: u64) { g.go(if on { 1.0 } else { 0.0 }, ms, takes) }
+
+fn Glide.along(g: Glide, part: f32) -> f32 {
+    let left = 1.0 - part
+    g.from + (g.to - g.from) * part * part * (PUSH - 2.0 * part) + g.speed * g.takes.to_f32() * part * left * left
+}
+
+pub fn Glide.moves(g: Glide, ms: u64) -> bool { ms < g.since + g.takes }
+
+pub fn Glide.at(g: Glide, ms: u64) -> f32 { if g.moves(ms) { g.along(part(ms, g.since, g.takes)) } else { g.to } }
+
+pub fn Glide.going(g: Glide, ms: u64) -> f32 {
+    if !g.moves(ms) { return 0.0 }
+    let part = part(ms, g.since, g.takes)
+    let left = 1.0 - part
+    6.0 * (g.to - g.from) * part * left / g.takes.to_f32() + g.speed * left * (1.0 - PUSH * part)
+}
+
+pub fn Glide.wake(g: Glide, ms: u64, step: f32 = 0.35) -> Option<u64> {
+    if !g.moves(ms) { return .None }
+    let wait = (step / g.going(ms).abs().max(0.001)).min(100.0).to_u64()
+    .Some(std.num.min(if wait < IDLE { ms } else { ms + wait }, g.since + g.takes))
+}
