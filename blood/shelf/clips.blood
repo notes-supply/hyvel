@@ -308,9 +308,10 @@ pub fn Clips.paste(mut c: Clips, from: From, id: u64, what: What, ms: u64) -> Di
     c.tidy(ms)
     if c.barred().is_some() || what != .Text && c.here.private { return .Nothing }
     let .Some(clip) = c.find(from, id, what) else { return .Nothing }
+    let secret = clip.secret || clip.from.password || clip.from.private || c.here.private
     let did: Did = match what {
-        .Text => .Type { text: clip.text.clone(), secret: clip.secret || c.here.private }
-        .Shortcut => if clip.shortcut is .Some(s) { .Type { text: s.url(), secret: clip.secret } } else { .Nothing }
+        .Text => .Type { text: clip.text.clone(), secret }
+        .Shortcut => if clip.shortcut is .Some(s) { .Type { text: s.url(), secret } } else { .Nothing }
         .Preview => if clip.editable && (from == .List || clip.shortcut is .Some(.Sharing(_))) {
             .Preview(clip.link.replace(" ", "%20"))
         } else { .Nothing }

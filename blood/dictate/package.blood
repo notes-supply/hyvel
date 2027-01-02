@@ -1,2 +1,2 @@
 /// Dictation, from the first tap to text in the field, with the bar that shows it.
-Package { name: "dictate", caps: [], deps: [Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "shelf", caps: [] }] }
+Package { name: "dictate", caps: [], deps: [Dep { name: "edit", caps: [] }, Dep { name: "typing", caps: [] }, Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "shelf", caps: [] }] }

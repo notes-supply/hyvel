@@ -29,7 +29,7 @@ pub fn Languages.keep(mut l: Languages, words: Vec<str>, hidden: Vec<str>, kept:
     l.words = Words.of(words, lent)
     for w in hidden { l.words.hidden.insert(plain(w)) }
     for w in kept { l.words.kept.insert(plain(w)) }
-    for m in mut l.models { m.keep(l.words) }
+    for m in mut l.models { m.keep(l.words); m.file.advise(.DontNeed) ?? () }
     l.behind = 0
 }
 

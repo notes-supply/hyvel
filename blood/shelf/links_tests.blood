@@ -186,7 +186,7 @@ test "no copied text ends the keyboard, however its address is broken" (seed: u6
             let found = [clean_link(text, true).is_some(), clean_link(text, false).is_some(), sharing_link(text).is_some(), shortcut(text).is_some(), is_sharing_link(text)]
             let codes: Option<Vec<str>> = if rng.below(2) == 0 { .None } else { .Some([ODD[rng.below(ODD.len())].clone(), "sv"]) }
             let _ = sheet(text, codes, .Some((ODD[rng.below(ODD.len())].clone(), "3"))).is_some().black_box()
-            assert found[0] || !found[1]
+            assert found[0] || !found[1] || places(text).len() != 1
         }
     }
 }

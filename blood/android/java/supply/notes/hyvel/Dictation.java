@@ -37,7 +37,7 @@ final class Dictation {
     private final Context keyboard;
     final Keys keys;
     /** Files, in the order they were asked for, also by the keyboard before this one, whose microphone may still be stopping. */
-    private static final ExecutorService disk = Executors.newSingleThreadExecutor();
+    static final ExecutorService disk = Executors.newSingleThreadExecutor();
     /** One model or request at a time; and the hello to a provider, which nobody waits behind. */
     private final ExecutorService work = one(), hello = one();
     /** What stops each wanted job. One that isn't here was given up. */
@@ -61,18 +61,25 @@ final class Dictation {
         // Hyvel was ended while it had someone's call. A microphone that is still stopping gives it back itself.
         disk.execute(() -> {
             try { still(); if (vault.file("call").exists()) Mic.give(keyboard.getSystemService(android.media.AudioManager.class), vault); }
-            catch (IOException stuck) { /* As above. */ }
+            catch (Throwable stuck) { /* As above. */ }
+            try {
+                File draft = vault.file("draft");
+                if (draft.exists() && History.voice(keyboard).optBoolean("enabled")) {
+                    loaded = true;
+                    String text;
+                    try { text = vault.text("draft", "", ""); } catch (IOException e) { text = "?"; }
+                    tell(FILES, 0, Math.abs(System.currentTimeMillis() - draft.lastModified()), recent() + '\0' + text);
+                } else tell(FILES, 0, 0, "");
+            } catch (Throwable e) { tell(FILES, 0, 0, "\0?"); }
         });
-        disk.execute(() -> tell(FILES, 0, Math.abs(System.currentTimeMillis() - vault.file("draft").lastModified()), found("transcripts") + '\0' + found("draft")));
     }
 
-    private String found(String name) {
-        try { return vault.text(name, "", ""); }
-        catch (IOException e) {
-            // Never written over: a list is set aside, a draft waits for a second tap.
-            if (name.equals("transcripts")) vault.file(name).renameTo(vault.file("unreadable-" + name));
-            return "?";
-        }
+    volatile boolean loaded;
+    long saved;
+
+    String recent() {
+        try { return new History(keyboard).recent(); }
+        catch (Throwable e) { return "?"; }
     }
 
     void tell(int what, long job, long n, String text) { tell(what, job, n, Errands.bytes(text)); }
@@ -113,10 +120,12 @@ final class Dictation {
             }
             case 9 -> disk.execute(() -> {
                 try {
-                    if (text.equals("[]")) vault.drop("transcripts");
-                    else vault.write("transcripts", "", text);
+                    new History(keyboard).save(text);
+                    loaded = true;
+                    saved = job;
+                    if (text.startsWith("-")) tell(17, saved, 0, recent());
                     tell(SAVED, job, 0, "");
-                } catch (IOException e) { tell(FAILED, job, 0, "storage unavailable"); }
+                } catch (Throwable e) { tell(FAILED, job, 0, ""); }
             });
             case 10 -> tell(went == null ? NOWHERE : went ? INSERTED : REFUSED, job, 0, "");
             case 11 -> Clips.copy(keyboard, "Hyvel transcript", text, Clips.OWN, true);
@@ -124,6 +133,13 @@ final class Dictation {
                 Sound sound = followed = new Sound(true, null);
                 start(job, () -> follow(job, text.split("\0", -1), sound));
             }
+            case 21 -> { loaded = true; KeyboardService.refresh(keyboard); }
+            case 20 -> disk.execute(() -> {
+                try {
+                    if (Agent.offer(keyboard, text, false)) keys.sayLater("Review a spelling in Dictation");
+                } catch (IOException e) { keys.sayLater("Couldn’t save the suggestion"); }
+                catch (SecurityException ignored) {}
+            });
             case 19 -> KeyboardService.DISK.execute(() -> Errands.spend(keyboard, text));
             case 17 -> {
                 String[] f = text.split("\0", -1);
@@ -145,7 +161,10 @@ final class Dictation {
     /** Closes the microphone, even if it is stuck, and lets the model go unless there is work for it. Nobody here waits for that. */
     private void close() {
         recording = 0;
-        disk.execute(() -> { try { quiet(); } catch (IOException stuck) { /* Whoever needs it next is told. */ } });
+        disk.execute(() -> {
+            try { quiet(); }
+            catch (IOException ignored) {}
+        });
         keyboard.getMainExecutor().execute(() -> { if (wanted.isEmpty() && recording == 0) work.execute(Speech::rest); });
     }
 
@@ -202,11 +221,11 @@ final class Dictation {
     private void record(long job, boolean more, Sound sound) {
         try {
             still();
-            if (recording != job) { sound.stop(); return; }
+            if (recording != job) { sound.stop(); tell(18, job, 0, ""); return; }
             if (!more) vault.drop("sound");
             mic = new Mic(keyboard, this, job, vault.all("sound").length, sound);
             mic.start();
-        } catch (IOException e) { sound.stop(); tell(FAILED, job, 0, "The recording couldn't start"); }
+        } catch (Throwable e) { sound.stop(); tell(FAILED, job, 0, "The recording couldn't start"); }
     }
 
     /** Bytes of sound on disk. A sealed file is 28 bytes longer than what is in it. */
@@ -348,6 +367,7 @@ final class Dictation {
             if (stopped) return;
             long began = System.nanoTime();
             try (Line line = this.line = new Line()) {
+                History.agreed(keyboard, url, 1);
                 HttpURLConnection c = Errands.line(url, 8_000, 5_000);
                 c.setRequestMethod("HEAD");
                 if (!stopped && line.there() && line.carries(c::disconnect) && c.getResponseCode() > 0) quick = System.nanoTime() - began < QUICK;
@@ -402,6 +422,7 @@ final class Dictation {
             all.add(0, Errands.bytes(f[4]));
             all.add(Errands.bytes(f[5]));
             for (byte[] part : all) size += part.length;
+            History.agreed(keyboard, f[1], 1);
             c = Errands.line(f[0], 15_000, 60_000);
             if (!line.carries(c::disconnect)) return;
             c.setDoOutput(true);
@@ -436,6 +457,7 @@ final class Dictation {
             if (!stoppable(job, () -> { sound.end(); line.stop(); }) || !line.carries(live::close) || !line.there()) return;
             byte[] key = vault.key(f[2], f[1]);
             if (key == null) return;
+            History.agreed(keyboard, f[1], 2);
             live.open(f[0], f[3] + new String(key, StandardCharsets.US_ASCII));
             live.send(f[4]);
             for (byte[] said; wanted.containsKey(job) && (said = live.next()) != null; ) {

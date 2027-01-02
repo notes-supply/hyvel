@@ -33,7 +33,7 @@ priv fn Host.obey(mut h: Host) {
         match o {
             .Keep(draft) => h.draft = draft.clone()
             .Drop => h.draft = ""
-            .Save { job, list } => h.saves.push((job, list.clone()))
+            .Save { job, .. } => h.saves.push((job, h.d.list()))
             .Record { job, .. } => h.begin(job, .Sound)
             .Send { job, post } => h.begin(job, if post.sound != .Nothing { .Listen } else { .Tidy })
             .Decode { job, .. } => h.begin(job, .Hear)

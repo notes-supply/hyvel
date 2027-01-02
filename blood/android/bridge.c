@@ -1,12 +1,16 @@
 // The doors between Java and Blood. Bytes cross in direct buffers, so nothing is copied twice.
+#define _DEFAULT_SOURCE
 #include <android/log.h>
 #include <jni.h>
 #ifdef __ANDROID__
 #include <android/api-level.h>
+#include <android/bitmap.h>
+#include <android/hardware_buffer_jni.h>
 #include <malloc.h>
 #endif
 #include <stdint.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <sys/utsname.h>
 #include <unistd.h>
@@ -34,7 +38,9 @@ uint32_t hyvel_ink(uint64_t host, uint32_t which);
 uint64_t hyvel_models(void);
 bool hyvel_learn(uint64_t models, const uint8_t *file, size_t size, const uint8_t *path, size_t len);
 uint64_t hyvel_unpack(const uint8_t *file, size_t size, uint8_t *out, size_t cap);
+uint64_t hyvel_carried(const uint8_t *settings, size_t len, uint8_t *out, size_t cap);
 uint64_t hyvel_wanted(const uint8_t *settings, size_t len, uint8_t *out, size_t cap);
+uint64_t hyvel_suggestions(const uint8_t *what, size_t len);
 uint64_t hyvel_spend(const uint8_t *what, size_t len, uint8_t *out, size_t cap);
 void hyvel_equip(uint64_t host, uint64_t models, uint64_t ms);
 void hyvel_stock(uint64_t host, int32_t source, uint64_t start, uint64_t size, const uint8_t *drawn, size_t count, const uint8_t *recents, size_t len, uint64_t ms);
@@ -102,6 +108,28 @@ static jfloat fit(JNIEnv *, jclass, jlong host, jfloat width, jfloat height) {
     return tall;
 }
 
+static jobject print(JNIEnv *e, jclass, jobject paper) {
+    jobject out = nullptr;
+#ifdef __ANDROID__
+    AndroidBitmapInfo is;
+    AHardwareBuffer *b;
+    void *from, *to;
+    if (AndroidBitmap_getInfo(e, paper, &is) || AndroidBitmap_lockPixels(e, paper, &from)) return out;
+    AHardwareBuffer_Desc d = {is.width, is.height, 1, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM, AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE};
+    if (!AHardwareBuffer_allocate(&d, &b)) {
+        AHardwareBuffer_describe(b, &d);
+        if (!AHardwareBuffer_lock(b, AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY, -1, nullptr, &to)) {
+            for (size_t y = 0; y < is.height; y++) memcpy((char *)to + 4 * y * d.stride, (char *)from + y * is.stride, 4 * is.width);
+            memset(from, 0, is.height * is.stride);
+            if (!AHardwareBuffer_unlock(b, nullptr)) out = AHardwareBuffer_toHardwareBuffer(e, b);
+        }
+        AHardwareBuffer_release(b);
+    }
+    AndroidBitmap_unlockPixels(e, paper);
+#endif
+    return out;
+}
+
 static jint ink(JNIEnv *, jclass, jlong host, jint which) { return sound(hyvel_ink(host, which)); }
 
 // The settings app's.
@@ -133,17 +161,30 @@ static void trim(JNIEnv *, jclass) {
 static jlong models(JNIEnv *, jclass) { return sound(hyvel_models()); }
 static jboolean learn(JNIEnv *e, jclass, jlong box, jobject file, jbyteArray path) {
     [[gnu::cleanup(let_go)]] Bytes p = bytes(e, path);
-    return sound(hyvel_learn(box, at(e, file), size(e, file), p.at, p.size));
+    uint8_t *start = at(e, file);
+    size_t n = size(e, file), offset = (uintptr_t)start % sysconf(_SC_PAGESIZE);
+    bool ok = sound(hyvel_learn(box, start, n, p.at, p.size));
+    if (n) madvise((void *)((uintptr_t)start - offset), n + offset, MADV_DONTNEED);
+    return ok;
 }
 static jint unpack(JNIEnv *e, jclass, jobject file, jobject out) { return sound(hyvel_unpack(at(e, file), size(e, file), at(e, out), size(e, out))); }
 static void equip(JNIEnv *, jclass, jlong host, jlong box, jlong ms) { hyvel_equip(host, box, ms); sound(0); }
 /// `dictionary` is a file that stays mapped, or null.
 static void convert(JNIEnv *e, jclass, jlong host, jobject dictionary, jlong ms) { hyvel_convert(host, at(e, dictionary), size(e, dictionary), ms); sound(0); }
 
+static jint carried(JNIEnv *e, jclass, jbyteArray settings, jobject out) {
+    [[gnu::cleanup(let_go)]] Bytes s = bytes(e, settings);
+    return sound(hyvel_carried(s.at, s.size, at(e, out), size(e, out)));
+}
 static jint wanted(JNIEnv *e, jclass, jbyteArray settings, jobject out) {
     [[gnu::cleanup(let_go)]] Bytes s = bytes(e, settings);
     return sound(hyvel_wanted(s.at, s.size, at(e, out), size(e, out)));
 }
+static jint suggestions(JNIEnv *e, jclass, jbyteArray what) {
+    [[gnu::cleanup(let_go)]] Bytes s = bytes(e, what);
+    return sound(hyvel_suggestions(s.at, s.size));
+}
+
 static jint spend(JNIEnv *e, jclass, jbyteArray what, jobject out) {
     [[gnu::cleanup(let_go)]] Bytes s = bytes(e, what);
     return sound(hyvel_spend(s.at, s.size, at(e, out), size(e, out)));
@@ -213,6 +254,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"marks", "(JILjava/nio/ByteBuffer;)I", marks},
         {"nodes", "(JJLjava/nio/ByteBuffer;)I", nodes},
         {"ink", "(JI)I", ink},
+        {"print", "(Landroid/graphics/Bitmap;)Landroid/hardware/HardwareBuffer;", print},
         {"stage", "(JJJLjava/nio/ByteBuffer;)I", stage},
         {"words", "(JLjava/nio/ByteBuffer;)I", words},
         {"quick", "()Z", quick},
@@ -221,9 +263,11 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"imported", "(Ljava/nio/ByteBuffer;[BLjava/nio/ByteBuffer;)I", imported},
         {"trim", "()V", trim},
         {"models", "()J", models},
-        {"learn", "(JLjava/nio/ByteBuffer;[B)Z", learn},
+        {"learn", "(JLjava/nio/MappedByteBuffer;[B)Z", learn},
         {"unpack", "(Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)I", unpack},
+        {"carried", "([BLjava/nio/ByteBuffer;)I", carried},
         {"wanted", "([BLjava/nio/ByteBuffer;)I", wanted},
+        {"suggestions", "([B)I", suggestions},
         {"spend", "([BLjava/nio/ByteBuffer;)I", spend},
         {"equip", "(JJJ)V", equip},
         {"convert", "(JLjava/nio/ByteBuffer;J)V", convert},

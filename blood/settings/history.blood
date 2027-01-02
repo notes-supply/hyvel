@@ -1,0 +1,198 @@
+namespace settings
+
+@derive(std.Json)
+struct Record { day: str, time: str, title: str = "", app: str = "", item: dictate.Written }
+
+@derive(std.Json)
+struct Results { rows: Vec<Record> = [], more: bool = false }
+
+struct History {
+    total: u64 = 0
+    count: u64 = 0
+    results: Results = Results {}
+    opened: Option<u64> = .None
+    ticket: u64 = 0
+    shortening: str = ""
+    busy: bool = false
+    asking: bool = false
+    agreed: Option<(str, str)> = .None
+}
+
+pub enum HistoryMsg {
+    Search, More, Read(u64), Delete(u64), Review, Ask, Allow(str, str)
+}
+
+fn App.keep_voice(mut a: App, to: str) {
+    a.shut()
+    a.history.shortening = ""
+    if a.config.word(.KeepVoice) == to { return }
+    if to == "all" { let _ = a.change(.KeepVoice, .Word("all")); return }
+    a.history.shortening = to.clone()
+    a.orders.push(.Shorten(to.clone()))
+}
+
+fn App.shorter(mut a: App, to: str, count: u64) {
+    if to == "" || to != a.history.shortening || !a.config.on(.Voice) || a.sheet.is_some() { return }
+    a.history.shortening = ""
+    let recent = to == "recent"
+    let n = if recent { count.saturating_sub(20) } else { count }
+    if n == 0 { let _ = a.change(.KeepVoice, .Word(to.clone())); return }
+    let which = if recent { "Only the last 20 will remain." } else { "Only the last 30 days will remain." }
+    a.ask("Delete ${counted(n, "dictation", "dictations")}?", "$which This can’t be undone.", "Delete", .Set(.KeepVoice, .Word(to.clone())))
+}
+
+fn App.inspect(mut a: App, more: bool = false) {
+    if !a.config.on(.Voice) { return }
+    let h = a.history.ticket.saturating_add(1)
+    a.history.ticket = h
+    a.history.busy = true
+    if !more { a.history.results = Results {} }
+    a.history.opened = .None
+    a.orders.push(.History { ticket: h, search: a.draft("query"), offset: a.history.results.rows.len() })
+}
+
+fn App.found_history(mut a: App, ticket: u64, text: str) {
+    if a.page != .History || a.history.ticket != ticket { return }
+    a.history.busy = false
+    let result = std.json.decode<Results>(text) ?? return a.say("Couldn’t read these dictations")
+    a.history.results.more = result.more
+    a.history.results.rows.append_move(move result.rows)
+}
+
+fn App.history_did(mut a: App, m: HistoryMsg, value: str) {
+    match m {
+        .Search => {
+            if value.len() > 256 || !dictate.plain(value, 128) { return }
+            a.drafts.insert("query", value.clone())
+            a.inspect()
+        }
+        .More => a.inspect(true)
+        .Read(i) => a.history.opened = .Some(i)
+        .Delete(stamp) => { a.shut(); a.orders.push(.Delete(stamp)) }
+        .Review => a.orders.push(.Review)
+        .Ask => {
+            if !a.may_ask() { return }
+            let model = a.config.word(.CleanupModel)
+            let label = if a.offer(.CleanupModel, model) is .Some(o) { o.name } else { model.clone() }
+            let n = std.num.min(a.history.total, 100)
+            a.ask("Ask ${a.config.provider_name()}?", "Send up to ${counted(n, "dictation", "dictations")} with app, field, corrections and your vocabulary to $label? ${a.price()}. You review the suggestions first.", "Send", .History(.Allow(a.config.word(.Endpoint), model)))
+        }
+        .Allow(endpoint, model) => {
+            a.shut()
+            if !a.may_ask() || endpoint != a.config.word(.Endpoint) || model != a.config.word(.CleanupModel) { return }
+            a.history.agreed = .Some((endpoint.clone(), model.clone()))
+            a.history.asking = true
+            a.orders.push(.Sample)
+        }
+    }
+}
+
+fn App.may_ask(a: App) -> bool {
+    a.config.on(.Voice) && a.config.word(.VoiceEngine) == "cloud" && a.config.number(.VoiceConsent) > 0 &&
+        a.config.tidies() && a.kept(a.config.key_name()) == .Secret && a.history.total > 0 && !a.history.asking
+}
+
+priv fn App.price(a: App) -> str {
+    let offer = a.offer(.CleanupModel, a.config.word(.CleanupModel)) ?? return "Price unknown"
+    if offer.price is .Tokens { reads, writes } {
+        let tokens = std.num.min(a.history.total, 100) * 200 + 4000
+        return config.estimate(reads.saturating_mul(tokens).saturating_add(writes.saturating_mul(1500)))
+    }
+    "Price unknown"
+}
+
+fn App.improve(a: App, mut out: Vec<Row>) {
+    let c = a.config
+    card(mut out)
+    out.push(Row { live: a.history.total > 0, ..link("give history", "Share a file", counted(a.history.total, "dictation", "dictations"), .Send(.Archive)) })
+    out.push(switch("voice.computer", "Let a computer read them", "USB debugging", c.on(.Computer), .Flip(.Computer)))
+    let about = if a.history.asking { "Looking for patterns…" } else if a.may_ask() {
+        let model = c.word(.CleanupModel)
+        "${if a.offer(.CleanupModel, model) is .Some(o) { o.name } else { model }} · ${a.price()}"
+    } else if a.history.total == 0 { "No dictations yet" } else { "Needs an online cleanup model" }
+    out.push(Row { live: a.may_ask(), ..link("ask provider", "Ask your provider", about, .History(.Ask)) })
+}
+
+priv fn remove(stamp: u64, ink: u32) -> Row {
+    let label = if stamp == 0 { "Delete all" } else { "Delete" }
+    let question = if stamp == 0 { "Delete all dictations?" } else { "Delete this dictation?" }
+    Row { ink, ..link("erase voice", label, "", .Ask(asks(question, "This can’t be undone.", label, .History(.Delete(stamp))))) }
+}
+
+fn App.history_page(a: App, mut out: Vec<Row>) {
+    let all: view Vec<Record> = a.history.results.rows
+    if a.history.opened is .Some(i) && all.get_view(i) is .Some(row) {
+        let w: view dictate.Written = row.item
+        let d: view dictate.Detail = w.detail
+        card(mut out, "Written")
+        out.push(Row { id: "final", kind: .Words, title: w.final_text().to_owned() })
+        let before = if w.version == "cleaned" && w.cleaned is .Some(text) { text.clone() } else { w.original.clone() }
+        if d.written is .Some(text) && before != text {
+            let change = edit.revision(before, text)
+            out.push(note("edited", "You · $change"))
+        }
+        out.push(action("copy dictation", "copy", "Copy", .Send(.Copy { text: w.final_text().to_owned(), secret: true, say: "Dictation copied" })))
+        card(mut out, "Heard")
+        out.push(Row { id: "raw", kind: .Words, title: w.raw().to_owned() })
+        for r in d.repairs { out.push(note("repair ${r.start}", "Hyvel · ${r.heard} → ${r.word}")) }
+        if w.cleaned is .Some(text) && text != w.final_text() { card(mut out, "Cleaned up"); out.push(Row { id: "tidied", kind: .Words, title: text.clone() }) }
+        if d.app != "" || d.model != "" {
+            let facts: Vec<str> = [row.app.clone()]
+            if d.model != "" { facts.push(if config.model(d.model) is .Some(m) { m.name.clone() } else { d.model.clone() }) }
+            if d.languages != "" { facts.push(d.languages.clone()) }
+            facts.push("${d.duration_ms / 1000} s")
+            aside(mut out, "where", std.text.join(facts, " · "))
+        }
+        next_card(mut out, "erase")
+        out.push(remove(w.stamp, a.theme.danger))
+        return
+    }
+    out.push(Row { icon: "search", about: "Search dictations", ..a.field("query", "", .Plain, "", .History(.Search)) })
+    for i in 0..all.len() {
+        let row: view Record = all[i]
+        if i == 0 || all[i-1].day != row.day { card(mut out, row.day.clone()) }
+        let text = row.item.final_text().to_owned().replace("\n", " ")
+        let short = if text.len() <= 512 { text } else { "${text[..text.floor_char_boundary(509)]}…" }
+        let app = row.app
+        out.push(Row { most: 2, ..link("said ${row.item.stamp}", if short == "" { "Text removed" } else { short }, if app == "" { row.time.clone() } else { "${row.time} · $app" }, .History(.Read(i))) })
+    }
+    if a.history.busy { out.push(note("waiting", "Looking…")); return }
+    if all.is_empty() { out.push(note("none", if a.draft("query") == "" { "No dictations yet" } else { "No matches" })) }
+    if a.history.results.more { out.push(action("more dictations", "", "Show more", .History(.More))) }
+    if a.history.total > 0 && a.draft("query") == "" { out.push(remove(0, a.theme.danger)) }
+}
+
+fn App.reviewed(mut a: App) {
+    if a.words.changes is .Some(c) && c.suggestions is .Some(s) && !s.1 {
+        a.orders.push(.Reviewed(s.0.clone()))
+        a.history.count = 0
+    }
+}
+
+fn App.propose(mut a: App, move text: str) {
+    if a.words.swap != .Rest { return a.say("Finish the current import first") }
+    if (try edit.suggestions(text)) is .Ok(list) {
+        if list.suggestions.is_empty() { return a.say("No new spellings found") }
+        a.want(.Suggest(move text, false))
+    } else { a.say("Couldn’t read these suggestions") }
+}
+
+fn App.analyze(mut a: App, sample: str) {
+    if !a.history.asking { return }
+    a.history.asking = false
+    if !a.may_ask() || a.history.agreed != .Some((a.config.word(.Endpoint), a.config.word(.CleanupModel))) || sample == "" { return a.say("Nothing sent") }
+    a.history.asking = true
+    a.orders.push(.Analyze(dictate.analyze(a.config, sample)))
+}
+
+fn App.analyzed(mut a: App, status: u64, body: str) {
+    if !a.history.asking { return }
+    a.history.asking = false
+    if status != 200 || a.history.agreed != .Some((a.config.word(.Endpoint), a.config.word(.CleanupModel))) || !a.may_ask() {
+        return a.say("Couldn’t get suggestions")
+    }
+    let opt = dictate.Options { endpoint: a.config.word(.Endpoint), cleanup_model: a.config.word(.CleanupModel) }
+    a.orders.push(.Cost(opt.spent(opt.cleanup_model, 0, body)))
+    let text = dictate.answer_text(status.to_u32(), body) ?? return a.say("Couldn’t read the suggestions")
+    a.propose(move text)
+}

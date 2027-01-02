@@ -5,6 +5,7 @@
 # added, count what a key takes with and without it: `minsize` on all of `std` cost 7% more a key, and on everything 50%.
 # Blood keeps what it built by what is in this file, so the list has to be in here.
 cold='android_|config_|settings_|screen_|toml_|zip_|qfnthunk|[a-z]+_[a-z]+[.]Json_for'
+cold+='|dictate_|edit_(repair|suggestions|dictated|vocabulary)[.]'
 cold+='|dataset_dataset[.](Hex|hex_|Reading|Passage|Card|Store|Export|Lines|read)'
 cold+='|std[.](json|Json|compress|sort|radix|merge|finish_trivial|apply_perm|reindex)'
 call=()

@@ -55,8 +55,10 @@ final class Core {
     static native int ogg(byte[] packets, int samples, ByteBuffer out);
     /** What a file can be called as a dictation model; nothing if it is none. */
     static native int imported(ByteBuffer file, byte[] digest, ByteBuffer out);
+    static native int carried(byte[] toml, ByteBuffer out);
     /** The files that the settings need and the APK hasn't, one to a line: its name, size, digest and address. */
     static native int wanted(byte[] settings, ByteBuffer out);
+    static native int suggestions(byte[] data);
     static native int spend(byte[] what, ByteBuffer out);
 
     /** All that one of those has to say, from here to the limit: in `room`, or in a larger one that takes its place. */
@@ -74,12 +76,13 @@ final class Core {
     static native boolean quick();
     /** The keyboard's colours: its keys (0), the words in its strip (1), the quieter ones there (2), and what is behind it all (3). */
     static native int ink(long host, int which);
+    static native android.hardware.HardwareBuffer print(android.graphics.Bitmap paper);
 
     // The typing models, dictionaries and emoji.
 
     /** An empty box for typing models. Any thread, and one at a time for each box. */
     static native long models();
-    static native boolean learn(long models, ByteBuffer file, byte[] path);
+    static native boolean learn(long models, java.nio.MappedByteBuffer file, byte[] path);
     /** Unpacks a dictionary, for `convert`, and says how long it is: 0 if it is damaged, more than `out` holds if that is too small. Any thread. */
     static native int unpack(ByteBuffer file, ByteBuffer out);
     /** Hands the box over; to nobody when `host` is 0. */

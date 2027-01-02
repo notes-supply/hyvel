@@ -20,6 +20,7 @@ pub enum Fetch {
     Ask { ticket: u64, address: str }
     /// Decode this and call it `number` from now on.
     Load { number: u32, source: str, small: bool }
+    Paint { number: u32, now: bool }
     Drop(u32)
 }
 
@@ -38,8 +39,6 @@ pub struct GifPanel {
     /// The one being looked at.
     chosen: Option<u64> = .None
     pictures: Vec<Picture> = []
-    /// Android has GIPHY's mark. A picture is only drawn once it is there: when it comes later, its layer looks the same.
-    powered: bool = false
     fetches: Vec<Fetch> = []
     numbers: u32 = FIRST
     deck: Deck = Deck {}
@@ -96,7 +95,7 @@ pub fn GifPanel.answered(mut p: GifPanel, ticket: u64, json: str, trouble: str) 
     p.search = .Shown
 }
 
-pub fn GifPanel.loaded(mut p: GifPanel, number: u32) { if number == POWERED { p.powered = true }; for held in mut p.pictures { if held.number == number { held.loaded = true } } }
+pub fn GifPanel.loaded(mut p: GifPanel, number: u32) { for held in mut p.pictures { if held.number == number { held.loaded = true } } }
 
 /// Asks for the pictures now on the screen, keeps them in that order and drops the others.
 priv fn GifPanel.hold(mut p: GifPanel) {
@@ -191,7 +190,7 @@ pub fn GifPanel.draw(p: GifPanel, mut pen: paint.Pen, theme: paint.Theme, mut fa
     if p.lacks() { pen.layer(); return say(mut pen, theme, p.under(), p.more()) }
     if !p.online && p.chosen.is_none() { return }
     p.foot.draw(mut pen, theme, mut faces, ms)
-    if p.chosen.is_none() && p.powered { let at = p.foot.deck.at(1); pen.picture(paint.Rect { x: at.x, y: at.mid_y() - 12.0, w: 124.0, h: 24.0 }, POWERED, 0.0) }
+    if p.chosen.is_none() { let at = p.foot.deck.at(1); pen.picture(paint.Rect { x: at.x, y: at.mid_y() - 12.0, w: 124.0, h: 24.0 }, POWERED, 0.0) }
 }
 
 /// Until the picture is here, its name stands in its place.

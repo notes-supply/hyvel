@@ -3,7 +3,8 @@ namespace keyboard
 
 /// What dictation knows of the moment.
 fn Keyboard.around(k: Keyboard, ms: u64) -> dictate.Here {
-    dictate.Here { ms, field: if k.here { .Some(k.visits) } else { .None }, private: k.field.is_private(), locked: k.shelf.clips.here.locked, voice: k.voice, shares: k.config.on(.SendNames), streams: k.streams }
+    let clock = k.shelf.clips.clock
+    dictate.Here { boot: clock.boot, wall: clock.wall.saturating_add(ms.saturating_sub(clock.ms)), nearby: k.config.on(.SendNearby), ms, field: if k.here { .Some(k.visits) } else { .None }, private: k.field.is_private(), locked: k.shelf.clips.here.locked, voice: k.voice, shares: k.config.on(.SendNames), streams: k.streams }
 }
 
 fn Keyboard.find_voice(k: Keyboard) -> dictate.Voice {
@@ -14,7 +15,10 @@ fn Keyboard.find_voice(k: Keyboard) -> dictate.Voice {
 
 /// The microphone key.
 fn Keyboard.speak(mut k: Keyboard, ms: u64) {
+    if k.field.is_private() { return }
+    k.corrected()
     k.field.settle()
+    k.dictation.nearby = if k.shelf.clips.here.locked { [] } else { edit.nearby(k.languages, "${k.field.before} ${k.field.after ?? ""}") }
     let options = dictate.Options.of(k.config, k.hints, k.field.words.saved(k.slips()), k.phone.files)
     options.first = k.likeliest()
     k.dictation.start(options, dictate.Place { app: k.app.clone(), field: name(k.field.place), profile: if name(k.field.place) is "code" | "url" | "email" { "code" } else { "prose" } }, k.around(ms))
@@ -46,25 +50,43 @@ priv fn name(p: edit.Place) -> str {
 
 /// Everything Android says about dictation; the numbers are dictation's own.
 pub fn Keyboard.dictated(mut k: Keyboard, what: u32, job: u64, n: u64, bytes: [u8], ms: u64) {
+    if k.quiet is .Some(q) && job == q.0 && what is 18 | 2 | 3 {
+        k.quiet = .None
+        if q.1 { k.feel(.Press) }
+    }
+    if what == 18 { k.finish(ms); return }
+    if what == 9 && job == k.dictation.job && k.dictation.state is .Inserting { id, alone: true } &&
+        k.dictation.find(id) is .Some(i) && !k.field.is_private() && !k.shelf.clips.here.locked {
+        let t: view dictate.Transcript = k.dictation.recent[i]
+        let right = if k.field.before.ends_with(" ") { 1u64 } else { 0 }
+        let size = edit.utf16(t.text()) + right
+        if k.field.known && k.field.at >= size && k.field.before[..k.field.before.len() - right].ends_with(t.text()) {
+            k.dictated_text = .Some(edit.Dictated { stamp: t.stamp, text: t.text().to_owned(), start: k.field.at - size, at: k.field.at })
+        }
+    }
     let drafts = k.dictation.drafts
+    let last = k.dictation.last
+    let cleaning = k.dictation.state is .Cleaning { .. } && what == 7 && job == k.dictation.job && !(k.config.on(.SendNames) && k.config.on(.SendNearby))
     k.dictation.told(what, job, n, bytes, k.config.word(.VoiceEngine), k.around(ms))
+    if k.dictation.recent.get_view(0) is .Some(t) && (t.id > last && what != 13 && what != 17 ||
+        cleaning && k.dictation.state is .Saving(_, .Insert) && !t.detail.repairs.is_empty()) {
+        let names = config.hints(k.hints) ?? []
+        names.append_cloned(k.dictation.nearby)
+        k.dictation.repair(k.field.words, k.languages, names, cleaning)
+    }
     if k.dictation.drafts != drafts { k.stale = true }
-    k.discard()
     k.finish(ms)
-}
-
-/// The settings are others: what a person agreed to lose goes, once Android has said what there is.
-fn Keyboard.discard(mut k: Keyboard) {
-    let what = k.config.word(.Discard)
-    if what == "" || k.dictation.state is .Loading { .. } { return }
-    k.dictation.discard(what == "all")
-    k.config.asked()
-    k.order(.Discarded)
 }
 
 /// Does what dictation orders of the other parts, and passes on the rest.
 fn Keyboard.listen(mut k: Keyboard, ms: u64) {
+    if k.shelf.open != .Clips { k.loading_voice = false }
+    if !k.loading_voice && k.shelf.open == .Clips && k.voice != .Off && !k.field.is_private() && !k.shelf.clips.here.locked {
+        k.loading_voice = true
+        k.order(.Dictate(.Load))
+    }
     for o in std.mem.take(mut k.dictation.orders) {
+        if o is .Record { job, .. } { k.quiet = .Some((job, false)) }
         match o {
             .Busy => { k.bar.ask(ms); k.feel(.No); k.tell("Finish the current dictation first"); k.stale = true }
             .Warn(text) => k.warnings.push(text.clone())
@@ -100,4 +122,10 @@ priv fn shows(spoken: Vec<shelf.Spoken>, recent: Vec<dictate.Transcript>) -> boo
         if s.id != t.id || s.at != t.at || s.version != version(t) || s.text != t.text() { return false }
     }
     true
+}
+
+
+fn Keyboard.corrected(mut k: Keyboard) {
+    let span = k.dictated_text.take() ?? return
+    if !k.field.is_private() && !k.shelf.clips.here.locked { k.dictation.corrected(move span, k.field.learns()) }
 }

@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.Key;
 import java.security.KeyStore;
+import java.security.ProviderException;
 import java.util.Arrays;
 
 import javax.crypto.Cipher;
@@ -54,11 +55,16 @@ final class Vault {
     /** The whole file or, if anything fails, what was there before. */
     void write(String name, String with, byte[] plain, int length) throws IOException {
         try {
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.ENCRYPT_MODE, key());
-            c.updateAAD(Errands.bytes(name + '\0' + with));
-            Errands.replace(file(name + ".part"), file(name), ByteBuffer.wrap(c.getIV()), ByteBuffer.wrap(c.doFinal(plain, 0, length)));
-        } catch (GeneralSecurityException e) { throw new IOException(e); }
+            byte[] bytes = seal(key(), name + '\0' + with, plain, length);
+            Errands.replace(file(name + ".part"), file(name), ByteBuffer.wrap(bytes));
+        } catch (GeneralSecurityException | ProviderException e) { throw new IOException(e); }
+    }
+
+    static byte[] seal(Key key, String name, byte[] plain, int length) throws GeneralSecurityException {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, key);
+        c.updateAAD(Errands.bytes(name));
+        return ByteBuffer.allocate(28 + length).put(c.getIV()).put(c.doFinal(plain, 0, length)).array();
     }
 
     void write(String name, String with, String text) throws IOException {
@@ -68,9 +74,33 @@ final class Vault {
 
     /** Null when there is none; fails when it can't be opened. */
     byte[] read(String name, String with) throws IOException {
-        if (!file(name).exists()) return null;
-        try { return open(key(), Files.readAllBytes(file(name).toPath()), name + '\0' + with); }
-        catch (GeneralSecurityException | IllegalArgumentException e) { throw new IOException(e); }
+        try {
+            File f = file(name);
+            return f.exists() ? open(key(), Files.readAllBytes(f.toPath()), name + '\0' + with) : null;
+        } catch (GeneralSecurityException | ProviderException | IllegalArgumentException e) { throw new IOException(e); }
+    }
+
+    byte[] history(String name) throws IOException {
+        try { return read(name, ""); }
+        catch (IOException e) {
+            Throwable why = e.getCause();
+            if (!(why instanceof javax.crypto.BadPaddingException || why instanceof IllegalArgumentException ||
+                    why instanceof android.security.keystore.KeyPermanentlyInvalidatedException)) throw e;
+            aside(name);
+            return null;
+        }
+    }
+
+    void aside(String name) throws IOException {
+        if (!file(name).renameTo(file("unreadable-" + name))) throw new IOException();
+        if (file("unreadable-notice").createNewFile()) Errands.notice(c, "Some saved dictations or spellings couldn’t be read. They were set aside.");
+    }
+
+    String suggestions() throws IOException {
+        synchronized (Dictations.class) {
+            byte[] data = history("suggestions");
+            return data == null ? "" : new String(data, StandardCharsets.UTF_8);
+        }
     }
 
     private static final Object ONE = new Object();

@@ -105,6 +105,11 @@ final class Mic extends Thread {
     static String name(int n) { return String.format(java.util.Locale.ROOT, "sound-%05d", n); }
 
     @Override public void run() {
+        try { capture(); }
+        finally { to.tell(18, job, 0, ""); }
+    }
+
+    private void capture() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             sound.stop();
             to.tell(Dictation.FAILED, job, 0, "Hyvel may not use the microphone");
@@ -115,7 +120,8 @@ final class Mic extends Thread {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).build();
         audio.requestAudioFocus(focus);
         byte[] second = new byte[25 * STEP];
-        int filled = 0, mode = audio.getMode(), beside = 0;
+        int filled = 0, mode = audio.getMode(), beside = 0, silenced = -1;
+        String failure = null;
         try {
             // In a call, as calls do: no other app hears it, and what the phone itself plays is taken out. A quiet room is clearer as it is.
             open(mode == AudioManager.MODE_IN_COMMUNICATION ? AudioSource.VOICE_COMMUNICATION : AudioSource.VOICE_RECOGNITION);
@@ -126,7 +132,7 @@ final class Mic extends Thread {
                     // Another app's recording doesn't fail this one; it fills it with silence.
                     AudioRecordingConfiguration now = in.getActiveRecordingConfiguration();
                     if (now != null && now.isClientSilenced() && (took || mode != AudioManager.MODE_IN_COMMUNICATION || !take())) {
-                        to.tell(Dictation.SILENCED, job, audio.getMode(), "");
+                        silenced = audio.getMode();
                         break;
                     }
                     // What stops for a dictation has done so by the second look. A game or a stream goes on.
@@ -144,14 +150,16 @@ final class Mic extends Thread {
                 to.tell(Dictation.SOUND, job, 0, step);
             }
         } catch (IOException e) {
-            to.tell(Dictation.FAILED, job, 0, "Recording paused: recovery storage unavailable");
+            failure = "Recording paused: recovery storage unavailable";
         } catch (RuntimeException e) {
-            to.tell(Dictation.FAILED, job, 0, "Microphone unavailable");
+            failure = "Microphone unavailable";
         } finally {
             sound.stop();
             if (in != null) in.release();
             if (took) give(audio, to.vault);
             audio.abandonAudioFocusRequest(focus);
+            if (silenced >= 0) to.tell(Dictation.SILENCED, job, silenced, "");
+            if (failure != null) to.tell(Dictation.FAILED, job, 0, failure);
             try { if (filled > 0) to.vault.write(name(files), "", second, filled); }
             catch (IOException e) { to.keys.sayLater("Latest recording could not be saved"); }
             Arrays.fill(second, (byte) 0);

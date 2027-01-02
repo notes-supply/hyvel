@@ -4,6 +4,12 @@ namespace settings
 
 @derive(Eq, Show)
 pub enum Order {
+    Count, Review, Archive, Sample, Shorten(str)
+    History { ticket: u64, search: str, offset: u64 }
+    Delete(u64)
+    Reviewed(str)
+    Analyze(dictate.Post)
+    Cost(dictate.Spent)
     /// Words at the bottom of the page for a moment, or for a screen reader.
     Say(str)
     /// Replaces settings.json.
@@ -130,6 +136,16 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Record(on) => (40, yes(on), "")
         .Export { hex, type, name, ending } => (41, yes(hex), "$type$NEXT$name$NEXT$ending")
         .ClearLog => (42, 0, "")
+        .Count => (45, 0, "")
+        .Shorten(to) => (55, 0, to.clone())
+        .History { ticket, search, offset } => (46, ticket, "$offset$NEXT$search")
+        .Delete(stamp) => (47, 0, "$stamp")
+        .Review => (48, 0, "")
+        .Reviewed(text) => (49, 0, text.clone())
+        .Archive => (50, 0, "")
+        .Sample => (51, 0, "")
+        .Cost(s) => (54, 0, dictate.Order.Spent(s.clone()).sent().2)
+        .Analyze(post) => (52, 0, "${post.url}$NEXT${post.key}$NEXT${post.endpoint}$NEXT${post.shows}$NEXT${post.head}")
     }
 }
 
@@ -175,6 +191,14 @@ pub fn App.told(mut a: App, what: u32, number: u64, bytes: [u8]) {
         27 => .Getting { name: text, bytes: n }
         28 => .Got { name: text, how: ended(n) }
         42 => .Listed { with: part[0].clone(), ticket: std.num.parse_u64(part[1]) ?? 0, status: n.to_u32(), body: part[2].clone() }
+        55 => return a.shorter(text, n)
+        45 => { a.history.total = n; a.history.count = std.num.parse_u64(text) ?? 0; return }
+        46 => return a.found_history(n, text)
+        47 => { a.orders.push(.Count); if a.page == .History { a.inspect() }; return }
+        48 => return a.propose(move text)
+        51 => return a.analyze(text)
+        52 => return a.analyzed(n, text)
+        53 => { if a.config.on(.Voice) { a.orders.push(.Count) }; return }
         43 => .Spent { month: part[0].clone(), ledger: part[1].clone() }
         40 => .Log(std.json.decode<dataset.Stored>(text) ?? dataset.Stored {})
         41 => .Exported { ok: n == 1, words: text }

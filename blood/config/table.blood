@@ -9,7 +9,7 @@ pub enum Key {
     AndroidDictionary, ShareDictionary, WordPacks, PackOrder
     Arrangement, Shortcuts, Accents, Menus, Theme, ThemeCustom, KeyboardHeight, NumberRow, SplitWide, KeyPreview, Tools, CompactToolbar
     Vibration, Haptics, ReleaseTick, GestureTicks, KeySound, HoldMs, CursorSpeed, DeleteRate, WordDeleteMs, WordPauseMs, WordDeleteRate
-    Voice, VoiceEngine, VoiceConsent, VoiceLanguage, SentenceCapitals, FinalPeriod
+    Voice, VoiceEngine, VoiceConsent, KeepVoice, Computer, SendNearby, VoiceLanguage, SentenceCapitals, FinalPeriod
     Endpoint, VoiceModel, SendNames, CleanUp, CleanupModel, FastCleanup, CleanupPrompt
     GifSearch, ClipboardHistory, ClipRetention, ClipClearOnLock, ClipLockScreen, ClipPasswords, ClipPrivate, ClipSensitive
     Discard
@@ -19,7 +19,7 @@ pub enum Key {
 pub enum Page {
     None, Home, Search
     Languages, Look, Themes, EditTheme, Typing, Shortcuts, Words, Packs, Files, Feel, Hold, Backspace
-    Toolbar, Voice, Clips, Privacy, Log, About, Installed, Update, Link
+    Toolbar, Voice, History, Improve, Clips, Privacy, Log, About, Installed, Update, Link
 }
 
 /// What a row is, and for a setting what it holds until someone chooses. Lists of choices are "value=Words|value=Words".
@@ -98,6 +98,8 @@ pub fn Page.title(p: Page) -> str {
         .Backspace => "Backspace"
         .Toolbar => "Toolbar"
         .Voice => "Dictation"
+        .History => "Your dictations"
+        .Improve => "Improve with an agent"
         .Clips => "Clipboard"
         .Privacy => "Privacy"
         .Log => "Typing log"
@@ -114,7 +116,7 @@ pub fn Page.up(p: Page) -> Page {
 }
 
 /// A setting without a title is on its page all the same: among the rows of an `Own` beside it.
-pub const ROWS: [Row; 140] = [
+pub const ROWS: [Row; 145] = [
     Row { page: .Home, kind: .Go { to: .Languages, icon: "globe" }, words: "language keyboards locale" }
     Row { page: .Home, kind: .Go { to: .Look, icon: "palette" }, words: "appearance layout theme size design" }
     Row { page: .Home, kind: .Go { to: .Typing, icon: "keyboard" }, words: "writing" }
@@ -214,11 +216,15 @@ pub const ROWS: [Row; 140] = [
 
     // What hears a person, and its way onto the phone, is above these: `settings/voice.blood`. While nothing does, the rest isn't there.
     Row { page: .Voice, key: .Voice, path: "voice.enabled", was: "voice.enabled", kind: .Switch(false) }
-    Row { page: .Voice, key: .VoiceEngine, path: "voice.engine", kind: .Choice { is: "cloud" } }
+    Row { page: .Voice, key: .VoiceEngine, path: "voice.engine", was: "voice.engine", kind: .Choice { is: "cloud" } }
     Row { key: .VoiceConsent, path: "voice.consent_version", was: "voice.consent_version", kind: .Number { is: 0, least: 0, most: 2, unit: "" } }
     Row { page: .Voice, kind: .Own("voice.engine"), title: "What hears you", words: "voice speech engine model whisper parakeet pianissimo whistle tinyasr telegram offline online cloud openai provider microphone download" }
     Row { page: .Voice, key: .VoiceLanguage, path: "voice.languages", was: "voice.languages", kind: .Choice { is: "auto" }, when: .Asks, title: "Spoken language", words: "voice speech" }
     Row { page: .Voice, kind: .Do("hints"), when: .Named, title: "Names and words", about: "Dictation spells these your way, and the words you saved", words: "voice vocabulary hints spelling dictionary keywords" }
+    Row { page: .Voice, key: .KeepVoice, path: "voice.keep", kind: .Choice { is: "recent", of: "recent=Last 20|month=30 days|all=Until I delete them" }, title: "Keep dictations", words: "voice dictation history retention save forever" }
+    Row { page: .Voice, kind: .Go { to: .History }, title: "Your dictations", words: "voice dictations search history heard written delete" }
+    Row { page: .Voice, kind: .Go { to: .Improve }, title: "Improve with an agent", words: "voice agent improve computer usb provider share export corrections" }
+    Row { key: .Computer, path: "voice.computer", kind: .Switch(false) }
     Row { page: .Voice, kind: .Own("aside") }
     Row { page: .Voice, kind: .Card, when: .Cloud, title: "Online provider" }
     Row { page: .Voice, key: .Endpoint, path: "voice.endpoint", was: "voice.endpoint", kind: .Text { is: "https://api.openai.com/v1" } }
@@ -228,6 +234,7 @@ pub const ROWS: [Row; 140] = [
     Row { page: .Voice, kind: .Own("key"), title: "API key", words: "voice online cloud openai provider secret token" }
     Row { page: .Voice, kind: .Own("spent"), title: "Spent this month", words: "voice online cloud cost money price usage bill dollars" }
     Row { page: .Voice, key: .SendNames, path: "voice.send_names", kind: .Switch(false), title: "Send your names and words", about: "With each recording, to get them spelled right. The words you saved too", words: "voice online cloud openai vocabulary dictionary keywords spelling" }
+    Row { page: .Voice, key: .SendNearby, path: "voice.send_nearby", kind: .Switch(false), title: "Send nearby names and words", words: "voice context cursor hints" }
     Row { page: .Voice, kind: .Card, when: .Tidies }
     Row { page: .Voice, key: .CleanUp, path: "voice.mode", was: "voice.mode", kind: .Either { off: "literal", on: "clean", is: false }, title: "Clean up", about: "A second request fixes punctuation and filler words", words: "voice cleanup polish um" }
     Row { page: .Voice, key: .CleanupModel, path: "voice.cleanup_model", was: "voice.cleanup_model", kind: .Text { is: "gpt-6-luna" } }

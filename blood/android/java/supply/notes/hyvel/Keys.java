@@ -12,7 +12,6 @@ import android.view.inputmethod.SurroundingText;
 import android.widget.Toast;
 
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.function.ToIntFunction;
 
 /** One keyboard: its state in Blood, the view it is on, its clock, and the field it writes in. */
@@ -24,9 +23,9 @@ abstract class Keys extends Drawn {
 
     private static final byte[] NOTHING = {};
 
-    private ByteBuffer orders = Surface.room(1 << 14);
+    private ByteBuffer orders = Surface.room(1 << 12);
     private final ToIntFunction<ByteBuffer> ordered = out -> Core.orders(core, SystemClock.uptimeMillis(), out);
-    private final Handler clock = new Handler(Looper.getMainLooper());
+    final Handler clock = new Handler(Looper.getMainLooper());
     private final Runnable tick = () -> { Times.idle(false); if (shown()) { due = true; surface.ask(); } else tell(Core.TICK, 0, 0, ""); };
     private final Choreographer frames = Choreographer.getInstance();
     /** From the start of a frame, in nanoseconds: until then, what is left of it is for things that can wait. */
@@ -77,7 +76,7 @@ abstract class Keys extends Drawn {
     abstract void host(int what, int amount, String text);
 
     /** Says what happened, and does what Blood orders for it. */
-    void tell(int what, long a, long b, String text) { tell(what, a, b, text.getBytes(StandardCharsets.UTF_8)); }
+    void tell(int what, long a, long b, String text) { tell(what, a, b, text.isEmpty() ? NOTHING : Errands.bytes(text)); }
 
     void tell(int what, long a, long b, byte[] text) {
         boolean first = !busy;
@@ -98,7 +97,6 @@ abstract class Keys extends Drawn {
     private static final String[] NEWS = {"", "a field", "where the cursor is", "the app's text", "a change the app refused", "something due", "leaving the field", "the phone's looks", "the settings", "hiding",
             "the clock", "a copy", "the clipboard", "the kept copies", "an address", "the password manager", "", "GIPHY's answer", "a picture", "the GIPHY key", "your words", "Android's dictionary",
             "dictation's words", "a menu", "Back", "a screen reader", "a screen reader", "a screen reader", "autofill", "your words", "a real keyboard", "the typing log", "learned touch", "dictation's setup", "appearing", "appearing", "the GIFs", "dictation"};
-
 
     /** The same from another thread. */
     void later(int what, long a, long b, String text) { later(() -> tell(what, a, b, text)); }
@@ -184,9 +182,7 @@ abstract class Keys extends Drawn {
             // The first edit that finds other text stops the rest of its batch.
             else if (what < 10) {
                 if (ic == null || refused != 0) continue;
-                // This calls the app, so only an edit may do it, or every frame would wake the app too.
-                if (!edits) ic.beginBatchEdit();
-                edits = true;
+                if (!edits && (what > 3 || amount > 1)) { ic.beginBatchEdit(); edits = true; }
                 if (!edit(ic, what, amount, text)) { refused = what; went = false; }
             }
             else if (what == 21) { if (surface != null) { surface.ask(); surface.reader.changed(); } }
@@ -216,7 +212,7 @@ abstract class Keys extends Drawn {
         if (!owes) return;
         owes = false;
         SurroundingText t = around(field());
-        if (t != null) hear(Core.READ, at(t), bits(t), SystemClock.uptimeMillis(), text(t).getBytes(StandardCharsets.UTF_8));
+        if (t != null) hear(Core.READ, at(t), bits(t), SystemClock.uptimeMillis(), Errands.bytes(text(t)));
         // What that leads to is a batch of its own: if the app refuses it, a swipe that comes next must not go with it.
         obey();
     }

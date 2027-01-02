@@ -29,6 +29,8 @@ pub struct Scroll {
     /// Whether sliding across, and resting, mean something here. Otherwise a slow tap is still a tap.
     slides: bool = false
     holds: bool = true
+    snap: f32 = 0.0
+    leaf: bool = false
     motion: Motion = .Rest
 }
 
@@ -38,6 +40,7 @@ const FASTEST: f32 = 8.0
 /// A finger that rested this long before lifting didn't fling.
 const RESTED: u64 = 60
 const NEAR: f32 = 96.0
+const TURNS: f32 = 0.2
 
 /// `along` runs the way the content moves, `across` the other way. A finger can lift before its last move: Android says where
 /// a moving finger will be a little later.
@@ -71,12 +74,19 @@ pub fn Scroll.touch(mut s: Scroll, finger: u32, phase: board.Phase, along: f32, 
         (.Up, .Slide { by, .. }) => return .Slid(by)
         (.Up, .Drag { ms: since, speed, .. }) => {
             let left = if ms.saturating_sub(since) > RESTED { 0.0 } else { std.f32.clamp(speed, -FASTEST, FASTEST) }
-            s.motion = .Coast(paint.Glide.fling(s.at, left, s.reach, ms))
+            s.motion = .Coast(s.land(paint.Glide.fling(s.at, left, s.reach, ms), left, ms))
             s.step(ms)
         }
         _ => {}
     }
     .Nothing
+}
+
+priv fn Scroll.land(s: Scroll, g: paint.Glide, speed: f32, ms: u64) -> paint.Glide {
+    if s.snap == 0.0 { return g }
+    let here = s.at / s.snap
+    let to = if !s.leaf { (g.to / s.snap).round() } else if speed.abs() < TURNS { here.round() } else if speed > 0.0 { here.floor() + 1.0 } else { here.ceil() - 1.0 }
+    paint.Glide.start(s.at, (to * s.snap).max(0.0).min(s.reach), ms, if s.leaf { paint.EASY } else { std.num.max(g.takes, paint.EASY) }, speed)
 }
 
 /// Moves on to `ms`. A finger that has rested long enough is felt here, once.

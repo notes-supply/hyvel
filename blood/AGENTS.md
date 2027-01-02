@@ -7,7 +7,7 @@ has besides code, such as typing models and dictionaries, is in `../data`. Hyvel
 
 | Package | Owns |
 |---|---|
-| `paint` | The draw list and its layers, colours, icons, how wide words are and where they break (`letters.blood`), words that flow in and scroll (`flow.blood`), and how a button shows its state (`face.blood`). Knows nothing about keyboards. |
+| `paint` | The draw list and its layers, colours, icons, how wide words are and where they break (`letters.blood`), words that flow in and scroll (`flow.blood`), how a button shows its state (`face.blood`), and all motion (`motion.blood`). Knows nothing about keyboards. |
 | `dataset` | The typing log a person can turn on: what of their typing may be kept, where it lies, the reading view and hex's files. |
 | `board` | Layouts, where keys are, what each finger is doing, hold menus. |
 | `config` | Every setting and page as one table; reading, writing and what follows from them. |
@@ -54,8 +54,14 @@ have the other end.
     subtract two times: Android has three clocks, and a finger can lift before its last move. `saturating_sub`. Tests tagged `edge` try nonsense.
 11. **A layer is stale when its marks aren't last frame's** (`Pen.keep`), so nobody says what changed. What changes or moves at a time of its own
     gets a `pen.layer`: Android plays only the stale ones and moves the rest. Scrolling content is drawn at `Deck.place`, never at `at`.
+    Layers in the same room that move alike are one node to Android, and nothing outside that room is painted again.
+    Colour emoji cost the most to draw. Java paints four lines of them at once (`Fetch.Paint`, `Gifs.paint`), and they are one picture until the panel closes.
 12. **Nothing moves that nobody sees.** What animates says when it is next due, and nothing once it is still. What takes longer than a slice of
     a frame waits for the time between two: `Keyboard.ponder`.
+    All motion is a `paint.Glide`: one curve, and three lengths, `QUICK` for what answers a finger, `EASY` for what changes place, `LONG` for what should be
+    noticed. It keeps its speed when it is turned around, and a fling is the same curve. What goes, goes at once; what comes is seen from its first
+    frame and moves from the side it was asked from (`Glide.come`, `Pen.enter`). Nothing has a
+    curve, a length or a clock of its own, except the dots of dictation (`scope.blood`): they show a voice, and move as that does.
 13. **A finger never waits for another process.** `AudioRecord.stop`, `Vibrator.vibrate`, `startActivity`, the clipboard and most system services
     take several frames, so another thread calls them.
 

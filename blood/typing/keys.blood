@@ -120,16 +120,12 @@ fn Keys.lean(k: Keys, t: Tap) -> Option<f64> {
 /// What reading a tap on the space bar as a letter above it costs.
 fn Keys.off_bar(k: Keys, t: Tap) -> f64 { if k.lean(t) is .Some(l) { std.f64.max(l, 0.0) } else { std.f64.INFINITY } }
 
-/// A letter in reach of a tap, and what the tap costs as that letter.
-@derive(Copy)
-struct Near { cost: f64 = 0.0, code: u64 = 0 }
-
 /// A tap against one alphabet, in nats.
 struct Aim {
     /// By letter code, nothing for the likeliest.
     cost: [f64; 64] = [std.f64.INFINITY; 64]
     /// The letters in reach, likeliest first.
-    near: [Near; 64] = [Near {}; 64]
+    near: [u8; 64] = [0; 64]
     count: u64 = 0
     /// Under the letters, where only a space could be meant.
     below: bool = false
@@ -170,11 +166,11 @@ fn Keys.aim(k: Keys, m: Model, t: Tap, own: bool) -> Aim {
             a.cost[i] -= least
             if a.cost[i] > REACH { continue }
             let at = a.count
-            while at > 0 && a.near[at - 1].cost > a.cost[i] {
+            while at > 0 && a.cost[a.near[at - 1].to_u64()] > a.cost[i] {
                 a.near[at] = a.near[at - 1]
                 at -= 1
             }
-            a.near[at] = Near { cost: a.cost[i], code: i }
+            a.near[at] = i.to_u8()
             a.count += 1
         }
     }
@@ -192,7 +188,7 @@ priv fn picked(code: u8) -> Aim {
     let a = Aim {}
     if code != 0 {
         a.cost[code.to_u64()] = 0.0
-        a.near[0] = Near { code: code.to_u64() }
+        a.near[0] = code
         a.count = 1
     }
     a

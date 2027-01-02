@@ -48,6 +48,7 @@ fn App.portrait(a: App) -> Row {
 
 /// A way to another page, saying what is set there.
 fn App.go_row(a: App, id: str, to: config.Page, icon: str) -> Row {
+    if to == .Improve && a.history.count > 0 { return link(id, to.title(), a.state(to), .History(.Review)) }
     // Beside its own page, or one that leads back to it.
     let at = a.at()
     while at != to && at != .None { at = at.up() }
@@ -105,6 +106,8 @@ fn App.state(a: App, of: config.Page) -> str {
         .Hold => "Menus after ${c.number(.HoldMs)} ms"
         .Backspace => if c.number(.WordDeleteMs) == 0 { "Letters only" } else { "Whole words ${std.text.lower(a.chosen(.WordDeleteMs))}" }
         .Toolbar => "${c.tools().len()} tools${if c.on(.CompactToolbar) { " · compact" } else { "" }}"
+        .History => counted(a.history.total, "dictation", "dictations")
+        .Improve => if a.history.count > 0 { "${counted(a.history.count, "suggestion", "suggestions")} to look at" } else if c.on(.Computer) { "Computer access on" } else { "" }
         .Voice => if a.hearing.coming.is_some() {
             "On its way"
         } else if !a.hears() {

@@ -44,7 +44,7 @@ priv fn Dictation.ask(mut d: Dictation, here: Here) {
     d.job = d.fresh()
     let sound = d.packs(tries)
     d.state = .Sending { tries: tries + 1, out: true, line: true, at: std.num.min(here.ms + d.patience(sound), due), due }
-    d.orders.push(.Send { job: d.job, post: listen(d.options, here.shares, sound) })
+    d.orders.push(.Send { job: d.job, post: listen(d.hinted(here), true, sound) })
 }
 
 /// This try came to nothing, which the next may not. Each waits twice as long as the one before.

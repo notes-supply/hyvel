@@ -8,6 +8,7 @@ pub fn Keyboard.reload(mut k: Keyboard, move next: config.Config, ms: u64) {
     // Refused, the language is the one the settings name.
     if tongues == k.tongues { next.set(.Language, .Word(k.config.word(.Language))) ?? () }
     k.tongues = tongues
+    let previous = k.config.word(.Discard)
     k.config = move next
     if k.log.run != "" { k.name_settings() }
     k.dress()
@@ -16,7 +17,11 @@ pub fn Keyboard.reload(mut k: Keyboard, move next: config.Config, ms: u64) {
     k.shelf.clips.choose(shelf.Policy.of(k.config))
     k.shelf.stale = true
     k.dictation.changed(k.config.word(.VoiceEngine), k.around(ms))
-    k.discard()
+    let what = k.config.word(.Discard)
+    if what != "" && what != previous {
+        k.dictation.discard(what == "all")
+        k.order(.Discarded)
+    }
     k.finish(ms)
 }
 
@@ -36,6 +41,7 @@ pub fn Keyboard.meet(mut k: Keyboard, move phone: Phone, ms: u64) {
 pub fn Keyboard.wear(mut k: Keyboard, move to: config.Config, move setup: board.Setup, move theme: paint.Theme, ms: u64) {
     k.config = move to
     k.theme = move theme
+    k.shelf.repaint()
     k.apply(move setup, true)
     k.finish(ms)
 }
@@ -43,6 +49,7 @@ pub fn Keyboard.wear(mut k: Keyboard, move to: config.Config, move setup: board.
 /// The parts take on the settings, the phone's colours and the language.
 fn Keyboard.dress(mut k: Keyboard) {
     k.theme = config.theme(k.config.look(), k.phone.night, k.phone.tones)
+    k.shelf.repaint()
     k.voice = k.find_voice()
     k.streams = k.config.streams()
     k.apply(k.config.setup(), false)

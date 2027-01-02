@@ -4,6 +4,7 @@ namespace keyboard
 pub fn Keyboard.show(mut k: Keyboard, open: shelf.Open) {
     if open == .Emoji && !k.reads_emoji && k.shelf.catalogue.count == 0 { k.reads_emoji = true; k.order(.Emoji) }
     k.shelf.show(open)
+    if open == .Emoji { let s = k.screen(); k.shelf.lay(s.width, s.height, k.ms) }
     if k.shelf.covers_keys() { k.board.drop() }
 }
 
@@ -142,6 +143,7 @@ fn Keyboard.switch(mut k: Keyboard, language: str) {
 /// The clocks, the lock and whether anything is on the clipboard, whenever the keyboard appears, something is copied or the
 /// screen goes off or on.
 pub fn Keyboard.look(mut k: Keyboard, clock: shelf.Clock, locked: bool, clipboard: shelf.Clipboard = .Full) {
+    if locked && !k.shelf.clips.here.locked { k.dictated_text = .None; k.dictation.left() }
     k.shelf.clips.look(clock, locked)
     k.shelf.clips.clipboard = clipboard
     // A lock took what was on the open panel.
@@ -201,6 +203,7 @@ fn Keyboard.store_touch(mut k: Keyboard, leaving: bool) { if k.touch.store(leavi
 
 /// Android's own dictionary: words, abbreviations and locales.
 pub fn Keyboard.lookup(mut k: Keyboard, rows: Vec<(str, str, str)>, ms: u64) {
+    if rows.is_empty() && k.field.phrases.words.is_empty() && k.field.phrases.phrases.is_empty() { return }
     k.field.phrases = if k.config.on(.AndroidDictionary) { edit.Phrases.from_rows(rows) } else { edit.Phrases {} }
     k.tell_words()
     k.finish(ms)

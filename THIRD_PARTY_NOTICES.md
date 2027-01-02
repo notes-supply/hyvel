@@ -30,7 +30,7 @@ Hyvel's own format (`blood/press`).
 
 | Asset | Source | Licence |
 |---|---|---|
-| Powered by GIPHY mark `data/giphy.png` | [Official attribution marks](https://media.giphy.com/giphy-attribution-marks.zip) | [GIPHY attribution](https://developers.giphy.com/docs/api/#attribution), for use with GIPHY results only |
+| Powered by GIPHY mark `blood/android/res/drawable-nodpi/giphy.png` | [Official attribution marks](https://media.giphy.com/giphy-attribution-marks.zip) | [GIPHY attribution](https://developers.giphy.com/docs/api/#attribution), for use with GIPHY results only |
 | Offline GIFs `data/gifs`, resized and re-encoded | [Animated Noto Emoji](https://googlefonts.github.io/noto-emoji-files/?view=docs) © Google | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Additional letter layouts and composition | AOSP LatinIME at 127336e9, Hex at 6019293e and [b8c538f8](https://github.com/anomalyco/hex/tree/b8c538f81349583cc2b8ccc72a35692011a74c99/ios/HEXShared/FullKeyboard), and OJ Bucao’s Workman order from [xkeyboard-config 2.49](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) | Apache-2.0, MIT and [X.Org notices](licenses/xkeyboard-config.txt) |
 | Simplified Chinese Pinyin `data/typing/zh.pinyin` | [AOSP PinyinIME data at 49aebad1](https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/jni/data/), [selection and conversion](tools/pinyin/generate.py) | [Apache-2.0](licenses/pinyinime.txt) |

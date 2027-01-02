@@ -1,0 +1,17 @@
+namespace trial.repair
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, typing.BadModel, edit.NotWords } {
+    let a = std.os.args()
+    if a.len() < 2 || a.len() > 3 { return }
+    let models = rig.models([a[0].clone()])?
+    defer models.close()
+    let file = std.sys.Fs.read_text(a[1])?
+    let words = if a.len() == 3 { edit.Words.from_json(std.sys.Fs.read_text(a[2])?)? } else { edit.Words {} }
+    for line in file.lines() {
+        let pair = line.split("\t")
+        if pair.len() != 2 { continue }
+        let names = pair[0].split(",")
+        let (fixed, _) = words.repair(models, names, pair[1])
+        std.sys.Stdio.write_out("$fixed\n")?
+    }
+}

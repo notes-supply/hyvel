@@ -49,7 +49,7 @@ import java.time.LocalDate;
 public final class SettingsActivity extends Activity {
     /** What `App.told` calls these. */
     private static final int SAY = 0, BACK = 2, PHONE = 3, STORED = 4, OPEN = 5, RETURN = 6, PASTED = 7, UNSAVED = 8, FETCHING = 12, FETCHED = 13, WORDS_ARE = 20, PLACE = 21, SHARED = 22, IMPORTING = 25, GETTING = 27, LOG = 40, EXPORTED = 41;
-    private static final int MODEL = 1, WORDS = 2, EXPORT = 3, ALERTS = 4, RIGHT = 5, LOG_FILE = 40, LOG_FOR_HEX = 41;
+    private static final int MODEL = 1, WORDS = 2, EXPORT = 3, ALERTS = 4, RIGHT = 5, LOG_FILE = 40, LOG_FOR_HEX = 41, ARCHIVE = 50;
 
     /** The app's state, and the keyboard to try. Both outlive this screen. Every test has an app of its own. */
     static long app = Core.settings();
@@ -148,9 +148,14 @@ public final class SettingsActivity extends Activity {
     }
 
     /** A page by its name, or a text with a link that another app shares. */
-    private static void open(Intent intent) {
+    private void open(Intent intent) {
         boolean send = Intent.ACTION_SEND.equals(intent.getAction());
         CharSequence text = intent.getCharSequenceExtra(send ? Intent.EXTRA_TEXT : Intent.EXTRA_PROCESS_TEXT);
+        if (Intent.ACTION_VIEW.equals(intent.getAction()) || send && "application/json".equals(intent.getType())) {
+            Object stream = send ? intent.getParcelableExtra(Intent.EXTRA_STREAM) : intent.getData();
+            errands.proposed(stream instanceof Uri uri ? uri : null, text);
+            return;
+        }
         String page = intent.getStringExtra("page");
         if (send || Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) Core.told(app, SHARED, 0, text == null || text.length() > 10_000 ? "" : text.toString());
         // The keyboard has already said which.
@@ -206,6 +211,11 @@ public final class SettingsActivity extends Activity {
         return now != null && now.startsWith(getPackageName() + "/");
     }
 
+    private boolean aside() {
+        for (var f : Errands.files(new java.io.File(getNoBackupFilesDir(), "vault"))) if (f.getName().startsWith("unreadable-")) return true;
+        return false;
+    }
+
     /** Everything in `settings.Phone`, and the settings as they are stored. */
     private void phone() {
         try {
@@ -221,7 +231,7 @@ public final class SettingsActivity extends Activity {
                     .put("width", now.screenWidthDp).put("text", Math.round(now.fontScale * 100))
                     .put("chosen", chosen()).put("keyboard", getSystemService(InputMethodManager.class).getEnabledInputMethodList().stream().anyMatch(i -> i.getPackageName().equals(getPackageName())))
                     .put("memory", memory.totalMem >> 20).put("fast", Phone.quick).put("room", errands.models().getUsableSpace()).put("metered", net.isActiveNetworkMetered()).put("online", net.getActiveNetwork() != null).put("stuck", new JSONArray(Fetch.stuck()))
-                    .put("aside", new java.io.File(getNoBackupFilesDir(), "vault/unreadable-transcripts").exists()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).toString());
+                    .put("aside", aside()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).toString());
         } catch (JSONException | PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
         Watch.tell(this, app);
         Core.told(app, STORED, 0, Errands.settings(this));
@@ -296,8 +306,8 @@ public final class SettingsActivity extends Activity {
     }
 
     private final class Pull implements OnBackAnimationCallback {
-        @Override public void onBackProgressed(BackEvent e) { pages.pull(e.getProgress()); }
-        @Override public void onBackCancelled() { pages.pull(0); }
+        @Override public void onBackProgressed(BackEvent e) { pages.pull(e.getProgress(), e.getSwipeEdge() == BackEvent.EDGE_RIGHT); }
+        @Override public void onBackCancelled() { pages.pull(0, false); }
         @Override public void onBackInvoked() { back(); }
     }
 
@@ -382,6 +392,7 @@ public final class SettingsActivity extends Activity {
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true);
                 ask(pick, n == 1 ? WORDS : MODEL);
             }
+            case 50 -> ask(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "Hyvel-dictations.zip"), ARCHIVE);
             case 24 -> ask(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "hyvel-vocabulary-v2-" + java.time.LocalDate.now() + ".json"), EXPORT);
             case 26 -> {
                 if (!text.isEmpty()) Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
@@ -408,6 +419,7 @@ public final class SettingsActivity extends Activity {
         super.onActivityResult(code, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         switch (code) {
+            case ARCHIVE -> errands.archive(data.getData());
             case EXPORT -> tell(PLACE, 0, data.getData().toString());
             case LOG_FILE, LOG_FOR_HEX -> {
                 say("Exporting…");

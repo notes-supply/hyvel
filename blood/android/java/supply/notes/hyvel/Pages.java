@@ -141,7 +141,7 @@ final class Pages extends Drawn {
     }
     private final Runnable again = () -> surface.ask();
 
-    void pull(float by) { Core.told(core, PULL, Math.round(1000 * by), NOTHING); surface.ask(); }
+    void pull(float by, boolean left) { Core.told(core, PULL, Math.round(1000 * by) + (left ? 2000 : 0), NOTHING); surface.ask(); }
 
     @Override boolean wheel(float x, float y, float down) {
         tell(WHEEL, 0, bytes(x, y, down));

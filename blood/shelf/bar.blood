@@ -90,7 +90,7 @@ pub fn Bar.paint(b: Bar, mut pen: paint.Pen, theme: paint.Theme, mut faces: pain
         let at = b.deck.place(i)
         if b.ruled && i > 0 && k.tone != .Chip && b.buttons[i - 1].tone != .Chip { pen.fill(paint.Rect { x: at.x, y: at.mid_y() - 10.0, w: 1.0, h: 20.0 }, theme.divider, 0.0) }
         let pose = if k.face == "" { paint.Pose { state: k.state, was: k.state } } else { faces.pose(k.face, k.state, ms) }
-        let pressed = b.deck.pressed(i)
+        let pressed = b.deck.pressed(i) && k.does != .Nothing
         if pressed && !pose.no && !faces.still { pose.size = 1.0 - paint.SQUEEZE }
         let rolled = if k.face != "" && k.label == "" { faces.roll(k.face, k.badge, ms) } else { 1.0 }
         // The ends of a ground push what is there inward, so that what is on keeps an even edge.

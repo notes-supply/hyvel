@@ -3,7 +3,7 @@ namespace settings
 
 pub fn App.show(a: App) -> Page {
     let at = a.at()
-    let title = if a.looks_over() { a.words.title() } else { at.title() }
+    let title = if a.looks_over() { a.words.title() } else if at == .History && a.history.opened is .Some(i) && a.history.results.rows.get_view(i) is .Some(r) { r.title.clone() } else { at.title() }
     let p = Page { key: "$at $title ${a.words.open}", place: "$at $title ${a.words.open}", title: title.clone(), lit: a.lit.clone(), back: a.sheet is .Some(_) || a.back_to() is .Some(_) }
     // Two panes leave no room for the keyboard these pages show.
     if at == .Home || a.wide() && !(at is .EditTheme | .Shortcuts | .Link) { a.home(mut p.top, mut p.index) }
@@ -38,6 +38,7 @@ priv fn id_of(i: u64) -> str {
 /// Why a row, or the card it is in, isn't there now, as `Config.lacks` says it.
 fn App.needs(a: App, i: u64) -> Option<(config.Key, str)> {
     let r: view config.Row = config.ROWS[i]
+    if r.kind is .Go { to: .History | .Improve, .. } || r.key == .KeepVoice { return if a.config.on(.Voice) { .None } else { .Some((.Voice, "dictation")) } }
     if r.page == .Voice && !(r.kind is .Own("voice.engine" | "aside")) && !a.hears() { return .Some((.Voice, "dictation")) }
     let up = i
     while !(config.ROWS[up].kind is .Card) && up > 0 && config.ROWS[up - 1].page == r.page { up -= 1 }
@@ -46,6 +47,8 @@ fn App.needs(a: App, i: u64) -> Option<(config.Key, str)> {
 }
 
 fn App.table(a: App, mut out: Vec<Row>, page: config.Page) {
+    if page == .History { return a.history_page(mut out) }
+    if page == .Improve { return a.improve(mut out) }
     if a.looks_over() { return a.looked_over(mut out) }
     for i in 0..config.ROWS.len() {
         let r: view config.Row = config.ROWS[i]

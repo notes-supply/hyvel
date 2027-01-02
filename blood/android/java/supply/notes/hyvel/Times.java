@@ -14,7 +14,6 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
-import java.util.stream.Stream;
 
 /**
  * How long the keyboard and dictation took lately, for the diagnostics page. It never knows what was typed or said. It is
@@ -32,10 +31,10 @@ final class Times {
 
     /** The last few of something, in nanoseconds. */
     private static final class Ring {
-        private final long[] all = new long[512];
+        private long[] all = {};
         private int seen;
 
-        synchronized void add(long nanos) { all[seen++ % all.length] = nanos; }
+        synchronized void add(long nanos) { if (all.length == 0) all = new long[512]; all[seen++ % all.length] = nanos; }
         synchronized int count() { return Math.min(seen, all.length); }
 
         synchronized long[] sorted() {
@@ -56,7 +55,7 @@ final class Times {
         String rate() { return Math.round(1e9 / Math.max(1, median())) + " a second"; }
     }
 
-    private static Ring[] rings(int n) { return Stream.generate(Ring::new).limit(n).toArray(Ring[]::new); }
+    private static Ring[] rings(int n) { Ring[] all = new Ring[n]; Arrays.setAll(all, i -> new Ring()); return all; }
 
     private static String text(String how, Object... with) { return String.format(Locale.ROOT, how, with); }
 
@@ -220,10 +219,9 @@ final class Times {
         if (frame) drew[i]++; else woke[i]++;
     }
 
-    static void touched() { settle(); }
-    static void seen(boolean on) { settle(); seen = on; }
+    static void seen(boolean on) { touched(); seen = on; }
 
-    private static void settle() {
+    static void touched() {
         long now = SystemClock.elapsedRealtime();
         if (seen) idle[0] += Math.max(0, now - touched - STILL); else idle[1] += now - touched;
         touched = now;
@@ -257,7 +255,7 @@ final class Times {
             for (Display.Mode m : on.getSupportedModes()) rates.add(Math.round(m.getRefreshRate()));
             out.append(text("\nThis screen can do %s a second%s", rates.toString().replaceAll("[\\[\\]]", ""), Build.VERSION.SDK_INT < 36 ? "" : on.hasArrSupport() ? ", and all between" : ", and none between"));
         }
-        settle();
+        touched();
         out.append(text("\n\nWhile nobody touched it\nOn the screen: %d frames and %d wake-ups in %.1f minutes\nOff the screen: %d frames and %d wake-ups in %.1f minutes", drew[0], woke[0], idle[0] / 6e4, drew[1], woke[1], idle[1] / 6e4));
         out.append("\n\nLongest hold-ups");
         if (held[0] == null) out.append("\nnone");

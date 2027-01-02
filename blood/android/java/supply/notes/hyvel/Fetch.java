@@ -9,7 +9,7 @@ import android.content.Context;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.ByteBuffer;
+import java.nio.MappedByteBuffer;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -50,20 +50,21 @@ public final class Fetch extends JobService {
     }
 
     /** What isn't here and can be had. The ones that didn't come last time are tried after the others. */
-    private static List<Wanted> missing(Context c) {
-        return wanted(c).stream().filter(w -> new File(dir(c), w.name).length() != w.size && STUCK.getOrDefault(w.name, Errands.LOST) != Errands.BROKEN)
+    private static List<Wanted> missing(Context c, List<Wanted> files) {
+        return files.stream().filter(w -> new File(dir(c), w.name).length() != w.size && STUCK.getOrDefault(w.name, Errands.LOST) != Errands.BROKEN)
                 .sorted(Comparator.comparing(w -> STUCK.containsKey(w.name))).collect(Collectors.toList());
     }
 
     /** Whenever the settings changed, and when a file turned out to be damaged. Does nothing when all is here. */
     static void look(Context c) {
-        KeyboardService.DISK.execute(() -> { if (running == null && !missing(c).isEmpty()) schedule(c); });
+        KeyboardService.DISK.execute(() -> { if (running == null && !missing(c, wanted(c)).isEmpty()) schedule(c); });
     }
 
     /** At a start of the keyboard. What nobody wants any more goes only then: people change their minds within a minute. */
     static void tidy(Context c) {
         KeyboardService.DISK.execute(() -> {
-            List<String> wanted = wanted(c).stream().map(Wanted::name).collect(Collectors.toList());
+            List<Wanted> files = wanted(c);
+            List<String> wanted = files.stream().map(Wanted::name).collect(Collectors.toList());
             for (File f : Errands.files(dir(c))) if (!wanted.contains(f.getName().replace(".part", ""))) f.delete();
             for (File f : Errands.files(c.getCodeCacheDir())) {
                 String name = f.getName();
@@ -72,8 +73,8 @@ public final class Fetch extends JobService {
                     if (wanted.stream().noneMatch(w -> w.startsWith(name.substring(0, 2) + "-"))) f.delete();
                 }
             }
+            if (running == null && !missing(c, files).isEmpty()) schedule(c);
         });
-        look(c);
     }
 
     /** The person asks for another try. */
@@ -94,10 +95,10 @@ public final class Fetch extends JobService {
     }
 
     /** One of these files, or null when it isn't here. Its name has the start of its digest: when that isn't right, it is got again. */
-    static ByteBuffer open(Context c, String name) {
+    static MappedByteBuffer open(Context c, String name) {
         File file = new File(dir(c), name);
         try {
-            ByteBuffer all = Errands.map(file);
+            MappedByteBuffer all = Errands.map(file);
             if (name.contains("-" + Errands.sum(all).substring(0, 8) + ".")) return all;
         } catch (IOException e) { return null; }
         file.delete();
@@ -136,7 +137,7 @@ public final class Fetch extends JobService {
         Set<String> tried = new HashSet<>();
         dir(this).mkdirs();
         while (!stopped.get()) {
-            Wanted w = missing(this).stream().filter(m -> !tried.contains(m.name)).findFirst().orElse(null);
+            Wanted w = missing(this, wanted(this)).stream().filter(m -> !tried.contains(m.name)).findFirst().orElse(null);
             if (w == null) break;
             File part = new File(dir(this), w.name + ".part");
             boolean half = part.exists();

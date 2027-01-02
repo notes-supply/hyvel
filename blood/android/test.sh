@@ -34,7 +34,7 @@ for a; do case \$a in --version-script=*) sed -i 's/global:/global: JNI_OnLoad;/
 exec clang -I$PWD/test/fake -I$JAVA_HOME/include -I$JAVA_HOME/include/linux -L$out "\$@"
 END
     chmod +x "$out/cc"
-    ar rcs "$out/liblog.a"
+    for one in log android jnigraphics; do ar rcs "$out/lib$one.a"; done
     for one in speech tiny; do clang -shared -fPIC -Wno-everything -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" "test/fake/$one.c" -o "$out/lib$one.so"; done
     (cd .. && BLOOD_CC=$out/cc blood build android --emit cdylib -o "$out/libhyvel.so")
     stamp "$native" "$out"/lib{speech,tiny,hyvel}.so > "$out/native.sum"

@@ -1,0 +1,64 @@
+namespace edit
+
+test "a saved name repairs whole phrases longest first and preserves offsets in the original" {
+    let l = typing.Languages {}
+    defer l.close()
+    let old = Words.from_json(r#"{"version":2,"accepted":{"ann":{"display":"Ann","count":1}}}"#)?
+    let list = suggestions(r#"{"suggestions":[{"word":"OpenCode","heard_as":["open code","opencoat"]},{"word":"Open","heard_as":["open"]}]}"#)?
+    let w = Words.from_json(old.suggested(list)?.written())?
+    let text = "Å, OPEN  code! opencoat open codes; reopened open, code."
+    let (fixed, changes) = w.repair(l, [], text)
+    assert fixed == "Å, OpenCode! OpenCode Open codes; reopened Open, code."
+    assert changes.len() == 4 && changes[0].heard == "OPEN  code" && changes[0].word == "OpenCode"
+    for r in changes { assert text[r.start..r.end] == r.heard }
+    assert w.about("Ann") == old.about("Ann") && old.about("OpenCode").is_none()
+    assert w.forget("OpenCode") && w.repair(l, [], "opencoat").0 == "opencoat"
+}
+
+test "a word that isn't to be suggested isn't written for its phrases either" {
+    let l = typing.Languages {}
+    defer l.close()
+    let w = Words {}.suggested(suggestions(r#"{"suggestions":[{"word":"OpenCode","heard_as":["open code"]}]}"#)?)?
+    assert w.repair(l, [], "open code").0 == "OpenCode" && w.act("suppress", "OpenCode") && w.repair(l, [], "open code").0 == "open code"
+}
+
+test "without a language model only an explicit phrase can repair a word" {
+    let l = typing.Languages {}
+    defer l.close()
+    assert Words {}.repair(l, ["Katrina"], "I met Catrina.").0 == "I met Catrina."
+}
+
+@tag("edge")
+test "suggestions cannot smuggle rules, controls, ambiguity or large lists" {
+    for bad in [r#"{"word":"a","suppressed":[]}"#, r#"{"word":"a\u202eb"}"#, r#"{"word":"bad word"}"#,
+        r#"{"word":"A","heard_as":["a","A"]}"#, r#"{"word":"A","heard_as":["a\nb"]}"#, r#"{"word":"A","heard_as":["b"]},{"word":"B","heard_as":["b"]}"#,
+        r#"{"word":"A","heard_as":["a b c d e f g"]}"#, " ".repeat(65537)] {
+        assert (try suggestions("{\"suggestions\":[$bad]}")).is_err()
+    }
+    assert (try suggestions(r#"{"suggestions":[],"voice":{"enabled":true}}"#)).is_err()
+}
+
+test "only verified changes in the dictated words can be followed" {
+    for change in [Change.Act, .Read, .Select { start: 0, end: 0, text: "" }, .Adopt { start: 4, end: 7, text: "bad", next: "" },
+        .Replace { gone: "bad", put: "new" }, .Commit("more")] {
+        let span = Dictated { stamp: 1, start: 4, at: 7, text: "old" }
+        let f = Field.open(.Text, "one old")
+        f.changes = [change.clone()]
+        if change is .Select { .. } { f.at = 0 }
+        if change is .Adopt { .. } { f.at = 4; f.word = "bad" }
+        assert !span.follow(f)
+    }
+}
+
+test "the space after a dictation belongs to the field and a secret ends tracking" {
+    let span = Dictated { stamp: 1, text: "Mira", start: 7, at: 12 }
+    let f = Field.open(.Text, "Before Mira ")
+    f.backspace()
+    assert span.follow(f) && span.text == "Mira"
+    f.changes.clear()
+    f.known = false
+    assert !span.follow(f)
+    f.known = true
+    f.insert("Mina", .Clipboard, true)
+    assert !span.follow(f)
+}

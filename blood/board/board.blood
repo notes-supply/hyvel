@@ -177,6 +177,8 @@ priv fn Board.fit(mut b: Board) {
     for l in mut b.layers { place(l.page, mut l.keys, s, b.screen, b.halves, b.setup.numbers) }
 }
 
+pub fn Board.leftward(b: Board) -> bool { b.setup.language == "ar" }
+
 /// In two halves.
 pub fn Board.is_split(b: Board) -> bool { b.halves }
 

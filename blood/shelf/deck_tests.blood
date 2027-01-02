@@ -98,3 +98,24 @@ test "every cell in sight is drawn by one layer, wherever the content was scroll
         }
     }
 }
+
+test "a grid comes to rest on a whole row and a plate on a whole page, wherever a finger lets go" {
+    for leaf in [false, true] {
+        for speed in [-3.0f32, -0.6, -0.1, 0.0, 0.1, 0.6, 3.0] {
+            for begin in [0.0f32, 110.0, 130.0, 1000.0] {
+                let s = Scroll { reach: 1000.0, snap: 50.0, leaf, at: begin }
+                let (from, by): (f32, f32) = (500.0, -speed * 8.0)
+                let jump: f32 = if by > 0.0 { 9.0 } else { -9.0 }
+                s.touch(1, .Down, from, 0.0, 0)
+                for i in 1u64..=4 { s.touch(1, .Move, from + by * i.to_f32() + jump, 0.0, 8 * i) }
+                let at = s.at
+                s.touch(1, .Up, from + by * 4.0 + jump, 0.0, 34)
+                let ms: u64 = 34
+                while s.wake(ms) is .Some(due) { ms = std.num.max(due, ms + 8); s.step(ms) }
+                assert (s.at / 50.0 - (s.at / 50.0).round()).abs() < 0.001 && s.at >= 0.0 && s.at <= 1000.0
+                assert !leaf || (s.at - at).abs() <= 50.001
+                assert !(speed.abs() >= 0.6) || (s.at - at) * speed >= 0.0
+            }
+        }
+    }
+}

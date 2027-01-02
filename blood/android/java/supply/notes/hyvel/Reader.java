@@ -52,7 +52,7 @@ final class Reader extends AccessibilityNodeProvider {
     private final Surface view;
     private final Drawn keys;
     private final AccessibilityManager manager;
-    private ByteBuffer room = Surface.room(1 << 14);
+    private ByteBuffer room;
     private int focused = NONE, hovered = NONE, lifted = NONE;
     private long liftedAt;
     /** What the screen reader was last told there is. */
@@ -70,7 +70,7 @@ final class Reader extends AccessibilityNodeProvider {
     boolean listens() { return manager != null && manager.isEnabled() && view.isAttachedToWindow(); }
 
     List<Node> all() {
-        room = Core.all(room, out -> Core.nodes(keys.core, SystemClock.uptimeMillis(), out));
+        room = Core.all(room == null ? Surface.room(1 << 14) : room, out -> Core.nodes(keys.core, SystemClock.uptimeMillis(), out));
         List<Node> all = new ArrayList<>();
         while (room.hasRemaining()) {
             Rect at = view.pixels(room.getFloat(), room.getFloat(), room.getFloat(), room.getFloat());

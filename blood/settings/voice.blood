@@ -2,9 +2,9 @@
 /// itself. Where only the person can go on, one button says how.
 namespace settings
 
-const DISCLOSURE: str = "Each recording is sent to the provider you choose once you finish speaking. The text around it never is. The provider may charge you; a ChatGPT subscription doesn’t cover it. Clean up also sends the words and the kind of field they are for."
+const DISCLOSURE: str = "Each recording is sent to the provider you choose once you finish speaking. Nearby names and words go only if you turn that on. The provider may charge you; a ChatGPT subscription doesn’t cover it. Clean up also sends the words, app and kind of field."
 const ENDS: str = "An unfinished recording is deleted now, so that it isn’t sent."
-const LIVE: str = "What you say is sent to the provider while you speak, so that your words appear at once. What was sent can’t be taken back, even if you discard the recording. The text around it is never sent. This takes about 4 MB of data a minute. The provider may charge you, and more than for finished recordings; a ChatGPT subscription doesn’t cover it. Clean up also sends the words and the kind of field they are for."
+const LIVE: str = "What you say is sent to the provider while you speak, so that your words appear at once. What was sent can’t be taken back, even if you discard the recording. Nearby names and words go only if you turn that on. This takes about 4 MB of data a minute. The provider may charge you, and more than for finished recordings; a ChatGPT subscription doesn’t cover it. Clean up also sends the words, app and kind of field."
 /// Stands for a model's id while a file a person picked is being copied.
 const IMPORT: str = "import"
 /// Room that stays free for everything else, in bytes.
@@ -175,10 +175,11 @@ fn App.called(mut a: App) {
 
 fn App.turn(mut a: App, on: bool) {
     if on { return a.choose(a.mine()) }
-    a.ask("Turn off dictation?", "This deletes your unfinished and recent dictations. ${if a.mine() == "cloud" { "Your key stays" } else { "The model stays" }} on this phone.", "Turn off", .Silence)
+    a.ask("Turn off dictation?", "This deletes all your dictations, including unfinished ones. ${if a.mine() == "cloud" { "Your key stays" } else { "The model stays" }} on this phone.", "Turn off", .Silence)
 }
 
 fn App.silence(mut a: App) {
+    a.history = History {}
     a.config.use_voice(a.config.word(.VoiceEngine), false) catch { config.Refused { why } => return a.say("Not saved: $why") }
     a.save()
 }

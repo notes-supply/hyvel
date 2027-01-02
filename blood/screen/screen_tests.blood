@@ -455,6 +455,9 @@ test "a page follows the finger that goes back, and turns around with it" {
     let _ = h.s.told(PULL, 900, [])
     h.frame()
     assert half.0 > 0.0 && h.pen.layers[0].by.x > half.0 && h.pen.layers[0].much < half.1 && h.pen.layers.all({ l => !l.stale })
+    let _ = h.s.told(PULL, 2500, [])
+    h.frame()
+    assert h.pen.layers[0].by.x < 0.0
     let _ = h.s.told(PULL, 0, [])
     h.wait(400)
     assert h.pen.layers[0].by.x == 0.0 && h.pen.layers[0].much == 1.0 && h.s.wake(h.ms) is .None

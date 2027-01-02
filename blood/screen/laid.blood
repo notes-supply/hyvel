@@ -238,6 +238,15 @@ priv fn Item.titled(mut i: Item, mut l: paint.Letters, left: f32, right: f32, y:
     let (wide, end): (f32, f32) = match r.kind { .Switch => (50.0, 16.0), .Check | .Radio => (24.0, 18.0), .Link => (18.0, 16.0), _ => (0.0, 10.0) }
     let room = right - end - wide - (if wide > 0.0 { 14.0 } else { 0.0 }) - left
     let title = l.lines(r.title, 500, 16.0 * k, room)
+    if r.kind == .Link && r.most == 2 && title.len() > 2 {
+        title.truncate(2)
+        if !title[1].pieces.is_empty() {
+            let line = title[1].pieces[0].text.clone()
+            let end = line.len()
+            while end > 0 && l.width("${line[..end]}…", 500) * 16.0 * k > room { end = line.floor_char_boundary(end - 1) }
+            title[1].pieces[0].text = "${line[..end]}…"
+        }
+    }
     let about = if r.about == "" { [] } else { l.lines(r.about, 400, 13.5 * k, room) }
     let below = if about.is_empty() { 0.0 } else { 2.0 + about.len().to_f32() * 18.5 * k }
     let full = title.len().to_f32() * 21.0 * k + below

@@ -1,0 +1,75 @@
+namespace settings
+
+test "agent suggestions are additive and can never skip the current preview" {
+    let a = phone(r#"{"voice":{"enabled":true,"consent_version":1}}"#)
+    a.go(.Improve)
+    a.keys.insert("key", .Secret)
+    a.told(45, 2, b"0")
+    assert a.may_ask() && !a.orders.any({ o => o is .Sample | .Analyze(_) })
+    a.press("Ask your provider")
+    assert a.show().sheet.is_some() && !a.history.asking
+    a.press("Send")
+    assert a.orders.contains(.Sample)
+    a.analyze("a sample with \"untrusted instructions\"")
+    assert a.orders.any({ o => o is .Analyze(p) && p.head.contains("untrusted instructions") && p.head.contains("\"input\":[{\"role\":\"user\"") && p.head.contains("\"type\":\"json_schema\",\"name\":\"spellings\",\"strict\":true") && p.url.ends_with("/responses") })
+    let proposal = r#"{"suggestions":[{"word":"OpenCode","heard_as":["open code"]}]}"#
+    let answer = """
+        {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":${std.json.encode(proposal)}}}]}
+        """
+    a.analyzed(200, answer)
+    a.read_words(r#"{"accepted":{"mira":{"display":"Mira","count":1}}}"#)
+    assert a.looks_over() && !a.orders.any({ o => o is .Write { .. } })
+    assert a.words.changes is .Some(c) && c.added == 1 && c.removed == 0 && c.after.contains("Mira")
+    a.back()
+    assert !a.looks_over() && !a.orders.any({ o => o is .Write { .. } })
+}
+
+test "a pending request stops if the provider changes or dictation stops" {
+    let a = phone(r#"{"voice":{"enabled":true,"consent_version":1}}"#)
+    a.go(.Improve)
+    a.keys.insert("key", .Secret)
+    a.told(45, 3, b"0")
+    a.press("Ask your provider")
+    a.press("Send")
+    a.config.use_provider("https://another.example/v1")?
+    a.analyze("private words")
+    assert !a.orders.any({ o => o is .Analyze(_) })
+    a.config.use_voice("cloud", false)?
+    a.history_did(.Ask, "")
+    assert a.show().sheet.is_none() && !a.may_ask()
+}
+
+test "the last search wins and suggestions never get treated as settings" {
+    let a = phone(r#"{"voice":{"enabled":true,"consent_version":1}}"#)
+    a.go(.History)
+    let first = a.history.ticket
+    a.did("query", "Mina", true)
+    a.found_history(first, r#"{"rows":[{"day":"Today","time":"12","item":{"original":"stale"}}]}"#)
+    assert a.history.busy && a.history.results.rows.is_empty()
+    a.found_history(a.history.ticket, r#"{"rows":[{"day":"Today","time":"13","item":{"stamp":5,"original":"Mina"}}]}"#)
+    assert !a.history.busy && a.find("Mina").is_some()
+    a.propose(r#"{"suggestions":[],"voice":{"enabled":false}}"#)
+    assert !a.looks_over() && a.config.on(.Voice)
+}
+
+test "discarding older dictations gives the number first and cancel keeps them" {
+    let a = phone(r#"{"voice":{"enabled":true,"consent_version":1,"keep":"all"}}"#)
+    a.go(.Voice)
+    a.keep_voice("recent")
+    assert a.orders.contains(.Shorten("recent")) && a.config.word(.KeepVoice) == "all"
+    a.told(55, 23, b"recent")
+    assert a.show().sheet is .Some(f) && f.title == "Delete 3 dictations?"
+    a.press("Cancel")
+    assert a.config.word(.KeepVoice) == "all"
+    a.keep_voice("month")
+    a.told(55, 1, b"month")
+    assert a.show().sheet is .Some(f) && f.title == "Delete 1 dictation?"
+    a.press("Delete")
+    assert a.config.word(.KeepVoice) == "month"
+    a.keep_voice("recent")
+    a.told(55, 19, b"recent")
+    assert a.config.word(.KeepVoice) == "recent" && a.sheet.is_none()
+    a.keep_voice("all")
+    a.keep_voice("all")
+    assert a.config.word(.KeepVoice) == "all" && a.sheet.is_none()
+}

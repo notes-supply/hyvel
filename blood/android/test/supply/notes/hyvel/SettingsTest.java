@@ -241,8 +241,14 @@ public final class SettingsTest {
     @Test public void aDiscardDictationHasNotDoneOutlivesOtherChanges() throws Exception {
         Hand h = new Hand("{\"_discard_dictation\":\"all\"}");
         h.press("Typing");
-        h.press("Auto-correct");
-        assertTrue(Hand.saved().contains("\"_discard_dictation\":\"all\"") && Hand.saved().contains("\"autocorrect\":false"));
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        Dictation.disk.submit(() -> { gate.await(); return true; });
+        try {
+            assertTrue(h.act(h.find("Auto-correct")));
+            assertTrue(Hand.saved().contains("\"_discard_dictation\":\"all\"") && Hand.saved().contains("\"autocorrect\":false"));
+        } finally { gate.countDown(); }
+        Dictation.disk.submit(() -> {}).get();
+        assertFalse(Hand.saved().contains("_discard_dictation"));
     }
 
     @Test public void theTypingLogIsAgreedToExportedAndDeleted() throws Exception {

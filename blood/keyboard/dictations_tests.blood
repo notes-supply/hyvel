@@ -1,0 +1,282 @@
+namespace keyboard
+
+test "the microphone gets no clicks or vibrations and Pause answers only when it has closed" {
+    let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+    defer s.k.end()
+    s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+    s.open(edit.Place {})
+    s.press("Dictate")
+    let job = s.work[0].0
+    s.k.dictated(1, job, 0, [], s.ms)
+    s.k.feel(.Press)
+    assert !s.k.orders.any({ o => o is .Buzz { .. } })
+    s.tap_at((205.0, s.k.shelf.row.mid_y()))
+    assert s.k.dictation.state == .Paused
+    s.k.feel(.Press)
+    assert !s.k.orders.any({ o => o is .Buzz { .. } })
+    s.k.dictated(18, job, 0, [], s.ms)
+    assert s.k.orders.count({ o => o is .Buzz { .. } }) == 1
+}
+
+test "a saved phrase repairs the dictation and only edits inside it travel back to history" {
+    let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+    defer s.k.end()
+    s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+    s.k.know(r#"{"accepted":{"opencode":{"display":"OpenCode","count":1,"heard_as":["open code"]}}}"#, s.ms)
+    s.open(edit.Place {}, "Before", " after")
+    s.press("Dictate")
+    let job = s.work[0].0
+    s.k.dictated(1, job, 0, [], s.ms)
+    s.k.dictated(12, job, 0, sound(true), s.ms)
+    s.tap_at((400.0, s.k.shelf.row.mid_y()))
+    s.k.dictated(6, s.work[0].0, 0, b"open code now", s.ms)
+    s.obey()
+    let save = s.saves[s.saves.len() - 1].clone()
+    assert save.1.contains("open code now") && save.1.contains("OpenCode now") && !save.1.contains("Before")
+    s.k.dictated(8, save.0, 0, [], s.ms)
+    s.obey()
+    assert s.text() == "Before OpenCode now after"
+    s.k.field.backspace()
+    s.k.finish(s.ms)
+    s.k.field.letter("t")
+    s.k.finish(s.ms)
+    s.k.leave(s.ms)
+    s.obey()
+    let final = s.saves[s.saves.len() - 1].1.clone()
+    assert final.contains("OpenCode not") && !final.contains("Before") && !final.contains("after")
+}
+
+test "typing in a cleared message never becomes an edit to what was dictated" {
+    for how in ["send", "saw", "read", "restart"] {
+        let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+        defer s.k.end()
+        s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+        s.open(edit.Place { enter: .Act })
+        s.press("Dictate")
+        let job = s.work[0].0
+        s.k.dictated(1, job, 0, [], s.ms)
+        s.k.dictated(12, job, 0, sound(true), s.ms)
+        s.tap_at((400.0, s.k.shelf.row.mid_y()))
+        s.k.dictated(6, s.work[0].0, 0, b"hello world", s.ms)
+        s.obey()
+        s.k.dictated(8, s.saves[0].0, 0, [], s.ms)
+        s.obey()
+        assert s.text() == "hello world" && s.k.dictated_text.is_some()
+        if how == "send" { s.types("\n"); assert s.k.dictated_text.is_none() }
+        s.app = rig.App.open("", "", false)
+        match how {
+            "restart" => s.reopen()
+            "saw" => { s.k.saw(0, 0, .None, s.ms); s.obey() }
+            _ => s.k.read(s.app.around(), s.ms)
+        }
+        assert s.k.dictated_text.is_none()
+        s.types("secret")
+        s.k.leave(s.ms)
+        s.obey()
+        assert s.text() == "secret" && s.saves.len() == 1
+    }
+}
+
+@tag("hosted")
+test "a known spelling needs an explicit heard as even when a sound and the context fit" {
+    provide { std.sys.SystemFs } {
+        for (lang, heard, target) in [("en", "kids wading in the creek", "Waiting"), ("en", "cashing the check", "Casing"),
+            ("en", "ask Peder later", "Peter"), ("sv", "Vi träffade Santer igår", "Sander"), ("en", "bitting the horse", "Bidding")] {
+            let l = rig.models([lang.clone()])?
+            defer l.close()
+            let w = edit.Words {}
+            let field = edit.nearby(l, "I mentioned $target")
+            assert field.contains(target) && w.repair(l, field, heard).0 == heard
+            let _ = w.save(target)
+            assert w.repair(l, [], heard).0 == heard
+        }
+        let l = shipped()?
+        defer l.close()
+        let empty = edit.Words {}
+        assert empty.repair(l, ["Quivora"], "Ask Quivorra").0 == "Ask Quivora"
+        assert empty.repair(l, ["Quivora", "Quivorah"], "Ask Quivorra").0 == "Ask Quivorra"
+        let w = edit.Words.from_json(r#"{"accepted":{"peter":{"display":"Peter","count":1,"heard_as":["Peder"]}}}"#)?
+        assert w.repair(l, [], "ask Peder later").0 == "ask Peter later"
+    }
+}
+
+test "discarding the previous dictations never ends the first recording after setup" {
+    let s = Stage.new(typing.Languages {}, "{}")
+    defer s.k.end()
+    s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+    s.open(edit.Place {})
+    s.press("Dictate")
+    s.k.dictation = dictate.Dictation {}
+    s.k.reload(config.read(r#"{"voice":{"enabled":true,"engine":"tiny"},"_discard_dictation":"all"}"#), s.ms)
+    s.k.told(33, 0, 0, s.ms, [])
+    s.reopen()
+    s.k.told(34, 0, 0, s.ms, [])
+    s.k.dictated(13, 0, 0, b"\0", s.ms)
+    s.obey()
+    assert s.work.len() == 1 && s.k.dictation.state is .Recording { .. }
+}
+
+test "late field reports and unrelated edits never put typed words into dictation history" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0u64..32 {
+        let s = Stage.new(typing.Languages {}, "{}")
+        defer s.k.end()
+        let original = ["Meet at 5.", "hello world", "Mirror"][rng.below(3)]
+        s.open(edit.Place { enter: .Act }, original)
+        s.k.dictation.add(dictate.Transcript { id: 1, stamp: 7, original: original.clone(), saved: true })
+        s.k.dictated_text = .Some(edit.Dictated { stamp: 7, text: original.clone(), start: 0, at: edit.utf16(original) })
+        if rng.below(2) == 0 { s.k.field.backspace() } else { s.k.field.select_word() }
+        s.k.finish(s.ms)
+        s.obey()
+        for _ in 0..rng.below(8) + 1 {
+            match rng.below(10) {
+                0 => s.k.field.backspace()
+                1 => s.k.field.settle()
+                2 => s.types("\n")
+                3 => { s.app = rig.App.open("", "", false); s.k.saw(0, 0, .None, s.ms) }
+                4 => s.k.read(s.app.around(), s.ms)
+                5 => s.k.field.insert("🔑")
+                6 => s.k.field.insert("waffles", .Voice)
+                7 => s.k.field.insert("Mina", .Clipboard, true)
+                8 => s.k.field.insert("my-2fa-secret")
+                _ => s.types("secret")
+            }
+            s.k.finish(s.ms)
+            s.obey()
+        }
+        s.k.leave(s.ms)
+        s.obey()
+        for save in s.saves {
+            assert !save.1.contains("secret") && !save.1.contains("waffles") && !save.1.contains("🔑") && !save.1.contains("Mina")
+        }
+    }
+}
+
+test "sending or moving away keeps a verified correction and leaves later typing out" {
+    for how in ["send", "saw", "read", "restart", "append", "paste"] {
+        let s = Stage.new(typing.Languages {}, "{}")
+        defer s.k.end()
+        s.open(edit.Place { enter: .Act }, "Ask Mira")
+        s.k.dictation.add(dictate.Transcript { id: 1, stamp: 7, original: "Ask Mira", saved: true })
+        s.k.dictated_text = .Some(edit.Dictated { stamp: 7, text: "Ask Mira", start: 0, at: 8 })
+        s.k.field.select_word()
+        s.k.finish(s.ms)
+        s.obey()
+        s.types("Mina")
+        match how {
+            "send" => s.types("\n")
+            "saw" => s.k.saw(0, 0, .None, s.ms)
+            "read" => s.k.read(s.app.around(), s.ms)
+            "restart" => s.reopen()
+            "paste" => { s.k.field.insert("secret"); s.k.finish(s.ms) }
+            _ => s.types(" unrelated")
+        }
+        s.obey()
+        s.k.leave(s.ms)
+        s.obey()
+        assert s.saves.len() == 1 && s.saves[0].1.contains("Ask Mina") && !s.saves[0].1.contains("secret")
+    }
+}
+
+test "opening Voice again retries an unreadable list" {
+    let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+    defer s.k.end()
+    s.open(edit.Place {})
+    s.k.shelf.show(.Clips)
+    s.k.finish(s.ms)
+    assert s.k.orders.contains(.Dictate(.Load))
+    s.k.orders.clear()
+    s.k.dictated(17, 0, 0, b"?", s.ms)
+    assert !s.k.orders.contains(.Dictate(.Load))
+    s.k.shelf.show(.Keys)
+    s.k.finish(s.ms)
+    s.k.shelf.show(.Clips)
+    s.k.finish(s.ms)
+    assert s.k.orders.contains(.Dictate(.Load))
+    s.k.dictated(17, 0, 0, std.bytes.of_str(r#"[{"stamp":7,"original":"recovered"}]"#), s.ms)
+    assert s.k.shelf.spoken.len() == 1 && s.k.shelf.spoken[0].text == "recovered"
+}
+
+test "locking pauses the microphone and leaves paused or failed dictations behind the lock" {
+    for state in ["recording", "paused", "failed"] {
+        let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+        defer s.k.end()
+        s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+        s.open(edit.Place {})
+        s.press("Dictate")
+        let job = s.work[0].0
+        s.k.dictated(1, job, 0, [], s.ms)
+        s.k.dictated(12, job, 0, sound(true), s.ms)
+        if state == "paused" { s.tap_at((205.0, s.k.shelf.row.mid_y())) }
+        if state == "failed" { s.k.dictated(3, job, 0, b"interrupted", s.ms) }
+        s.look(true)
+        assert s.draft != "" && s.k.dictation.look(s.k.around(s.ms)).shows == .Words("Unlock to use your dictation.")
+        s.look(false)
+        assert s.k.dictation.look(s.k.around(s.ms)).tap == .Resume
+    }
+}
+
+test "a dictation sent before locking still finishes and waits for unlock" {
+    let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"consent_version":1}}"#)
+    defer s.k.end()
+    s.open(edit.Place {})
+    s.press("Dictate")
+    let job = s.work[0].0
+    s.k.dictated(1, job, 0, [], s.ms)
+    s.k.dictated(12, job, 0, sound(true), s.ms)
+    s.tap_at((400.0, s.k.shelf.row.mid_y()))
+    let send = s.work[0].0
+    s.k.dictated(15, send, 0, [], s.ms)
+    s.look(true)
+    assert s.draft != "" && s.work[0].0 == send && s.k.dictation.state is .Sending { line: false, .. }
+    s.k.dictated(15, send, 1, [], s.ms)
+    s.k.dictated(7, send, 200, b"{\"text\":\"still here\"}", s.ms)
+    s.obey()
+    assert s.saves.len() == 1 && s.saves[0].1.contains("still here")
+    s.k.dictated(8, s.saves[0].0, 0, [], s.ms)
+    s.obey()
+    assert s.text() == "" && s.k.dictation.look(s.k.around(s.ms)).shows == .Words("Unlock to use your dictation.")
+    s.look(false)
+    assert s.k.dictation.look(s.k.around(s.ms)).button == .Insert
+}
+
+test "a reply begun on the lock screen can be dictated there" {
+    let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+    defer s.k.end()
+    s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+    s.look(true)
+    s.open(edit.Place { enter: .Act })
+    s.press("Dictate")
+    assert s.work.len() == 1
+    let job = s.work[0].0
+    s.look(true)
+    s.k.dictated(1, job, 0, [], s.ms)
+    s.k.dictated(12, job, 0, sound(true), s.ms)
+    s.tap_at((400.0, s.k.shelf.row.mid_y()))
+    s.k.dictated(6, s.work[0].0, 0, b"on my way", s.ms)
+    s.obey()
+    s.k.dictated(8, s.saves[0].0, 0, [], s.ms)
+    s.obey()
+    assert s.text() == "on my way" && s.k.dictated_text.is_none()
+}
+
+test "reloading a pending discard acts once until settings come without it" {
+    let s = Stage.new(typing.Languages {}, "{}")
+    defer s.k.end()
+    s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+    s.open(edit.Place {})
+    let pending = r#"{"voice":{"enabled":true,"engine":"tiny"},"_discard_dictation":"all"}"#
+    s.k.reload(config.read(pending), s.ms)
+    s.obey()
+    s.press("Dictate")
+    let job = s.k.dictation.job
+    s.k.reload(config.read(pending), s.ms)
+    assert !s.k.orders.contains(.Discarded)
+    s.obey()
+    assert s.k.dictation.state is .Recording { .. } && s.k.dictation.job == job && s.draft != ""
+    s.k.reload(config.read(r#"{"voice":{"enabled":true,"engine":"tiny"}}"#), s.ms)
+    s.k.reload(config.read(pending), s.ms)
+    assert s.k.orders.contains(.Discarded)
+    s.obey()
+    assert s.k.dictation.state == .Idle && s.draft == ""
+}

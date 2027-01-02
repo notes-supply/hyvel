@@ -32,7 +32,7 @@ public final class Look {
         for (String scene : System.getenv("LOOK").split("\\|")) {
             String phone = "", settings = "{}", rest = scene, called = "";
             if (rest.startsWith("=")) { called = rest.substring(1, rest.indexOf(':')); rest = rest.substring(rest.indexOf(':') + 1); }
-            for (String word : new String[] {"dark:", "wide:", "large:", "tall:", "rtl:", "strong:", "new:", "offline:", "keyed:"}) if (rest.contains(word)) { phone += word; rest = rest.replace(word, ""); }
+            for (String word : new String[] {"dark:", "wide:", "large:", "tall:", "rtl:", "strong:", "new:", "offline:", "keyed:", "history:", "older:", "pending:"}) if (rest.contains(word)) { phone += word; rest = rest.replace(word, ""); }
             for (File old : RuntimeEnvironment.getApplication().getNoBackupFilesDir().listFiles()) Errands.clear(old);
             Fetch.STUCK.clear();
             if (rest.startsWith("[")) {
@@ -66,6 +66,9 @@ public final class Look {
                 Errands.spend(app, "OpenCode\0gpt-transcribe\0" + 2_460_000 + "\0" + 184_500_000);
                 Errands.spend(app, "OpenCode\0gpt-6-luna\0" + 0 + "\0" + 3_100_000);
             }
+            if (phone.contains("history")) HistoryTest.example(app);
+            if (phone.contains("older")) new Vault(app).file("transcripts").setLastModified(100);
+            if (phone.contains("pending")) new Vault(app).write("suggestions", "", HistoryTest.WORDS);
             Hand h = new Hand(settings);
             if (!rest.isBlank()) for (String name : rest.split("/")) {
                 if (name.contains("~")) { h.write(name.split("~")[0].trim(), name.split("~")[1]); continue; }

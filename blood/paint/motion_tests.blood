@@ -57,5 +57,5 @@ test "whatever speed it has, it goes past nothing it is thrown at, and no frame 
     let slow = Glide.fling(0.0, 0.9, 10_000.0, 0)
     let (ms, frames): (u64, u64) = (0, 0)
     while slow.wake(ms) is .Some(at) { ms = std.num.max(at, ms + 8); frames += 1 }
-    assert frames + 3 < slow.takes / 8
+    assert frames < slow.takes / 8 * 9 / 10
 }

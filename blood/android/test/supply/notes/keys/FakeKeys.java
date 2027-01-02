@@ -32,12 +32,12 @@ public final class FakeKeys {
 
     public static final Map<String, byte[]> KEYS = Collections.synchronizedMap(new TreeMap<>());
     /** Whether Android can't get at any key now, as happens on real phones. */
-    public static volatile boolean broken;
+    public static volatile boolean broken, unavailable;
 
     public static void install() {
         remove();
         KEYS.clear();
-        broken = false;
+        broken = unavailable = false;
         Security.addProvider(new Provider("AndroidKeyStore", "1", "") {{
             putService(new Service(this, "KeyStore", "AndroidKeyStore", Store.class.getName(), null, null) { @Override public Object newInstance(Object with) { return new Store(); } });
             putService(new Service(this, "KeyGenerator", "AES", Maker.class.getName(), null, null) { @Override public Object newInstance(Object with) { return new Maker(); } });
@@ -68,6 +68,7 @@ public final class FakeKeys {
 
     public static final class Store extends KeyStoreSpi {
         @Override public Key engineGetKey(String name, char[] password) throws java.security.UnrecoverableKeyException {
+            if (unavailable) throw new java.security.ProviderException("Keystore unavailable");
             if (broken) throw new java.security.UnrecoverableKeyException("the Keystore doesn't answer");
             byte[] key = KEYS.get(name);
             return key == null ? null : new SecretKeySpec(key, "AES");

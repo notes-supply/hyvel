@@ -50,6 +50,7 @@ pub fn ClipPanel.show(mut p: ClipPanel, page: Page) { p.page = page; p.opened = 
 pub fn ClipPanel.fill(mut p: ClipPanel, c: Clips, spoken: Vec<Spoken>, room: paint.Rect, now: u64) {
     let columns = std.num.clamp<u64>((room.w / 300.0).to_u64(), 1, 3)
     let w = room.w / columns.to_f32()
+    if p.page == .Voice && (c.here.locked || c.here.private || c.here.password) { p.show(.Recent) }
     p.cards.clear()
     p.message = ""
     if c.barred() is .Some(why) {
@@ -116,7 +117,7 @@ pub fn ClipPanel.header(p: ClipPanel, mut bar: Bar, c: Clips, spoken: u64, paste
     bar.add(Button { does: .Here(.Close), icon: "arrow_left" })
     bar.add(tab(.Recent, "Copied"))
     if open && c.policy.history { bar.add(Button { face: "pinned", badge: if c.full() { "full" } else { "" }, ..tab(.Pinned, "Pinned") }) }
-    if open && spoken > 0 && !c.here.private { bar.add(tab(.Voice, "Voice")) }
+    if open && spoken > 0 && !c.here.private && !c.here.locked && !c.here.password { bar.add(tab(.Voice, "Voice")) }
     for b in mut bar.buttons { if b.does == .Here(.Clips(p.page)) { b.tone = .On } }
     bar.add(Button { does: .Nothing, w: 0.0 })
     if open { bar.add(Button { does: .Here(.Options), icon: "more", tone: .Soft }) }
