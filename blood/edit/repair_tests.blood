@@ -42,3 +42,16 @@ test "only verified changes in the dictated words can be followed" {
         assert !span.follow(f)
     }
 }
+
+test "the space after a dictation belongs to the field and a secret ends tracking" {
+    let span = Dictated { stamp: 1, text: "Mira", start: 7, at: 12 }
+    let f = Field.open(.Text, "Before Mira ")
+    f.backspace()
+    assert span.follow(f) && span.text == "Mira"
+    f.changes.clear()
+    f.known = false
+    assert !span.follow(f)
+    f.known = true
+    f.insert("Mina", .Clipboard, true)
+    assert !span.follow(f)
+}

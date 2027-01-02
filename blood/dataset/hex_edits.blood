@@ -150,7 +150,7 @@ priv fn Geometry.letter(g: Geometry, c: std.text.Char) -> Option<Rect> {
 }
 
 /// Letters to change, add or leave out to make one of the other (Levenshtein).
-priv fn distance(a: str, b: str) -> u64 {
+pub fn distance(a: str, b: str) -> u64 {
     let to: Vec<std.text.Char> = [c for c in b.chars()]
     let row: Vec<u64> = [j for j in 0..=to.len()]
     for c in a.chars() {

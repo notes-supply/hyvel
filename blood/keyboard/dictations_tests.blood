@@ -115,3 +115,84 @@ test "discarding the previous dictations never ends the first recording after se
     s.obey()
     assert s.work.len() == 1 && s.k.dictation.state is .Recording { .. }
 }
+
+test "late field reports and unrelated edits never put typed words into dictation history" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0u64..32 {
+        let s = Stage.new(typing.Languages {}, "{}")
+        defer s.k.end()
+        let original = ["Meet at 5.", "hello world", "Mirror"][rng.below(3)]
+        s.open(edit.Place { enter: .Act }, original)
+        s.k.dictation.add(dictate.Transcript { id: 1, stamp: 7, original: original.clone(), saved: true })
+        s.k.dictated_text = .Some(edit.Dictated { stamp: 7, text: original.clone(), start: 0, at: edit.utf16(original) })
+        if rng.below(2) == 0 { s.k.field.backspace() } else { s.k.field.select_word() }
+        s.k.finish(s.ms)
+        s.obey()
+        for _ in 0..rng.below(8) + 1 {
+            match rng.below(10) {
+                0 => s.k.field.backspace()
+                1 => s.k.field.settle()
+                2 => s.types("\n")
+                3 => { s.app = rig.App.open("", "", false); s.k.saw(0, 0, .None, s.ms) }
+                4 => s.k.read(s.app.around(), s.ms)
+                5 => s.k.field.insert("🔑")
+                6 => s.k.field.insert("waffles", .Voice)
+                7 => s.k.field.insert("Mina", .Clipboard, true)
+                8 => s.k.field.insert("my-2fa-secret")
+                _ => s.types("secret")
+            }
+            s.k.finish(s.ms)
+            s.obey()
+        }
+        s.k.leave(s.ms)
+        s.obey()
+        for save in s.saves {
+            assert !save.1.contains("secret") && !save.1.contains("waffles") && !save.1.contains("🔑") && !save.1.contains("Mina")
+        }
+    }
+}
+
+test "sending or moving away keeps a verified correction and leaves later typing out" {
+    for how in ["send", "saw", "read", "restart", "append", "paste"] {
+        let s = Stage.new(typing.Languages {}, "{}")
+        defer s.k.end()
+        s.open(edit.Place { enter: .Act }, "Ask Mira")
+        s.k.dictation.add(dictate.Transcript { id: 1, stamp: 7, original: "Ask Mira", saved: true })
+        s.k.dictated_text = .Some(edit.Dictated { stamp: 7, text: "Ask Mira", start: 0, at: 8 })
+        s.k.field.select_word()
+        s.k.finish(s.ms)
+        s.obey()
+        s.types("Mina")
+        match how {
+            "send" => s.types("\n")
+            "saw" => s.k.saw(0, 0, .None, s.ms)
+            "read" => s.k.read(s.app.around(), s.ms)
+            "restart" => s.reopen()
+            "paste" => { s.k.field.insert("secret"); s.k.finish(s.ms) }
+            _ => s.types(" unrelated")
+        }
+        s.obey()
+        s.k.leave(s.ms)
+        s.obey()
+        assert s.saves.len() == 1 && s.saves[0].1.contains("Ask Mina") && !s.saves[0].1.contains("secret")
+    }
+}
+
+test "opening Voice again retries an unreadable list" {
+    let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+    defer s.k.end()
+    s.open(edit.Place {})
+    s.k.shelf.show(.Clips)
+    s.k.finish(s.ms)
+    assert s.k.orders.contains(.Dictate(.Load))
+    s.k.orders.clear()
+    s.k.dictated(17, 0, 0, b"?", s.ms)
+    assert !s.k.orders.contains(.Dictate(.Load))
+    s.k.shelf.show(.Keys)
+    s.k.finish(s.ms)
+    s.k.shelf.show(.Clips)
+    s.k.finish(s.ms)
+    assert s.k.orders.contains(.Dictate(.Load))
+    s.k.dictated(17, 0, 0, std.bytes.of_str(r#"[{"stamp":7,"original":"recovered"}]"#), s.ms)
+    assert s.k.shelf.spoken.len() == 1 && s.k.shelf.spoken[0].text == "recovered"
+}

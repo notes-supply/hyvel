@@ -29,7 +29,7 @@ final class History {
 
     static JSONObject voice(Context context) {
         try {
-            JSONObject all = new JSONObject(Errands.read(new File(context.getFilesDir(), "settings.json")));
+            JSONObject all = new JSONObject(Errands.stored(context));
             JSONObject voice = all.optJSONObject("voice");
             if (voice != null && !all.optString("_discard_dictation").equals("all")) return voice;
         } catch (JSONException ignored) {}
@@ -145,7 +145,7 @@ final class History {
                 if (app == null) labels.put(id, app = label(id));
                 if ((!matches(all.item, query) && !app.toLowerCase(Locale.ROOT).contains(query)) || offset-- > 0) continue;
                 if (left <= 0 || rows.length() >= 30) { result.put("more", true); break; }
-                Date at = new Date(all.stamp);
+                Date at = new Date(Dictations.time(all.item, all.stamp));
                 rows.put(new JSONObject().put("day", day.format(at)).put("time", time.format(at)).put("title", title.format(at)).put("app", app).put("item", all.item));
                 left -= all.text.length();
             }

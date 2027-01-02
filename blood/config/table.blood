@@ -216,7 +216,7 @@ pub const ROWS: [Row; 145] = [
 
     // What hears a person, and its way onto the phone, is above these: `settings/voice.blood`. While nothing does, the rest isn't there.
     Row { page: .Voice, key: .Voice, path: "voice.enabled", was: "voice.enabled", kind: .Switch(false) }
-    Row { page: .Voice, key: .VoiceEngine, path: "voice.engine", kind: .Choice { is: "cloud" } }
+    Row { page: .Voice, key: .VoiceEngine, path: "voice.engine", was: "voice.engine", kind: .Choice { is: "cloud" } }
     Row { key: .VoiceConsent, path: "voice.consent_version", was: "voice.consent_version", kind: .Number { is: 0, least: 0, most: 2, unit: "" } }
     Row { page: .Voice, kind: .Own("voice.engine"), title: "What hears you", words: "voice speech engine model whisper parakeet pianissimo whistle tinyasr telegram offline online cloud openai provider microphone download" }
     Row { page: .Voice, key: .VoiceLanguage, path: "voice.languages", was: "voice.languages", kind: .Choice { is: "auto" }, when: .Asks, title: "Spoken language", words: "voice speech" }

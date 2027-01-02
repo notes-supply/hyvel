@@ -43,12 +43,16 @@ priv fn Dictated.replace(mut d: Dictated, remove: u64, put: str, composing: bool
 }
 
 pub fn Dictated.follow(mut d: Dictated, f: Field) -> bool {
-    if f.is_private() { return false }
+    if !f.known || f.is_private() { return false }
     for change in f.changes {
         match change {
             .Commit(text) | .Compose(text) => if !d.replace(std.num.max(d.over, d.composing), text, change is .Compose(_)) { return false }
-            .Settle => { d.at = d.at.saturating_add(d.composing); d.composing = 0 }
+            .Settle => { d.at = d.at.saturating_add(d.composing); d.composing = 0; d.replacing = false }
             .Replace { gone, put } => {
+                if gone == " " && put == "" && d.at == d.start.saturating_add(utf16(d.text)).saturating_add(1) {
+                    d.at -= 1
+                    continue
+                }
                 let n = utf16(gone)
                 if n > d.at || !d.holds(d.at - n, d.at, gone) { return false }
                 d.at -= n
@@ -91,4 +95,49 @@ pub fn revision(before: str, after: str) -> str {
     let old = if x == i { "" } else { before[a[i].start..a[x-1].end].clone() }
     let new = if y == i { "" } else { after[b[i].start..b[y-1].end].clone() }
     if old == "" { "Added $new" } else if new == "" { "Removed $old" } else { "$old → $new" }
+}
+
+priv fn similar(a: str, b: str) -> bool {
+    if a.len() > 96 || b.len() > 96 { return false }
+    for c in "$a$b".chars() { if c != ' ' && !std.text.is_alphabetic(c) { return false } }
+    let (old, new) = (typing.plain(a).replace(" ", ""), typing.plain(b).replace(" ", ""))
+    if old == new { return true }
+    let (n, m) = (std.text.char_count(old), std.text.char_count(new))
+    if n < 3 || m < 3 || n > m + 2 || m > n + 2 { return false }
+    let (left, right) = (sound(old), sound(new))
+    std.text.char_count(left) >= 2 && std.text.char_count(right) >= 2 && dataset.distance(left, right) <= 1 && dataset.distance(old, new) <= 3
+}
+
+priv fn rejoin(a: Vec<Token>, b: Vec<Token>, i: u64, j: u64) -> (u64, u64) {
+    let (x, y) = (a.len(), b.len())
+    for p in i..std.num.min(i + 4, a.len()) {
+        for q in j..std.num.min(j + 4, b.len()) {
+            if a[p].key == b[q].key && p + q < x + y { x = p; y = q }
+        }
+    }
+    (x, y)
+}
+
+pub fn exchanges(before: str, after: str) -> str {
+    if before == after { return before.clone() }
+    let (a, b) = (tokens(before), tokens(after))
+    let (i, j, from) = (0u64, 0u64, 0u64)
+    let out = ""
+    while i < a.len() && j < b.len() {
+        let (x, y) = if a[i].key == b[j].key { (i + 1, j + 1) } else { rejoin(a, b, i, j) }
+        if x > i && y > j && x - i <= 3 && y - j <= 3 {
+            if x - i == y - j { x = i + 1; y = j + 1 }
+            let old: view str = before[a[i].start..a[x - 1].end]
+            let new: view str = after[b[j].start..b[y - 1].end]
+            if old != new && similar(old, new) {
+                out.push(before[from..a[i].start])
+                out.push(new)
+                from = a[x - 1].end
+            }
+        }
+        i = x
+        j = y
+    }
+    out.push(before[from..])
+    move out
 }

@@ -4,7 +4,7 @@ namespace keyboard
 /// What dictation knows of the moment.
 fn Keyboard.around(k: Keyboard, ms: u64) -> dictate.Here {
     let clock = k.shelf.clips.clock
-    dictate.Here { wall: clock.wall.saturating_add(ms.saturating_sub(clock.ms)), nearby: k.config.on(.SendNearby), ms, field: if k.here { .Some(k.visits) } else { .None }, private: k.field.is_private(), locked: k.shelf.clips.here.locked, voice: k.voice, shares: k.config.on(.SendNames), streams: k.streams }
+    dictate.Here { boot: clock.boot, wall: clock.wall.saturating_add(ms.saturating_sub(clock.ms)), nearby: k.config.on(.SendNearby), ms, field: if k.here { .Some(k.visits) } else { .None }, private: k.field.is_private(), locked: k.shelf.clips.here.locked, voice: k.voice, shares: k.config.on(.SendNames), streams: k.streams }
 }
 
 fn Keyboard.find_voice(k: Keyboard) -> dictate.Voice {
@@ -80,6 +80,7 @@ pub fn Keyboard.dictated(mut k: Keyboard, what: u32, job: u64, n: u64, bytes: [u
 
 /// Does what dictation orders of the other parts, and passes on the rest.
 fn Keyboard.listen(mut k: Keyboard, ms: u64) {
+    if k.shelf.open != .Clips { k.loading_voice = false }
     if !k.loading_voice && k.shelf.open == .Clips && k.voice != .Off && !k.field.is_private() && !k.shelf.clips.here.locked {
         k.loading_voice = true
         k.order(.Dictate(.Load))

@@ -511,3 +511,10 @@ test "a file that can't be read is said on its page, and left alone until the pe
     a.hear(.Phone(Phone { keyboard: true, width: 411, aside: true }))
     assert a.shows(aside)
 }
+
+test "reading a pending discard never asks for it again" {
+    let a = phone(r#"{"voice":{"engine":"tiny","enabled":true},"_discard_dictation":"all"}"#)
+    a.press("Typing")
+    a.press("Auto-correct")
+    assert a.saved().on(.Voice) && a.saved().word(.Discard) == ""
+}

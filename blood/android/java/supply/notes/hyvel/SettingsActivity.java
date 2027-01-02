@@ -211,6 +211,11 @@ public final class SettingsActivity extends Activity {
         return now != null && now.startsWith(getPackageName() + "/");
     }
 
+    private boolean aside() {
+        for (var f : Errands.files(new java.io.File(getNoBackupFilesDir(), "vault"))) if (f.getName().startsWith("unreadable-")) return true;
+        return false;
+    }
+
     /** Everything in `settings.Phone`, and the settings as they are stored. */
     private void phone() {
         try {
@@ -226,7 +231,7 @@ public final class SettingsActivity extends Activity {
                     .put("width", now.screenWidthDp).put("text", Math.round(now.fontScale * 100))
                     .put("chosen", chosen()).put("keyboard", getSystemService(InputMethodManager.class).getEnabledInputMethodList().stream().anyMatch(i -> i.getPackageName().equals(getPackageName())))
                     .put("memory", memory.totalMem >> 20).put("fast", Phone.quick).put("room", errands.models().getUsableSpace()).put("metered", net.isActiveNetworkMetered()).put("online", net.getActiveNetwork() != null).put("stuck", new JSONArray(Fetch.stuck()))
-                    .put("aside", new java.io.File(getNoBackupFilesDir(), "vault/unreadable-transcripts").exists()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).toString());
+                    .put("aside", aside()).put("giphy", !Giphy.KEY.isEmpty()).put("installs", getPackageManager().canRequestPackageInstalls()).toString());
         } catch (JSONException | PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
         Watch.tell(this, app);
         Core.told(app, STORED, 0, Errands.settings(this));

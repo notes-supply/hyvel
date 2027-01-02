@@ -240,19 +240,26 @@ final class Errands {
         synchronized (SETTINGS) {
             File file = new File(c.getFilesDir(), "settings.json");
             String was = read(file), mark = "_discard_dictation";
-            JSONObject all, old;
+            JSONObject all, old, voice;
             try { old = new JSONObject(was); } catch (JSONException bad) { old = new JSONObject(); }
             try {
                 all = new JSONObject(next);
                 String pending = old.optString(mark);
-                if (pending.equals("all") || !pending.isEmpty() && !all.has(mark)) next = all.put(mark, pending).toString();
+                old = old.optJSONObject("voice");
+                voice = all.optJSONObject("voice");
+                if (all.has(mark) || !pending.isEmpty()) {
+                    boolean same = all.optString(mark).equals("all")
+                            ? (old != null && old.optBoolean("enabled")) == (voice != null && voice.optBoolean("enabled"))
+                            : old == null || voice == null || old.optString("engine", "cloud").equals(voice.optString("engine", "cloud"));
+                    if (same) all.remove(mark);
+                    if (pending.equals("all") || !pending.isEmpty() && !all.has(mark)) all.put(mark, pending);
+                    next = all.toString();
+                }
             } catch (JSONException e) { throw new IllegalStateException(e); }
             String failed = replace(file, next);
             if (failed != null) return failed;
             for (String name : new String[] {"config.toml", "config.last-good.toml"}) new File(c.getFilesDir(), name).delete();
             if (all.has(mark)) discarded(c);
-            old = old.optJSONObject("voice");
-            JSONObject voice = all.optJSONObject("voice");
             if (old != null && voice != null && !old.optString("keep").equals(voice.optString("keep"))) {
                 KeyboardService.refresh(c);
                 told.by(53, 0, "");
@@ -287,11 +294,21 @@ final class Errands {
         });
     }
 
-    /** settings.json, or config.toml where there is none yet. */
-    static String settings(Context c) {
-        String json = read(new File(c.getFilesDir(), "settings.json"));
-        return json + '\0' + (json.isEmpty() ? read(new File(c.getFilesDir(), "config.toml")) : "") + '\0' + Locale.getDefault().toLanguageTag();
+    static String stored(Context c) {
+        File file = new File(c.getFilesDir(), "settings.json");
+        if (file.exists()) return read(file);
+        synchronized (SETTINGS) {
+            if (file.exists()) return read(file);
+            File old = new File(c.getFilesDir(), "config.toml");
+            String toml = read(old);
+            if (toml.isEmpty()) return "";
+            String json = Core.text(out -> Core.carried(bytes(toml), out));
+            if (replace(file, json) == null) old.delete();
+            return json;
+        }
     }
+
+    static String settings(Context c) { return stored(c) + "\0\0" + Locale.getDefault().toLanguageTag(); }
 
     private File words(boolean copy) { return copy ? new File(c.getNoBackupFilesDir(), "personal-vocab-before-import.json") : Lexicon.file(c); }
 

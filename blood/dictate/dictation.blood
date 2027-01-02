@@ -13,7 +13,7 @@ const RECENT: u64 = 20
 /// What the keyboard knows at this moment. `Missing`: dictation is on, but its model or the right to use the microphone isn't here.
 /// `shares`: names to spell right may go to a provider.
 @derive(Copy, Eq, Show)
-pub struct Here { wall: u64 = 0, nearby: bool = false, ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready, shares: bool = false, streams: bool = false }
+pub struct Here { wall: u64 = 0, boot: i64 = 0, nearby: bool = false, ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready, shares: bool = false, streams: bool = false }
 
 @derive(Copy, Eq, Show)
 pub enum Voice { Ready, Off, Missing }
@@ -532,8 +532,11 @@ const NO_FIELD: str = "No text field is ready. Tap the field, then insert."
 /// A reason as part of a sentence.
 priv fn clause(why: str) -> str { (try why.trim().strip_suffix(".")).ok() ?? why.trim() }
 
-fn Dictation.stamp(d: Dictation, wall: u64) -> u64 {
-    std.num.max(wall, if d.recent.get_view(0) is .Some(t) { t.stamp.saturating_add(1) } else { 1 })
+fn Dictation.stamp(d: Dictation, here: Here) -> u64 {
+    let boot = here.boot.to_u64() & 0x7fff
+    let stamp = (1u64 << 52) | (boot << 37) | (here.ms & ((1u64 << 37) - 1))
+    while d.recent.any({ t => t.stamp == stamp }) { stamp += 1 }
+    stamp
 }
 
 fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
@@ -547,7 +550,7 @@ fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
         at: here.wall, app: d.place.app.clone(), field: d.place.field.clone(), languages: d.options.languages.clone()
         provider: if !online { "On device" } else if config.provider(d.options.endpoint) is .Some(p) { p.name } else { config.host(d.options.endpoint) }, model, duration_ms: d.spoken ?? 0, heard: text.trim()
     }
-    let stamp = d.stamp(here.wall)
+    let stamp = d.stamp(here)
     d.add(Transcript { id, stamp, detail, at: .Some(here.ms), original: shaped(text, d.options) })
     d.keep(id, if d.options.cloud() && d.options.clean && !d.stands_in { .Clean } else { .Insert })
 }
@@ -616,7 +619,7 @@ priv fn Dictation.finish(mut d: Dictation) { d.nearby = []; d.state = .Idle; d.o
 pub fn Dictation.moved(mut d: Dictation, here: Here) {
     if here.private { d.end(); return }
     if here.field.is_none() || here.field != d.aim { d.left() }
-    if here.field.is_some() { d.reopen(here.wall) }
+    if here.field.is_some() { d.reopen(here) }
 }
 
 /// The keyboard went away. Its microphone closes, and what was dictated now waits to be asked for.

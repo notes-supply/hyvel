@@ -476,4 +476,105 @@ public final class HistoryTest {
         for (String line : out.toString("UTF-8").split("\n")) assertEquals(stamp--, new JSONObject(line).getLong("stamp"));
         assertEquals(10, stamp);
     }
+
+    @Test public void rereadingTheTurnOnRequestCannotDeleteLaterDictations() throws Exception {
+        var settings = new Errands(c, (what, n, text) -> {});
+        String on = "{\"voice\":{\"enabled\":true,\"consent_version\":1},\"_discard_dictation\":\"all\"}";
+        assertNull(settings.save("{}"));
+        assertNull(settings.save(on));
+        Dictation.disk.submit(() -> {}).get();
+        history.save("[{\"original\":\"new words\",\"stamp\":1}]");
+        assertNull(settings.save(on));
+        Dictation.disk.submit(() -> {}).get();
+        assertTrue(history.recent().contains("new words"));
+    }
+
+    @Test public void afterSettingsSawAPendingDiscardAnotherSettingLeavesNewDictationsAlone() throws Exception {
+        String on = "{\"voice\":{\"enabled\":true,\"consent_version\":1},\"_discard_dictation\":\"all\"}";
+        Hand h = new Hand(on);
+        h.press("Typing");
+        Errands.discarded(c);
+        Dictation.disk.submit(() -> {}).get();
+        history.save("[{\"original\":\"new words\",\"stamp\":1}]");
+        h.press("Auto-correct");
+        assertTrue(history.recent().contains("new words"));
+    }
+
+    @Test public void theFirstNewDictationSurvivesMovingTheOldListEvenAtTheSameTime() throws Exception {
+        oldList();
+        long first = vault.file("transcripts").lastModified();
+        history.save("[{\"original\":\"first new\",\"stamp\":" + first + "}]");
+        var rows = new JSONArray(history.recent());
+        assertEquals(20, rows.length());
+        assertEquals("first new", rows.getJSONObject(0).getString("original"));
+        assertEquals("made up 0", rows.getJSONObject(1).getString("original"));
+        assertNotEquals(rows.getJSONObject(1).getLong("stamp"), rows.getJSONObject(0).getLong("stamp"));
+    }
+
+    @Test public void settingTheClockBackKeepsTheLastTwentyInTheOrderTheyWereSaved() throws Exception {
+        oldList();
+        for (int i = 1; i <= 21; i++) history.save("[{\"original\":\"later " + i + "\",\"stamp\":" + (100 - i) + "}]");
+        var rows = new JSONArray(history.recent());
+        for (int i = 0; i < 20; i++) assertEquals("later " + (21 - i), rows.getJSONObject(i).getString("original"));
+        var out = new java.io.ByteArrayOutputStream();
+        history.stream(out, 97, 50, "", false, Integer.MAX_VALUE);
+        assertEquals(2, out.toString("UTF-8").lines().count());
+    }
+
+    @Test public void evenTwoRecordingsAtTheSameTimeHaveSeparateRows() throws Exception {
+        history.save("[{\"original\":\"first\",\"stamp\":77}]");
+        history.save("[{\"original\":\"second\",\"stamp\":77}]");
+        var rows = new JSONArray(history.recent());
+        assertEquals(2, rows.length());
+        assertEquals("second", rows.getJSONObject(0).getString("original"));
+        history.delete(rows.getJSONObject(0).getLong("stamp"));
+        assertEquals("first", new JSONArray(history.recent()).getJSONObject(0).getString("original"));
+    }
+
+    @Test public void settingsShowThatTheDatabaseWasSetAside() throws Exception {
+        assertTrue(vault.file("unreadable-dictations.db").createNewFile());
+        Hand h = new Hand(null);
+        h.press("Dictation");
+        assertTrue(h.names().toString(), h.names().stream().anyMatch(n -> n.contains("set aside")));
+    }
+
+    @Test public void settingTheDatabaseAsideStopsAnOpenReader() throws Exception {
+        history.save("[{\"original\":\"first\",\"stamp\":1},{\"original\":\"second\",\"stamp\":2}]");
+        var reader = new Dictations(vault, "all");
+        assertTrue(reader.next(0, 20));
+        FakeKeys.KEYS.clear();
+        assertEquals(0, history.count(false));
+        assertFalse(reader.next(0, 20));
+    }
+
+    @Test public void retentionAndSinceUseRecordingTimeAndEditingKeepsSaveOrder() throws Exception {
+        keep("all");
+        long now = System.currentTimeMillis();
+        var first = new JSONObject().put("stamp", 55).put("original", "first").put("detail", new JSONObject().put("at", now));
+        var second = new JSONObject().put("stamp", 77).put("original", "second").put("detail", new JSONObject().put("at", 999));
+        history.save(new JSONArray().put(first).put(second).toString());
+        history.save("=" + first.put("cleaned", "First."));
+        assertEquals(77, new JSONArray(history.recent()).getJSONObject(0).getLong("stamp"));
+        assertEquals(1, history.count(true));
+        var out = new java.io.ByteArrayOutputStream();
+        history.stream(out, now, 10, "", false, Integer.MAX_VALUE);
+        assertEquals(55, new JSONObject(out.toString("UTF-8")).getLong("stamp"));
+        keep("month");
+        assertEquals(1, history.count(false));
+        assertEquals("First.", new JSONArray(history.recent()).getJSONObject(0).getString("cleaned"));
+    }
+
+    @Test public void rereadingTheProviderChangeCannotDeleteALaterDraft() throws Exception {
+        var settings = new Errands(c, (what, n, text) -> {});
+        String cloud = "{\"voice\":{\"enabled\":true,\"consent_version\":1},\"_discard_dictation\":\"draft\"}";
+        assertNull(settings.save("{\"voice\":{\"engine\":\"tiny\",\"enabled\":true}}"));
+        vault.write("draft", "", "old");
+        assertNull(settings.save(cloud));
+        Dictation.disk.submit(() -> {}).get();
+        assertFalse(vault.file("draft").exists());
+        vault.write("draft", "", "new");
+        assertNull(settings.save(cloud));
+        Dictation.disk.submit(() -> {}).get();
+        assertEquals("new", vault.text("draft", "", ""));
+    }
 }

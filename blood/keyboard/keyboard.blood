@@ -210,7 +210,7 @@ pub fn Keyboard.enter(mut k: Keyboard, place: edit.Place, report: edit.Report, a
     k.app = app.clone()
     // Whether the log may hear of this field is only known once it is entered, and it asks before it listens.
     k.field.watched = k.log.run != ""
-    k.dictated_text = .None
+    k.corrected()
     k.field.enter_field(place, report, again)
     k.shelf.gifs.takes = shelf.takes_gifs(takes)
     k.moved(ms)
@@ -228,8 +228,8 @@ pub fn Keyboard.leave(mut k: Keyboard, ms: u64) {
 
 priv fn Keyboard.close(mut k: Keyboard, ms: u64) {
     k.log.at(ms)
-    k.field.leave()
     k.corrected()
+    k.field.leave()
     k.pass_edits()
     // What the last word taught belongs to this field.
     k.learn(ms)
@@ -260,13 +260,13 @@ fn Keyboard.moved(mut k: Keyboard, ms: u64) {
 // What an app says after its field was left is about text that is none of our business any more.
 pub fn Keyboard.saw(mut k: Keyboard, start: u64, end: u64, word: Option<(u64, u64)>, ms: u64) {
     if !k.here || !k.field.saw(start, end, word) { return }
-    k.dictated_text = .None
+    k.corrected()
     if k.asked_app is .Some(a) && a.tool is .Undo | .Redo { k.asked_app = .None }
     k.finish(ms)
 }
 pub fn Keyboard.read(mut k: Keyboard, report: edit.Report, ms: u64) {
     if !k.here { return }
-    k.dictated_text = .None
+    k.corrected()
     k.field.read(report)
     // The app may have pasted by itself.
     if k.field.theirs_in() is .Some(text) { k.shelf.clips.written(text) }
@@ -512,6 +512,7 @@ fn Keyboard.finish(mut k: Keyboard, ms: u64) {
     let bar = k.dictation.look(k.around(ms))
     // The log hears what was done before it hears what is offered for it.
     k.pass_edits()
+    if !k.dictation.orders.is_empty() { k.listen(ms) }
     k.settle_guess()
     if k.think() && k.shelf.suggest(k.field.offers()) { k.stale = true; k.log_strip() }
     if k.shelf.reads(if k.field.address() is .Some(a) { "${a.0}${a.1}" } else { "" }) { k.stale = true }

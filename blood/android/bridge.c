@@ -38,6 +38,7 @@ uint32_t hyvel_ink(uint64_t host, uint32_t which);
 uint64_t hyvel_models(void);
 bool hyvel_learn(uint64_t models, const uint8_t *file, size_t size, const uint8_t *path, size_t len);
 uint64_t hyvel_unpack(const uint8_t *file, size_t size, uint8_t *out, size_t cap);
+uint64_t hyvel_carried(const uint8_t *settings, size_t len, uint8_t *out, size_t cap);
 uint64_t hyvel_wanted(const uint8_t *settings, size_t len, uint8_t *out, size_t cap);
 uint64_t hyvel_suggestions(const uint8_t *what, size_t len);
 uint64_t hyvel_spend(const uint8_t *what, size_t len, uint8_t *out, size_t cap);
@@ -171,6 +172,10 @@ static void equip(JNIEnv *, jclass, jlong host, jlong box, jlong ms) { hyvel_equ
 /// `dictionary` is a file that stays mapped, or null.
 static void convert(JNIEnv *e, jclass, jlong host, jobject dictionary, jlong ms) { hyvel_convert(host, at(e, dictionary), size(e, dictionary), ms); sound(0); }
 
+static jint carried(JNIEnv *e, jclass, jbyteArray settings, jobject out) {
+    [[gnu::cleanup(let_go)]] Bytes s = bytes(e, settings);
+    return sound(hyvel_carried(s.at, s.size, at(e, out), size(e, out)));
+}
 static jint wanted(JNIEnv *e, jclass, jbyteArray settings, jobject out) {
     [[gnu::cleanup(let_go)]] Bytes s = bytes(e, settings);
     return sound(hyvel_wanted(s.at, s.size, at(e, out), size(e, out)));
@@ -260,6 +265,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"models", "()J", models},
         {"learn", "(JLjava/nio/MappedByteBuffer;[B)Z", learn},
         {"unpack", "(Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)I", unpack},
+        {"carried", "([BLjava/nio/ByteBuffer;)I", carried},
         {"wanted", "([BLjava/nio/ByteBuffer;)I", wanted},
         {"suggestions", "([B)I", suggestions},
         {"spend", "([BLjava/nio/ByteBuffer;)I", spend},

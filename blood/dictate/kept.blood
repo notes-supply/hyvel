@@ -132,7 +132,9 @@ pub fn Dictation.list(d: Dictation) -> str {
 }
 
 fn Dictation.pending(d: Dictation) -> str {
-    std.json.encode([written(t) for t in d.recent if !t.saved])
+    let list = [written(t) for t in d.recent if !t.saved]
+    list.reverse()
+    std.json.encode(list)
 }
 
 pub fn Dictation.repair(mut d: Dictation, words: edit.Words, languages: typing.Languages, names: Vec<str>, cleaned: bool = false) {
@@ -153,18 +155,16 @@ pub fn Dictation.repair(mut d: Dictation, words: edit.Words, languages: typing.L
     }
 }
 
-pub fn Dictation.refresh(mut d: Dictation, list: str) {
+pub fn Dictation.refresh(mut d: Dictation, list: str, through: u64 = 0) {
     let all = std.json.decode<Vec<Written>>(list) ?? return
-    let current = d.spoken_as()
-    if current is .Some(id) && d.find(id) is .Some(i) && d.recent[i].saved && !all.any({ w => w.stamp == d.recent[i].stamp }) {
-        d.discard(false)
-        current = .None
-    }
-    let old = [t.clone() for t in d.recent if current == .Some(t.id)]
+    let old = [t.clone() for t in d.recent if !t.saved || t.at.is_some() && t.id > through]
     for w in all {
         if !usable(w.original) || old.len() == RECENT || old.any({ t => t.stamp == w.stamp }) { continue }
-        old.push(Transcript { saved: true, ..restored(w, d.fresh()) })
+        if d.recent.find_index({ t => t.stamp == w.stamp }) is .Some(i) {
+            old.push(d.recent[i].clone())
+        } else { old.push(Transcript { saved: true, ..restored(w, d.fresh()) }) }
     }
+    if d.spoken_as() is .Some(id) && !old.any({ t => t.id == id }) { d.discard(false) }
     d.recent = move old
 }
 
@@ -210,7 +210,7 @@ pub fn Dictation.load(mut d: Dictation, list: str, draft: str, age: u64, engine:
 }
 
 /// A kept draft, once there is a field to show it over. It never restarts the microphone or a request.
-fn Dictation.reopen(mut d: Dictation, wall: u64) {
+fn Dictation.reopen(mut d: Dictation, here: Here) {
     if !(d.state is .Found(_)) { return }
     let .Found(draft) = move std.mem.replace(mut d.state, .Paused) else { return }
     d.began = d.fresh()
@@ -226,7 +226,7 @@ fn Dictation.reopen(mut d: Dictation, wall: u64) {
         d.state = .Ready(d.recent[i].id, "")
         return
     }
-    if t.stamp == 0 { t.stamp = d.stamp(wall) }
+    if t.stamp == 0 { t.stamp = d.stamp(here); t.detail.at = here.wall }
     d.state = .Ready(t.id, "")
     d.add(move t)
     d.orders.push(.Keep(d.draft()))
@@ -241,7 +241,7 @@ fn Dictation.update(mut d: Dictation, i: u64) {
 
 pub fn Dictation.corrected(mut d: Dictation, move span: edit.Dictated, learns: bool) {
     let i = d.recent.find_index({ t => t.stamp == span.stamp }) ?? return
-    let text = span.text.trim()
+    let text = edit.exchanges(d.recent[i].text().to_owned(), span.text)
     if !plain(text, LONGEST) || d.recent[i].text() == text { return }
     d.recent[i].detail.written = .Some(text.clone())
     d.update(i)

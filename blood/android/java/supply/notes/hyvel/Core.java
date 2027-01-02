@@ -55,6 +55,7 @@ final class Core {
     static native int ogg(byte[] packets, int samples, ByteBuffer out);
     /** What a file can be called as a dictation model; nothing if it is none. */
     static native int imported(ByteBuffer file, byte[] digest, ByteBuffer out);
+    static native int carried(byte[] toml, ByteBuffer out);
     /** The files that the settings need and the APK hasn't, one to a line: its name, size, digest and address. */
     static native int wanted(byte[] settings, ByteBuffer out);
     static native int suggestions(byte[] data);

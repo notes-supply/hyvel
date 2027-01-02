@@ -1764,4 +1764,70 @@ public final class KeyboardTest {
             recorder.end();
         }
     }
+
+    private void fromToml(boolean online) throws Exception {
+        framesWait();
+        Phoney.keystore(true);
+        var app = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        encoder(false);
+        Phoney.server(online ? a -> "{\"text\":\"Hello there.\"}" : null);
+        new Vault(app).write("key", "https://api.openai.com/v1", "synthetic-key");
+        var file = new File(app.getFilesDir(), "config.toml");
+        Files.writeString(file.toPath(), """
+            version = 26
+            [appearance]
+            mode = "compact"
+            number_row = false
+            [typing]
+            autocorrect = false
+            [language]
+            mode = "en"
+            [voice]
+            enabled = true
+            consent_version = 1
+            languages = "en"
+            endpoint = "https://api.openai.com/v1"
+            mode = "literal"
+            """);
+        if (!online) try (var f = new java.io.RandomAccessFile(new File(app.getNoBackupFilesDir(), "parakeet-7dd44c74a331"), "rw")) { f.setLength(135373280); }
+        open(null, TEXT, "");
+        press("Dictate");
+        speak(50);
+        press("Finish and transcribe");
+        assertTrue(History.voice(app).optBoolean("enabled"));
+        until(() -> { pass(100); return text().contains(online ? "Hello there" : "Parakeet"); });
+        assertTrue(new History(app).recent().contains(online ? "Hello there" : "Parakeet"));
+        assertFalse(file.exists());
+        assertTrue(Hand.saved().contains("\"autocorrect\":false"));
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void theFirstOnlineDictationUsesTheOldTomlBeforeSettingsOpens() throws Exception { fromToml(true); }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void theFirstOfflineDictationUsesTheOldTomlBeforeSettingsOpens() throws Exception { fromToml(false); }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void aLocalEngineInTomlNeverNeedsCloudConsentOrSettings() throws Exception {
+        framesWait();
+        Phoney.keystore(true);
+        var app = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        Files.writeString(new File(app.getFilesDir(), "config.toml").toPath(), """
+            version = 26
+            [voice]
+            enabled = true
+            engine = "parakeet"
+            """);
+        try (var f = new java.io.RandomAccessFile(new File(app.getNoBackupFilesDir(), "parakeet-7dd44c74a331"), "rw")) { f.setLength(135373280); }
+        bare = true;
+        open(null, TEXT, "");
+        assertEquals("parakeet", History.voice(app).optString("engine"));
+        press("Dictate");
+        speak(50);
+        press("Finish and transcribe");
+        until(() -> text().contains("Parakeet"));
+        assertTrue(new History(app).recent().contains("Parakeet"));
+    }
 }

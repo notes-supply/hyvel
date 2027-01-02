@@ -110,6 +110,11 @@ pub fn wanted(settings: [u8], mut out: [u8]) -> u64 {
     give(std.text.join(["${f.file()} ${f.size} ${f.digest} ${f.address()}" for f in files], "\n"), mut out)
 }
 
+@export("hyvel_carried")
+pub fn carried(toml: [u8], mut out: [u8]) -> u64 {
+    give(config.read_toml(std.text.from_utf8_lossy(toml)).write(), mut out)
+}
+
 @export("hyvel_suggestions")
 pub fn suggestions(what: [u8]) -> u64 {
     let list = edit.suggestions(std.text.from_utf8_lossy(what)) ?? return 0

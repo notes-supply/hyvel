@@ -71,6 +71,7 @@ final class Dictation {
     }
 
     volatile boolean loaded;
+    long saved;
 
     private String recent() {
         try { return new History(keyboard).recent(); }
@@ -122,7 +123,8 @@ final class Dictation {
                 try {
                     new History(keyboard).save(text);
                     loaded = true;
-                    if (text.startsWith("-")) tell(17, 0, 0, recent());
+                    saved = job;
+                    if (text.startsWith("-")) tell(17, saved, 0, recent());
                     tell(SAVED, job, 0, "");
                 } catch (IOException e) { tell(FAILED, job, 0, "storage unavailable"); }
             });

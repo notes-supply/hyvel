@@ -302,3 +302,10 @@ test "the model that stands in for a provider hears all that someone speaks" {
     }
     assert read("{\"languages\":[\"en\"],\"voice\":{\"enabled\":true,\"engine\":\"unified\"}}").spare(here) == ""
 }
+
+test "choosing a local engine in the old file never selects a provider" {
+    for consent in [0u64, 1] {
+        let c = read_toml("[voice]\nenabled = true\nengine = \"parakeet\"\nconsent_version = $consent")
+        assert c.on(.Voice) && c.word(.VoiceEngine) == "parakeet"
+    }
+}

@@ -301,6 +301,7 @@ pub fn App.hear(mut a: App, move news: News) {
         }
         .Stored { json, toml, language } => {
             a.config = config.stored(json, toml, language)
+            a.config.asked()
             if json == "" && toml != "" { a.save() }
             a.dress()
             // The first page says how many there are.

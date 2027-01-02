@@ -386,7 +386,7 @@ test "nearby spelling stays local through online cleanup" {
 test "deleting an entry in settings drops the corresponding preview on the keyboard" {
     let d = waiting("gone")
     d.recent[0].stamp = 100
-    d.refresh("[]")
+    d.refresh("[]", d.last)
     assert d.recent.is_empty() && d.state == .Idle && d.orders.contains(.Drop)
 }
 
@@ -403,4 +403,70 @@ test "a restored draft from before timestamps can be saved and followed by anoth
     d.act(.Transcribe, here)
     d.answer(d.job, words("second"), here)
     assert d.recent.len() == 2 && d.recent[0].stamp > d.recent[1].stamp
+}
+
+priv fn exchanged(before: str, after: str) -> Option<str> {
+    let d = Dictation {}
+    d.add(Transcript { id: 1, stamp: 1, original: before.clone(), saved: true })
+    d.corrected(edit.Dictated { stamp: 1, start: 0, text: after.clone(), at: edit.utf16(after) }, true)
+    assert d.orders.is_empty() == d.recent[0].detail.written.is_none()
+    d.recent[0].detail.written.clone()
+}
+
+test "only exchanges of up to three similar sounding words go back to a dictation" {
+    for (from, to) in [("super base", "Supabase"), ("superb ace", "Supabase"), ("for cell", "Vercel"), ("hi vel", "Hyvel"),
+        ("Mirror", "Mira"), ("Mira", "Mina"), ("open coat", "OpenCode"), ("sjö berg", "Sjöberg"), ("Åsa", "Åza"),
+        ("Lind gren", "Lindgren"), ("Марина", "Малина"), ("open co de", "OpenCode"), ("Sjöberg", "sjö berg")] {
+        assert exchanged("Ask $from now.", "Ask $to now.") == .Some("Ask $to now.")
+    }
+    assert exchanged("Mirror, meet for cell at noon.", "Mira, meet Vercel at tomorrow!") == .Some("Mira, meet Vercel at noon.")
+    for (from, to) in [("world", "my-2fa-secret"), ("5.", "5secret"), ("world", "worlsecret"), ("noon", "tomorrow"),
+        ("world", "world secret"), ("world", "secret world"), ("hello", "hello 🔑"), ("hello", "hello a"),
+        ("hello", "hi!el lo"), ("OpenCode", "o pen co de"), ("hello", "h3llo"), ("hello", "hello\n123")] {
+        assert exchanged(from, to).is_none()
+    }
+}
+
+test "the only typed words returned are the ones that could replace the dictated words" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let choices = [("super base", "Supabase"), ("open coat", "OpenCode"), ("noon", "noon"), ("Mirror", "Mira"), ("hi vel", "Hyvel")]
+    let unrelated = ["yesterday", "my-2fa-secret", "hemligheter", "🔑", "secret", "parallelogram", "12345", ""]
+    for _ in 0u64..32 {
+        let (before, after, expected) = ("", "", "")
+        for i in 0u64..8 {
+            let (heard, right) = choices[rng.below(choices.len())]
+            let replace = rng.below(2) == 1
+            let put = if replace { right.clone() } else { unrelated[rng.below(unrelated.len())].clone() }
+            before.push(" $heard at $i.")
+            after.push(" $put at $i.")
+            expected.push(" ${if replace { right.clone() } else { heard.clone() }} at $i.")
+        }
+        assert (exchanged(before, after) ?? before.clone()) == expected
+    }
+}
+
+test "a late list keeps the unsaved dictation and newer entries with their edits" {
+    let d = ready()
+    d.add(Transcript { id: 1, stamp: 10, original: "Mirror", saved: true })
+    let list = d.list()
+    d.corrected(edit.Dictated { stamp: 10, start: 0, text: "Mira", at: 4 }, true)
+    d.add(Transcript { id: 2, stamp: 11, at: .Some(1), original: "Mira", saved: true })
+    d.corrected(edit.Dictated { stamp: 11, start: 0, text: "Mina", at: 4 }, true)
+    d.add(Transcript { id: 3, stamp: 12, original: "unsaved" })
+    d.refresh(list)
+    assert d.recent.len() == 3 && d.recent[0].original == "unsaved" && !d.recent[0].saved
+    assert d.recent[1].detail.written == .Some("Mina") && d.recent[2].detail.written == .Some("Mira")
+    assert d.pending().contains("unsaved") && !d.pending().contains("Mirror")
+}
+
+test "the same wall time after restarting has a new identity and each dictation keeps its time" {
+    let a = ready()
+    let b = ready()
+    a.heard("first", Here { wall: 12345, ms: 100, ..HERE })
+    b.heard("second", Here { wall: 12345, ms: 900, ..HERE })
+    assert a.recent[0].stamp != b.recent[0].stamp
+    b.heard("third", Here { wall: 11000, ms: 1800, ..HERE })
+    assert b.recent[0].detail.at == 11000 && b.recent[1].detail.at == 12345
+    let pending = std.json.decode<Vec<Written>>(b.pending())?
+    assert pending[0].original == "second" && pending[1].original == "third"
 }
