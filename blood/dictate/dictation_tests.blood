@@ -420,7 +420,7 @@ test "only exchanges of up to three similar sounding words go back to a dictatio
         assert exchanged("Ask $from now.", "Ask $to now.") == .Some("Ask $to now.")
     }
     assert exchanged("Mirror, meet for cell at noon.", "Mira, meet Vercel at tomorrow!") == .Some("Mira, meet Vercel at noon.")
-    for (from, to) in [("world", "my-2fa-secret"), ("5.", "5secret"), ("world", "worlsecret"), ("noon", "tomorrow"),
+    for (from, to) in [("for", "win"), ("bar", "pin"), ("world", "my-2fa-secret"), ("5.", "5secret"), ("world", "worlsecret"), ("noon", "tomorrow"),
         ("world", "world secret"), ("world", "secret world"), ("hello", "hello 🔑"), ("hello", "hello a"),
         ("hello", "hi!el lo"), ("OpenCode", "o pen co de"), ("hello", "h3llo"), ("hello", "hello\n123")] {
         assert exchanged(from, to).is_none()
@@ -469,4 +469,36 @@ test "the same wall time after restarting has a new identity and each dictation 
     assert b.recent[0].detail.at == 11000 && b.recent[1].detail.at == 12345
     let pending = std.json.decode<Vec<Written>>(b.pending())?
     assert pending[0].original == "second" && pending[1].original == "third"
+}
+
+test "reopening after cleanup was kept only in the draft updates the same row" {
+    let d = answered(Options { clean: true }, words("spoken words"))
+    saved(mut d)
+    let list = d.list()
+    d.answer(d.job, tidied("Tidy words."), HERE)
+    let row = std.json.decode<Vec<Written>>(d.list())?[0]
+    for old in [true, false] {
+        let restored = Dictation {}
+        let draft = if old { d.draft().replace("\"stamp\":${d.recent[0].stamp},", "") } else { d.draft() }
+        restored.load(list, draft, 1000, "cloud", HERE)
+        assert restored.recent.len() == 1 && restored.recent[0].stamp == d.recent[0].stamp
+        assert restored.look(HERE).shows == .Words("Tidy words.")
+        assert restored.orders.any({ o => o is .Save { list: update, .. } && update == "=${std.json.encode(row)}" })
+        if old { assert restored.orders.contains(.Keep(d.draft())) }
+        restored.act(.Dismiss, HERE)
+        assert !restored.orders.contains(.Drop)
+        restored.answer(restored.saving, .Failed("disk full"), HERE)
+        assert restored.look(HERE).button == .Insert && !restored.orders.contains(.Drop)
+        restored.act(.Dismiss, HERE)
+        restored.answer(restored.saving, .Saved, HERE)
+        assert restored.orders.contains(.Drop) && restored.state == .Idle
+    }
+}
+
+test "deleting an old dictation while the draft waits for a field cannot restore it" {
+    let d = Dictation {}
+    d.load(r#"[{"stamp":15,"original":"first"}]"#, r#"{"options":{},"place":{},"words":{"original":"first","cleaned":"First.","version":"cleaned"}}"#, 2000, "cloud", Here {})
+    d.refresh("[]")
+    d.moved(HERE)
+    assert d.recent.is_empty() && d.state == .Idle && d.orders.contains(.Drop)
 }

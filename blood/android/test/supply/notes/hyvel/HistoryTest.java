@@ -577,4 +577,74 @@ public final class HistoryTest {
         Dictation.disk.submit(() -> {}).get();
         assertEquals("new", vault.text("draft", "", ""));
     }
+
+    @Test public void aPendingDiscardHidesHistoryButDoesNotRevokeConsent() throws Exception {
+        history.save("[{\"original\":\"before\",\"stamp\":1}]");
+        assertNull(Errands.replace(Hand.file(), "{\"voice\":{\"enabled\":true,\"consent_version\":1,\"computer\":true},\"_discard_dictation\":\"all\"}"));
+        History.agreed(c, "https://api.openai.com/v1", 1);
+        assertThrows(IOException.class, () -> History.agreed(c, "https://api.openai.com/v1", 2));
+        assertThrows(SecurityException.class, () -> Agent.check(c, true));
+        assertEquals("[]", history.recent());
+        assertEquals(0, new JSONObject(history.page("", 0)).getJSONArray("rows").length());
+    }
+
+    @Test public void failureToClearTheDiscardIsReported() throws Exception {
+        assertNull(Errands.replace(Hand.file(), "{\"voice\":{\"enabled\":true,\"consent_version\":1},\"_discard_dictation\":\"all\"}"));
+        File blocked = new File(Hand.file() + ".tmp");
+        assertTrue(blocked.mkdir());
+        int before = org.robolectric.shadows.ShadowToast.shownToastCount();
+        Errands.discarded(c);
+        Dictation.disk.submit(() -> {}).get();
+        Hand.settle();
+        assertEquals(before + 1, org.robolectric.shadows.ShadowToast.shownToastCount());
+        assertTrue(Hand.saved().contains("_discard_dictation"));
+        History.agreed(c, "https://api.openai.com/v1", 1);
+        Errands.discarded(c);
+        Dictation.disk.submit(() -> {}).get();
+        assertFalse(Hand.saved().contains("_discard_dictation"));
+    }
+
+    @Test public void aProviderExceptionIsARecoverableStorageFailure() throws Exception {
+        vault.write("key", "endpoint", "synthetic");
+        FakeKeys.unavailable = true;
+        try {
+            assertThrows(IOException.class, () -> vault.write("draft", "", "words"));
+            assertThrows(IOException.class, () -> vault.read("key", "endpoint"));
+            assertThrows(IOException.class, () -> vault.key("key", "endpoint"));
+        } finally { FakeKeys.unavailable = false; }
+        assertEquals("synthetic", vault.text("key", "endpoint", ""));
+    }
+
+    @Test public void evenAnUncheckedDiskFailureAnswersLoadingRecordingAndSaving() throws Exception {
+        var answers = new java.util.ArrayList<String>();
+        var context = new android.content.ContextWrapper(c) {
+            @Override public File getNoBackupFilesDir() {
+                if (Thread.currentThread() == disk) throw new IllegalStateException();
+                return super.getNoBackupFilesDir();
+            }
+            final Thread disk = Dictation.disk.submit(Thread::currentThread).get();
+        };
+        var d = new Dictation(context, new Keys(1) {
+            @Override android.view.inputmethod.InputConnection field() { return null; }
+            @Override void act() {}
+            @Override void host(int what, int amount, String text) {}
+            @Override void tick(long ms) {}
+            @Override void tell(int what, long job, long n, byte[] text) { answers.add((what - Dictation.FIRST) + " " + job); }
+        });
+        d.obey(1, 23, "\0", null);
+        d.obey(9, 24, "[{\"original\":\"words\",\"stamp\":1}]", null);
+        Hand.settle();
+        assertEquals(java.util.List.of(Dictation.FILES + " 0", Dictation.FAILED + " 23", Dictation.FAILED + " 24"), answers);
+    }
+
+    @Test public void deletingAnOldDictationBeforeTheKeyboardOpensAlsoDeletesItsUnstampedDraft() throws Exception {
+        oldList();
+        vault.write("draft", "", "{\"options\":{},\"place\":{},\"words\":{\"original\":\"made up 0\",\"cleaned\":\"Cleaned\",\"version\":\"cleaned\"}}");
+        long stamp = vault.file("transcripts").lastModified();
+        history.delete(stamp - 1);
+        assertTrue(vault.file("draft").exists());
+        history.delete(stamp);
+        assertFalse(vault.file("draft").exists());
+        assertEquals(18, history.count(false));
+    }
 }

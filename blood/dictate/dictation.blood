@@ -246,7 +246,7 @@ pub fn Dictation.act(mut d: Dictation, act: Act, here: Here) {
 
 /// Whether it can start. Where it never can, the microphone is dim and does nothing; where it isn't set up yet, it leads there.
 priv fn Dictation.may(mut d: Dictation, here: Here) -> bool {
-    if here.private || here.locked { return false }
+    if here.private { return false }
     if here.voice != .Ready { d.orders.push(.Settings) }
     here.voice == .Ready
 }
@@ -543,7 +543,7 @@ fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
     if text.trim_view().is_empty() { d.state = .Unheard; return }
     let id = d.fresh()
     if d.written != "" || d.open != "" { d.parts.clear(); d.write(text.trim(), "") }
-    if here.private || here.locked || !usable(text) { d.finish(); return }
+    if here.private || !usable(text) { d.finish(); return }
     let online = d.options.cloud() && !d.stands_in
     let model = if d.stands_in { d.options.spare.clone() } else if !online { d.options.engine.clone() } else if d.follows() { d.options.live.clone() } else { d.options.model.clone() }
     let detail = Detail {
@@ -589,7 +589,7 @@ priv fn Dictation.ready(mut d: Dictation, id: u64, why: str, here: Here) {
 priv fn Dictation.insert(mut d: Dictation, alone: bool, here: Here) {
     // A second tap joins the first.
     let .Ready(id, _) = d.state else { return }
-    if here.field.is_none() || here.private || here.locked { d.state = .Ready(id, NO_FIELD); return }
+    if here.field.is_none() || here.private || here.locked && d.aim != here.field { d.state = .Ready(id, NO_FIELD); return }
     let .Some(i) = d.find(id) else { return }
     d.state = .Inserting { id, alone }
     d.job = d.fresh()

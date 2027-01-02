@@ -79,6 +79,7 @@ pub struct Transcript {
     at: Option<u64> = .None
     /// The list Android holds has it. Until then the draft does.
     saved: bool = false
+    updating: bool = false
     stamp: u64 = 0
     detail: Detail = Detail {}
     original: str
@@ -132,7 +133,8 @@ pub fn Dictation.list(d: Dictation) -> str {
 }
 
 fn Dictation.pending(d: Dictation) -> str {
-    let list = [written(t) for t in d.recent if !t.saved]
+    if d.spoken_as() is .Some(id) && d.find(id) is .Some(i) && d.recent[i].updating && !d.recent[i].saved { return update(d.recent[i]) }
+    let list = [written(t) for t in d.recent if !t.saved && !t.updating]
     list.reverse()
     std.json.encode(list)
 }
@@ -155,16 +157,22 @@ pub fn Dictation.repair(mut d: Dictation, words: edit.Words, languages: typing.L
     }
 }
 
+priv fn Dictation.matching(d: Dictation, w: Written) -> Option<u64> {
+    d.recent.find_index { t => if w.stamp == 0 { t.original == w.original } else { t.stamp == w.stamp } }
+}
+
 pub fn Dictation.refresh(mut d: Dictation, list: str, through: u64 = 0) {
     let all = std.json.decode<Vec<Written>>(list) ?? return
-    let old = [t.clone() for t in d.recent if !t.saved || t.at.is_some() && t.id > through]
+    let old = [t.clone() for t in d.recent if !t.saved && !t.updating || t.at.is_some() && t.id > through]
     for w in all {
         if !usable(w.original) || old.len() == RECENT || old.any({ t => t.stamp == w.stamp }) { continue }
         if d.recent.find_index({ t => t.stamp == w.stamp }) is .Some(i) {
             old.push(d.recent[i].clone())
         } else { old.push(Transcript { saved: true, ..restored(w, d.fresh()) }) }
     }
-    if d.spoken_as() is .Some(id) && !old.any({ t => t.id == id }) { d.discard(false) }
+    let current = d.spoken_as()
+    if d.state is .Found(f) && f.words is .Some(w) && d.matching(w) is .Some(i) { current = .Some(d.recent[i].id) }
+    if current is .Some(id) && !old.any({ t => t.id == id }) { d.discard(false) }
     d.recent = move old
 }
 
@@ -220,10 +228,16 @@ fn Dictation.reopen(mut d: Dictation, here: Here) {
     d.spoken = .None
     let .Some(words) = draft.words else { return }
     let t = restored(words, d.fresh())
-    let same = d.recent.find_index { o => if t.stamp > 0 { o.stamp == t.stamp } else { o.original == t.original && o.cleaned == t.cleaned } }
-    if same is .Some(i) {
-        d.recent[i].tidy = t.tidy
+    if d.matching(words) is .Some(i) {
         d.state = .Ready(d.recent[i].id, "")
+        if t.cleaned.is_some() && (d.recent[i].cleaned != t.cleaned || d.recent[i].tidy != t.tidy) {
+            d.recent[i].cleaned = t.cleaned
+            d.recent[i].tidy = t.tidy
+            d.recent[i].updating = true
+            d.recent[i].saved = false
+            d.save()
+        }
+        if t.stamp == 0 { d.orders.push(.Keep(d.draft())) }
         return
     }
     if t.stamp == 0 { t.stamp = d.stamp(here); t.detail.at = here.wall }
@@ -233,8 +247,10 @@ fn Dictation.reopen(mut d: Dictation, here: Here) {
     d.save()
 }
 
+priv fn update(t: Transcript) -> str { "=${std.json.encode(written(t))}" }
+
 fn Dictation.update(mut d: Dictation, i: u64) {
-    let list = "=${std.json.encode(written(d.recent[i]))}"
+    let list = update(d.recent[i])
     let job = d.fresh()
     d.orders.push(.Save { job, list })
 }

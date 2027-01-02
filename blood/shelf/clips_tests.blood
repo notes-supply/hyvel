@@ -524,3 +524,16 @@ test "a stored list with any number in it opens" (seed: u64) {
     c.opened(.None, list)
     assert c.recent.len() < 2 && c.recent.is_empty() == c.wake().is_none()
 }
+
+@tag("hosted")
+test "a copy from a password or private field is still secret when pasted elsewhere" {
+    for from in [Place { private: true }, Place { password: true }] {
+        let c = started(Policy { history: true, passwords: true, private: true })
+        c.enter(.Some(from))
+        c.copied(POST, .App, 1)
+        c.enter(.Some(Place {}))
+        let id = c.recent[0].id
+        assert c.paste(.List, id, .Text, 2) == .Type { text: POST, secret: true }
+        assert c.paste(.List, id, .Shortcut, 3) == .Type { text: SHORT, secret: true }
+    }
+}

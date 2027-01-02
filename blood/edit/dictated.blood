@@ -104,8 +104,9 @@ priv fn similar(a: str, b: str) -> bool {
     if old == new { return true }
     let (n, m) = (std.text.char_count(old), std.text.char_count(new))
     if n < 3 || m < 3 || n > m + 2 || m > n + 2 { return false }
+    let limit = std.num.min<u64>(3, std.num.max(n, m) / 2)
     let (left, right) = (sound(old), sound(new))
-    std.text.char_count(left) >= 2 && std.text.char_count(right) >= 2 && dataset.distance(left, right) <= 1 && dataset.distance(old, new) <= 3
+    std.text.char_count(left) >= 2 && std.text.char_count(right) >= 2 && dataset.distance(left, right) <= 1 && dataset.distance(old, new) <= limit
 }
 
 priv fn rejoin(a: Vec<Token>, b: Vec<Token>, i: u64, j: u64) -> (u64, u64) {

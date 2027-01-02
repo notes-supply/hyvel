@@ -114,11 +114,8 @@ public class KeyboardService extends InputMethodService {
     static void refresh(Context context) {
         Dictation.disk.execute(() -> {
             KeyboardService live = running;
-            History history = new History(context);
-            try {
-                if (live != null && live.dictation.loaded) live.keys.later(Dictation.FIRST + 17, live.dictation.saved, 0, history.recent());
-                else history.count(false);
-            } catch (IOException ignored) {}
+            if (live != null && live.dictation.loaded) live.keys.later(Dictation.FIRST + 17, live.dictation.saved, 0, live.dictation.recent());
+            else try { new History(context).count(false); } catch (IOException ignored) {}
         });
     }
 

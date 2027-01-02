@@ -196,3 +196,87 @@ test "opening Voice again retries an unreadable list" {
     s.k.dictated(17, 0, 0, std.bytes.of_str(r#"[{"stamp":7,"original":"recovered"}]"#), s.ms)
     assert s.k.shelf.spoken.len() == 1 && s.k.shelf.spoken[0].text == "recovered"
 }
+
+test "locking pauses the microphone and leaves paused or failed dictations behind the lock" {
+    for state in ["recording", "paused", "failed"] {
+        let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+        defer s.k.end()
+        s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+        s.open(edit.Place {})
+        s.press("Dictate")
+        let job = s.work[0].0
+        s.k.dictated(1, job, 0, [], s.ms)
+        s.k.dictated(12, job, 0, sound(true), s.ms)
+        if state == "paused" { s.tap_at((205.0, s.k.shelf.row.mid_y())) }
+        if state == "failed" { s.k.dictated(3, job, 0, b"interrupted", s.ms) }
+        s.look(true)
+        assert s.draft != "" && s.k.dictation.look(s.k.around(s.ms)).shows == .Words("Unlock to use your dictation.")
+        s.look(false)
+        assert s.k.dictation.look(s.k.around(s.ms)).tap == .Resume
+    }
+}
+
+test "a dictation sent before locking still finishes and waits for unlock" {
+    let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"consent_version":1}}"#)
+    defer s.k.end()
+    s.open(edit.Place {})
+    s.press("Dictate")
+    let job = s.work[0].0
+    s.k.dictated(1, job, 0, [], s.ms)
+    s.k.dictated(12, job, 0, sound(true), s.ms)
+    s.tap_at((400.0, s.k.shelf.row.mid_y()))
+    let send = s.work[0].0
+    s.k.dictated(15, send, 0, [], s.ms)
+    s.look(true)
+    assert s.draft != "" && s.work[0].0 == send && s.k.dictation.state is .Sending { line: false, .. }
+    s.k.dictated(15, send, 1, [], s.ms)
+    s.k.dictated(7, send, 200, b"{\"text\":\"still here\"}", s.ms)
+    s.obey()
+    assert s.saves.len() == 1 && s.saves[0].1.contains("still here")
+    s.k.dictated(8, s.saves[0].0, 0, [], s.ms)
+    s.obey()
+    assert s.text() == "" && s.k.dictation.look(s.k.around(s.ms)).shows == .Words("Unlock to use your dictation.")
+    s.look(false)
+    assert s.k.dictation.look(s.k.around(s.ms)).button == .Insert
+}
+
+test "a reply begun on the lock screen can be dictated there" {
+    let s = Stage.new(typing.Languages {}, r#"{"voice":{"enabled":true,"engine":"tiny"}}"#)
+    defer s.k.end()
+    s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+    s.look(true)
+    s.open(edit.Place { enter: .Act })
+    s.press("Dictate")
+    assert s.work.len() == 1
+    let job = s.work[0].0
+    s.look(true)
+    s.k.dictated(1, job, 0, [], s.ms)
+    s.k.dictated(12, job, 0, sound(true), s.ms)
+    s.tap_at((400.0, s.k.shelf.row.mid_y()))
+    s.k.dictated(6, s.work[0].0, 0, b"on my way", s.ms)
+    s.obey()
+    s.k.dictated(8, s.saves[0].0, 0, [], s.ms)
+    s.obey()
+    assert s.text() == "on my way" && s.k.dictated_text.is_none()
+}
+
+test "reloading a pending discard acts once until settings come without it" {
+    let s = Stage.new(typing.Languages {}, "{}")
+    defer s.k.end()
+    s.k.meet(Phone { smallest: 411.0, files: ["tiny-818710568da3=32152673"] }, s.ms)
+    s.open(edit.Place {})
+    let pending = r#"{"voice":{"enabled":true,"engine":"tiny"},"_discard_dictation":"all"}"#
+    s.k.reload(config.read(pending), s.ms)
+    s.obey()
+    s.press("Dictate")
+    let job = s.k.dictation.job
+    s.k.reload(config.read(pending), s.ms)
+    assert !s.k.orders.contains(.Discarded)
+    s.obey()
+    assert s.k.dictation.state is .Recording { .. } && s.k.dictation.job == job && s.draft != ""
+    s.k.reload(config.read(r#"{"voice":{"enabled":true,"engine":"tiny"}}"#), s.ms)
+    s.k.reload(config.read(pending), s.ms)
+    assert s.k.orders.contains(.Discarded)
+    s.obey()
+    assert s.k.dictation.state == .Idle && s.draft == ""
+}

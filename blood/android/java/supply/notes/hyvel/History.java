@@ -27,17 +27,19 @@ final class History {
         vault = new Vault(context);
     }
 
-    static JSONObject voice(Context context) {
+    static JSONObject voice(Context context) { return voice(context, true); }
+
+    private static JSONObject voice(Context context, boolean reading) {
         try {
             JSONObject all = new JSONObject(Errands.stored(context));
             JSONObject voice = all.optJSONObject("voice");
-            if (voice != null && !all.optString("_discard_dictation").equals("all")) return voice;
+            if (voice != null && (!reading || !all.optString("_discard_dictation").equals("all"))) return voice;
         } catch (JSONException ignored) {}
         return new JSONObject();
     }
 
     static JSONObject agreed(Context context, String endpoint, int level) throws IOException {
-        JSONObject v = voice(context);
+        JSONObject v = voice(context, false);
         String url = v.optString("endpoint", "https://api.openai.com/v1").strip().replaceAll("/+$", "");
         if (!v.optBoolean("enabled") || !v.optString("engine", "cloud").equals("cloud") || v.optInt("consent_version") < level ||
                 !url.equals(endpoint)) throw new IOException();
@@ -45,14 +47,14 @@ final class History {
     }
 
     private Dictations entries() {
-        JSONObject settings = voice(context);
+        JSONObject settings = voice(context, false);
         return new Dictations(vault, settings.optBoolean("enabled") ? settings.optString("keep") : "all");
     }
 
     private boolean empty() { return !vault.file("dictations.db").exists() && !vault.file("transcripts").exists(); }
 
     void save(String text) throws IOException {
-        if (!voice(context).optBoolean("enabled")) throw new IOException();
+        if (!voice(context, false).optBoolean("enabled")) throw new IOException();
         if (text.startsWith("-")) {
             try { long id = Long.parseLong(text.substring(1)); if (id <= 0) throw new IOException(); delete(id); }
             catch (NumberFormatException bad) { throw new IOException(bad); }
@@ -75,15 +77,23 @@ final class History {
     }
 
     void delete(long stamp) throws IOException {
-        if (vault.file("draft").exists()) {
-            try {
-                JSONObject words = new JSONObject(vault.text("draft", "", "{}")).optJSONObject("words");
-                if (words != null && (stamp == 0 || stamp == words.optLong("stamp"))) {
+        try {
+            JSONObject words = new JSONObject(vault.text("draft", "", "{}")).optJSONObject("words");
+            if (words != null) {
+                long id = words.optLong("stamp");
+                if (stamp != 0 && id == 0) {
+                    String original = words.getString("original");
+                    Dictations all = entries();
+                    for (int i = 0; i < 20 && all.next(0, 20); i++) {
+                        if (original.equals(all.item.getString("original"))) { id = all.stamp; break; }
+                    }
+                }
+                if (stamp == 0 || stamp == id) {
                     vault.drop("draft");
                     vault.drop("sound");
                 }
-            } catch (IOException | JSONException ignored) { if (stamp == 0) vault.drop("draft"); }
-        }
+            }
+        } catch (IOException | JSONException ignored) { if (stamp == 0) vault.drop("draft"); }
         if (stamp > 0) change("", stamp);
         else Dictations.clear(vault);
     }
@@ -98,7 +108,7 @@ final class History {
     }
 
     String recent() throws IOException {
-        if (empty()) return "[]";
+        if (empty() || !voice(context).optBoolean("enabled")) return "[]";
         Dictations all = entries();
         try {
             JSONArray rows = new JSONArray();
@@ -136,7 +146,7 @@ final class History {
         var labels = new HashMap<String, String>();
         int left = 256 << 10;
         JSONObject result = new JSONObject().put("rows", rows);
-        if (!empty()) {
+        if (!empty() && voice(context).optBoolean("enabled")) {
             Dictations all = entries();
             while (all.next(0, search.isEmpty() ? 31 : 256)) {
                 JSONObject detail = all.item.optJSONObject("detail");

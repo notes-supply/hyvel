@@ -61,26 +61,25 @@ final class Dictation {
         // Hyvel was ended while it had someone's call. A microphone that is still stopping gives it back itself.
         disk.execute(() -> {
             try { still(); if (vault.file("call").exists()) Mic.give(keyboard.getSystemService(android.media.AudioManager.class), vault); }
-            catch (IOException stuck) { /* As above. */ }
-            File draft = vault.file("draft");
-            if (draft.exists() && History.voice(keyboard).optBoolean("enabled")) {
-                loaded = true;
-                tell(FILES, 0, Math.abs(System.currentTimeMillis() - draft.lastModified()), recent() + '\0' + found("draft"));
-            } else tell(FILES, 0, 0, "");
+            catch (Throwable stuck) { /* As above. */ }
+            try {
+                File draft = vault.file("draft");
+                if (draft.exists() && History.voice(keyboard).optBoolean("enabled")) {
+                    loaded = true;
+                    String text;
+                    try { text = vault.text("draft", "", ""); } catch (IOException e) { text = "?"; }
+                    tell(FILES, 0, Math.abs(System.currentTimeMillis() - draft.lastModified()), recent() + '\0' + text);
+                } else tell(FILES, 0, 0, "");
+            } catch (Throwable e) { tell(FILES, 0, 0, "\0?"); }
         });
     }
 
     volatile boolean loaded;
     long saved;
 
-    private String recent() {
+    String recent() {
         try { return new History(keyboard).recent(); }
-        catch (IOException e) { return "?"; }
-    }
-
-    private String found(String name) {
-        try { return vault.text(name, "", ""); }
-        catch (IOException e) { return "?"; }
+        catch (Throwable e) { return "?"; }
     }
 
     void tell(int what, long job, long n, String text) { tell(what, job, n, Errands.bytes(text)); }
@@ -126,7 +125,7 @@ final class Dictation {
                     saved = job;
                     if (text.startsWith("-")) tell(17, saved, 0, recent());
                     tell(SAVED, job, 0, "");
-                } catch (IOException e) { tell(FAILED, job, 0, "storage unavailable"); }
+                } catch (Throwable e) { tell(FAILED, job, 0, ""); }
             });
             case 10 -> tell(went == null ? NOWHERE : went ? INSERTED : REFUSED, job, 0, "");
             case 11 -> Clips.copy(keyboard, "Hyvel transcript", text, Clips.OWN, true);
@@ -226,7 +225,7 @@ final class Dictation {
             if (!more) vault.drop("sound");
             mic = new Mic(keyboard, this, job, vault.all("sound").length, sound);
             mic.start();
-        } catch (IOException e) { sound.stop(); tell(FAILED, job, 0, "The recording couldn't start"); }
+        } catch (Throwable e) { sound.stop(); tell(FAILED, job, 0, "The recording couldn't start"); }
     }
 
     /** Bytes of sound on disk. A sealed file is 28 bytes longer than what is in it. */

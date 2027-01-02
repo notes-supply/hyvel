@@ -8,6 +8,7 @@ pub fn Keyboard.reload(mut k: Keyboard, move next: config.Config, ms: u64) {
     // Refused, the language is the one the settings name.
     if tongues == k.tongues { next.set(.Language, .Word(k.config.word(.Language))) ?? () }
     k.tongues = tongues
+    let previous = k.config.word(.Discard)
     k.config = move next
     if k.log.run != "" { k.name_settings() }
     k.dress()
@@ -17,9 +18,8 @@ pub fn Keyboard.reload(mut k: Keyboard, move next: config.Config, ms: u64) {
     k.shelf.stale = true
     k.dictation.changed(k.config.word(.VoiceEngine), k.around(ms))
     let what = k.config.word(.Discard)
-    if what != "" {
+    if what != "" && what != previous {
         k.dictation.discard(what == "all")
-        k.config.asked()
         k.order(.Discarded)
     }
     k.finish(ms)

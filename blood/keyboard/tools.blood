@@ -143,8 +143,8 @@ fn Keyboard.switch(mut k: Keyboard, language: str) {
 /// The clocks, the lock and whether anything is on the clipboard, whenever the keyboard appears, something is copied or the
 /// screen goes off or on.
 pub fn Keyboard.look(mut k: Keyboard, clock: shelf.Clock, locked: bool, clipboard: shelf.Clipboard = .Full) {
+    if locked && !k.shelf.clips.here.locked { k.dictated_text = .None; k.dictation.left() }
     k.shelf.clips.look(clock, locked)
-    if locked { k.dictated_text = .None; k.dictation.moved(dictate.Here { private: true, ..k.around(clock.ms) }) }
     k.shelf.clips.clipboard = clipboard
     // A lock took what was on the open panel.
     if k.shelf.open == .Clips && k.shelf.clips.now.is_none() { k.shelf.orders.push(.Look) }

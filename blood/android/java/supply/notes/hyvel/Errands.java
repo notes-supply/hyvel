@@ -288,7 +288,7 @@ final class Errands {
                     JSONObject all = new JSONObject(read(file));
                     if (!what.equals(all.optString(mark))) return;
                     all.remove(mark);
-                    replace(file, all.toString());
+                    if (replace(file, all.toString()) != null) throw new IOException();
                 }
             } catch (IOException | JSONException e) { notice(c, "Couldn’t remove dictations"); }
         });
