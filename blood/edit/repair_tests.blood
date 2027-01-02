@@ -15,6 +15,13 @@ test "a saved name repairs whole phrases longest first and preserves offsets in 
     assert w.forget("OpenCode") && w.repair(l, [], "opencoat").0 == "opencoat"
 }
 
+test "a word that isn't to be suggested isn't written for its phrases either" {
+    let l = typing.Languages {}
+    defer l.close()
+    let w = Words {}.suggested(suggestions(r#"{"suggestions":[{"word":"OpenCode","heard_as":["open code"]}]}"#)?)?
+    assert w.repair(l, [], "open code").0 == "OpenCode" && w.act("suppress", "OpenCode") && w.repair(l, [], "open code").0 == "open code"
+}
+
 test "without a language model only an explicit phrase can repair a word" {
     let l = typing.Languages {}
     defer l.close()

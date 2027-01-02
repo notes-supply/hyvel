@@ -118,6 +118,7 @@ pub fn Words.repair(w: Words, l: typing.Languages, extra: Vec<str>, text: str) -
     let aliases = Map.new<str, str>()
     let longest: u64 = 0
     for e in w.entries.values_view() {
+        if e.hidden { continue }
         for a in e.heard_as {
             aliases.insert(typing.plain(a), e.spelling().to_owned())
             longest = std.num.max(longest, a.split(" ").len())
