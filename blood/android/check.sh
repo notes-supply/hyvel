@@ -18,7 +18,7 @@ size=$(stat -c %s "$apk"); [ "$size" -le $((256 << 20)) ] || stop "$size bytes"
 # Blood makes nothing for other chips yet. Android would take a library of the wrong one, or do without, and Hyvel then crash.
 libs=$(unzip -Z1 "$apk" 'lib/*' | sort | xargs); [ "$libs" = "$(printf 'lib/arm64-v8a/lib%s.so ' hyvel speech tiny whistle | xargs)" ] || stop "other libraries: $libs"
 # What each part may take in the APK, so that it can't grow unnoticed. Raise one only for something worth its size, and say so then.
-# The library of the one beside is built in a hurry.
+# The library of the one beside is built in a hurry. The official build alone has GIPHY's key, so one for people without it leaves room for that.
 while read -r most part; do
     now=$(unzip -v "$apk" | awk -v part="$part" '$8 ~ "^" part { n += $3 } END { print n + 0 }')
     [ "$now" -le "$most" ] || stop "$part takes $now bytes, and may take $most"
@@ -29,7 +29,7 @@ $([ "$own" ] && [ -z "${people:-}" ] && echo 4600000 || echo 3625000) lib/arm64-
 386000 lib/arm64-v8a/libtiny.so
 850000 assets/typing/
 350000 assets/(emoji|licenses|release|vocabulary|giphy)
-151000 classes.dex
+$([ "${people:-}" ] && [ -z "${HYVEL_GIPHY_API_KEY:-}" ] && echo 151900 || echo 152000) classes.dex
 END
 # Android maps libraries straight from the APK, also on phones with pages of 16 KB.
 "$tools/zipalign" -c -P 16 4 "$apk" || stop "not aligned"
