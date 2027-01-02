@@ -226,23 +226,57 @@ priv fn is_word(c: std.text.Char) -> bool { c >= 128 && (c < 0x2000 || c >= 0x2C
 const RECENT: u64 = 32
 
 /// The emoji used last, newest first, and the favourites, oldest first. What this phone can't draw stays here, for the next one.
-pub struct Recents { list: Vec<str> = [], favourites: Vec<str> = [] }
+pub struct Recents { list: Vec<str> = [], favourites: Vec<str> = [], front: Vec<str> = [] }
 
-/// The favourites come after a mark of their own, which versions before them never wrote.
+const COMMON: [str; 32] = ["😂", "❤️", "👍", "🙏", "😭", "🔥", "🎉", "🥰", "😊", "😍", "🤔", "😅", "👀", "✨", "💀", "👏", "😘", "🤣", "💪", "🙌", "😎", "🥳", "💯", "🤷", "😉", "👋", "🌹", "🤗", "😢", "👌", "☕", "🌟"]
+
+/// The favourites and then the front come after marks of their own, which versions before them never wrote.
 pub fn Recents.read(saved: str) -> Recents {
     let part = [[e.clone() for e in half.split("\u{1}") if e != ""] for half in saved.split("\u{2}")]
-    let r = Recents { list: part[0].clone(), favourites: part.get_cloned(1) ?? [] }
+    let r = Recents { list: part[0].clone(), favourites: part.get_cloned(1) ?? [], front: part.get_cloned(2) ?? [] }
     r.list.truncate(RECENT)
     r
 }
-pub fn Recents.saved(r: Recents) -> str { "${std.text.join(r.list, "\u{1}")}${if r.favourites.is_empty() { "" } else { "\u{2}${std.text.join(r.favourites, "\u{1}")}" }}" }
+pub fn Recents.saved(r: Recents) -> str {
+    let parts: Vec<str> = [std.text.join(r.list, "\u{1}"), std.text.join(r.favourites, "\u{1}"), std.text.join(r.front, "\u{1}")]
+    while parts.len() > 1 && parts[parts.len() - 1] == "" { parts.truncate(parts.len() - 1) }
+    std.text.join(parts, "\u{2}")
+}
 /// Makes it a favourite, or none.
 pub fn Recents.favour(mut r: Recents, emoji: str) {
     let had = r.favourites.len()
-    r.favourites.retain { e => e != emoji }
+    r.favourites.retain { e => !alike(e, emoji) }
     if r.favourites.len() == had { r.favourites.push(emoji.clone()) }
 }
 pub fn Recents.add(mut r: Recents, emoji: str) {
-    r.list.retain { e => e != emoji }
+    r.list.retain { e => !alike(e, emoji) }
     put_first<str>(mut r.list, emoji.clone(), RECENT)
+}
+
+fn Recents.likes(r: Recents, emoji: str) -> bool { r.favourites.any { e => alike(e, emoji) } }
+priv fn alike(a: str, b: str) -> bool { a.replace("\u{FE0F}", "") == b.replace("\u{FE0F}", "") }
+
+priv fn Catalogue.gather(c: Catalogue, mut into: Vec<u64>, list: [str], but: Vec<u64>) { for e in list { if c.find(e) is .Some(i) && !but.contains(i) && !into.contains(i) { into.push(i) } } }
+
+fn Recents.plate(mut r: Recents, c: Catalogue, across: u64) -> Vec<u64> {
+    let (liked, rest, spots): (Vec<u64>, Vec<u64>, Vec<u64>) = ([], [], [])
+    c.gather(mut liked, r.favourites, [])
+    c.gather(mut rest, r.list, liked)
+    let used = rest.len()
+    c.gather(mut rest, COMMON, liked)
+    let free = std.num.min(across.saturating_sub(liked.len()), rest.len())
+    let front = rest.slice(0, free)
+    c.gather(mut spots, r.front, liked)
+    spots.truncate(free)
+    let news = [i for i in front if !spots.contains(i)]
+    let next: u64 = 0
+    for n in 0..spots.len() { if !front.contains(spots[n]) { spots[n] = news[next]; next += 1 } }
+    while spots.len() < free { spots.push(news[next]); next += 1 }
+    r.front = [c.text(i) for i in spots]
+    let all = liked.clone()
+    all.append_copy(spots)
+    for n in free..used { all.push(rest[n]) }
+    let more = std.num.max(free, used)
+    while all.len() % across != 0 && more < rest.len() { all.push(rest[more]); more += 1 }
+    all
 }

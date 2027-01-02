@@ -84,6 +84,7 @@ public final class KeyboardTest {
         static volatile int most;
         /** Until when a phone is slow to answer. */
         static volatile long stuck;
+        static volatile java.util.concurrent.CountDownLatch reading, release;
         /** What was asked for, each time it was opened. */
         static final List<Integer> sources = java.util.Collections.synchronizedList(new ArrayList<>());
         @org.robolectric.annotation.RealObject private android.media.AudioRecord real;
@@ -99,6 +100,10 @@ public final class KeyboardTest {
         @org.robolectric.annotation.Implementation protected void release() { open.remove(real); }
         @org.robolectric.annotation.Implementation protected void stop() { held |= Looper.getMainLooper().isCurrentThread(); }
         @org.robolectric.annotation.Implementation protected int native_read_in_byte_array(byte[] to, int from, int size, boolean blocks) {
+            if (reading != null) {
+                reading.countDown();
+                try { release.await(); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            }
             if (broken) return -1;
             next += 40;
             for (int i = 0; i < size / 2; i++) { short v = (short) (Math.sin(i / 5.0) * 9000); to[from + 2 * i] = (byte) v; to[from + 2 * i + 1] = (byte) (v >> 8); }
@@ -116,6 +121,7 @@ public final class KeyboardTest {
     private List<android.view.inputmethod.InputContentInfo> taken;
     /** How long it takes to change its text, in ms. */
     private int slow;
+    private int batches;
     Surface surface;
     /** What the field last told of its selection and its composing word. */
     private int[] told;
@@ -184,8 +190,9 @@ public final class KeyboardTest {
                 return t == null ? null : new android.view.inputmethod.SurroundingText(t.getText(), t.getSelectionStart(), t.getSelectionEnd(), -1);
             }
         };
-        if (slow > 0) ic = new android.view.inputmethod.InputConnectionWrapper(ic, true) {
-            @Override public boolean commitText(CharSequence text, int cursor) { try { Thread.sleep(slow); } catch (InterruptedException e) { throw new IllegalStateException(e); } return super.commitText(text, cursor); }
+        ic = new android.view.inputmethod.InputConnectionWrapper(ic, true) {
+            @Override public boolean beginBatchEdit() { batches++; return super.beginBatchEdit(); }
+            @Override public boolean commitText(CharSequence text, int cursor) { if (slow > 0) try { Thread.sleep(slow); } catch (InterruptedException e) { throw new IllegalStateException(e); } return super.commitText(text, cursor); }
         };
         told = now();
         call(service, "doStartInput", new Class<?>[] {InputConnection.class, EditorInfo.class, boolean.class}, ic, info, false);
@@ -350,8 +357,10 @@ public final class KeyboardTest {
     @Test public void aSentenceIsCorrectedAndUndone() throws Exception {
         open("{\"writing_style\":\"sentences\"}", TEXT, "");
         type("i saw teh ");
+        assertEquals(0, batches);
         assertEquals("I saw the ", text());
         press("Backspace");
+        assertTrue(batches > 0);
         assertEquals("I saw teh", text().strip());
         press("Enter");
         type("ok");
@@ -513,6 +522,43 @@ public final class KeyboardTest {
         assertTrue(((java.util.Set<?>) get(service, "taken")).isEmpty());
         press("Backspace");
         assertEquals("", text());
+    }
+
+    @Test public void aLineThatAFontReadsInItsOwnWayGetsNoPicture() throws Exception {
+        open("{}", TEXT, "");
+        Gifs gifs = (Gifs) get(service, "gifs");
+        for (String line : new String[] {"ab 100 50 10 25", "a 100 50", "a 100 50 10 25 30 25", "a 0 50 10 25"}) {
+            gifs.paint(7, line, true);
+            assertTrue(line, gifs.rows.isEmpty());
+            gifs.paint(8, line, false);
+        }
+        gifs.paint(9, "a 100 50 10 25", false);
+        until(() -> !gifs.rows.isEmpty());
+        assertEquals(java.util.Set.of(9), gifs.rows.keySet());
+    }
+
+    @Test public void emojiStandInTheMiddleOfTheirPlacesAlsoInAPictureOfTheKeyboard() throws Exception { stands("{}"); }
+    @Test public void theyDoInArabicToo() throws Exception { stands("{\"languages\":[\"ar\"],\"language\":\"ar\"}"); }
+
+    private void stands(String settings) throws Exception {
+        open(settings, TEXT, "");
+        press("Emoji");
+        until(() -> says("grinning face"));
+        settle();
+        var rows = ((Gifs) get(service, "gifs")).rows;
+        assertEquals(settings.contains("ar"), node("grinning face").at().centerX() > surface.getWidth() / 2);
+        until(() -> rows.size() > 1);
+        draw();
+        var b = android.graphics.Bitmap.createBitmap(surface.getWidth(), surface.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+        surface.draw(new android.graphics.Canvas(b));
+        for (String name : new String[] {"grinning face", "fire", "thumbs up", "smiling face with halo", "kissing face", "star-struck"}) {
+            var at = node(name).at();
+            int ground = b.getPixel(at.left + 2, at.top + 2), left = at.right, right = at.left, high = at.bottom, low = at.top;
+            for (int x = at.left + 2; x < at.right - 2; x++) for (int y = at.top + 2; y < at.bottom - 2; y++) if (b.getPixel(x, y) != ground) {
+                left = Math.min(left, x); right = Math.max(right, x); high = Math.min(high, y); low = Math.max(low, y);
+            }
+            assertTrue(name + " " + at + " is at " + left + "-" + right + ", " + high + "-" + low, right - left > 20 && Math.abs(left + right - 2 * at.centerX()) <= 8 && Math.abs(high + low - 2 * at.centerY()) <= 12);
+        }
     }
 
     @Test public void aPasswordIsTypedPlainlyAndLeavesNothing() throws Exception {
@@ -909,6 +955,47 @@ public final class KeyboardTest {
         assertEquals("GIF89a", new String(service.getContentResolver().openInputStream(uri).readNBytes(6)));
     }
 
+    @Test public void theKeyboardFirstOpensDictationsOnTheDiskThreadWhenClipboardNeedsThem() throws Exception {
+        Phoney.keystore(true);
+        var app = RuntimeEnvironment.getApplication();
+        Vault vault = new Vault(app);
+        vault.write("transcripts", "", "[{\"original\":\"Test words\"}]");
+        var writes = new java.util.concurrent.CopyOnWriteArrayList<Thread>();
+        Thread disk = Dictation.disk.submit(Thread::currentThread).get();
+        try {
+            Moving.did = () -> writes.add(Thread.currentThread());
+            open("{\"voice\":{\"enabled\":true,\"consent_version\":1}}", TEXT, "");
+            Dictation.disk.submit(() -> {}).get();
+            settle();
+            assertTrue(writes.isEmpty());
+            assertTrue(vault.file("transcripts").exists());
+            assertFalse(vault.file("dictations.db").exists());
+            press("Clipboard");
+            until(() -> says("Voice"));
+            assertFalse(writes.isEmpty());
+            assertNotSame(android.os.Looper.getMainLooper().getThread(), disk);
+            for (Thread t : writes) assertSame(disk, t);
+            press("Voice");
+            assertTrue(names().toString(), names().stream().anyMatch(n -> n.contains("Test words")));
+        } finally { Moving.did = () -> {}; }
+    }
+
+    private long keptAfter(String settings) throws Exception {
+        Phoney.keystore(true);
+        var app = RuntimeEnvironment.getApplication();
+        new Vault(app).write("transcripts", "", "[{\"original\":\"Test words\"}]");
+        assertEquals(1, new History(app).count(false));
+        open(settings, TEXT, "");
+        type("a");
+        settle();
+        Dictation.disk.submit(() -> {}).get();
+        return new History(app).count(false);
+    }
+
+    @Test public void settingsThatCannotBeReadDeleteNoDictations() throws Exception { assertEquals(1, keptAfter("{\"voice\":{\"ena")); }
+    @Test public void aKeyboardWithoutSettingsDeletesNoDictations() throws Exception { assertEquals(1, keptAfter(null)); }
+    @Test public void turningDictationOffDeletesThemAll() throws Exception { assertEquals(0, keptAfter("{\"_discard_dictation\":\"all\"}")); }
+
     @Test public void aKeySavedInSettingsIsUsedByTheKeyboardThatIsOpen() throws Exception {
         // A build with a key of its own never lacks one.
         org.junit.Assume.assumeTrue(Giphy.KEY.isEmpty());
@@ -939,10 +1026,15 @@ public final class KeyboardTest {
         Errands settings = new Errands(app, (what, n, text) -> told.add(what + " " + n + " " + text));
         String at = "https://opencode.ai/inference/openai/v1";
         String[] list = {at + "/models", "opencode key", at, "Authorization: Bearer ", "7"};
-        settings.run(43, 0, list);
-        Thread.sleep(200);
-        assertEquals(List.of(), asked);
         new Vault(app).write("opencode key", at, "synthetic-key");
+        for (String voice : new String[]{"{}", "{\"enabled\":true}", "{\"enabled\":true,\"consent_version\":1}", "{\"enabled\":true,\"engine\":\"base\",\"consent_version\":1}"}) {
+            assertNull(settings.save("{\"voice\":" + voice + "}"));
+            settings.run(43, 0, list);
+            until(() -> !told.isEmpty());
+            assertEquals(List.of(), asked);
+            told.clear();
+        }
+        assertNull(settings.save("{\"voice\":{\"enabled\":true,\"consent_version\":1,\"endpoint\":\"" + at + "\"}}"));
         settings.run(43, 0, list);
         until(() -> !told.isEmpty());
         assertEquals("42 200 " + at + "\0" + "7\0{\"data\":[]}", told.get(0));
@@ -993,6 +1085,28 @@ public final class KeyboardTest {
         assertFalse(Voice.held);
         type(" and");
         assertTrue(text(), text().endsWith(" and"));
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void aCustomAddressIsComparedAsItWasSavedWithTheKey() throws Exception {
+        framesWait();
+        Phoney.keystore(true);
+        var asked = new java.util.concurrent.CopyOnWriteArrayList<Phoney.Asked>();
+        Phoney.server(a -> { asked.add(a); return "{\"text\":\"Still here.\"}"; });
+        encoder(false);
+        var app = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        String base = "https://example.com/v1";
+        new Vault(app).write("own key", base, "synthetic-key");
+        open("""
+            {"voice":{"enabled":true,"engine":"cloud","consent_version":1,"endpoint":"  https://example.com/v1///  "}}
+            """, TEXT, "");
+        press("Dictate");
+        speak(40);
+        press("Finish and transcribe");
+        until(() -> { pass(40); return text().startsWith("Still here"); });
+        assertTrue(asked.stream().anyMatch(a -> a.url().equals(base + "/audio/transcriptions") && "Bearer synthetic-key".equals(a.with().get("Authorization"))));
+        assertThrows(java.io.IOException.class, () -> History.agreed(app, "https://example.com/v11", 1));
     }
 
     @Config(shadows = {NobodyElseRecords.class, Voice.class})
@@ -1599,5 +1713,55 @@ public final class KeyboardTest {
         press("Finish and transcribe");
         until(() -> text().contains("Parakeet"));
         assertEquals("I said so Hello from Parakeet", text().replaceAll("[. ]+$", ""));
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void theFirstRecordingDoesNotOpenTheHistory() throws Exception {
+        openToDictate();
+        Vault vault = new Vault(service);
+        vault.write("transcripts", "", "[{\"original\":\"old words\"}]");
+        press("Dictate");
+        until(() -> { pass(40); return says("Recording. Pause"); });
+        assertTrue(vault.file("transcripts").exists());
+        assertFalse(vault.file("dictations.db").exists());
+        press("Discard recording");
+        until(() -> says("Dictate"));
+        press("Clipboard");
+        until(() -> says("Voice"));
+        press("Voice");
+        assertTrue(names().stream().anyMatch(n -> n.contains("old words")));
+    }
+
+    @Config(shadows = {NobodyElseRecords.class, Voice.class})
+    @Test public void aMicrophoneThatOutlivesTheWaitStillReportsThatItClosed() throws Exception {
+        Phoney.keystore(true);
+        var app = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        var closed = new java.util.concurrent.LinkedBlockingQueue<Long>();
+        var recorder = new Dictation(app, new Keys(0) {
+            @Override InputConnection field() { return null; }
+            @Override void act() {}
+            @Override void host(int what, int amount, String text) {}
+            @Override void later(Runnable r) { r.run(); }
+            @Override void tell(int what, long job, long n, byte[] data) {
+                if (what == Dictation.FIRST + 18) closed.add(job);
+            }
+        });
+        Voice.reading = new java.util.concurrent.CountDownLatch(1);
+        Voice.release = new java.util.concurrent.CountDownLatch(1);
+        try {
+            recorder.obey(1, 76, "test\0test", null);
+            assertTrue(Voice.reading.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            recorder.obey(3, 76, "", null);
+            Dictation.disk.submit(() -> {}).get(6, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(closed.isEmpty());
+            Voice.release.countDown();
+            assertEquals(Long.valueOf(76), closed.poll(2, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(Voice.open.isEmpty());
+        } finally {
+            Voice.release.countDown();
+            Voice.reading = Voice.release = null;
+            recorder.end();
+        }
     }
 }

@@ -48,7 +48,6 @@ pub enum Order {
     Words(str)
     /// Keep where the person lands on the keys, for `remember`.
     Touch(Vec<u8>)
-    /// What the person agreed to lose is gone, so the settings needn't ask for it any more.
     Discarded
     /// A new spelling for Android's own dictionary.
     Share { word: str, language: str }
@@ -110,6 +109,9 @@ pub struct Keyboard {
     /// Android has been asked for the emoji.
     reads_emoji: bool = false
     dictation: dictate.Dictation = dictate.Dictation {}
+    loading_voice: bool = false
+    quiet: Option<(u64, bool)> = .None
+    dictated_text: Option<edit.Dictated> = .None
     bar: dictate.Bar = dictate.Bar {}
     /// The app whose microphone key led to setting dictation up, and when that was done.
     setup: Option<(str, u64)> = .None
@@ -208,6 +210,7 @@ pub fn Keyboard.enter(mut k: Keyboard, place: edit.Place, report: edit.Report, a
     k.app = app.clone()
     // Whether the log may hear of this field is only known once it is entered, and it asks before it listens.
     k.field.watched = k.log.run != ""
+    k.dictated_text = .None
     k.field.enter_field(place, report, again)
     k.shelf.gifs.takes = shelf.takes_gifs(takes)
     k.moved(ms)
@@ -226,6 +229,7 @@ pub fn Keyboard.leave(mut k: Keyboard, ms: u64) {
 priv fn Keyboard.close(mut k: Keyboard, ms: u64) {
     k.log.at(ms)
     k.field.leave()
+    k.corrected()
     k.pass_edits()
     // What the last word taught belongs to this field.
     k.learn(ms)
@@ -247,6 +251,7 @@ pub fn Keyboard.hide(mut k: Keyboard, ms: u64) {
 
 /// The field or its privacy is another one.
 fn Keyboard.moved(mut k: Keyboard, ms: u64) {
+    if k.field.is_private() { k.dictated_text = .None }
     k.shelf.enter(if k.here { .Some(shelf.Place { password: k.field.place.kind == .Password, private: k.field.hidden || k.field.place.private }) } else { .None })
     k.dictation.moved(k.around(ms))
     k.stale = true
@@ -254,12 +259,14 @@ fn Keyboard.moved(mut k: Keyboard, ms: u64) {
 
 // What an app says after its field was left is about text that is none of our business any more.
 pub fn Keyboard.saw(mut k: Keyboard, start: u64, end: u64, word: Option<(u64, u64)>, ms: u64) {
-    if !k.here { return }
-    if k.field.saw(start, end, word) && k.asked_app is .Some(a) && a.tool is .Undo | .Redo { k.asked_app = .None }
+    if !k.here || !k.field.saw(start, end, word) { return }
+    k.dictated_text = .None
+    if k.asked_app is .Some(a) && a.tool is .Undo | .Redo { k.asked_app = .None }
     k.finish(ms)
 }
 pub fn Keyboard.read(mut k: Keyboard, report: edit.Report, ms: u64) {
     if !k.here { return }
+    k.dictated_text = .None
     k.field.read(report)
     // The app may have pasted by itself.
     if k.field.theirs_in() is .Some(text) { k.shelf.clips.written(text) }
@@ -269,6 +276,7 @@ pub fn Keyboard.refused(mut k: Keyboard, adopting: bool, ms: u64) {
     if !k.here { return }
     let (tool, tells) = (k.last ?? .Paste, k.field.known)
     // The app may still undo by itself what we can't. If it tells its text, it shows whether it did.
+    k.dictated_text = .None
     let asks = k.field.refused(adopting, match tool { .Undo => .Some(false), .Redo => .Some(true), _ => .None })
     if asks && tells { k.asked_app = .Some(Asked { tool, until: ms + PATIENCE }) }
     k.finish(ms)
@@ -295,7 +303,11 @@ priv fn Keyboard.finger(mut k: Keyboard, id: u32, phase: board.Phase, x: f32, y:
         k.follow(events, ms)
     }
     if on_bar { k.bar.press(id, x, y, k.shelf.row, k.dictation.look(k.around(ms))) }
-    if phase == .Up { let act = k.bar.lift(id, x, y, k.shelf.row); k.dictation.act(act, k.around(ms)) } else if phase == .Cancel { k.bar.lose(id) }
+    if phase == .Up {
+        let act = k.bar.lift(id, x, y, k.shelf.row)
+        if act is .Transcribe | .Pause && k.quiet is .Some(q) { k.quiet = .Some((q.0, true)) }
+        k.dictation.act(act, k.around(ms))
+    } else if phase == .Cancel { k.bar.lose(id) }
     if k.shelf.covered { k.stale = true }
     if !down && k.shelf.fingers.contains(id) || down && !on_keys && !on_bar && !on_text {
         let did = k.shelf.touch(id, phase, x, y, ms)
@@ -381,7 +393,7 @@ fn Keyboard.follow(mut k: Keyboard, events: Vec<board.Event>, ms: u64) {
     }
 }
 
-fn Keyboard.feel(mut k: Keyboard, feel: board.Feel) { if buzz(k.config, feel) is .Some(order) { k.order(order) } }
+fn Keyboard.feel(mut k: Keyboard, feel: board.Feel) { if k.quiet.is_none() && buzz(k.config, feel) is .Some(order) { k.order(order) } }
 
 priv fn meta(m: board.Mods) -> u32 { (if m.shift { edit.SHIFT } else { 0 }) | (if m.ctrl { edit.CTRL } else { 0 }) | (if m.alt { edit.ALT } else { 0 }) }
 
@@ -485,7 +497,7 @@ fn Keyboard.now(k: Keyboard) -> shelf.Now {
         // Some apps don't say, and neither does a terminal.
         selected: k.field.selected > 0 || !k.field.known && k.field.place.kind != .Password, word: editing && k.field.word_here().is_some()
         secrecy: if !private { .No } else if !(k.field.place.private || k.field.place.kind == .Password) { .Chosen } else { .Own }
-        editing, language: k.config.badge(), split: k.board.is_split(), fills: k.fills
+        editing, language: k.config.badge(), leftward: k.board.leftward(), split: k.board.is_split(), fills: k.fills
     }
 }
 

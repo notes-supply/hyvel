@@ -51,6 +51,7 @@ public final class LiveTest {
 
     @Before public void begin() throws Exception {
         Phoney.keystore(true);
+        assertNull(Errands.replace(Hand.file(), "{\"voice\":{\"enabled\":true,\"consent_version\":2,\"endpoint\":\"" + AT + "\"}}"));
         server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
         dictation = new Dictation(RuntimeEnvironment.getApplication(), new Keys(1) {
             @Override InputConnection field() { return null; }

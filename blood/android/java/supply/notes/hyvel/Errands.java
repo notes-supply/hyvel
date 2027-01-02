@@ -117,7 +117,11 @@ final class Errands {
                 if (!mine.get()) told.by(28, how, t[1]);
             }); }
             case 32 -> { another(); parts(""); MODELS.execute(() -> parts("")); }
-            case 43 -> LISTS.execute(() -> list(t[0], t[1], t[2], t[3], t[4]));
+            case 54 -> KeyboardService.DISK.execute(() -> spend(c, String.join("\0", t)));
+            case 45, 47, 48, 49, 55 -> Dictation.disk.execute(() -> history(what, n, t));
+            case 46, 51 -> IO.execute(() -> history(what, n, t));
+            case 52 -> LISTS.execute(() -> list(t[0], t[1], t[2], t[3], "", t[4]));
+            case 43 -> LISTS.execute(() -> list(t[0], t[1], t[2], t[3], t[4], null));
             case 44 -> KeyboardService.DISK.execute(() -> {
                 if (n == 1) spent(c).delete();
                 told.by(43, 0, month() + '\0' + read(spent(c)));
@@ -133,21 +137,76 @@ final class Errands {
     private static final ExecutorService LISTS = Executors.newCachedThreadPool();
     private static final int LONGEST_LIST = 2 << 20;
 
-    private void list(String url, String name, String with, String shows, String ticket) {
+    private void history(int what, long n, String[] t) {
+        History h = new History(c);
+        try {
+            Agent.check(c, false);
+            switch (what) {
+                case 55 -> told.by(55, h.count(t[0].equals("month")), t[0]);
+                case 45 -> told.by(45, h.count(false), Integer.toString(Core.suggestions(bytes(vault.suggestions()))));
+                case 46 -> told.by(46, n, h.page(t[1], Integer.parseInt(t[0])));
+                case 47 -> {
+                    h.delete(Long.parseLong(t[0]));
+                    KeyboardService.refresh(c);
+                    told.by(47, 0, "");
+                }
+                case 48 -> told.by(48, 0, vault.suggestions());
+                case 49 -> {
+                    synchronized (Dictations.class) {
+                        if (t[0].equals(vault.suggestions())) vault.drop("suggestions");
+                    }
+                    told.by(53, 0, "");
+                }
+                case 51 -> told.by(51, 0, h.sample());
+            }
+        } catch (IOException | JSONException | RuntimeException e) {
+            if (what == 46 || what == 51 || what == 45) told.by(what, n, "");
+            else told.by(0, 0, "Couldn’t open your dictations");
+        }
+    }
+
+    void archive(Uri uri) {
+        IO.execute(() -> {
+            try (var out = c.getContentResolver().openOutputStream(uri, "wt")) {
+                new History(c).archive(out);
+            } catch (IOException | RuntimeException e) { told.by(0, 0, "Couldn’t export your dictations"); return; }
+            told.by(0, 0, "Dictations exported");
+        });
+    }
+
+    void proposed(Uri uri, CharSequence text) {
+        IO.execute(() -> {
+            if (uri == null) { told.by(48, 0, text == null || text.length() > 65536 ? "" : text.toString()); return; }
+            if (!"content".equals(uri.getScheme())) { told.by(48, 0, ""); return; }
+            try (InputStream in = c.getContentResolver().openInputStream(uri)) { told.by(48, 0, text(in, 65536)); }
+            catch (IOException | RuntimeException e) { told.by(48, 0, ""); }
+        });
+    }
+
+    private void list(String url, String name, String with, String shows, String ticket, String sample) {
         int status = 0;
         String body = "";
         HttpURLConnection line = null;
         try {
+            JSONObject v = History.agreed(c, with, 1);
             byte[] key = vault.key(name, with);
-            if (key == null) return;
-            line = line(url, 10_000, 15_000);
+            if (key == null) throw new IOException();
+            line = line(url, 10_000, sample == null ? 15_000 : 90_000);
             String[] as = shows.split(": ", 2);
             line.setRequestProperty(as[0], as[1] + new String(key, StandardCharsets.US_ASCII));
+            if (sample != null) {
+                Agent.check(c, false);
+                if (!v.optString("cleanup_model", "gpt-6-luna").equals(new JSONObject(sample).getString("model"))) throw new IOException();
+                line.setDoOutput(true);
+                line.setRequestProperty("Content-Type", "application/json");
+                try (var out = line.getOutputStream()) { out.write(bytes(sample)); }
+            }
             status = line.getResponseCode();
             if (status == 200) try (InputStream in = line.getInputStream()) { body = text(in, LONGEST_LIST); }
-        } catch (IOException | RuntimeException e) { status = 0; }
+        } catch (IOException | JSONException | RuntimeException e) { status = 0; }
         finally { if (line != null) line.disconnect(); }
-        told.by(42, status, with + '\0' + ticket + '\0' + body);
+        if (sample != null) told.by(52, status, body);
+        else told.by(42, status, with + '\0' + ticket + '\0' + body);
     }
 
     private static File spent(Context c) { return new File(c.getNoBackupFilesDir(), "spent.tsv"); }
@@ -181,29 +240,51 @@ final class Errands {
         synchronized (SETTINGS) {
             File file = new File(c.getFilesDir(), "settings.json");
             String was = read(file), mark = "_discard_dictation";
+            JSONObject all, old;
+            try { old = new JSONObject(was); } catch (JSONException bad) { old = new JSONObject(); }
             try {
-                String pending = was.contains(mark) ? new JSONObject(was).optString(mark) : "";
-                JSONObject all = new JSONObject(next);
+                all = new JSONObject(next);
+                String pending = old.optString(mark);
                 if (pending.equals("all") || !pending.isEmpty() && !all.has(mark)) next = all.put(mark, pending).toString();
             } catch (JSONException e) { throw new IllegalStateException(e); }
             String failed = replace(file, next);
-            if (failed == null) for (String old : new String[] {"config.toml", "config.last-good.toml"}) new File(c.getFilesDir(), old).delete();
-            return failed;
+            if (failed != null) return failed;
+            for (String name : new String[] {"config.toml", "config.last-good.toml"}) new File(c.getFilesDir(), name).delete();
+            if (all.has(mark)) discarded(c);
+            old = old.optJSONObject("voice");
+            JSONObject voice = all.optJSONObject("voice");
+            if (old != null && voice != null && !old.optString("keep").equals(voice.optString("keep"))) {
+                KeyboardService.refresh(c);
+                told.by(53, 0, "");
+            }
+            return null;
         }
     }
 
-    /** What the person agreed to lose is gone. */
+    static void notice(Context c, String text) {
+        c.getMainExecutor().execute(() -> android.widget.Toast.makeText(c, text, android.widget.Toast.LENGTH_LONG).show());
+    }
+
     static void discarded(Context c) {
-        synchronized (SETTINGS) {
+        Dictation.disk.execute(() -> {
             File file = new File(c.getFilesDir(), "settings.json");
+            String mark = "_discard_dictation";
             try {
-                JSONObject all = new JSONObject(read(file));
-                Object what = all.remove("_discard_dictation");
-                if (what == null) return;
-                Moving.forget(c, what.toString());
-                replace(file, all.toString());
-            } catch (JSONException e) { /* Then nothing is asked for. */ }
-        }
+                String what = new JSONObject(read(file)).optString(mark);
+                if (what.isEmpty()) return;
+                Vault vault = new Vault(c);
+                if (what.equals("all")) new History(c).delete(0);
+                vault.drop("draft");
+                vault.drop("sound");
+                Moving.forget(c, what);
+                synchronized (SETTINGS) {
+                    JSONObject all = new JSONObject(read(file));
+                    if (!what.equals(all.optString(mark))) return;
+                    all.remove(mark);
+                    replace(file, all.toString());
+                }
+            } catch (IOException | JSONException e) { notice(c, "Couldn’t remove dictations"); }
+        });
     }
 
     /** settings.json, or config.toml where there is none yet. */
@@ -427,7 +508,7 @@ final class Errands {
         return stopped.get() ? LOST : WORKS;
     }
 
-    static ByteBuffer map(File f) throws IOException { try (var in = new java.io.FileInputStream(f)) { return in.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, f.length()); } }
+    static java.nio.MappedByteBuffer map(File f) throws IOException { try (var in = new java.io.FileInputStream(f)) { return in.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, f.length()); } }
 
     /** The SHA-256 of all of it. */
     static String sum(ByteBuffer all) throws IOException {

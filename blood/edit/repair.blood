@@ -1,0 +1,158 @@
+namespace edit
+
+@derive(std.Json, Eq, Show)
+pub struct Repair { start: u64, end: u64, heard: str, word: str }
+
+struct Token { start: u64, end: u64, key: str }
+
+priv fn tokens(text: str) -> Vec<Token> {
+    let list: Vec<Token> = []
+    let (start, end) = (text.len(), 0u64)
+    for (i, c) in text.char_indices() {
+        if std.text.is_alphanumeric(c) || c == '_' {
+            start = std.num.min(start, i)
+            end = i + std.text.decode_char(text, i).len
+        } else if start < end && !(c is '-' | '\'' | '’' && i == end) {
+            list.push(Token { start, end, key: typing.plain(text[start..end]) })
+            start = text.len()
+        }
+    }
+    if start < end { list.push(Token { start, end, key: typing.plain(text[start..end]) }) }
+    list
+}
+
+pub fn nearby(l: typing.Languages, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let end: u64 = 0
+    for t in tokens(text) {
+        let w: view str = text[t.start..t.end]
+        let between: view str = text[end..t.start]
+        let inside = end > 0 && !between.contains(".") && !between.contains("!") && !between.contains("?") && !between.contains("\n")
+        end = t.end
+        let letters = for c in w.chars() { if !std.text.is_alphabetic(c) { break false } } else { true }
+        if w.len() < 3 || w.len() > 48 || !letters { continue }
+        if !(inside && t.key != w) && (l.models.is_empty() || l.models.any({ m => m.word(t.key).is_some() })) { continue }
+        if !out.contains(w) { out.push(w.to_owned()) }
+        if out.len() == 16 { break }
+    }
+    out
+}
+
+priv fn sound(key: str) -> str {
+    let out = ""
+    let last: u32 = 0
+    for (at, c) in key.char_indices() {
+        let next = if at + 1 < key.len() { key.byte(at + 1) } else { 0 }
+        let letter: u32 = match c {
+            'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'ä' | 'å' | 'ö' | 'á' | 'é' | 'í' | 'ó' | 'ü' => if at == 0 { 'a' } else { 0 }
+            'p' if next == 'h' => 'f'
+            'h' if at != 0 => 0
+            'c' if next is 'e' | 'i' | 'y' => 's'
+            'c' | 'q' | 'g' => 'k'
+            'z' => 's'
+            'd' => 't'
+            'w' | 'v' => 'f'
+            'b' => 'p'
+            _ => c
+        }
+        if letter != 0 && letter != last { out.push_char(std.text.Char(letter)) }
+        last = letter
+    }
+    out
+}
+
+struct Candidate { key: str, form: str }
+
+priv fn cost(l: typing.Languages, left: str, word: str, right: str) -> f64 {
+    let best = 19.0
+    for m in l.models {
+        if m.word(word) is .Some(w) {
+            let after = if m.word(right) is .Some(r) { m.cost(typing.NONE, r) - m.cost(w, r) } else { 0.0 }
+            best = std.num.min(best, m.cost(m.before(left), w) - after)
+        } else if m.listed(word) { best = std.num.min(best, 14.0) }
+    }
+    best
+}
+
+priv fn like(l: typing.Languages, words: Vec<Token>, i: u64, names: Map<str, Vec<Candidate>>) -> Option<str> {
+    let key: view str = words[i].key
+    if key.len() < 4 || key.len() > 48 || names.is_empty() || l.models.is_empty() { return .None }
+    let candidates = names.get_view(sound(key)) ?? return .None
+    let left: view str = if i > 0 { words[i - 1].key } else { "" }
+    let right: view str = if i + 1 < words.len() { words[i + 1].key } else { "" }
+    let personal = 15.25
+    if cost(l, left, key, right) - personal < 2.5 { return .None }
+    let winner: Option<str> = .None
+    for n in candidates {
+        if n.key == key { return .None }
+        if n.key.len() > key.len() + 2 || key.len() > n.key.len() + 2 { continue }
+        if key.byte(0) != n.key.byte(0) && key.byte(1) != n.key.byte(1) { continue }
+        if key.byte(1) != n.key.byte(1) && key[key.floor_char_boundary(2)..] != n.key[n.key.floor_char_boundary(2)..] { continue }
+        if l.models.any({ m => m.has(n.key) }) { continue }
+        if winner.is_some() { return .None }
+        winner = .Some(n.form.clone())
+    }
+    winner
+}
+
+priv fn Words.sounds(w: Words, extra: Vec<str>) -> Map<str, Vec<Candidate>> {
+    let names = Map.new<str, Vec<Candidate>>()
+    for e in w.entries.values_view() {
+        if e.hidden || e.spelling() == "" { continue }
+        add_name(mut names, e.spelling().to_owned())
+    }
+    for n in extra { add_name(mut names, n) }
+    names
+}
+
+priv fn add_name(mut names: Map<str, Vec<Candidate>>, form: str) {
+    if form.len() < 4 || form.len() > 48 || form.contains(" ") { return }
+    let key = typing.plain(form)
+    let code = sound(key)
+    if code.len() < 3 { return }
+    if names.get_view(code) is .Some(list) && list.any({ n => n.key == key }) { return }
+    names.push_entry(move code, Candidate { key, form: form.clone() })
+}
+
+pub fn Words.repair(w: Words, l: typing.Languages, extra: Vec<str>, text: str) -> (str, Vec<Repair>) {
+    let aliases = Map.new<str, str>()
+    let longest: u64 = 0
+    for e in w.entries.values_view() {
+        for a in e.heard_as {
+            aliases.insert(typing.plain(a), e.spelling().to_owned())
+            longest = std.num.max(longest, a.split(" ").len())
+        }
+    }
+    let names = w.sounds(extra)
+    let words = tokens(text)
+    let (out, changes) = ("", Vec.new<Repair>())
+    let (from, i) = (0u64, 0u64)
+    while i < words.len() {
+        let start = words[i].start
+        let (end, next) = (words[i].end, i + 1)
+        let put: Option<str> = .None
+        let key = ""
+        for j in i..std.num.min(i + longest, words.len()) {
+            if j > i {
+                if text[words[j-1].end..words[j].start].trim_view() != "" { break }
+                key.push(" ")
+            }
+            key.push(words[j].key)
+            if aliases.get_view(key) is .Some(spelling) {
+                put = .Some(spelling.to_owned())
+                end = words[j].end
+                next = j + 1
+            }
+        }
+        if put.is_none() { put = like(l, words, i, names) }
+        i = next
+        if put is .Some(word) && word != text[start..end] {
+            out.push(text[from..start])
+            out.push(word)
+            changes.push(Repair { start, end, heard: text[start..end].clone(), word: word.clone() })
+            from = end
+        }
+    }
+    out.push(text[from..])
+    (move out, move changes)
+}

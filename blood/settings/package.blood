@@ -2,7 +2,7 @@
 Package {
     name: "settings"
     caps: []
-    deps: [
+    deps: [Dep { name: "dictate", caps: [] },
         Dep { name: "dataset", caps: [] }, Dep { name: "config", caps: [] }, Dep { name: "paint", caps: [] }, Dep { name: "board", caps: [] }
         Dep { name: "edit", caps: [] }, Dep { name: "shelf", caps: [] }, Dep { name: "typing", caps: [] }
     ]

@@ -8,22 +8,25 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.graphics.Bitmap;
+import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.ImageDecoder;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.text.TextRunShaper;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
+import android.text.TextPaint;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputContentInfo;
 
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -45,11 +48,7 @@ final class Gifs implements Player.Pictures {
     private final java.util.Set<Integer> wanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Path edge = new Path();
 
-    Gifs(Context c, Keys keys) {
-        this.c = c;
-        this.keys = keys;
-        load(MARK, "giphy.png", true);
-    }
+    Gifs(Context c, Keys keys) { this.c = c; this.keys = keys; }
 
     void close() { work.shutdownNow(); }
 
@@ -95,50 +94,116 @@ final class Gifs implements Player.Pictures {
                     int most = Math.max(info.getSize().getWidth(), info.getSize().getHeight()), room = small ? 240 : 560;
                     if (most > room) decoder.setTargetSampleSize((most + room - 1) / room);
                 });
-                c.getMainExecutor().execute(() -> show(number, d));
+                keys.later(() -> show(number, d));
             } catch (IOException e) { /* Its name stays in its place. */ }
         });
     }
 
     private void show(int number, Drawable d) {
         if (!wanted.contains(number)) return;
-        d.setBounds(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight());
         pictures.put(number, d);
         if (d instanceof AnimatedImageDrawable moving && android.animation.ValueAnimator.areAnimatorsEnabled()) moving.start();
         keys.tell(Core.PICTURE, number, 0, "");
     }
 
-    boolean drop(int number) {
+    final java.util.Map<Integer, Bitmap> rows = new java.util.HashMap<>();
+    private Bitmap paper;
+    private boolean dropped;
+
+    void paint(int number, String line, boolean now) {
+        wanted.add(number);
+        int ink = Core.ink(keys.core, 1);
+        if (now) show(number, paint(line, ink));
+        else work.execute(() -> {
+            if (!wanted.contains(number)) return;
+            Bitmap row = paint(line, ink);
+            keys.later(() -> show(number, row));
+        });
+    }
+
+    private void show(int number, Bitmap row) {
+        if (row == null || !wanted.contains(number)) return;
+        rows.put(number, row);
+        keys.tell(Core.PICTURE, number, 0, "");
+    }
+
+    private synchronized Bitmap paint(String line, int ink) {
+        try {
+            String[] how = line.split(" ");
+            float density = keys.surface.density;
+            int w = (int) (Float.parseFloat(how[1]) * density), h = (int) (Float.parseFloat(how[2]) * density);
+            var words = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
+            words.setTextSize(30 * density);
+            words.setColor(ink);
+            words.setBlendMode(BlendMode.SRC);
+            var run = TextRunShaper.shapeTextRun(how[0], 0, how[0].length(), 0, how[0].length(), 0, 0, false, words);
+            int n = run.glyphCount();
+            if (2 * n + 3 != how.length) return null;
+            if (paper == null || paper.getWidth() != w || paper.getHeight() != h) paper = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas on = new Canvas(paper);
+            for (int i = 0; i < n; i++) {
+                float x = Float.parseFloat(how[3 + 2 * i]) * density, y = Float.parseFloat(how[4 + 2 * i]) * density;
+                on.drawGlyphs(new int[] {run.getGlyphId(i)}, 0, new float[] {Math.abs(x) - ((i + 1 < n ? run.getGlyphX(i + 1) : run.getAdvance()) - run.getGlyphX(i)) / 2, y - (words.ascent() + words.descent()) / 2}, 0, 1, run.getFont(i), words);
+                if (x < 0) on.drawCircle(15 * density - x, y + 18 * density, 4, words);
+            }
+            Bitmap row = paper;
+            var print = Core.print(row);
+            if (print == null) paper = null;
+            else { row = Bitmap.wrapHardwareBuffer(print, null); print.close(); }
+            return row;
+        } catch (RuntimeException e) { return paper = null; }
+    }
+
+    void drop(int number) {
         wanted.remove(number);
+        Bitmap row = rows.remove(number);
+        if (row != null) row.recycle();
         Drawable d = pictures.remove(number);
-        if (d == null) return false;
+        dropped |= d != null || row != null;
+        if (d == null) return;
         d.setCallback(null);
         if (d instanceof AnimatedImageDrawable moving) moving.stop();
-        return true;
+    }
+
+    synchronized void rest() {
+        paper = null;
+        if (dropped) KeyboardService.trim();
+        dropped = false;
     }
 
     boolean has(Drawable d) { return pictures.containsValue(d); }
 
     @Override public void draw(Canvas on, int number, float x, float y, float w, float h, float radius) {
+        Bitmap row = rows.get(number);
+        if (row != null) {
+            float density = keys.surface.density;
+            on.save();
+            on.scale(1 / density, 1 / density);
+            on.drawBitmap(on.isHardwareAccelerated() ? row : row.copy(Bitmap.Config.ARGB_8888, false), Math.round(x * density), Math.round(y * density), null);
+            on.restore();
+            return;
+        }
         Drawable d = pictures.get(number);
+        if (d == null && number == MARK) pictures.put(number, d = c.getDrawable(R.drawable.giphy));
         if (d == null) return;
+        int width = d.getIntrinsicWidth(), height = d.getIntrinsicHeight();
+        d.setBounds(0, 0, width, height);
         // Android may have made another view since.
         d.setCallback(keys.surface);
-        float size = Math.min(w / d.getIntrinsicWidth(), h / d.getIntrinsicHeight());
+        float size = Math.min(w / width, h / height);
         on.save();
-        on.translate(x + (w - size * d.getIntrinsicWidth()) / 2, y + (h - size * d.getIntrinsicHeight()) / 2);
+        on.translate(x + (w - size * width) / 2, y + (h - size * height) / 2);
         on.scale(size, size);
         edge.rewind();
-        edge.addRoundRect(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight(), radius / size, radius / size, Path.Direction.CW);
+        edge.addRoundRect(0, 0, width, height, radius / size, radius / size, Path.Direction.CW);
         on.clipPath(edge);
         d.draw(on);
         on.restore();
     }
 
-    /** One of Hyvel's own, one of GIPHY's own addresses, which Blood has checked, or GIPHY's mark. */
+    /** One of Hyvel's own, or one of GIPHY's own addresses, which Blood has checked. */
     private static ByteBuffer bytes(Context c, String source, int most) throws IOException {
         if (source.startsWith("https://")) return ByteBuffer.wrap(get(source, most));
-        if (!source.endsWith(".gif")) try (InputStream in = c.getAssets().open(source)) { return ByteBuffer.wrap(Errands.all(in, most)); }
         ByteBuffer file = Fetch.open(c, source);
         if (file == null) throw new IOException("not here");
         return file;
@@ -146,13 +211,13 @@ final class Gifs implements Player.Pictures {
 
     /** A message that starts with "!" is for the person. */
     private static byte[] get(String url, int most) throws IOException {
-        HttpURLConnection c = Errands.line(url, 5000, 7000);
+        var c = Errands.line(url, 5000, 7000);
         try {
             int status = c.getResponseCode();
             if (status == 429) throw new IOException("!GIPHY limit reached. Try later.");
             if (status == 401 || status == 403) throw new IOException("!Check your GIPHY key in Settings");
             if (status != 200) throw new IOException("status");
-            try (InputStream in = c.getInputStream()) { return Errands.all(in, most); }
+            try (var in = c.getInputStream()) { return Errands.all(in, most); }
         } finally { c.disconnect(); }
     }
 

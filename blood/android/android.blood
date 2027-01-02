@@ -13,10 +13,7 @@ priv fn time(ms: u64) -> u64 { std.num.min(ms, keyboard.LATEST) }
 
 /// What `does` answers of the `T` that has this number; nothing when that is something else, or has ended.
 priv fn with<T: std.Storable + ?Discard>(host: u64, does: (mut T) -> u64) -> Option<u64> {
-    let .Some(it) = std.hot.try_box_take<T>(host) else { return .None }
-    let n = does(mut it)
-    std.hot.box_put<T>(host, move it)
-    .Some(n)
+    std.hot.try_with_box_mut<T, u64>(host, does)
 }
 
 @export("hyvel_open")
@@ -81,9 +78,7 @@ pub fn models() -> u64 {
 
 priv fn mapped(path: str, source: u64) -> Option<typing.Model> needs { std.sys.Fs } {
     let file = (try std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))).ok()?
-    let m = (try typing.Model.read(move file, source)).ok()?
-    m.file.advise(.DontNeed) ?? ()
-    .Some(move m)
+    (try typing.Model.read(move file, source)).ok()
 }
 
 priv fn read(file: [u8], path: str) -> Option<typing.Model> needs { std.sys.Fs } {
@@ -113,6 +108,12 @@ pub fn wanted(settings: [u8], mut out: [u8]) -> u64 {
     if part.len() != 3 { return 0 }
     let files = config.stored(part[0], part[1], part[2]).files()
     give(std.text.join(["${f.file()} ${f.size} ${f.digest} ${f.address()}" for f in files], "\n"), mut out)
+}
+
+@export("hyvel_suggestions")
+pub fn suggestions(what: [u8]) -> u64 {
+    let list = edit.suggestions(std.text.from_utf8_lossy(what)) ?? return 0
+    list.suggestions.len()
 }
 
 @export("hyvel_spend")
@@ -242,7 +243,8 @@ pub fn ink(host: u64, which: u32) -> u32 {
 pub fn orders(host: u64, now: u64, mut out: [u8]) -> u64 {
     let bytes = std.bytes.Bytes.new()
     let _ = with<Host>(host) { mut h =>
-        for o in h.k.orders { let (what, n, text) = o.sent(now); say(mut bytes, what, n, text) }
+        let edits = h.k.orders.count({ o => o is .Edit(_) })
+        for o in h.k.orders { let (what, n, text) = o.sent(now, edits); say(mut bytes, what, n, if what == 53 { h.k.shelf.written((n >> 1).to_u32()) } else { text }) }
         if bytes.len() <= out.len() { h.k.orders.clear() }
         0
     } ?? with<Desk>(host) { mut d =>

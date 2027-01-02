@@ -193,3 +193,34 @@ Hex's own (`speech.sh hex`) the same, on a simulated old chip and a new one. Fiv
 the same words and the same likelihoods to the millionth for nine recordings in eight languages. That isn't a matter of course: with the matrix
 kernels that Parakeet's ggml turns on, Whisper chose other words on new chips, so `speech/pick.cpp` keeps those to Parakeet.
 It takes as long as those, to a hundredth.
+
+## Checking dictation repairs
+
+On the FLEURS recordings from the December model comparison, the same recognition went through local repair with
+the language model for English or Swedish. The names came from the reference, so this measures repair when someone
+already knows the names. No one supplied misheard phrases for these runs.
+
+| Recognizer | Clips | Names without repair | Earlier repair | Current repair | Ordinary words changed |
+|---|---:|---:|---:|---:|---:|
+| Whisper Base, English | 120 | 114/163 | 116/163 | 116/163 | 0/2333 |
+| Parakeet, English | 120 | 118/163 | 127/163 | 125/163 | 0/2359 |
+| TinyASR, English | 60 | 62/98 | 69/98 | 67/98 | 0/1182 |
+| KB-Whisper Base, Swedish | 60 | 16/36 | 23/36 | 20/36 | 0/1297 |
+| TinyASR, Swedish | 60 | 24/36 | 26/36 | 25/36 | 0/1254 |
+
+The earlier repair could substitute words the typing models already knew. Sound alone can now supply only a spelling
+absent from all loaded models and their word and name lists. With no model, only an explicit “heard as” rule applies.
+Repeating the runs with ordinary words and known names in both the vocabulary and the field hints gave the same counts.
+The extra English list included Waiting, Casing, Bidding and Peter. The Swedish list included Sander.
+
+The earlier names test takes a capitalized word of at least four characters after a lowercase letter or comma and a space.
+Each occurrence counts if its words appear in the same clip, ignoring case and punctuation. The ordinary words counted
+here are recognized tokens that also occur in that clip’s reference, excluding the listed names. Zero observed mistakes
+in these samples gives no guarantee for a different list of names. An explicit “heard as” rule always wins, even if it
+replaces an ordinary word.
+
+From `blood`, run `blood run --release trial.repair.main -- en input.tsv`. Each line holds comma-separated names,
+a tab and one recognition. An optional third argument names a vocabulary file for testing exact rules. The desktop
+release build took 0.067 ms per 320-word sample with 82 English names over 500 runs. A synthetic sample with 32
+phrase repairs in 320 words took 0.074 ms with 64 rules and 0.82 ms with 4,096 rules, averaged over 500 and 100
+runs respectively. These timings include building the temporary lookup tables each time. They exclude speech recognition.

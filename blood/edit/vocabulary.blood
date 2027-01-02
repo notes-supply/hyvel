@@ -14,7 +14,10 @@ struct File {
 }
 
 @derive(std.Json)
-struct Accepted { display: str, count: u32, origin: str = "saved" }
+struct Accepted {
+    display: str, count: u32, origin: str = "saved"
+    @std.Json(omit_empty: true) heard_as: Vec<str> = []
+}
 
 @derive(Copy)
 pub struct NotWords {}
@@ -23,13 +26,16 @@ pub struct NotWords {}
 pub fn Words.from_json(text: str) -> Words fails { NotWords } {
     let file = std.json.decode<File>(text) catch { std.json.Bad { .. } => fail NotWords {} }
     let w = Words { undone: file.undone }
-    let good = file.version == 1 || file.version == 2
+    let good = (file.version == 1 || file.version == 2) && file.accepted.len() <= MOST && file.preferred.len() <= MOST &&
+        file.never_correct.len() <= MOST && file.suppressed.len() <= MOST && file.pending.len() <= MOST && w.undone.len() <= 500
+    let used = Set.new<str>()
     file.accepted.for_each { k, a =>
         let familiar: Familiar = if a.origin == "learned" { .Learned } else { .Saved }
-        good = good && typing.plain(k) == typing.plain(a.display) && change(mut w, a.display) { mut e =>
+        good = good && (a.heard_as.is_empty() || familiar == .Saved && aliases(a.heard_as, mut used)) && typing.plain(k) == typing.plain(a.display) && change(mut w, a.display) { mut e =>
             e.form = a.display.clone()
             e.familiar = familiar
             e.count = a.count.to_u64()
+            e.heard_as = a.heard_as.clone()
         }
     }
     file.pending.for_each { k, n => good = good && change(mut w, k) { mut e => count(mut e, n.to_u64()) } }
@@ -46,7 +52,7 @@ pub fn Words.to_json(w: Words) -> str {
     w.entries.for_each { k, e =>
         match e.familiar {
             .Saved | .Learned => file.accepted.insert(k.clone(), Accepted {
-                display: e.form.clone(), count: e.count.to_u32(), origin: if e.familiar == .Saved { "saved" } else { "learned" }
+                display: e.form.clone(), heard_as: e.heard_as.clone(), count: e.count.to_u32(), origin: if e.familiar == .Saved { "saved" } else { "learned" }
             })
             .Seen => file.pending.insert(k.clone(), e.count.to_u32())
             .No => {}
@@ -76,7 +82,7 @@ pub fn Words.loses(w: Words, text: str) -> Option<str> {
     let accepted = names(all, "accepted")
     for k in accepted {
         let .Some(entry) = (all.get_view("accepted") ?? return .None).get_view(k) else { continue }
-        if stranger(entry, ["display", "count", "origin"]) is .Some(name) { return .Some("“$name”, in “$k”, isn’t part of the format") }
+        if stranger(entry, ["display", "count", "origin", "heard_as"]) is .Some(name) { return .Some("“$name”, in “$k”, isn’t part of the format") }
         if entry.get_view("origin") is .Some(o) && !["saved", "learned"].any({ x => x == (o.as_str() ?? "") }) { return .Some("the origin of “$k” is neither saved nor learned") }
     }
     let (pending, saved, preferred, left, hidden): (u64, u64, u64, u64, u64) = (0, 0, 0, 0, 0)

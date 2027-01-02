@@ -24,7 +24,7 @@ priv fn fling(mut s: Shelf, width: f32) -> (u64, u64, u64) {
     let frames: u64 = 0
     let own: u64 = 0
     for round in 0u64..40 {
-        let y: f32 = if round % 2 == 0 { 300.0 } else { 150.0 }
+        let y: f32 = if round % 2 == 0 { 300.0 } else { 190.0 }
         let by: f32 = if round % 2 == 0 { -18.0 } else { 18.0 }
         let sideways = s.compact
         for i in 0u64..70 {

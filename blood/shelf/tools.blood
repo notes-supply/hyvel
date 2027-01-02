@@ -30,6 +30,7 @@ pub struct Now {
     secrecy: Secrecy = .No
     /// The language's letters, unless Hyvel chooses it.
     language: str = ""
+    leftward: bool = false
     /// The keyboard is in two halves: so is the toolbar.
     split: bool = false
     /// Autofill's own buttons take the place of the words.

@@ -83,6 +83,7 @@ pub fn Config.use_voice(mut c: Config, engine: str, on: bool) fails { Refused } 
     let leaves = engine == "cloud" && c.word(.VoiceEngine) != "cloud"
     next.put(.VoiceEngine, .Word(engine.clone()))
     next.put(.Voice, .Flag(on))
+    if !on { next.put(.Computer, .Flag(false)); next.put(.SendNearby, .Flag(false)) }
     next.put(.VoiceConsent, .Number(if !on || engine != "cloud" { 0 } else if c.is_live(c.word(.VoiceModel)) { 2 } else { 1 }))
     if runs(engine) == "tinyasr" && engine != c.word(.VoiceEngine) && c.word(.VoiceLanguage) == "auto" { next.put(.VoiceLanguage, .Word("typed")) }
     if ends || leaves { next.put(.Discard, .Word(if ends { "all" } else { "draft" })) }

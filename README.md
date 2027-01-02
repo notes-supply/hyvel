@@ -74,9 +74,16 @@ Hyvel then asks what models it has. What your dictations cost is counted on the
 phone. Hyvel connects
 to the provider when you start speaking, and sends the audio once you
 finish. Only with GPT Live Transcribe, which asks first, does your voice leave
-while you speak. Your names and words go along only if you turn that on. Optional
+while you speak. Saved words and uncommon words near the cursor each have
+their own switch for sharing with the provider. Optional
 cloud cleanup also sends the transcript, app package and field details. It
-omits surrounding text.
+omits the surrounding sentences.
+
+Hyvel keeps the last 20 dictations encrypted on your phone, including what was heard,
+what was written and the corrections the keyboard saw. You can keep 30 days or
+keep them until you delete them, and no audio goes into the history. In **Dictation →
+Improve with an agent**, share a file, let a computer read over USB debugging or
+ask your provider to suggest spellings you review before saving.
 
 GIF search is off by default and hidden in private fields.
 Official builds include Hyvel’s Android key for the GIPHY tab. If you saved

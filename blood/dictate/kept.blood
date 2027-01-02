@@ -51,6 +51,26 @@ pub fn Options.cloud(o: Options) -> bool { o.engine == "cloud" }
 @derive(Eq, Show, std.Json)
 pub struct Place { app: str = "", field: str = "text", profile: str = "prose" }
 
+@derive(Eq, Show, std.Json)
+pub struct Detail {
+    at: u64 = 0
+    app: str = ""
+    field: str = ""
+    languages: str = ""
+    model: str = ""
+    provider: str = ""
+    duration_ms: u64 = 0
+    heard: str = ""
+    repairs: Vec<edit.Repair> = []
+    written: Option<str> = .None
+}
+
+pub fn Written.final_text(w: Written) -> view str {
+    if w.detail.written is .Some(text) { text } else if w.version == "cleaned" && w.cleaned is .Some(c) { c } else { w.original }
+}
+
+pub fn Written.raw(w: Written) -> view str { if w.detail.heard == "" { w.original } else { w.detail.heard } }
+
 /// A finished dictation.
 @derive(Eq, Show)
 pub struct Transcript {
@@ -59,6 +79,8 @@ pub struct Transcript {
     at: Option<u64> = .None
     /// The list Android holds has it. Until then the draft does.
     saved: bool = false
+    stamp: u64 = 0
+    detail: Detail = Detail {}
     original: str
     cleaned: Option<str> = .None
     tidy: bool = false
@@ -68,7 +90,9 @@ pub fn Transcript.text(t: Transcript) -> view str { if t.tidy && t.cleaned is .S
 
 /// `version` is `original` or `cleaned`; builds up to 126 also wrote `edited`.
 @derive(Eq, Show, std.Json)
-priv struct Written {
+pub struct Written {
+    stamp: u64 = 0
+    detail: Detail = Detail {}
     original: str
     cleaned: Option<str> = .None
     version: str = "original"
@@ -93,18 +117,55 @@ pub fn plain(text: str, most: u64) -> bool {
 }
 
 priv fn written(t: Transcript) -> Written {
-    Written { original: t.original.clone(), cleaned: t.cleaned.clone(), version: if t.tidy { "cleaned" } else { "original" } }
+    Written { stamp: t.stamp, detail: t.detail.clone(), original: t.original.clone(), cleaned: t.cleaned.clone(), version: if t.tidy { "cleaned" } else { "original" } }
 }
 
 priv fn restored(w: Written, id: u64) -> Transcript {
     // An edit in use replaced the original.
     let cleaned = if w.version == "edited" && w.edited is .Some(e) && usable(e) { w.edited.clone() } else { w.cleaned.clone() }
-    Transcript { id, original: w.original.clone(), tidy: w.version != "original" && cleaned.is_some(), cleaned }
+    Transcript { id, stamp: w.stamp, detail: w.detail.clone(), original: w.original.clone(), tidy: w.version != "original" && cleaned.is_some(), cleaned }
 }
 
 /// The recent dictations as Android keeps them.
 pub fn Dictation.list(d: Dictation) -> str {
     std.json.encode([written(t) for t in d.recent])
+}
+
+fn Dictation.pending(d: Dictation) -> str {
+    std.json.encode([written(t) for t in d.recent if !t.saved])
+}
+
+pub fn Dictation.repair(mut d: Dictation, words: edit.Words, languages: typing.Languages, names: Vec<str>, cleaned: bool = false) {
+    if d.recent.is_empty() || d.recent[0].detail.heard == "" { return }
+    let input = if cleaned { d.recent[0].cleaned.clone() ?? return } else { d.recent[0].detail.heard.clone() }
+    let (fixed, changes) = words.repair(languages, names, input)
+    if changes.is_empty() || !usable(fixed) { return }
+    if cleaned {
+        d.recent[0].cleaned = .Some(shaped(fixed, d.options))
+    } else {
+        d.recent[0].detail.repairs = move changes
+        d.recent[0].original = shaped(fixed, d.options)
+    }
+    let (draft, list) = (d.draft(), d.pending())
+    for o in mut d.orders {
+        if o is .Keep(_) { o = .Keep(draft.clone()) }
+        if o is .Save { job, .. } && job == d.saving { o = .Save { job, list: list.clone() } }
+    }
+}
+
+pub fn Dictation.refresh(mut d: Dictation, list: str) {
+    let all = std.json.decode<Vec<Written>>(list) ?? return
+    let current = d.spoken_as()
+    if current is .Some(id) && d.find(id) is .Some(i) && d.recent[i].saved && !all.any({ w => w.stamp == d.recent[i].stamp }) {
+        d.discard(false)
+        current = .None
+    }
+    let old = [t.clone() for t in d.recent if current == .Some(t.id)]
+    for w in all {
+        if !usable(w.original) || old.len() == RECENT || old.any({ t => t.stamp == w.stamp }) { continue }
+        old.push(Transcript { saved: true, ..restored(w, d.fresh()) })
+    }
+    d.recent = move old
 }
 
 pub fn Dictation.draft(d: Dictation) -> str {
@@ -149,7 +210,7 @@ pub fn Dictation.load(mut d: Dictation, list: str, draft: str, age: u64, engine:
 }
 
 /// A kept draft, once there is a field to show it over. It never restarts the microphone or a request.
-fn Dictation.reopen(mut d: Dictation) {
+fn Dictation.reopen(mut d: Dictation, wall: u64) {
     if !(d.state is .Found(_)) { return }
     let .Found(draft) = move std.mem.replace(mut d.state, .Paused) else { return }
     d.began = d.fresh()
@@ -159,13 +220,37 @@ fn Dictation.reopen(mut d: Dictation) {
     d.spoken = .None
     let .Some(words) = draft.words else { return }
     let t = restored(words, d.fresh())
-    let same = d.recent.find_index { o => o.original == t.original && o.cleaned == t.cleaned }
+    let same = d.recent.find_index { o => if t.stamp > 0 { o.stamp == t.stamp } else { o.original == t.original && o.cleaned == t.cleaned } }
     if same is .Some(i) {
         d.recent[i].tidy = t.tidy
         d.state = .Ready(d.recent[i].id, "")
         return
     }
+    if t.stamp == 0 { t.stamp = d.stamp(wall) }
     d.state = .Ready(t.id, "")
     d.add(move t)
+    d.orders.push(.Keep(d.draft()))
     d.save()
+}
+
+fn Dictation.update(mut d: Dictation, i: u64) {
+    let list = "=${std.json.encode(written(d.recent[i]))}"
+    let job = d.fresh()
+    d.orders.push(.Save { job, list })
+}
+
+pub fn Dictation.corrected(mut d: Dictation, move span: edit.Dictated, learns: bool) {
+    let i = d.recent.find_index({ t => t.stamp == span.stamp }) ?? return
+    let text = span.text.trim()
+    if !plain(text, LONGEST) || d.recent[i].text() == text { return }
+    d.recent[i].detail.written = .Some(text.clone())
+    d.update(i)
+    if !learns { return }
+    let fix = edit.correction(d.recent[i].text(), text) ?? return
+    for t in d.recent {
+        if t.stamp != span.stamp && t.detail.written is .Some(put) && edit.correction(t.text(), put) == .Some(fix.clone()) {
+            d.orders.push(.Suggest(std.json.encode(edit.Suggestions { suggestions: [fix.clone()] })))
+            return
+        }
+    }
 }

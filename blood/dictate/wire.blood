@@ -25,6 +25,8 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
         .Keep(draft) => (7, 0, draft.clone())
         .Drop => (8, 0, "")
         .Spent(s) => (19, 0, std.text.join([s.provider.clone(), s.model.clone(), "${s.ms}", if s.nanos is .Some(n) { "$n" } else { "" }], NEXT))
+        .Load => (21, 0, "")
+        .Suggest(text) => (20, 0, text.clone())
         .Save { job, list } => (9, job, list.clone())
         .Insert { job, text } => (10, job, text.clone())
         .Copy(text) => (11, 0, text.clone())
@@ -41,7 +43,9 @@ pub fn Order.sent(o: Order) -> (u32, u64, str) {
 /// the one chosen in the settings now.
 pub fn Dictation.told(mut d: Dictation, what: u32, job: u64, n: u64, bytes: [u8], engine: str, here: Here) {
     if what == 12 { d.hear(job, bytes, here); return }
+    if what == 17 { if here.voice != .Off && !(d.state is .Loading { .. }) { d.refresh(std.text.from_utf8_lossy(bytes)) }; return }
     if what == 13 {
+        if !(d.state is .Loading { .. }) { return }
         let files = std.text.from_utf8_lossy(bytes).split(NEXT)
         d.load(files[0], if files.len() > 1 { files[1] } else { "" }, n, engine, here)
         return

@@ -13,6 +13,7 @@ pub struct Changes {
     before: str = ""
     after: str = ""
     restore: bool = false
+    suggestions: Option<(str, bool)> = .None
     added: u64 = 0
     removed: u64 = 0
     changed: u64 = 0
@@ -20,7 +21,7 @@ pub struct Changes {
 }
 
 /// What to do once the file is read.
-pub enum Want { Look, Act { act: str, word: str, form: str = "" }, Compare { text: str, restore: bool }, Export(str) }
+pub enum Want { Look, Act { act: str, word: str, form: str = "" }, Compare { text: str, restore: bool }, Suggest(str, bool), Export(str) }
 
 /// Replacing keeps the old list first, and puts it back if the new one can't be written.
 @derive(Copy, Eq, Show)
@@ -41,7 +42,7 @@ pub struct Words {
     swap: Swap = .Rest
 }
 
-pub enum WordMsg { Of(u64), Sort(u64), Open(str), Act(str, str), Prefer(str), Apply, Again, Add { save: bool }, More }
+pub enum WordMsg { Of(u64), Sort(u64), Open(str), Act(str, str), Prefer(str), Heard(str), Apply, Again, Add { save: bool }, More }
 
 const KINDS: [str; 6] = ["All", "Learned", "Saved", "Own spelling", "Never corrected", "Never suggested"]
 const SORTS: [str; 3] = ["A–Z", "Z–A", "Most used"]
@@ -61,6 +62,7 @@ priv fn says(e: edit.Entry) -> str {
         .No => {}
     }
     if e.preferred != "" { out.push("Preferred: ${e.preferred}") }
+    if !e.heard_as.is_empty() { out.push("Heard as “${std.text.join(e.heard_as, "”, “")}”") }
     if e.left { out.push("Never autocorrect") }
     if e.hidden { out.push("Suggestions blocked") }
     std.text.join(out, " · ")
@@ -72,7 +74,7 @@ pub fn Words.browse(w: Words, search: str) -> (Vec<u64>, Vec<u64>) {
     let counts = Vec.filled<u64>(KINDS.len(), 0)
     let rows: Vec<u64> = []
     for i in 0..w.all.len() {
-        if !typing.plain(w.all[i].form).contains(look) { continue }
+        if !typing.plain(w.all[i].form).contains(look) && !w.all[i].heard_as.any({ h => typing.plain(h).contains(look) }) { continue }
         for k in 0..KINDS.len() { if is(w.all[i], k) { counts[k] += 1 } }
         if is(w.all[i], w.of) { rows.push(i) }
     }
@@ -137,12 +139,23 @@ fn App.word_did(mut a: App, m: WordMsg) {
         }
         .Act(act, word) => a.want(.Act { act: act.clone(), word: word.clone() })
         .Prefer(word) => a.want(.Act { act: "prefer", word: word.clone(), form: a.drafts.get_cloned_str("form") ?? a.words.form() })
-        .Again => if a.words.changes is .Some(c) { a.want(.Compare { text: c.after.clone(), restore: c.restore }) }
+        .Heard(word) => {
+            let heard = a.drafts.get_cloned_str("heard") ?? std.text.join(a.words.one().heard_as, ", ")
+            let suggestion = edit.Suggestion { word: word.clone(), heard_as: [s.trim() for s in heard.split(",") if s.trim_view() != ""] }
+            a.want(.Suggest(std.json.encode(edit.Suggestions { suggestions: [suggestion] }), true))
+        }
+        .Again => if a.words.changes is .Some(c) { a.want(c.again()) }
         .Apply => if a.words.swap == .Rest && a.words.changes is .Some(c) {
             a.words.swap = .Checking
-            a.want(.Compare { text: c.after.clone(), restore: c.restore })
+            a.want(c.again())
         }
     }
+}
+
+priv fn suggested(now: edit.Words, data: str, replace: bool) -> edit.Words fails { edit.NotWords } { now.suggested(edit.suggestions(data)?, replace)? }
+
+priv fn Changes.again(c: Changes) -> Want {
+    if c.suggestions is .Some(s) { .Suggest(s.0.clone(), s.1) } else { .Compare { text: c.after.clone(), restore: c.restore } }
 }
 
 fn App.want(mut a: App, move w: Want) {
@@ -166,6 +179,19 @@ fn App.read_words(mut a: App, text: str) {
         // The page says so.
         .Look => {}
         _ if !whole => a.say("Your saved words can’t be read. Restore, import or clear them.")
+        .Suggest(data, replace) => {
+            let next = try suggested(now, data, replace)
+            if next is .Ok(new) {
+                let changes = differ(now, new, text, new.to_json(), false)
+                changes.suggestions = .Some((data.clone(), replace))
+                a.words.open = ""
+                a.compared(move changes)
+            } else {
+                a.words.swap = .Rest
+                if !replace { a.orders.push(.Reviewed(data.clone())) }
+                a.say("Check the words and spellings. Each phrase can belong to just one word.")
+            }
+        }
         .Act { act, word, form } => {
             if now.act(act, word, form) {
                 a.orders.push(.Write { copy: false, text: now.to_json() })
@@ -250,7 +276,8 @@ fn App.wrote(mut a: App, ok: bool) {
             a.say("Backup could not be saved. Import was not applied.")
         }
         .Writing => if ok {
-            a.say(if c.restore { "Your words are back" } else { "Your words were replaced" })
+            a.reviewed()
+            a.say(if c.restore { "Your words are back" } else if c.suggestions.is_some() { "Words saved" } else { "Your words were replaced" })
             a.words = Words { wants: std.mem.take(mut a.words.wants) }
             a.want(.Look)
         } else { a.words.swap = .PuttingBack; a.orders.push(.Write { copy: false, text: c.before.clone() }) }
@@ -321,6 +348,9 @@ fn App.word_rules(a: App, mut out: Vec<Row>) {
     let suggest = rule(if w.hidden { "unsuppress" } else { "suppress" }, w.form)
     out.push(switch("never", "Never autocorrect", "Stays the way you type it", w.left, move correct))
     out.push(switch("hide", "Don’t suggest", "Never offered above the keys", w.hidden, move suggest))
+    card(mut out, "Dictation")
+    out.push(Row { about: "Separate phrases with commas", ..a.field("heard", "Heard as", .Plain, std.text.join(w.heard_as, ", ")) })
+    out.push(action("remember", "check", "Review spellings", .Words(.Heard(w.form.clone()))))
     card(mut out, "Spelling")
     out.push(a.field("form", "Preferred spelling", .Plain, a.words.form()))
     out.push(Row { under: true, ..note("how", "Only the capitals can differ, as in GitHub.") })
@@ -328,12 +358,20 @@ fn App.word_rules(a: App, mut out: Vec<Row>) {
 }
 
 fn App.word_changes(a: App, mut out: Vec<Row>, c: Changes) {
-    out.push(heading("sum", "${c.added} added · ${c.removed} removed · ${c.changed} modified", 20))
-    out.push(note("what", "This replaces all your words and their rules. Tap one to see what it is now and what it would be."))
+    let counts: Vec<str> = []
+    if c.added > 0 { counts.push("${c.added} added") }
+    if c.removed > 0 { counts.push("${c.removed} removed") }
+    if c.changed > 0 { counts.push("${c.changed} modified") }
+    if !counts.is_empty() { out.push(heading("sum", std.text.join(counts, " · "), 20)) }
+    if c.suggestions.is_none() { out.push(note("what", "This replaces all your words and their rules. Tap one to see what it is now and what it would be.")) }
     card(mut out)
     if c.lines.is_empty() { out.push(note("none", "Nothing would change.")) }
     for one in c.lines {
-        out.push(link("change ${one.0}", one.0, one.1, .Ask(.Text {
+        if c.suggestions.is_some() && one.1 == "added" {
+            out.push(Row { id: "change ${one.0}", title: one.0.clone(), kind: .Words, about: std.text.strip_prefix(one.2, "After: Saved · ") ?? "" })
+            continue
+        }
+        out.push(link("change ${one.0}", one.0, if c.suggestions.is_some() { one.2.clone() } else { one.1.clone() }, .Ask(.Text {
             title: one.0.clone()
             words: one.2.clone()
             buttons: [("Close", .Shut)]
@@ -341,8 +379,8 @@ fn App.word_changes(a: App, mut out: Vec<Row>, c: Changes) {
     }
     aside(mut out, "keep", "Your words as they are now are kept on this phone, and “Undo the last import” brings them back.")
     out.push(Row {
-        live: a.words.swap == .Rest
-        ..button("apply", if c.restore { "Bring them back" } else { "Replace my words" }, true, .Words(.Apply))
+        live: a.words.swap == .Rest && (c.suggestions.is_none() || !c.lines.is_empty())
+        ..button("apply", if c.suggestions.is_some() { "Save words" } else if c.restore { "Bring them back" } else { "Replace my words" }, true, .Words(.Apply))
     })
     out.push(button("again", "Look again", false, .Words(.Again)))
     out.push(button("cancel", "Cancel", false, .Back))

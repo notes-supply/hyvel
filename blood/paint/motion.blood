@@ -6,6 +6,8 @@ pub const LONG: u64 = 420
 const PUSH: f32 = 3.0
 const SEEN: f32 = 0.4
 const IDLE: u64 = 16
+const SLOW: u64 = 4
+const HALF: u64 = 12
 
 pub fn part(ms: u64, since: u64, takes: u64) -> f32 { (ms.saturating_sub(since).to_f32() / takes.to_f32()).min(1.0) }
 
@@ -62,5 +64,5 @@ pub fn Glide.going(g: Glide, ms: u64) -> f32 {
 pub fn Glide.wake(g: Glide, ms: u64, step: f32 = 0.35) -> Option<u64> {
     if !g.moves(ms) { return .None }
     let wait = (step / g.going(ms).abs().max(0.001)).min(100.0).to_u64()
-    .Some(std.num.min(if wait < IDLE { ms } else { ms + wait }, g.since + g.takes))
+    .Some(std.num.min(ms + if wait >= IDLE { wait } else if wait >= SLOW { HALF } else { 0 }, g.since + g.takes))
 }

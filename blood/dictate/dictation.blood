@@ -13,7 +13,7 @@ const RECENT: u64 = 20
 /// What the keyboard knows at this moment. `Missing`: dictation is on, but its model or the right to use the microphone isn't here.
 /// `shares`: names to spell right may go to a provider.
 @derive(Copy, Eq, Show)
-pub struct Here { ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready, shares: bool = false, streams: bool = false }
+pub struct Here { wall: u64 = 0, nearby: bool = false, ms: u64 = 0, field: Option<u64> = .None, private: bool = false, locked: bool = false, voice: Voice = .Ready, shares: bool = false, streams: bool = false }
 
 @derive(Copy, Eq, Show)
 pub enum Voice { Ready, Off, Missing }
@@ -42,8 +42,9 @@ pub enum Order {
     /// Delete the draft and its sound.
     Drop
     Spent(Spent)
-    /// Replace the kept list of recent dictations.
     Save { job: u64, list: str }
+    Suggest(str)
+    Load
     /// Put this at the cursor, spaced by `spaced`.
     Insert { job: u64, text: str }
     /// To the clipboard, marked as Hyvel's own.
@@ -130,6 +131,7 @@ const SETTLE_MS: u64 = 4000
 pub struct Dictation {
     state: State = .Loading { asked: false }
     options: Options = Options {}
+    nearby: Vec<str> = []
     /// The engine chosen now, for a draft that comes back.
     engine: str = ""
     place: Place = Place {}
@@ -244,7 +246,7 @@ pub fn Dictation.act(mut d: Dictation, act: Act, here: Here) {
 
 /// Whether it can start. Where it never can, the microphone is dim and does nothing; where it isn't set up yet, it leads there.
 priv fn Dictation.may(mut d: Dictation, here: Here) -> bool {
-    if here.private { return false }
+    if here.private || here.locked { return false }
     if here.voice != .Ready { d.orders.push(.Settings) }
     here.voice == .Ready
 }
@@ -286,6 +288,15 @@ priv fn Dictation.record(mut d: Dictation, more: bool, here: Here) {
     d.orders.push(.Record { job: d.job, engine: d.options.engine.clone(), more })
 }
 
+fn Dictation.hinted(d: Dictation, here: Here) -> Options {
+    let o = d.options.clone()
+    if !here.shares { o.hints = "" }
+    if here.nearby && !d.nearby.is_empty() {
+        o.hints = std.text.join(config.names_for(o.engine, o.endpoint, o.model, o.hints, d.nearby), ", ")
+    }
+    o
+}
+
 priv fn Dictation.follow(mut d: Dictation, here: Here) {
     let .Some(from) = d.spoken else { return }
     let online = d.options.cloud()
@@ -296,8 +307,8 @@ priv fn Dictation.follow(mut d: Dictation, here: Here) {
     if !online && !config.live(d.options.engine) || !d.follows() && (from > 0 || !d.parts.is_empty()) { return }
     let job = d.fresh()
     d.parts.push(Part { job, until: from, from, live: true })
-    if online { d.orders.push(.Call { job, call: call(d.options, here.shares) }); return }
-    d.orders.push(.Follow { job, engine: d.options.engine.clone(), languages: d.options.tongues(d.options.engine), hints: d.options.hints.clone() })
+    if online { d.orders.push(.Call { job, call: call(d.hinted(here), true) }); return }
+    d.orders.push(.Follow { job, engine: d.options.engine.clone(), languages: d.options.tongues(d.options.engine), hints: d.hinted(Here { shares: true, nearby: true }).hints })
 }
 
 priv fn Dictation.follows(d: Dictation) -> bool { !d.parts.is_empty() && d.parts.all({ p => p.live }) }
@@ -361,7 +372,7 @@ pub fn Dictation.hear(mut d: Dictation, job: u64, sound: [u8], here: Here) {
 /// Orders the words from the end of the first `n` parts to `until`.
 fn Dictation.decode(mut d: Dictation, job: u64, engine: str, n: u64, until: u64) {
     let from = if n == 0 { 0 } else { d.parts[n - 1].until }
-    d.orders.push(.Decode { job, engine: engine.clone(), languages: d.options.tongues(engine), hints: d.options.hints.clone(), from, until })
+    d.orders.push(.Decode { job, engine: engine.clone(), languages: d.options.tongues(engine), hints: d.hinted(Here { shares: true, nearby: true }).hints, from, until })
 }
 
 /// Lets the model for English listen as well, if `job` wrote English and there is one. The new job, or none.
@@ -417,7 +428,6 @@ priv fn Dictation.transcribe(mut d: Dictation, here: Here) {
 
 /// What came of a job.
 pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) {
-    // Every list is whole, so the newest one speaks for all.
     if job == d.saving && answer is .Saved { for t in mut d.recent { t.saved = true } }
     if d.parts.find_index({ p => p.job == job }) is .Some(i) {
         if answer is .Heard { ms, text, open } {
@@ -473,7 +483,9 @@ pub fn Dictation.answer(mut d: Dictation, job: u64, answer: Answer, here: Here) 
                 .Clean => if d.find(id) is .Some(i) {
                     d.job = d.fresh()
                     d.state = .Cleaning { id, due: here.ms + CLEANUP_MS }
-                    d.orders.push(.Send { job: d.job, post: tidy(d.options, d.place, d.recent[i].original) })
+                    let t: view Transcript = d.recent[i]
+                    let share = t.detail.repairs.is_empty() || here.shares && here.nearby
+                    d.orders.push(.Send { job: d.job, post: tidy(d.options, d.place, if share { t.original.clone() } else { t.detail.heard.clone() }) })
                 }
             }
         }
@@ -520,11 +532,23 @@ const NO_FIELD: str = "No text field is ready. Tap the field, then insert."
 /// A reason as part of a sentence.
 priv fn clause(why: str) -> str { (try why.trim().strip_suffix(".")).ok() ?? why.trim() }
 
+fn Dictation.stamp(d: Dictation, wall: u64) -> u64 {
+    std.num.max(wall, if d.recent.get_view(0) is .Some(t) { t.stamp.saturating_add(1) } else { 1 })
+}
+
 fn Dictation.heard(mut d: Dictation, text: str, here: Here) {
     if text.trim_view().is_empty() { d.state = .Unheard; return }
     let id = d.fresh()
     if d.written != "" || d.open != "" { d.parts.clear(); d.write(text.trim(), "") }
-    d.add(Transcript { id, at: .Some(here.ms), original: shaped(text, d.options) })
+    if here.private || here.locked || !usable(text) { d.finish(); return }
+    let online = d.options.cloud() && !d.stands_in
+    let model = if d.stands_in { d.options.spare.clone() } else if !online { d.options.engine.clone() } else if d.follows() { d.options.live.clone() } else { d.options.model.clone() }
+    let detail = Detail {
+        at: here.wall, app: d.place.app.clone(), field: d.place.field.clone(), languages: d.options.languages.clone()
+        provider: if !online { "On device" } else if config.provider(d.options.endpoint) is .Some(p) { p.name } else { config.host(d.options.endpoint) }, model, duration_ms: d.spoken ?? 0, heard: text.trim()
+    }
+    let stamp = d.stamp(here.wall)
+    d.add(Transcript { id, stamp, detail, at: .Some(here.ms), original: shaped(text, d.options) })
     d.keep(id, if d.options.cloud() && d.options.clean && !d.stands_in { .Clean } else { .Insert })
 }
 
@@ -543,7 +567,8 @@ priv fn Dictation.keep(mut d: Dictation, id: u64, then: Then) {
 
 pub fn Dictation.save(mut d: Dictation) {
     d.saving = d.fresh()
-    d.orders.push(.Save { job: d.saving, list: d.list() })
+    let list = d.pending()
+    if list != "[]" { d.orders.push(.Save { job: d.saving, list: move list }) }
 }
 
 /// The original instead; waiting on the bar it speaks for itself.
@@ -561,7 +586,7 @@ priv fn Dictation.ready(mut d: Dictation, id: u64, why: str, here: Here) {
 priv fn Dictation.insert(mut d: Dictation, alone: bool, here: Here) {
     // A second tap joins the first.
     let .Ready(id, _) = d.state else { return }
-    if here.field.is_none() || here.private { d.state = .Ready(id, NO_FIELD); return }
+    if here.field.is_none() || here.private || here.locked { d.state = .Ready(id, NO_FIELD); return }
     let .Some(i) = d.find(id) else { return }
     d.state = .Inserting { id, alone }
     d.job = d.fresh()
@@ -585,13 +610,13 @@ priv fn Dictation.leave_kept(mut d: Dictation) {
     if d.unsaved() && d.spoken_as() is .Some(id) { d.keep(id, .Close) } else { d.finish() }
 }
 
-priv fn Dictation.finish(mut d: Dictation) { d.state = .Idle; d.orders.push(.Drop) }
+priv fn Dictation.finish(mut d: Dictation) { d.nearby = []; d.state = .Idle; d.orders.push(.Drop) }
 
 /// The field or its privacy changed.
 pub fn Dictation.moved(mut d: Dictation, here: Here) {
     if here.private { d.end(); return }
     if here.field.is_none() || here.field != d.aim { d.left() }
-    if here.field.is_some() { d.reopen() }
+    if here.field.is_some() { d.reopen(here.wall) }
 }
 
 /// The keyboard went away. Its microphone closes, and what was dictated now waits to be asked for.
@@ -621,16 +646,14 @@ pub fn Dictation.changed(mut d: Dictation, engine: str, here: Here) {
 pub fn Dictation.discard(mut d: Dictation, all: bool) {
     if all { d.forget(); return }
     d.end()
-    if d.state is .Found(_) | .Unreadable(_) { d.finish() }
+    if d.state is .Loading { .. } | .Found(_) | .Unreadable(_) { d.finish() }
 }
 
-/// Dictation was turned off, so nothing of it stays.
-pub fn Dictation.forget(mut d: Dictation) {
-    let kept = d.recent.len() > 0 || d.state is .Loading { .. }
+/// Dictation is off. What is kept goes only when the person said so: settings that can't be read look the same.
+fn Dictation.forget(mut d: Dictation) {
     d.recent.clear()
     d.end()
     if !(d.state is .Idle) { d.finish() }
-    if kept { d.save() }
 }
 
 /// When `tick` is wanted next.
@@ -679,8 +702,13 @@ pub fn Dictation.pick(mut d: Dictation, id: u64, how: Pick, here: Here) {
         .Version => if d.recent[i].cleaned.is_some() {
             d.recent[i].tidy = !d.recent[i].tidy
             if own { d.orders.push(.Keep(d.draft())) }
-            d.save()
+            d.update(i)
         }
-        .Dismiss => { let _ = d.recent.try_remove(i); if own { d.end() }; d.save() }
+        .Dismiss => {
+            let stamp = d.recent[i].stamp
+            let _ = d.recent.try_remove(i)
+            if own { d.end() }
+            if stamp == 0 { d.save() } else { d.orders.push(.Save { job: d.fresh(), list: "-$stamp" }) }
+        }
     }
 }

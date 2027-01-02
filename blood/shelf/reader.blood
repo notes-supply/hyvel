@@ -5,6 +5,7 @@ namespace shelf
 /// Where a thing's own numbers start. Each bar has a hundred, and the cells of a panel come after them.
 const PER_BAR: u32 = 100
 const IN_PANEL: u32 = 10_000
+const OWN_ONES: u32 = 10_000
 
 pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
     let out: Vec<board.Node> = []
@@ -29,12 +30,15 @@ pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
     match s.open {
         .Clips => { s.cards(mut out); if s.clip_panel.message != "" { out.push(board.Node { id: 901, at: s.body, say: s.clip_panel.message.clone(), held: true }) } }
         .Emoji => {
-            let (from, to) = s.emoji.deck.visible()
-            for i in from..to {
-                let .Emoji(k) = s.emoji.cells[i] else { continue }
-                out.push(board.Node { id: IN_PANEL + i.to_u32(), at: within(s.emoji.deck, i), say: s.catalogue.name(k), menu: if s.catalogue.tones(k) { "Skin tones and favourites" } else { "Favourites" } })
-            }
-            if !s.typing { s.bar(mut out, s.emoji.tabs, 6) }
+            if s.typing { s.emojis(mut out, s.emoji.deck, s.emoji.cells, IN_PANEL); return out }
+            let (own, bar): (Vec<board.Node>, Vec<board.Node>) = ([], [])
+            s.emojis(mut own, s.emoji.plate, s.emoji.own, IN_PANEL + OWN_ONES)
+            s.bar(mut bar, s.emoji.tabs, 6)
+            if s.emoji.mirrored { own.reverse(); bar.reverse() }
+            if s.emoji.heading() != paint.NOWHERE { out.push(board.Node { id: 905, at: s.emoji.heading(), say: s.emoji.reads() }) }
+            out.append_move(own)
+            s.emojis(mut out, s.emoji.deck, s.emoji.cells, IN_PANEL)
+            out.append_move(bar)
         }
         .Gifs => {
             if s.gifs.chosen is .Some(i) { out.push(board.Node { id: 902, at: s.gifs.deck.room, say: "${s.gifs.gifs[i].title}. Tap to go back" }) }
@@ -50,6 +54,11 @@ pub fn Shelf.nodes(s: Shelf, now: u64) -> Vec<board.Node> {
         _ => s.bar(mut out, s.conversions, 8)
     }
     out
+}
+
+priv fn Shelf.emojis(s: Shelf, mut out: Vec<board.Node>, d: Deck, cells: Vec<u64>, first: u32) {
+    let (from, to) = d.visible()
+    for i in from..to { out.push(board.Node { id: first + i.to_u32(), at: within(d, i), say: s.catalogue.name(cells[i]), menu: if s.catalogue.tones(cells[i]) { "Skin tones and favourites" } else { "Favourites" } }) }
 }
 
 /// Where the button is that does this, for a menu to open over.
@@ -119,7 +128,7 @@ priv fn Shelf.says(s: Shelf, k: Button) -> str {
             .Results => "Show results"
             .Options => if k.icon == "close" { "Close options" } else { "Clipboard options" }
             .Choices(_) => "Close options"
-            .Emoji(tab) => if tab == 0 { "Favourite and recent emoji" } else { "Emoji category ${s.catalogue.categories.get_cloned(tab - 1) ?? k.label}" }
+            .Emoji(tab) => "Emoji category ${s.catalogue.categories.get_cloned(tab) ?? k.label}"
             .GifPage(page) => if page < s.gifs.page { "Previous page" } else { "Next page" }
             _ => k.label.clone()
         }
@@ -161,6 +170,7 @@ priv fn turn(mut d: Deck, forward: bool) -> bool {
     let from = d.scroll.at
     let by = (if d.sideways { d.room.w } else { d.room.h }) * 0.9
     d.scroll.motion = .Rest
+    if d.scroll.snap > 0.0 { by = std.f32.max((by / d.scroll.snap).floor(), 1.0) * d.scroll.snap }
     d.scroll.move_to(if forward { from + by } else { from - by })
     d.scroll.at != from
 }

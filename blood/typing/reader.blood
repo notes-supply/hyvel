@@ -73,8 +73,8 @@ fn Reader.extra(r: Reader, from: u64, end: u64) -> [f64; 32] {
         if (t > from && r.first_key(t - 1) == key) || (t + 1 < end && r.first_key(t + 1) == key) { continue }
         let gap = REACH
         for n in a.near[1..a.count] {
-            if r.model.bases[n.code] != key {
-                gap = n.cost
+            if r.model.bases[n.to_u64()] != key {
+                gap = a.cost[n.to_u64()]
                 break
             }
         }
@@ -83,7 +83,7 @@ fn Reader.extra(r: Reader, from: u64, end: u64) -> [f64; 32] {
     out
 }
 
-fn Reader.first_key(r: Reader, tap: u64) -> u8 { r.model.bases[r.aims[tap].near[0].code] }
+fn Reader.first_key(r: Reader, tap: u64) -> u8 { r.model.bases[r.aims[tap].near[0].to_u64()] }
 
 /// A whole word, a correction (keep five instead of three), half a pair (no slip), a stem, or a personal word.
 @derive(Copy, Eq)
@@ -141,10 +141,11 @@ fn Reader.search(r: Reader, from: u64, end: u64, before: u64, how: Search = .Wor
 @inline(always)
 fn Layer.tapped(mut l: Layer, s: State, here: Node, a: Aim) {
     for n in a.near[..a.count] {
-        let cost = s.cost + n.cost
+        let code = n.to_u64()
+        let cost = s.cost + a.cost[code]
         // The letters come likeliest first, so no later one has room either.
         if cost >= l.limit { break }
-        if here.goes_on(n.code) { l.add(State { cost, node: here.child(n.code), tap: s.tap + 1, slips: s.slips }) }
+        if here.goes_on(code) { l.add(State { cost, node: here.child(code), tap: s.tap + 1, slips: s.slips }) }
     }
 }
 
@@ -161,13 +162,15 @@ fn Layer.missed(mut l: Layer, s: State, here: Node, mark: u64) {
 /// Follows `s` from `here` through two taps in the wrong order; after one of them it is `depth` letters deep.
 @inline(always)
 fn Layer.swapped(mut l: Layer, s: State, here: Node, list: Lexicon, depth: u64, first: Aim, second: Aim) {
-    for one in first.near[..std.num.min(first.count, 3)] {
-        if s.cost + one.cost + SWAP >= l.limit { break }
-        if !here.goes_on(one.code) { continue }
-        let half = list.here(here.child(one.code), depth)
-        for two in second.near[..std.num.min(second.count, 3)] {
-            let cost = s.cost + one.cost + two.cost + SWAP
-            if two.code != one.code && half.goes_on(two.code) && cost < l.limit { l.add(State { cost, node: half.child(two.code), ..s }) }
+    for i in first.near[..std.num.min(first.count, 3)] {
+        let one = i.to_u64()
+        if s.cost + first.cost[one] + SWAP >= l.limit { break }
+        if !here.goes_on(one) { continue }
+        let half = list.here(here.child(one), depth)
+        for j in second.near[..std.num.min(second.count, 3)] {
+            let two = j.to_u64()
+            let cost = s.cost + first.cost[one] + second.cost[two] + SWAP
+            if two != one && half.goes_on(two) && cost < l.limit { l.add(State { cost, node: half.child(two), ..s }) }
         }
     }
 }

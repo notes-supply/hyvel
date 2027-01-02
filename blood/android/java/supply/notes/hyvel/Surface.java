@@ -33,7 +33,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
     private final Drawn keys;
     /** It reaches to the edges of the screen, so the phone's own bars lie over it. */
     private final boolean whole;
-    private final float density = getResources().getDisplayMetrics().density;
+    final float density = getResources().getDisplayMetrics().density;
     private final Choreographer frames = Choreographer.getInstance();
     private final Player player;
     private final Gifs gifs;
@@ -42,7 +42,7 @@ final class Surface extends ViewGroup implements Choreographer.FrameCallback {
     private final List<Room> rooms = new ArrayList<>();
     /** What Blood says of all layers, and the marks of one. */
     private final ByteBuffer list = room(1 << 14);
-    private ByteBuffer marks = room(1 << 16);
+    private ByteBuffer marks = room(1 << 14);
     private Insets bars = Insets.NONE;
     /** The height that the window didn't have when it was last asked for. */
     private int missed;

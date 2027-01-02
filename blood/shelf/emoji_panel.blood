@@ -1,25 +1,28 @@
-/// Emoji instead of the keys: a person's own and then all of them, in one long list over a bar of categories, or the ones a search finds.
+/// Emoji instead of the keys: a person's own on a plate that stays, all of them in one even grid below it, and a bar of categories. Or
+/// the ones a search finds.
 namespace shelf
 
-/// A line of words over what follows, by `title`, or one of the catalogue.
-@derive(Copy, Eq, Show)
-pub enum Cell { Head(u64), Emoji(u64) }
-
-/// Where to go once the cells have their places: to a category, or to where this emoji is as high on the screen as it was.
-@derive(Copy)
-priv enum Goal { Tab(u64), Stay { emoji: u64, y: f32 } }
-
 pub struct EmojiPanel {
+    own: Vec<u64> = []
+    plate: Deck = Deck { sideways: true }
+    tray: paint.Rect = paint.NOWHERE
+    beside: bool = false
+    cells: Vec<u64> = []
     deck: Deck = Deck {}
-    cells: Vec<Cell> = []
-    /// Where each category starts in `cells`. Before the first are the favourites and the ones used last.
+    /// Where each category starts in `cells`.
     starts: Vec<u64> = []
+    lines: Vec<u64> = []
+    first: u64 = 0
+    sheets: Vec<Painted> = []
+    numbers: u32 = PAINTED
+    fetches: Vec<Fetch> = []
     /// Back to the keys, the categories, and Backspace.
     tabs: Bar = Bar {}
-    goal: Option<Goal> = .None
+    goal: Option<u64> = .None
     held: Option<Held> = .None
     searching: bool = false
     still: bool = false
+    mirrored: bool = false
     heads: Option<u64> = .None
     /// Where the finger went down, and what may be drawn over.
     x: f32 = 0.0
@@ -27,19 +30,31 @@ pub struct EmojiPanel {
     over: paint.Rect = paint.NOWHERE
 }
 
+@derive(Copy)
+priv struct Painted { number: u32, line: u64, here: bool = false }
+
 /// What holding an emoji offers over its place: every tone it has, then the star. A finger slides to one, or lifts and taps one.
 pub struct Held { base: u64, choices: Vec<u64>, at: paint.Rect, from: (f32, f32), menu: board.Menu }
 
 fn Held.star(h: Held) -> u64 { h.menu.items.len() - 1 }
 
 const CELL: f32 = 48.0
-const HEAD: f32 = 28.0
 const TABS: f32 = 48.0
-const WIDE: f32 = 600.0
-const BESIDE_WORDS: f32 = 136.0
+const SMALLEST: f32 = 44.0
+const EDGES: f32 = 6.0
+const INNER: f32 = 4.0
+const TITLE: f32 = 26.0
+const TITLED: f32 = 64.0
+const OWN: f32 = 50.0
+const GAP: f32 = 4.0
+const ROUND: f32 = 18.0
+const SIZE: f32 = 30.0
 const FOUND: u64 = 120
-/// So many of those used last are shown: two lines on a phone.
-const SHOWN_RECENT: u64 = 16
+const PAINTED: u32 = 1 << 20
+const PLATE: u64 = 1 << 20
+const AHEAD: u64 = 3
+const KEPT: u64 = 16
+const BLOCK: u64 = 4
 
 /// Unicode's categories, each with its icon.
 const CATEGORIES: [(str, str); 9] = [
@@ -47,31 +62,19 @@ const CATEGORIES: [(str, str); 9] = [
     ("Activities", "ball"), ("Objects", "bulb"), ("Symbols", "heart"), ("Flags", "flag")
 ]
 
-/// All there is. It stays as it is until the panel opens again, so a tap moves nothing.
-pub fn EmojiPanel.browse(mut p: EmojiPanel, c: Catalogue, own: Recents) {
+pub fn EmojiPanel.browse(mut p: EmojiPanel, c: Catalogue) {
     p.searching = false
     p.cells.clear()
     p.starts.clear()
-    for (n, list, most) in [(0u64, own.favourites.clone(), std.u64.MAX), (1, own.list.clone(), SHOWN_RECENT)] {
-        let here: Vec<Cell> = [.Emoji(i) for e in list if c.find(e) is .Some(i)]
-        here.truncate(most)
-        if !here.is_empty() { p.cells.push(.Head(n)); p.cells.append_move(here) }
-    }
     let next: u64 = 0
     while next < c.count {
         let i = next
         let info = c.info(i)
         next += 1 + info[2].to_u64()
         if !c.shows(i) { continue }
-        let category = info[0].to_u64()
-        while p.starts.len() <= category {
-            p.starts.push(p.cells.len())
-            if p.starts.len() > category { p.cells.push(.Head(category + 2)) }
-        }
-        p.cells.push(.Emoji(i))
+        while p.starts.len() <= info[0].to_u64() { p.starts.push(p.cells.len()) }
+        p.cells.push(i)
     }
-    p.deck.cells.clear()
-    p.deck.cells.reserve(p.cells.len())
     p.renew()
 }
 
@@ -81,8 +84,8 @@ pub fn EmojiPanel.find(mut p: EmojiPanel, c: Catalogue, own: Recents, query: str
     let known = [c.base(i) for e in own.favourites if c.find(e) is .Some(i)]
     for e in own.list { if c.find(e) is .Some(i) { known.push(c.base(i)) } }
     let found = c.search(query, std.u64.MAX)
-    p.cells = [.Emoji(i) for i in found if known.contains(i)]
-    for i in found { if p.cells.len() < FOUND && !known.contains(i) { p.cells.push(.Emoji(i)) } }
+    p.cells = [i for i in found if known.contains(i)]
+    for i in found { if p.cells.len() < FOUND && !known.contains(i) { p.cells.push(i) } }
     p.renew()
 }
 
@@ -93,139 +96,303 @@ priv fn EmojiPanel.renew(mut p: EmojiPanel) {
     p.deck.renew()
 }
 
-/// The favourites are others now. At the top they show it; further down, whatever was held stays where it is.
-fn EmojiPanel.again(mut p: EmojiPanel, c: Catalogue, own: Recents, emoji: u64) {
-    if p.searching || p.deck.sideways { return }
-    let first = p.starts.get_cloned(0) ?? 0
-    let goal: Option<Goal> = if p.deck.scroll.at == 0.0 { .None } else if p.cells.view_of()[first..].find_index({ k => k == .Emoji(emoji) }) is .Some(i) { .Some(.Stay { emoji, y: p.deck.cells[first + i].y - p.deck.scroll.at }) } else { .None }
-    p.browse(c, own)
-    p.goal = goal
+fn EmojiPanel.drop(mut p: EmojiPanel, whole: bool) {
+    for s in p.sheets { if whole || s.line < PLATE { p.fetches.push(.Drop(s.number)) } }
+    p.sheets.retain { s => !whole && s.line >= PLATE }
 }
 
-/// What the line of words says. Unicode's own names are longer.
-priv fn title(c: Catalogue, head: u64) -> view str {
-    if head == 0 { return "Favourites" }
-    if head == 1 { return "Recent" }
-    match c.categories[head - 2] {
-        "Smileys & Emotion" => "Smileys", "People & Body" => "People", "Animals & Nature" => "Animals and nature", "Food & Drink" => "Food and drink"
-        "Travel & Places" => "Travel and places", _ => c.categories[head - 2]
+fn EmojiPanel.painted(mut p: EmojiPanel, number: u32) { for s in mut p.sheets { if s.number == number { s.here = true } } }
+
+priv fn EmojiPanel.want(mut p: EmojiPanel, line: u64, soon: bool) {
+    if p.sheets.any({ s => s.line == line }) { return }
+    p.numbers += 1
+    p.sheets.push(Painted { number: p.numbers, line })
+    p.fetches.push(.Paint { number: p.numbers, now: soon })
+}
+
+pub fn EmojiPanel.written(p: EmojiPanel, c: Catalogue, number: u32) -> str {
+    let .Some(n) = p.sheets.find_index({ s => s.number == number }) else { return " 1 1" }
+    let line = p.sheets[n].line
+    let (d, cells): (view Deck, view Vec<u64>) = if line >= PLATE { (p.plate, p.own) } else { (p.deck, p.cells) }
+    let (from, to) = p.line(line)
+    let (text, at) = ("", "")
+    for i in from..to {
+        if !c.shows(cells[i]) { continue }
+        let x = d.cells[i].mid_x() - if line >= PLATE { d.room.w * (line - PLATE).to_f32() } else { 0.0 }
+        text.push(c.text(cells[i]))
+        at.push(" ${if line < PLATE && c.tones(cells[i]) { -x } else { x }} ${d.cells[i].mid_y() - d.cells[from].y}")
+    }
+    "$text ${d.room.w} ${p.tall(line)}$at"
+}
+
+priv fn EmojiPanel.hold(mut p: EmojiPanel) {
+    let (first, last) = p.blocks()
+    let rests = p.deck.scroll.motion is .Rest
+    let (page, pages) = p.page()
+    for n in page.saturating_sub(1)..std.num.min(page + 2, pages) { p.want(PLATE + n, n == page) }
+    let (up, down): (u64, u64) = match p.deck.scroll.motion {
+        .Coast(g) => { let far = std.num.min(((g.to - p.deck.scroll.at).abs() / p.tall(0)).to_u64() + 1, AHEAD); if g.to < p.deck.scroll.at { (far, 0u64) } else { (0u64, far) } }
+        .Drag { .. } => (1, 1)
+        _ => (0, 0)
+    }
+    for n in first..=last + down { if n * BLOCK < p.lines.len() { p.want(n, rests) } }
+    for n in 1..=std.num.min(up, first) { p.want(first - n, false) }
+    while p.sheets.len() > KEPT {
+        let (worst, at): (u64, u64) = (0, 0)
+        for i in 0..p.sheets.len() {
+            let n = p.sheets[i].line
+            let here = if n >= PLATE { PLATE + page } else { first }
+            let far = if n > here { n - here } else { here - n }
+            if far > worst { worst = far; at = i }
+        }
+        let far = p.sheets.swap_remove(at) catch { NotFound { .. } => return }
+        p.fetches.push(.Drop(far.number))
     }
 }
 
-/// The first cell on the screen says which category this is; 0 is a person's own.
+priv fn EmojiPanel.line(p: EmojiPanel, line: u64) -> (u64, u64) {
+    if line >= PLATE {
+        let across = columns(p.plate.room.w)
+        let (to, lacks) = ((line - PLATE + 1) * across, p.lacks())
+        return (std.num.min((to - across).saturating_sub(lacks), p.own.len()), std.num.min(to.saturating_sub(lacks), p.own.len()))
+    }
+    (p.lines.get_cloned(line * BLOCK) ?? p.cells.len(), p.lines.get_cloned((line + 1) * BLOCK) ?? p.cells.len())
+}
+
+priv fn EmojiPanel.tall(p: EmojiPanel, line: u64) -> f32 { if line >= PLATE { OWN } else { p.deck.scroll.snap * BLOCK.to_f32() } }
+
+fn EmojiPanel.blocks(p: EmojiPanel) -> (u64, u64) { let at = p.deck.scroll.at; ((at / p.tall(0) + 0.01).to_u64(), ((at + p.deck.room.h) / p.tall(0) - 0.01).to_u64()) }
+
+priv fn EmojiPanel.page(p: EmojiPanel) -> (u64, u64) {
+    let across = columns(p.plate.room.w)
+    (if p.own.is_empty() { 0 } else { (p.plate.scroll.at / p.plate.room.w).round().to_u64() }, (p.own.len() + across - 1) / across)
+}
+
+priv fn EmojiPanel.lacks(p: EmojiPanel) -> u64 { if p.mirrored { p.page().1 * columns(p.plate.room.w) - p.own.len() } else { 0 } }
+
+fn EmojiPanel.reads(p: EmojiPanel) -> str {
+    let (page, pages) = p.page()
+    "Yours, ${if p.mirrored { pages - page } else { page + 1 }} of $pages"
+}
+
+fn EmojiPanel.heading(p: EmojiPanel) -> paint.Rect {
+    if p.page().1 < 2 { paint.NOWHERE } else if !p.beside { paint.Rect { h: TITLE, ..p.tray } } else { paint.Rect { x: if p.mirrored { p.plate.room.right() } else { p.tray.x }, w: TITLED, ..p.tray } }
+}
+
+priv fn EmojiPanel.leaf(mut p: EmojiPanel, ms: u64) {
+    let (page, pages) = p.page()
+    let to = ((page + if p.mirrored { pages - 1 } else { 1 }) % pages).to_f32() * p.plate.room.w
+    if p.still { p.plate.scroll.move_to(to) } else { p.plate.scroll.glide_to(to, ms) }
+}
+
+pub fn EmojiPanel.face(mut p: EmojiPanel, leftward: bool) {
+    if p.mirrored == leftward { return }
+    p.mirrored = leftward
+    p.held = .None
+    p.plate.renew()
+    p.deck.rest()
+    p.deck.room = paint.NOWHERE
+}
+
+priv fn EmojiPanel.here(p: EmojiPanel, line: u64) -> Option<u32> { for s in p.sheets { if s.line == line { return if s.here { .Some(s.number) } else { .None } } }; .None }
+
+/// The first cell on the screen says which category this is, or the one that a finger asked for.
 priv fn EmojiPanel.tab(p: EmojiPanel) -> u64 {
     if p.heads is .Some(tab) && p.deck.scroll.moves() { return tab }
     let (first, _) = p.deck.visible()
-    p.starts.view_of().partition_point { start => start <= first }
+    p.starts.view_of().partition_point({ start => start <= first }).saturating_sub(1)
 }
 
-/// `room` is where the keys were while browsing, or a part of the row above them while a query is typed.
-pub fn EmojiPanel.lay(mut p: EmojiPanel, c: Catalogue, room: paint.Rect, row: bool, ms: u64) {
-    let grid = if row { room } else { paint.Rect { h: room.h - TABS, ..room } }
+/// `room` is where the keys were while browsing, or the end of the field above them while a query is typed. True if a person's own
+/// stand elsewhere than they did.
+pub fn EmojiPanel.lay(mut p: EmojiPanel, c: Catalogue, mut own: Recents, room: paint.Rect, row: bool, ms: u64) -> bool {
     p.over = paint.Rect { x: 4.0, y: 0.0, w: room.right() - 8.0, h: room.bottom() }
+    if row {
+        if p.deck.room != room {
+            p.held = .None
+            p.deck.sideways = true
+            p.deck.scroll.snap = 0.0
+            p.deck.row(room, [CELL for _ in p.cells])
+        }
+        return false
+    }
+    let free = room.h - TABS - GAP
+    let low = free - OWN < SMALLEST
+    p.beside = (free - TITLE - OWN) / SMALLEST < 2.0
+    p.tray = paint.Rect { x: room.x + EDGES, y: room.y + 2.0, w: room.w - 2.0 * EDGES, h: if low { 0.0 } else if p.beside { OWN } else { TITLE + OWN } }
+    let plate = paint.Rect { x: p.tray.x + INNER + if p.beside && !p.mirrored { TITLED } else { 0.0 }, y: p.tray.bottom() - OWN, w: p.tray.w - 2.0 * INNER - if p.beside { TITLED } else { 0.0 }, h: OWN }
+    let moved = false
+    if low {
+        if !p.own.is_empty() { p.own.clear(); p.plate.cells.clear(); p.plate.renew(); p.drop(true) }
+    } else if p.plate.room != plate {
+        let front = own.front.clone()
+        let across = columns(plate.w)
+        p.own = own.plate(c, across)
+        moved = own.front != front
+        p.plate.cells.clear()
+        let w = plate.w / across.to_f32()
+        if p.mirrored { p.own.reverse() }
+        p.plate.room = plate
+        let lacks = p.lacks()
+        for i in 0..p.own.len() { p.plate.cells.push(paint.Rect { x: w * (i + lacks).to_f32(), y: 0.0, w, h: OWN }) }
+        p.plate.scroll.snap = plate.w
+        p.plate.scroll.leaf = true
+        p.plate.settle(plate)
+        p.plate.scroll.move_to(if p.mirrored { p.plate.scroll.reach } else { 0.0 })
+        p.drop(true)
+    }
+    let top = p.tray.bottom() + GAP - 2.0
+    let high = std.f32.max(room.bottom() - TABS - top, 1.0)
+    let lines = std.f32.max((high / SMALLEST).floor(), 1.0)
+    let grid = paint.Rect { x: p.tray.x + INNER, y: top, w: p.tray.w - 2.0 * INNER, h: high }
     if p.deck.room != grid {
         p.held = .None
-        p.deck.sideways = row
-        if row { p.deck.row(grid, [if k is .Emoji(_) { CELL } else { 0.0 } for k in p.cells]) } else { p.sections(grid) }
+        p.deck.sideways = false
+        p.deck.scroll.snap = high / lines
+        p.fill(grid, high / lines)
+        if !p.searching { let first = p.first; p.deck.scroll.move_to(p.deck.scroll.snap * p.lines.view_of().partition_point({ begins => begins <= first }).saturating_sub(1).to_f32()) }
+        p.drop(false)
     }
-    if row { return }
-    if std.mem.take(mut p.goal) is .Some(goal) { p.go(goal, ms) }
-    // What a search found is of every category.
+    if std.mem.take(mut p.goal) is .Some(tab) { p.go(tab, ms) }
+    if !p.searching { p.first = p.lines.get_cloned((p.deck.scroll.at / p.deck.scroll.snap).round().to_u64()) ?? 0 }
+    p.hold()
     let now = if p.searching { std.u64.MAX } else { p.tab() }
     p.tabs.clear()
-    p.tabs.add(Button { does: .Here(.Open(.Keys)), label: "ABC", w: 56.0 })
-    if p.starts.get_cloned(0) is .Some(first) && first > 0 || p.searching { p.tabs.add(tab_button(0, "clock", now)) }
-    for i in 0..p.starts.len() { p.tabs.add(tab_button(i + 1, if CATEGORIES.find_index({ k => k.0 == c.categories[i] }) is .Some(n) { CATEGORIES[n].1 } else { "grid" }, now)) }
-    p.tabs.add(Button { does: .Erase, held: .Erase, icon: "backspace", w: if p.starts.len() == 0 { 0.0 } else { 52.0 } })
-    p.tabs.lay(paint.Rect { y: grid.bottom(), h: TABS, ..room })
+    p.tabs.add(Button { does: .Here(.Open(.Keys)), label: "ABC", w: 56.0, group: 1 })
+    for i in 0..p.starts.len() { p.tabs.add(category(i, if CATEGORIES.find_index({ k => k.0 == c.categories[i] }) is .Some(n) { CATEGORIES[n].1 } else { "grid" }, now == i)) }
+    if p.starts.is_empty() { p.tabs.add(Button { does: .Nothing, w: 0.0 }) }
+    p.tabs.add(Button { does: .Erase, held: .Erase, icon: "backspace", w: 56.0, group: 3 })
+    if p.mirrored { p.tabs.buttons.reverse() }
+    p.tabs.lay(paint.Rect { y: room.bottom() - TABS, h: TABS, ..room })
+    moved
 }
 
-priv fn tab_button(tab: u64, icon: str, now: u64) -> Button { Button { does: .Here(.Emoji(tab)), icon: icon.clone(), tone: if now == tab { .On } else { .Soft }, w: 0.0 } }
+priv fn category(tab: u64, icon: str, on: bool) -> Button { Button { does: .Here(.Emoji(tab)), icon: icon.clone(), tone: if on { .On } else { .Plain }, w: 0.0, group: 2 } }
 
-/// Lines of emoji, and the words over them. Where there is width to spare, those stand beside them instead.
-priv fn EmojiPanel.sections(mut p: EmojiPanel, room: paint.Rect) {
-    let beside = if room.w >= WIDE && !p.searching { BESIDE_WORDS } else { 0.0 }
-    let columns = std.num.max<u64>(((room.w - beside) / CELL).to_u64(), 1)
-    let w = (room.w - beside) / columns.to_f32()
+priv fn columns(wide: f32) -> u64 { std.num.max<u64>((wide / SMALLEST).to_u64(), 1) }
+
+priv fn EmojiPanel.fill(mut p: EmojiPanel, room: paint.Rect, high: f32) {
+    let across = columns(room.w)
+    let w = room.w / across.to_f32()
     p.deck.cells.clear()
-    let column: u64 = 0
-    let y: f32 = 0.0
-    for k in p.cells {
-        let head = k is .Head(_)
-        if column == columns || head && column > 0 { column = 0; y += CELL }
-        p.deck.cells.push(if !head { paint.Rect { x: beside + w * column.to_f32(), y, w, h: CELL } } else if beside > 0.0 { paint.Rect { x: 0.0, y, w: beside, h: CELL } } else { paint.Rect { x: 0.0, y, w: room.w, h: HEAD } })
-        if !head { column += 1 } else if beside == 0.0 { y += HEAD }
+    p.deck.cells.reserve(p.cells.len())
+    p.lines.clear()
+    let (line, column, next): (u64, u64, u64) = (0, 0, if p.searching { p.starts.len() } else { 0 })
+    for i in 0..p.cells.len() {
+        let begins = next < p.starts.len() && p.starts[next] == i
+        while next < p.starts.len() && p.starts[next] == i { next += 1 }
+        if column == across || begins && column > 0 { column = 0; line += 1 }
+        if column == 0 { p.lines.push(i) }
+        p.deck.cells.push(paint.Rect { x: w * (if p.mirrored { across - 1 - column } else { column }).to_f32(), y: high * line.to_f32(), w, h: high })
+        column += 1
     }
     p.deck.settle(room)
 }
 
-priv fn EmojiPanel.go(mut p: EmojiPanel, goal: Goal, ms: u64) {
+priv fn EmojiPanel.go(mut p: EmojiPanel, tab: u64, ms: u64) {
     // The emoji may have become others since a finger went down on the tab.
-    let to: Option<f32> = match goal {
-        .Tab(tab) => {
-            let cell = if tab == 0 { 0 } else { p.starts.get_cloned(tab - 1) ?? return }
-            if p.deck.cells.get_view(cell) is .Some(at) { .Some(at.y) } else { .None }
-        }
-        .Stay { emoji, y } => {
-            let first = p.starts.get_cloned(0) ?? 0
-            if p.cells.view_of()[first..].find_index({ k => k == .Emoji(emoji) }) is .Some(i) { .Some(p.deck.cells[first + i].y - y) } else { .None }
-        }
-    }
-    let .Some(y) = to else { return }
-    p.heads = if goal is .Tab(tab) { .Some(tab) } else { .None }
-    if goal is .Tab(_) && !p.still { p.deck.scroll.glide_to(y, ms) } else { p.deck.scroll.motion = .Rest; p.deck.scroll.move_to(y) }
+    let .Some(cell) = p.starts.get_cloned(tab) else { return }
+    let .Some(at) = p.deck.cells.get_view(cell) else { return }
+    p.heads = .Some(tab)
+    if p.still { p.deck.scroll.motion = .Rest; p.deck.scroll.move_to(at.y) } else { p.deck.scroll.glide_to(at.y, ms) }
 }
 
 pub fn EmojiPanel.draw(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c: Catalogue, mut faces: paint.Faces, ms: u64) {
     pen.layer()
+    if !p.deck.sideways && p.tray.h > 0.0 { p.draw_plate(mut pen, theme) }
     if p.cells.len() == 0 { say(mut pen, theme, p.deck.room, if p.deck.sideways { "No matches" } else { "No matches. Try an English or Swedish name." }) }
+    if !p.deck.sideways {
+        p.plate.layer(mut pen)
+        let (page, pages) = p.page()
+        for n in page.saturating_sub(1)..std.num.min(page + 2, pages) { p.draw_line(mut pen, theme, c, PLATE + n) }
+    }
+    if !p.deck.sideways {
+        let (first, last) = p.blocks()
+        let many = (p.deck.room.h / p.tall(0)).to_u64() + 2
+        for n in 0..many {
+            p.deck.layer(mut pen)
+            let block = first + (n + many - first % many) % many
+            if block <= last { p.draw_line(mut pen, theme, c, block) }
+        }
+        return p.tabs.draw(mut pen, theme, mut faces, ms)
+    }
     let visible = p.deck.visible()
     for n in 0..p.deck.rows() {
         p.deck.layer(mut pen)
         let (from, to) = p.deck.row_of(n, visible)
-        for i in from..to {
-            let at = p.deck.place(i)
-            let .Emoji(k) = p.cells[i] else {
-                if p.cells[i] is .Head(head) && at.w > 0.0 { pen.words(paint.Ink { argb: theme.strip_hint, size: 12.5, weight: 600, align: .Left }, at.x + 14.0, at.mid_y() + if at.h == HEAD { 2.0 } else { 0.0 }, title(c, head)) }
-                continue
-            }
-            if !c.shows(k) { continue }
-            let text = c.text(k)
-            if p.deck.pressed(i) { pen.fill(at.inset(2.0), theme.pressed, 10.0) }
-            pen.words(paint.Ink { argb: theme.strip_text, size: 28.0 }, at.mid_x(), at.mid_y(), text)
-            // A corner says there are tones to hold for.
-            if c.tones(k) { pen.fill(paint.Rect { x: at.right() - 9.5, y: at.bottom() - 9.5, w: 3.0, h: 3.0 }, theme.strip_hint, 1.5) }
-        }
+        for i in from..to { p.deck.lit(mut pen, theme, i); emoji(mut pen, theme, p.deck.place(i), p.deck.size(), c.text(p.cells[i]), c.tones(p.cells[i])) }
     }
-    if !p.deck.sideways { p.tabs.draw(mut pen, theme, mut faces, ms) }
+}
+
+priv fn EmojiPanel.draw_line(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme, c: Catalogue, line: u64) {
+    let (d, cells): (view Deck, view Vec<u64>) = if line >= PLATE { (p.plate, p.own) } else { (p.deck, p.cells) }
+    let (from, to) = p.line(line)
+    if from >= to { return }
+    for i in from..to { d.lit(mut pen, theme, i) }
+    if p.here(line) is .Some(number) { pen.picture(paint.Rect { x: d.room.x + if line >= PLATE { d.room.w * (line - PLATE).to_f32() } else { 0.0 }, y: d.place(from).y, w: d.room.w, h: p.tall(line) }, number, 0.0); return }
+    let (low, high) = d.visible()
+    for i in std.num.max(from, low)..std.num.min(to, high) { if c.shows(cells[i]) { emoji(mut pen, theme, d.place(i), d.size(), c.text(cells[i]), line < PLATE && c.tones(cells[i])) } }
+}
+
+priv fn Deck.lit(d: Deck, mut pen: paint.Pen, theme: paint.Theme, i: u64) { if d.pressed(i) { pen.fill(d.place(i).inset(2.0), theme.pressed, 12.0) } }
+priv fn Deck.size(d: Deck) -> f32 { if d.sideways && d.room.h < OWN { 28.0 } else { SIZE } }
+
+/// A corner says there are tones to hold for.
+priv fn emoji(mut pen: paint.Pen, theme: paint.Theme, at: paint.Rect, size: f32, text: str, tones: bool) {
+    pen.words(paint.Ink { argb: theme.strip_text, size }, at.mid_x(), at.mid_y(), text)
+    if tones { pen.fill(paint.Rect { x: at.right() - 8.0, y: at.bottom() - 9.5, w: 3.0, h: 3.0 }, theme.strip_hint, 1.5) }
+}
+
+priv fn EmojiPanel.draw_plate(p: EmojiPanel, mut pen: paint.Pen, theme: paint.Theme) {
+    pen.fill(p.tray, theme.key, ROUND)
+    let y = if p.beside { p.tray.mid_y() } else { p.tray.y + TITLE / 2.0 + 1.0 }
+    let side: f32 = 14.0
+    pen.words(paint.Ink { argb: theme.hint, size: 12.5, weight: 600, align: if p.mirrored { .Right } else { .Left } }, if p.mirrored { p.tray.right() - side } else { p.tray.x + side }, y, "Yours")
+    let (now, pages) = p.page()
+    if pages < 2 || p.beside { return }
+    for i in 0..pages {
+        let x = if p.mirrored { p.tray.x + side + 9.0 * i.to_f32() } else { p.tray.right() - side - 5.0 - 9.0 * (pages - 1 - i).to_f32() }
+        pen.fill(paint.Rect { x, y: y - 2.5, w: 5.0, h: 5.0 }, if i == now { theme.text } else { paint.mix(theme.key, theme.text, 0.25) }, 2.5)
+    }
 }
 
 pub fn EmojiPanel.touch(mut p: EmojiPanel, finger: u32, phase: board.Phase, x: f32, y: f32, ms: u64) -> Did {
     if p.held.is_some() { return p.choose(phase, (x, y)) }
     if phase == .Down { p.x = x; p.y = y; p.heads = .None }
-    if !p.deck.sideways { let did = p.tabs.touch(finger, phase, x, y, ms); if did != .Nothing { return did } }
-    if p.deck.touch(finger, phase, x, y, ms) is .Tap(i) && p.cells[i] is .Emoji(k) { return .Here(.Insert(k)) }
+    if phase == .Up && !p.deck.sideways && p.heading().holds(p.x, p.y) && p.heading().holds(x, y) { p.leaf(ms); return .Felt(.Tick) }
+    if !p.deck.sideways {
+        let did = p.tabs.touch(finger, phase, x, y, ms)
+        if did != .Nothing { return did }
+        if p.plate.touch(finger, phase, x, y, ms) is .Tap(i) { return .Here(.Insert(p.own[i])) }
+    }
+    if p.deck.touch(finger, phase, x, y, ms) is .Tap(i) { return .Here(.Insert(p.cells[i])) }
     .Nothing
 }
 
 pub fn EmojiPanel.step(mut p: EmojiPanel, c: Catalogue, own: Recents, ms: u64) -> Did {
     let did = p.tabs.step(ms)
-    if p.deck.step(ms) is .Hold(i) && p.cells[i] is .Emoji(k) {
-        let base = c.base(k)
-        let at = p.deck.at(i)
-        let choices = [i for i in base..=base + c.variants(base) if c.shows(i)]
-        if choices.len() == 1 { choices.clear() }
-        let items = [c.text(i) for i in choices]
-        items.push(if own.favourites.contains(c.text(base)) { "★" } else { "☆" })
-        // Six tones and the star are one row, and the 26 pairs of people make three with it.
-        let across: u64 = if items.len() > 9 { 9 } else { items.len() }
-        let menu = board.Menu.over(at, p.over, items, across, 0)
-        if !p.still { menu.come(ms) }
-        p.held = .Some(Held { base, choices, at, from: (p.x, p.y), menu: move menu })
-        return .Felt(.Hold)
-    }
-    did
+    let (plate, grid) = (p.plate.step(ms), p.deck.step(ms))
+    let (k, at) = if plate is .Hold(i) { (p.own[i], p.plate.at(i)) } else if grid is .Hold(i) { (p.cells[i], p.deck.at(i)) } else { return did }
+    let base = c.base(k)
+    let choices = [i for i in base..=base + c.variants(base) if c.shows(i)]
+    if choices.len() == 1 { choices.clear() }
+    let items = [c.text(i) for i in choices]
+    items.push(if own.likes(c.text(base)) { "★" } else { "☆" })
+    // Six tones and the star are one row, and the 26 pairs of people make three with it.
+    let across: u64 = if items.len() > 9 { 9 } else { items.len() }
+    let menu = board.Menu.over(at, p.over, items, across, 0)
+    if !p.still { menu.come(ms) }
+    p.held = .Some(Held { base, choices, at, from: (p.x, p.y), menu: move menu })
+    .Felt(.Hold)
 }
+
+pub fn EmojiPanel.wake(p: EmojiPanel, ms: u64) -> Option<u64> {
+    let first = std.u64.MAX
+    for at in [p.deck.scroll.wake(ms), p.plate.scroll.wake(ms), p.tabs.deck.scroll.wake(ms), if p.held is .Some(h) { h.menu.came.wake(ms, 0.01) } else { .None }] { if at is .Some(t) { first = std.num.min<u64>(first, t) } }
+    if first == std.u64.MAX { .None } else { .Some(first) }
+}
+
+pub fn EmojiPanel.rest(mut p: EmojiPanel) { p.deck.rest(); p.plate.rest(); p.tabs.deck.rest() }
 
 /// A finger while the choices show: the one that opened them, or one that taps.
 priv fn EmojiPanel.choose(mut p: EmojiPanel, phase: board.Phase, to: (f32, f32)) -> Did {

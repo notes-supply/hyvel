@@ -134,9 +134,9 @@ priv fn Screen.press(mut s: Screen, at: Place, value: str = "") {
     s.use_it(id, value)
 }
 
-fn Screen.draw_back(mut s: Screen, by: f32) {
+fn Screen.draw_back(mut s: Screen, by: f32, side: f32) {
     if s.room.still { return }
-    if by > 0.0 { s.pull = paint.Glide.rest(paint.settled(by.min(1.0))) } else { s.pull.go(0.0, s.stepped, paint.EASY) }
+    if by > 0.0 { s.pull = paint.Glide.rest(paint.settled(by.min(1.0))); s.towards = side } else { s.pull.go(0.0, s.stepped, paint.EASY) }
 }
 
 const EDGES: f32 = 0.44

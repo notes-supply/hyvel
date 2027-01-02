@@ -47,6 +47,7 @@ final class Hand {
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             KeyboardService.DISK.submit(() -> {}).get();
             Errands.IO.submit(() -> {}).get();
+            Dictation.disk.submit(() -> {}).get();
             Errands.MODELS.submit(() -> {}).get();
             Errands.UPDATES.submit(() -> {}).get();
             Fetch.LINE.submit(() -> {}).get();

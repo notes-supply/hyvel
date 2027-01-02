@@ -32,6 +32,7 @@ pub struct Entry {
     form: str
     familiar: Familiar = .No
     count: u64 = 0
+    heard_as: Vec<str> = []
     /// How the person wants it spelled, if they said so.
     preferred: str = ""
     /// Never corrected.
@@ -125,7 +126,7 @@ pub fn Words.save(mut w: Words, word: str) -> bool {
     change(mut w, word) { mut e =>
         e.form = word.trim()
         e.familiar = .Saved
-        e.count += 1
+        e.count = std.num.min(e.count.saturating_add(1), 4_294_967_295)
     }
 }
 /// Forgets that the word was saved or typed. What the person said about it stays.
@@ -133,6 +134,7 @@ pub fn Words.forget(mut w: Words, word: str) -> bool {
     change(mut w, word) { mut e =>
         e.familiar = .No
         e.count = 0
+        e.heard_as = []
     }
 }
 /// `form` must be the same word. Empty takes the preference back.

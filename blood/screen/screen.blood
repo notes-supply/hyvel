@@ -60,6 +60,7 @@ pub struct Screen {
     panes: [Pane; 3] = [Pane {}, Pane {}, Pane {}]
     turn: Option<Turn> = .None
     pull: paint.Glide = paint.Glide {}
+    towards: f32 = 1.0
     /// The pages behind this one, and how far each was scrolled.
     trail: Vec<str> = []
     places: Map<str, f32> = Map.new()

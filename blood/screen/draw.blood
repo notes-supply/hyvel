@@ -42,7 +42,7 @@ pub fn Screen.draw(mut s: Screen, mut pen: paint.Pen, ms: u64) {
     }
     let pulled = s.pull.at(ms)
     let (page, sheet) = if s.pane(.Front).on { (0.0f32, pulled) } else { (pulled, 0.0f32) }
-    if page > 0.0 { come = 1.0 - FADES * page; side = 1.0 }
+    if page > 0.0 { come = 1.0 - FADES * page; side = s.towards }
     let carry = if s.under is .Some(u) && u.pane == .Main { s.carry } else { Option<Carry>.None }
     // Beside another pane only the page turns; the first page stays.
     pen.enter(if s.pane(.Main).on { 1.0 } else { come }, paint.Shift { x: AWAY * side })

@@ -1,0 +1,94 @@
+namespace edit
+
+pub struct Dictated {
+    stamp: u64
+    start: u64
+    text: str
+    at: u64
+    over: u64 = 0
+    composing: u64 = 0
+    replacing: bool = false
+}
+
+priv fn index(text: str, units: u64) -> Option<u64> {
+    let n: u64 = 0
+    for (i, c) in text.char_indices() {
+        if n == units { return .Some(i) }
+        n += if c > 0xFFFF { 2 } else { 1 }
+        if n > units { return .None }
+    }
+    if n == units { .Some(text.len()) } else { .None }
+}
+
+priv fn Dictated.holds(d: Dictated, start: u64, end: u64, text: str) -> bool {
+    if start < d.start || end < start || end - start != utf16(text) { return false }
+    let from = index(d.text, start - d.start) ?? return false
+    d.text[from..].starts_with(text)
+}
+
+priv fn Dictated.replace(mut d: Dictated, remove: u64, put: str, composing: bool) -> bool {
+    let (a, b) = (d.at, d.at.saturating_add(remove))
+    let size = utf16(put)
+    d.composing = if composing { size } else { 0 }
+    d.over = 0
+    if !composing { d.at = a.saturating_add(size) }
+    let end = d.start.saturating_add(utf16(d.text))
+    if a < d.start || b > end || a == end && !d.replacing || d.text.len().saturating_add(put.len()) > 65536 { return false }
+    let from = index(d.text, a - d.start) ?? return false
+    let until = index(d.text, b - d.start) ?? return false
+    if a == d.start && b == end && put.is_empty() { return false }
+    d.replacing = b == end && (remove > 0 || d.replacing) && (composing || put.is_empty())
+    d.text = "${d.text[..from]}$put${d.text[until..]}"
+    true
+}
+
+pub fn Dictated.follow(mut d: Dictated, f: Field) -> bool {
+    if f.is_private() { return false }
+    for change in f.changes {
+        match change {
+            .Commit(text) | .Compose(text) => if !d.replace(std.num.max(d.over, d.composing), text, change is .Compose(_)) { return false }
+            .Settle => { d.at = d.at.saturating_add(d.composing); d.composing = 0 }
+            .Replace { gone, put } => {
+                let n = utf16(gone)
+                if n > d.at || !d.holds(d.at - n, d.at, gone) { return false }
+                d.at -= n
+                if !d.replace(n, put, false) { return false }
+            }
+            .Adopt { start, end, text, .. } | .Select { start, end, text, .. } => {
+                if !d.holds(start, end, text) { return false }
+                d.at = start
+                if change is .Adopt { .. } { d.composing = end - start } else { d.over = end - start }
+            }
+            .Did(_) => {}
+            _ => return false
+        }
+    }
+    d.at == f.at && d.over == f.selected && d.composing == utf16(f.word)
+}
+
+pub fn correction(before: str, after: str) -> Option<Suggestion> {
+    let (a, b) = (tokens(before), tokens(after))
+    let at: u64 = 0
+    while at < a.len() && at < b.len() && a[at].key == b[at].key { at += 1 }
+    let end = (a.len(), b.len())
+    while end.0 > at && end.1 > at && a[end.0 - 1].key == b[end.1 - 1].key {
+        end = (end.0 - 1, end.1 - 1)
+    }
+    if end.1 != at + 1 || end.0 == at || end.0 - at > 6 { return .None }
+    let word = after[b[at].start..b[at].end].clone()
+    let heard = std.text.join([a[i].key.clone() for i in at..end.0], " ")
+    if !name(word) || heard.len() < 3 || heard.len() > 128 { return .None }
+    .Some(Suggestion { word, heard_as: [heard] })
+}
+
+pub fn revision(before: str, after: str) -> str {
+    let (a, b) = (tokens(before), tokens(after))
+    let i: u64 = 0
+    while i < a.len() && i < b.len() && before[a[i].start..a[i].end] == after[b[i].start..b[i].end] { i += 1 }
+    let (x, y) = (a.len(), b.len())
+    while x > i && y > i && before[a[x-1].start..a[x-1].end] == after[b[y-1].start..b[y-1].end] { x -= 1; y -= 1 }
+    if i == x && i == y { return "Changed punctuation or spacing" }
+    let old = if x == i { "" } else { before[a[i].start..a[x-1].end].clone() }
+    let new = if y == i { "" } else { after[b[i].start..b[y-1].end].clone() }
+    if old == "" { "Added $new" } else if new == "" { "Removed $old" } else { "$old → $new" }
+}

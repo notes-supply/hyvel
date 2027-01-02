@@ -264,10 +264,15 @@ test "a copy leaves the open panel and the chip at its minute, without a touch" 
 /// What holding an emoji offers now: its tones, then the star.
 priv fn choices(s: Shelf) -> Vec<paint.Rect> { if s.emoji.held is .Some(h) { h.menu.cells.clone() } else { [] } }
 
-/// Where this emoji is, the first time it is in the panel.
+/// Where this emoji is: on the plate, or else in the grid.
 priv fn at(s: Shelf, emoji: str) -> (f32, f32) {
-    mid(s.emoji.deck.at(s.emoji.cells.find_index({ k => k is .Emoji(i) && s.catalogue.text(i) == emoji }) ?? 0))
+    if !s.typing && s.emoji.own.find_index({ i => s.catalogue.text(i) == emoji }) is .Some(n) { return mid(s.emoji.plate.at(n)) }
+    mid(s.emoji.deck.at(s.emoji.cells.find_index({ i => s.catalogue.text(i) == emoji }) ?? 0))
 }
+
+priv fn told(c: Catalogue, all: Vec<u64>) -> str { std.text.join([c.text(i) for i in all], " ") }
+
+priv fn own(s: Shelf) -> str { std.text.join([s.catalogue.text(i) for i in s.emoji.own], "") }
 
 priv fn mid(at: paint.Rect) -> (f32, f32) { (at.mid_x(), at.mid_y()) }
 
@@ -284,7 +289,7 @@ test "emoji: a tone by holding, recents next time but never from a private field
     hold_at(mut s, hand, 900)
     let toned = mid(choices(s)[1])
     assert tap_at(mut s, toned, 1600) == .Emoji("👋🏽") && s.open == .Emoji
-    assert s.take_orders().contains(.Recents("👋🏽"))
+    assert s.take_orders().any { o => o is .Recents(saved) && saved.starts_with("👋🏽") }
     // Or the finger slides to one.
     s.touch(1, .Down, hand.0, hand.1, 2000)
     s.step(2000 + HOLD)
@@ -292,7 +297,7 @@ test "emoji: a tone by holding, recents next time but never from a private field
     assert s.touch(1, .Move, next.0, next.1, 2400) == .Felt(.Tick) && s.touch(1, .Up, next.0, next.1, 2450) == .Emoji("👋🏽") && choices(s).len() == 0
     s.show(.Emoji)
     show(mut s, 3000)
-    assert s.emoji.cells[0] == .Head(1) && s.emoji.cells[1] is .Emoji(i) && s.catalogue.text(i) == "👋🏽"
+    assert own(s).contains("👋🏽")
     assert tap(mut s, .Here(.Query), 3100) == .Nothing && s.takes_typing() && !s.covers_keys()
     for c in ["k", "a", "f", "x"] { s.write(c) }
     s.erase()
@@ -311,18 +316,14 @@ test "emoji: a tone by holding, recents next time but never from a private field
     s.show(.Emoji)
     show(mut s, 4000)
     let recent = at(s, "☕")
-    assert tap_at(mut s, recent, 4100) == .Emoji("☕") && s.take_orders().len() == 0 && s.recents.list == ["☕", "👋🏽"]
+    assert tap_at(mut s, recent, 4100) == .Emoji("☕") && !s.take_orders().any({ o => o is .Recents(_) }) && s.recents.list == ["☕", "👋🏽"]
 }
 
 /// Where the last one of these is: in its category, below a person's own.
-priv fn last(s: Shelf, emoji: str) -> (f32, f32) {
-    let n = s.emoji.cells.len()
-    while n > 0 && !(s.emoji.cells[n - 1] is .Emoji(i) && s.catalogue.text(i) == emoji) { n -= 1 }
-    mid(s.emoji.deck.at(n - 1))
-}
+priv fn last(s: Shelf, emoji: str) -> (f32, f32) { mid(s.emoji.deck.at(s.emoji.cells.find_index({ i => s.catalogue.text(i) == emoji }) ?? 0)) }
 
 @tag("hosted")
-test "a favourite comes first from then on, in sight at the top, and further down nothing moves under the finger" {
+test "a favourite comes first from the next time on, and nothing moves under the finger" {
     let table = ""
     for i in 0u32..200 { table.push("faces\t${std.text.from_scalar(0x1F400 + i)}\tface $i\tface $i\tansikte $i\tface\t-\n") }
     let s = shelf_with("")
@@ -334,15 +335,18 @@ test "a favourite comes first from then on, in sight at the top, and further dow
     hold_at(mut s, last(s, cow), 100)
     let star = mid(choices(s)[choices(s).len() - 1])
     assert s.nodes(700).any({ n => n.say == "Add to favourites" }) && tap_at(mut s, star, 800) == .Felt(.Tick)
-    assert s.take_orders().contains(.Recents("\u{2}$cow")) && Recents.read("\u{2}$cow").favourites == [cow]
-    assert s.emoji.cells[0] == .Head(0) && s.emoji.cells[2] == .Head(2) && s.emoji.deck.at(0).y == s.height()
-    // Far down, the row of favourites grows out of sight.
+    assert s.take_orders().any({ o => o is .Recents(saved) && saved.starts_with("\u{2}$cow") }) && Recents.read("\u{2}$cow").favourites == [cow.clone()]
+    assert !own(s).starts_with(cow)
+    s.show(.Keys)
+    s.show(.Emoji)
+    show(mut s, 900)
+    assert own(s).starts_with(cow)
     s.emoji.deck.scroll.move_to(700.0)
     for i in 0u32..8 { s.recents.favourites.push(std.text.from_scalar(0x1F410 + i)) }
     let place = last(s, late)
     hold_at(mut s, place, 1000)
     tap_at(mut s, mid(choices(s)[choices(s).len() - 1]), 1700)
-    assert s.recents.favourites.len() == 10 && (last(s, late).1 - place.1).abs() < 0.5 && s.emoji.deck.scroll.at > 700.0
+    assert s.recents.favourites.len() == 10 && last(s, late) == place && s.emoji.deck.scroll.at > 600.0
     // And it can be taken back, wherever it is.
     hold_at(mut s, last(s, late), 2000)
     assert s.nodes(2600).any({ n => n.say == "Remove from favourites" })
@@ -367,6 +371,262 @@ test "what an emoji can be instead is on top of whatever it covers" {
 }
 
 @tag("hosted")
+test "a person's own fill whole platefuls from the first day, each keeps its place while it is there, and none is lost" {
+    provide { std.sys.SystemFs } {
+        let c = Catalogue.on("", std.sys.Fs.read_text("../data/emoji.tsv")?)
+        defer c.close()
+        let r = Recents {}
+        assert told(c, r.plate(c, 8)) == "😂 ❤️ 👍 🙏 😭 🔥 🎉 🥰"
+        r.add("🔥")
+        r.add("🐙")
+        assert told(c, r.plate(c, 8)) == "😂 ❤️ 👍 🙏 😭 🔥 🎉 🐙"
+        r = Recents.read(r.saved())
+        for e in ["☕", "🔥"] { r.add(e) }
+        assert told(c, r.plate(c, 8)) == "😂 ❤️ 👍 🙏 😭 🔥 ☕ 🐙"
+        r.favour("🌈")
+        assert told(c, r.plate(c, 8)) == "🌈 😂 ❤️ 👍 🙏 🔥 ☕ 🐙" || r.plate(c, 8)[0] == (c.find("🌈") ?? 0)
+        let many = ["🍏", "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🍈", "🍒", "🍑"]
+        for e in many { r.add(e) }
+        for across in [1u64, 5, 7, 8, 16] {
+            let all = r.plate(c, across)
+            assert all.len() % across == 0 && all[0] == (c.find("🌈") ?? 0)
+            for e in many { assert all.contains(c.find(e) ?? 0) }
+            for i in 0..all.len() { assert all.view_of()[..i].all { k => k != all[i] } }
+            assert r.plate(c, across) == all
+        }
+    }
+}
+
+@tag("hosted")
+test "the plate is full also when the emoji arrive after the panel has opened" {
+    let s = shelf_with("")
+    defer s.catalogue.close()
+    std.mem.replace(mut s.catalogue, Catalogue {}).close()
+    s.show(.Emoji)
+    let _ = show(mut s, 0)
+    assert s.emoji.own.is_empty()
+    s.stock(Catalogue.read("faces\t😂\ta\ta\ta\t\t-\nfaces\t👍\tb\tb\tb\t\t-") ?? Catalogue {}, Recents.read("👍"))
+    let _ = show(mut s, 8)
+    assert own(s) == "👍😂"
+}
+
+priv fn open_with(saved: str, leftward: bool) -> Shelf needs { std.sys.Fs } {
+    let s = shelf_with("")
+    std.mem.replace(mut s.catalogue, Catalogue.on("", std.sys.Fs.read_text("../data/emoji.tsv") ?? "")).close()
+    s.recents = Recents.read(saved)
+    s.now.leftward = leftward
+    s.show(.Emoji)
+    show(mut s, 0)
+    s
+}
+
+priv fn sized(mut s: Shelf, w: f32, h: f32, ms: u64) -> paint.Pen {
+    let pen = paint.Pen.new()
+    s.draw(mut pen, paint.Theme.of(paint.Look {}, true), w, h, ms)
+    pen
+}
+
+const MANY: str = "🍏\u{1}🍎\u{1}🍐\u{1}🍊\u{1}🍋\u{1}🍌\u{1}🍉\u{1}🍇\u{1}🍓\u{1}🍈\u{1}🍒\u{1}🍑"
+
+@tag("hosted")
+test "an emoji saved without its variation mark is the same one" {
+    provide { std.sys.SystemFs } {
+        let c = Catalogue.on("", std.sys.Fs.read_text("../data/emoji.tsv")?)
+        defer c.close()
+        let r = Recents.read("❤\u{1}😂\u{1}👍\u{1}🙏\u{1}😭\u{1}🔥\u{1}🎉\u{1}🥰\u{2}☕\u{1}☕\u{FE0F}")
+        for _ in 0u64..3 {
+            let all = r.plate(c, 8)
+            for i in 0..all.len() { assert all.view_of()[..i].all { k => k != all[i] } }
+            r.add("❤\u{FE0F}")
+        }
+        assert r.list.len() == 8 && r.plate(c, 8)[1] == (c.find("❤") ?? 0)
+        r.favour("❤\u{FE0F}")
+        r.favour("❤")
+        r.favour("☕")
+        assert r.favourites.is_empty()
+    }
+}
+
+@tag("hosted")
+test "a plateful that isn't full is there, from the side where reading begins" {
+    for leftward in [false, true] {
+        let s = shelf_with("")
+        defer s.catalogue.close()
+        s.now.leftward = leftward
+        s.show(.Emoji)
+        let marks = show(mut s, 0).marks()
+        let cups = [x for m in marks if m is .Words { x, text, .. } && text == "☕"]
+        assert cups.len() == 2
+        let hand = s.emoji.plate.at(s.emoji.own.find_index({ i => s.catalogue.text(i) == "👋" }) ?? 9)
+        assert if leftward { hand.right() > 395.0 } else { hand.x < 16.0 }
+        assert tap_at(mut s, mid(hand), 100) == .Emoji("👋")
+    }
+}
+
+@tag("hosted")
+test "another language turns the open panel around, also during a search" {
+    provide { std.sys.SystemFs } {
+        for (leftward, searching) in [(false, false), (true, false), (false, true), (true, true)] {
+            let s = open_with(MANY, !leftward)
+            defer s.catalogue.close()
+            if searching { tap(mut s, .Here(.Query), 100); s.write("hand"); show(mut s, 200) }
+            s.now.leftward = leftward
+            show(mut s, 300)
+            if searching { s.close(400); show(mut s, 400) }
+            let t = open_with(MANY, leftward)
+            defer t.catalogue.close()
+            assert show(mut s, 2000).marks() == show(mut t, 2000).marks()
+        }
+    }
+}
+
+@tag("hosted")
+test "a screen reader reaches every plateful, and reads each line the way it is written" {
+    provide { std.sys.SystemFs } {
+        for leftward in [false, true] {
+            let s = open_with(MANY, leftward)
+            defer s.catalogue.close()
+            let heard: Set<str> = Set.new()
+            for ms in [1000u64, 2000] {
+                let nodes = s.nodes(ms)
+                let plate = [n.clone() for n in nodes if n.at.y >= s.emoji.plate.room.y && n.at.bottom() <= s.emoji.plate.room.bottom() && n.at.w > 1.0]
+                assert plate.len() == 8
+                for n in plate { let _ = heard.insert(n.say.clone()) }
+                for i in 1..plate.len() { assert (plate[i].at.x > plate[i - 1].at.x) != leftward }
+                let bar = [n.clone() for n in nodes if n.at.y >= s.emoji.tabs.deck.room.y]
+                assert bar[0].say == "Letters"
+                for i in 1..bar.len() { assert (bar[i].at.x > bar[i - 1].at.x) != leftward }
+                let more = nodes.find({ n => n.say.starts_with("Yours, ") })
+                assert more is .Some(n) && n.say == if ms == 1000 { "Yours, 1 of 2" } else { "Yours, 2 of 2" }
+                if more is .Some(n) { tap_at(mut s, mid(n.at), ms) }
+                for at in ms + 100..ms + 900 { if at % 50 == 0 { s.step(at); show(mut s, at) } }
+            }
+            assert heard.len() == 16
+        }
+    }
+}
+
+@tag("hosted")
+test "a finger on what a search found lights that and nothing else" {
+    provide { std.sys.SystemFs } {
+        let s = open_with("", false)
+        defer s.catalogue.close()
+        tap(mut s, .Here(.Query), 100)
+        s.write("hand")
+        let theme = paint.Theme.of(paint.Look {}, true)
+        assert !show(mut s, 1000).marks().any({ m => m is .Box { argb, .. } && argb == theme.pressed })
+        let at = mid(s.emoji.deck.at(0))
+        s.touch(1, .Down, at.0, at.1, 1100)
+        assert [at.w for m in show(mut s, 1110).marks() if m is .Box { argb, at, .. } && argb == theme.pressed].len() == 1
+    }
+}
+
+@tag("hosted")
+test "on a keyboard of any size there are emoji, a search finds some, and it all comes to rest" {
+    provide { std.sys.SystemFs } {
+        let s = open_with(MANY, false)
+        defer s.catalogue.close()
+        let ms: u64 = 1000
+        for (w, h) in [(411.0f32, 102.0f32), (411.0, 60.0), (411.0, 90.0), (411.0, 120.0), (411.0, 150.0), (200.0, 240.0), (152.0, 240.0), (140.0, 200.0), (120.0, 90.0), (411.0, 1.0), (411.0, 288.0)] {
+            let marks = sized(mut s, w, h, ms).marks()
+            let (from, to) = s.emoji.deck.visible()
+            assert from < to && s.emoji.deck.scroll.at.is_finite() && s.emoji.deck.cells[0].h > 0.0 && s.emoji.deck.room.y >= s.body.y
+            assert marks.any({ m => m is .Words { text, .. } && text == "😀" }) || marks.any({ m => m is .Picture { .. } })
+            for _ in 0u64..4 { for o in s.take_orders() { if o is .Fetch(.Paint { number, .. }) { s.loaded(number) } }; ms += 8; let _ = sized(mut s, w, h, ms) }
+            assert s.take_orders().is_empty()
+            tap(mut s, .Here(.Query), ms + 10)
+            s.write("hand")
+            let _ = sized(mut s, w, h, ms + 20)
+            let n = s.header.deck.cells.len()
+            assert (w < 137.0 || s.emoji.deck.room.w >= 48.0) && s.emoji.deck.room.right() <= s.header.deck.at(n - 1).x + 0.1 && s.header.deck.at(n - 1).right() <= w
+            s.close(ms + 30)
+            let _ = s.take_orders()
+            ms += 1000
+        }
+    }
+}
+
+@tag("hosted")
+test "the emoji at the top stay at the top when the phone turns or unfolds, and every line is whole" {
+    provide { std.sys.SystemFs } {
+        let s = shelf_with("")
+        defer s.catalogue.close()
+        std.mem.replace(mut s.catalogue, Catalogue.on("", std.sys.Fs.read_text("../data/emoji.tsv")?)).close()
+        s.show(.Emoji)
+        let _ = show(mut s, 0)
+        tap(mut s, .Here(.Emoji(3)), 100)
+        for ms in 130u64..600 { s.step(ms); let _ = show(mut s, ms) }
+        let food = s.emoji.starts[3]
+        for (w, h) in [(411.0f32, 288.0f32), (750.0, 300.0), (860.0, 190.0), (860.0, 200.0), (320.0, 240.0), (411.0, 262.0), (411.0, 288.0)] {
+            let pen = paint.Pen.new()
+            s.draw(mut pen, paint.Theme.of(paint.Look {}, true), w, h, 1000)
+            let (from, to) = s.emoji.deck.visible()
+            assert from <= food && food < to
+            let room = s.emoji.deck.room
+            for i in from..to { let at = s.emoji.deck.at(i); assert at.y >= room.y - 0.01 && at.bottom() <= room.bottom() + 0.01 && at.x >= room.x - 0.01 && at.right() <= room.right() + 0.01 && at.w >= 40.0 && at.w < 62.0 }
+            assert s.emoji.tray.right() + s.emoji.tray.x == w && room.bottom() == s.body.bottom() - 48.0 && s.emoji.own.len() % columns(s.emoji.plate.room.w) == 0
+            let (at, high) = (s.emoji.deck.scroll.at, s.emoji.deck.scroll.snap)
+            for line in 0u64..12 {
+                s.emoji.deck.scroll.move_to(high * line.to_f32())
+                s.draw(mut pen, paint.Theme.of(paint.Look {}, true), w, h, 1000)
+                for o in s.take_orders() { if o is .Fetch(.Paint { number, .. }) { s.loaded(number) } }
+                let again = paint.Pen.new()
+                s.draw(mut again, paint.Theme.of(paint.Look {}, true), w, h, 1000)
+                let (first, last) = s.emoji.blocks()
+                let all = again.marks().filter({ m => m is .Picture { .. } }).len() - s.emoji.own.len() / columns(s.emoji.plate.room.w)
+                assert all == last + 1 - first && first.to_f32() * 4.0 * high <= s.emoji.deck.scroll.at + 0.1 && (last + 1).to_f32() * 4.0 * high >= s.emoji.deck.scroll.at + room.h - 0.1
+            }
+            s.emoji.deck.scroll.move_to(at)
+            s.draw(mut pen, paint.Theme.of(paint.Look {}, true), w, h, 1000)
+        }
+        let (top, _) = s.emoji.deck.visible()
+        assert top > 0
+        tap(mut s, .Here(.Query), 1100)
+        s.write("hand")
+        let _ = show(mut s, 1150)
+        let _ = s.take_orders()
+        s.close(1200)
+        let _ = show(mut s, 1200)
+        assert s.emoji.deck.visible().0 == top
+        let (first, last) = s.emoji.blocks()
+        assert s.take_orders().filter({ o => o is .Fetch(.Paint { now: true, .. }) }).len() == last + 1 - first
+    }
+}
+
+@tag("hosted")
+test "lines of emoji are painted once, drawn as one picture from then on, and given back with the panel" {
+    provide { std.sys.SystemFs } {
+        let s = shelf_with("")
+        defer s.catalogue.close()
+        std.mem.replace(mut s.catalogue, Catalogue.on("", std.sys.Fs.read_text("../data/emoji.tsv")?)).close()
+        let held: Set<u32> = Set.new()
+        let painted: u64 = 0
+        s.show(.Emoji)
+        let _ = show(mut s, 0)
+        let ms: u64 = 0
+        for round in 0u64..6 {
+            for pass in 0u64..120 {
+                for o in s.take_orders() {
+                    if o is .Fetch(.Paint { number, .. }) { assert held.insert(number); painted += 1; s.loaded(number) }
+                    if o is .Fetch(.Drop(number)) { assert held.remove(number) }
+                }
+                assert held.len() <= KEPT + 20
+                let (y, by): (f32, f32) = if round % 2 == 0 { (300.0, -16.0) } else { (190.0, 16.0) }
+                if pass <= 6 { s.touch(1, if pass == 0 { .Down } else if pass < 6 { .Move } else { .Up }, 200.0, y + by * std.num.min<u64>(pass, 5).to_f32(), ms) } else { s.step(ms) }
+                let _ = show(mut s, ms)
+                ms += 8
+            }
+        }
+        assert painted < 45
+        let marks = show(mut s, ms).marks()
+        assert marks.any { m => m is .Picture { .. } } && !marks.any { m => m is .Words { text, .. } && text == "😀" }
+        s.show(.Keys)
+        for o in s.take_orders() { if o is .Fetch(.Drop(number)) { assert held.remove(number) } }
+        assert held.is_empty()
+    }
+}
+
+@tag("hosted")
 test "one way back from each place among the emoji, and every place has the bar below but the search" {
     for compact in [false, true] {
         let s = shelf_with("")
@@ -376,24 +636,26 @@ test "one way back from each place among the emoji, and every place has the bar 
         show(mut s, 0)
         // They take only the place of the keys. The tools stay, and so does the microphone.
         let field = s.header.deck.at(0)
-        assert field.y == s.row.y && s.emoji.deck.room.y == s.height() && button(s, .Voice).0 > field.right()
+        assert field.y == s.row.y && s.emoji.tray.y == s.height() + 2.0 && button(s, .Voice).0 > field.right()
         tap(mut s, .Here(.Query), 100)
         s.write("hand")
         show(mut s, 150)
-        // What it finds is beside it, and it hasn't moved.
-        assert s.header.deck.at(0).x == field.x && s.header.deck.at(0).y == field.y && s.emoji.deck.room.y == s.row.y && s.emoji.deck.room.x > field.x
+        // What it finds is in the same field, and that hasn't moved or changed its size. Nor has the microphone.
+        let n = s.header.deck.cells.len()
+        assert s.header.deck.at(0).x == field.x && s.header.deck.at(0).y == field.y && s.header.deck.at(n - 1).right() == field.right() && button(s, .Voice).0 > field.right()
+        assert s.emoji.deck.room.y == s.row.y && s.emoji.deck.room.x > field.x && s.emoji.deck.room.right() < field.right()
         s.submit()
         show(mut s, 200)
-        assert s.covers_keys() && s.emoji.cells == [Cell.Emoji(0)] && s.emoji.tabs.buttons.all({ k => k.tone != .On })
+        assert s.covers_keys() && s.emoji.cells == [0u64] && s.emoji.tabs.buttons.all({ k => k.tone != .On })
         // A category is where it was before the search.
-        tap(mut s, .Here(.Emoji(2)), 300)
-        assert s.query == "" && s.emoji.cells.count({ k => k is .Emoji(_) }) == 2
+        tap(mut s, .Here(.Emoji(1)), 300)
+        assert s.query == "" && s.emoji.cells.len() == 2
         tap(mut s, .Here(.Query), 400)
         s.write("hand")
         show(mut s, 450)
         s.close(500)
         show(mut s, 500)
-        assert s.covers_keys() && s.query == "" && s.emoji.cells.count({ k => k is .Emoji(_) }) == 2
+        assert s.covers_keys() && s.query == "" && s.emoji.cells.len() == 2
         tap(mut s, .Here(.Open(.Keys)), 600)
         assert s.open == .Keys
     }
@@ -595,16 +857,15 @@ test "once a copy is gone no part of the screen still holds its words" {
 }
 
 @tag("hosted")
-test "GIPHY's mark is drawn once Android has it" {
+test "GIPHY's mark is there from the first frame of online search" {
     let s = shelf_with("")
     defer s.catalogue.close()
     s.gifs.keyed = true
     s.show(.Gifs)
-    s.gifs.open(true, "")
     let marked = [false, false]
     for i in 0u64..2 {
+        s.gifs.open(i == 1, "")
         for m in show(mut s, i).marks() { if m is .Picture { number, .. } && number == POWERED { marked[i] = true } }
-        s.gifs.loaded(POWERED)
     }
     assert marked == [false, true]
 }
@@ -642,3 +903,18 @@ test "the bar has the tools someone wants, in their order, and a split one parts
 }
 
 priv fn tools_of(s: Shelf) -> Vec<str> { [b.face.clone() for b in s.tools.buttons if b.does != .Nothing] }
+
+test "a locked phone shows no dictations even where it allows clipboard history" {
+    let s = shelf_with("")
+    defer s.catalogue.close()
+    s.clips.choose(Policy { history: true, lock_screen: true })
+    s.spoken = [Spoken { id: 900, text: "dictated words" }]
+    tap(mut s, .Tool(.Clipboard), 10)
+    tap(mut s, .Here(.Clips(.Voice)), 100)
+    assert s.clip_panel.cards.len() == 1
+    s.clips.look(Clock { ms: 200, wall: WALL + 200, boot: 1 }, true)
+    s.stale = true
+    show(mut s, 200)
+    assert !s.header.buttons.any({ b => b.does == .Here(.Clips(.Voice)) })
+    assert s.clip_panel.cards.is_empty()
+}

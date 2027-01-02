@@ -73,6 +73,7 @@ pub enum Kept { Nothing, Secret, Other }
 
 /// What using a row means. `did` adds the row's new value, where it has one.
 pub enum Msg {
+    History(HistoryMsg)
     Nothing
     Go(config.Page)
     /// To a row on a page of its own. Back leads here again.
@@ -159,6 +160,7 @@ pub struct App {
     /// How much of an update is here, in percent.
     fetched: u64 = 0, transfer: u64 = 0
     hearing: Hearing = Hearing {}
+    history: History = History {}
     /// Models that turned out not to run on this phone.
     unfit: Vec<str> = []
     words: Words = Words {}
@@ -233,6 +235,8 @@ fn App.go(mut a: App, to: config.Page) {
     a.store_fields()
     // Going deeper keeps the way back.
     if to.up() != a.page && !(a.came is .Some(c) && c.0 == to) { a.came = .None }
+    a.history.shortening = ""
+    if a.page == .History { a.history.results = Results {}; a.history.opened = .None }
     a.page = to
     a.sheet = .None
     a.held = .None
@@ -248,8 +252,10 @@ fn App.go(mut a: App, to: config.Page) {
         .Words | .Files if a.words.swap == .Rest => a.words = Words { all: std.mem.take(mut a.words.all), broken: a.words.broken, wants: std.mem.take(mut a.words.wants) }
         .Voice | .Toolbar | .Privacy => {
             a.find_keys()
-            if to == .Voice { a.orders.push(.Spending { clear: false }) }
+            if to == .Voice { a.orders.push(.Spending { clear: false }); if a.config.on(.Voice) { a.orders.push(.Count) } }
         }
+        .History => a.inspect()
+        .Improve => { a.find_keys(); a.orders.push(.Count) }
         .Installed => a.orders.push(.Read("release.md"))
         .About => a.orders.push(.Seen)
         _ => {}
@@ -322,7 +328,9 @@ pub fn App.hear(mut a: App, move news: News) {
         .Got { name, how } => a.got(name, how)
         .Importing(bytes) => a.importing(bytes)
         .Copied(name) => a.copied(name)
-        .Picked(text) => a.want(.Compare { text: move text, restore: false })
+        .Picked(text) => if (try std.json.Value.parse(text)) is .Ok(v) && v.get_view("suggestions").is_some() {
+            a.propose(move text)
+        } else { a.want(.Compare { text: move text, restore: false }) }
         .Sealed { name, ok } => a.sealed(name, ok)
         .Found { name, is, text } => if name == HINTS { a.write_hints(text, is) } else { a.keyed(name, is) }
         .Forgot { name, ok } => if CLIPS.any({ c => c == name }) { if !ok { a.say("Not deleted: writing to app storage failed") } } else {
@@ -401,6 +409,7 @@ pub fn App.back(mut a: App) {
 fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
     match msg {
         .Nothing => {}
+        .History(m) => a.history_did(m, value)
         .Go(to) => {
             if to == .Search { a.find = "" }
             a.go(to)
@@ -409,7 +418,10 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
         .Find => a.find = value.clone()
         .Back => if a.sheet is .Some(_) {
             a.shut()
+        } else if a.page == .History && a.history.opened.is_some() {
+            a.history.opened = .None
         } else if a.looks_over() {
+            a.reviewed()
             a.words.shut()
         } else if a.back_to() is .Some(up) {
             a.go(up)
@@ -434,6 +446,7 @@ fn App.does(mut a: App, msg: Msg, id: str, value: str, moving: bool) {
             a.drafts.insert(id.clone(), value.clone())
             if !moving { a.store(key, id) }
         }
+        .Pick(.KeepVoice, choice) => a.keep_voice(choice)
         .Pick(key, choice) => {
             a.shut()
             let _ = a.change(key, if config.ROWS[config.row(key)].kind is .Stops { .. } { .Number(std.num.parse_i64(choice) ?? 0) } else { .Word(choice.clone()) })
@@ -526,6 +539,8 @@ fn App.store_fields(mut a: App) {
 fn App.flip(mut a: App, key: config.Key) {
     let to = !a.config.on(key)
     match key {
+        .Computer => if to { return a.ask("Let a computer read them?", "While this phone is unlocked, computers you allow to use USB debugging can read your dictations and vocabulary and suggest spellings. You review every change.", "Allow", .Set(key, .Flag(true))) }
+        .SendNearby => if to { return a.ask("Send nearby names and words?", "When you dictate, Hyvel will send names and uncommon words from around the cursor to your online provider.", "Send", .Set(key, .Flag(true))) }
         .ClipboardHistory => if !to {
             return a.ask("Turn off clipboard history?", "This deletes recent and pinned clips from Hyvel.", "Turn off and delete", .Set(key, .Flag(false)))
         }

@@ -45,7 +45,7 @@ test "whatever Java says, nothing of it ends the settings app" (seed: u64) {
     let v = Vandal { a: phone("{}"), rng: std.rand.seeded(seed) }
     for _ in 0..STEPS {
         if v.rng.below(3) > 0 { v.press() } else {
-            let (what, n, bytes) = (v.rng.below(44).to_u32(), NUMBERS[v.rng.below(NUMBERS.len())], v.text())
+            let (what, n, bytes) = (v.rng.below(56).to_u32(), NUMBERS[v.rng.below(NUMBERS.len())], v.text())
             v.a.told(what, n, bytes)
         }
         let sent: u64 = 0

@@ -46,13 +46,13 @@ priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.s
     if !full.starts_with("all-") { return .None }
     let h = Hands { k: keyboard.Keyboard.new() }
     defer h.k.end()
-    let (light, open) = (full.contains("-light"), full.contains("-open"))
-    let name = full.replace("all-", "").replace("-light", "").replace("-open", "")
+    let (light, open, side, arabic) = (full.contains("-light"), full.contains("-open"), full.contains("-side"), full.contains("-arabic"))
+    let name = full.replace("all-", "").replace("-light", "").replace("-open", "").replace("-side", "").replace("-arabic", "")
     let theme = if name == "themes" { if light { "catppuccin-latte" } else { "gruvbox-dark" } } else if light { "light" } else { "dark" }
-    h.k.meet(keyboard.Phone { smallest: if open { 750.0 } else { 411.0 }, files: ["tiny-818710568da3=32152673", "unified-a8bf3de2b393=477274496"] }, h.ms)
-    let _ = h.k.fit(if open { 750.0 } else { 411.0 }, 800.0)
+    h.k.meet(keyboard.Phone { smallest: if open { 750.0 } else { 411.0 }, sideways: side, files: ["tiny-818710568da3=32152673", "unified-a8bf3de2b393=477274496"] }, h.ms)
+    let _ = h.k.fit(if open { 750.0 } else if side { 860.0 } else { 411.0 }, if side { 411.0 } else { 800.0 })
     h.k.look(shelf.Clock { ms: h.ms, wall: 1_800_000_000_000, boot: 3 }, false)
-    h.k.reload(config.read("{\"theme\":\"$theme\",\"clipboard_history\":true,\"gif_search\":true,\"voice\":{\"enabled\":true,\"engine\":\"${if name.starts_with("live") { "unified" } else { "tiny" }}\"}}"), h.ms)
+    h.k.reload(config.read("{\"theme\":\"$theme\",${if arabic { "\"languages\":[\"ar\"]," } else { "" }}\"clipboard_history\":true,\"gif_search\":true,\"voice\":{\"enabled\":true,\"engine\":\"${if name.starts_with("live") { "unified" } else { "tiny" }}\"}}"), h.ms)
     h.k.shelf.clips.opened(.Some("[\"https://github.com/o/r/blob/main/README.md#L2\"]"), "[]")
     h.k.dictated(13, 0, 0, b"\0", h.ms)
     h.k.equip(rig.models(["en", "sv"])?, h.ms)
@@ -76,11 +76,11 @@ priv fn whole(full: str, mut pen: paint.Pen) -> Option<(f32, f32)> needs { std.s
             h.wait(40)
         }
         "paused" => { h.press("Dictate"); h.speak(1600); h.tap(h.k.room.0 / 2.0, h.k.shelf.row.mid_y()); h.wait(1600) }
-        "emoji" | "search" | "tones" | "found" | "asked" | "spoken" | "pairs" => {
+        "emoji" | "emoji-many" | "search" | "tones" | "found" | "asked" | "spoken" | "pairs" => {
             let table = std.sys.Fs.read_text("$ASSETS/emoji.tsv") ?? ""
             if name == "spoken" { h.press("Dictate"); h.speak(2600) }
             h.k.show(.Emoji)
-            h.k.stock(shelf.Catalogue.on("", table), "😂\u{1}👋🏽\u{1}❤️\u{1}🎉\u{2}🐙\u{1}☕\u{1}🙏", h.ms)
+            h.k.stock(shelf.Catalogue.on("", table), if name == "emoji-many" { "😂\u{1}👋🏽\u{1}❤️\u{1}🎉\u{1}🍏\u{1}🍋\u{1}🍒\u{1}🍇\u{1}🐝\u{1}🐢\u{2}🐙\u{1}☕\u{1}🙏" } else { "😂\u{1}👋🏽\u{1}❤️\u{1}🎉\u{2}🐙\u{1}☕\u{1}🙏" }, h.ms)
             if name is "search" | "found" | "asked" { h.press("Search emoji") }
             if name is "search" | "found" { h.types("heart") }
             if name == "found" { h.k.shelf.submit() }

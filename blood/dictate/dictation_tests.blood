@@ -31,7 +31,7 @@ priv fn taken(mut d: Dictation) -> str {
         out.push(match o {
             .Spent(_) => ""
             .Record { more, .. } => if more { "more" } else { "record" }
-            .Stop(_) => "stop", .Cancel(_) => "cancel", .Decode { .. } => "decode", .Follow { .. } => "follow", .Call { .. } => "call", .Send { .. } => "send", .Keep(_) => "keep", .Drop => "drop", .Save { .. } => "save"
+            .Stop(_) => "stop", .Cancel(_) => "cancel", .Decode { .. } => "decode", .Follow { .. } => "follow", .Call { .. } => "call", .Send { .. } => "send", .Keep(_) => "keep", .Drop => "drop", .Save { .. } => "save", .Suggest(_) => "suggest", .Load => "load"
             .Insert { .. } => "insert", .Copy(_) => "copy", .Busy => "busy", .Warn(_) => "warn", .Settings => "settings", .Recent => "recent", .Reach { packs, .. } => if packs { "reach+" } else { "reach" }
         })
     }
@@ -205,6 +205,15 @@ test "a model on the phone gets more time only while it advances" {
     assert d.look(HERE).shows == .Words("Transcription took too long. Your recording is saved.") && d.look(HERE).button == .Retry
 }
 
+test "what is kept goes when the person says so, and not because dictation seems to be off" {
+    let d = Dictation {}
+    d.changed("cloud", Here { voice: .Off, ..HERE })
+    assert d.state == .Idle && !d.orders.any({ o => o is .Save { .. } })
+    d.add(Transcript { id: 1, original: "kept" })
+    d.discard(true)
+    assert d.recent.is_empty()
+}
+
 test "what was kept comes back, waiting to be asked for" {
     let old = recording(Options { period: false })
     let kept = if old.orders[0] is .Keep(text) { text.clone() } else { "" }
@@ -300,6 +309,7 @@ test "a recent dictation can be inserted, copied, switched and dismissed" {
     saved(mut d)
     d.answer(d.job, tidied("Tidy words."), HERE)
     let id = d.recent[0].id
+    d.recent[0].stamp = 405
     d.pick(id, .Insert, HERE)
     assert d.orders.contains(.Busy)
     saved(mut d)
@@ -314,7 +324,7 @@ test "a recent dictation can be inserted, copied, switched and dismissed" {
     d.pick(id, .Dismiss, Here { locked: true, ..HERE })
     assert d.recent.len() == 1
     d.pick(id, .Dismiss, HERE)
-    assert d.recent.is_empty() && d.orders[d.orders.len() - 1] is .Save { list: "[]", .. }
+    assert d.recent.is_empty() && d.orders[d.orders.len() - 1] is .Save { list: "-405", .. }
 }
 
 test "another model goes on with what one began, and a provider never gets it" {
@@ -335,4 +345,62 @@ test "a dictation that can't start yet leads to its setup" {
         d.start(Options {}, Place {}, Here { voice, private: true, ..HERE })
         assert taken(mut d) == ""
     }
+}
+
+test "nearby names obey their own switch and never enter a recovery draft" {
+    for own in [false, true] {
+        for nearby in [false, true] {
+            let d = recording(Options { hints: "MyWord" })
+            d.nearby = ["BesideMe"]
+            assert !d.draft().contains("BesideMe")
+            d.act(.Transcribe, Here { shares: own, nearby, ..HERE })
+            assert d.orders.any({ o => o is .Send { post, .. } && post.head.contains("MyWord") == own && post.head.contains("BesideMe") == nearby })
+        }
+    }
+}
+
+test "a repeated correction becomes a suggestion and no word is saved by itself" {
+    let d = ready()
+    for i in 1u64..=2 {
+        d.add(Transcript { id: i, stamp: i, original: "Try open coat today" })
+        d.corrected(edit.Dictated { stamp: i, start: 0, text: "Try OpenCode today", at: 18 }, true)
+        assert d.orders.any({ o => o is .Suggest(text) && text.contains("open coat") && text.contains("OpenCode") }) == (i == 2)
+    }
+}
+
+test "nearby spelling stays local through online cleanup" {
+    let l = typing.Languages {}
+    defer l.close()
+    let d = answered(Options { clean: true }, words("ask Catrina"))
+    let names = edit.Words.from_json(r#"{"accepted":{"katrina":{"display":"Katrina","count":1,"heard_as":["Catrina"]}}}"#)?
+    d.repair(names, l, [])
+    assert d.recent[0].original.contains("Katrina")
+    d.orders.clear()
+    d.answer(d.job, .Saved, Here { shares: true, nearby: false, ..HERE })
+    assert d.orders.any({ o => o is .Send { post, .. } && post.head.contains("Catrina") && !post.head.contains("Katrina") })
+    d.answer(d.job, tidied("Ask Catrina."), HERE)
+    d.repair(names, l, [], true)
+    assert d.recent[0].text() == "Ask Katrina." && d.recent[0].detail.repairs.len() == 1
+}
+
+test "deleting an entry in settings drops the corresponding preview on the keyboard" {
+    let d = waiting("gone")
+    d.recent[0].stamp = 100
+    d.refresh("[]")
+    assert d.recent.is_empty() && d.state == .Idle && d.orders.contains(.Drop)
+}
+
+test "a restored draft from before timestamps can be saved and followed by another" {
+    let d = Dictation {}
+    let here = Here { wall: 1_800_000_000_000, ..HERE }
+    d.load("", r#"{"options":{},"place":{},"words":{"original":"first"}}"#, 2000, "cloud", here)
+    assert d.recent.len() == 1 && d.recent[0].stamp > 0
+    assert !d.pending().contains("\"stamp\":0")
+    d.answer(d.saving, .Saved, here)
+    d.act(.Dismiss, here)
+    d.start(Options {}, Place {}, here)
+    d.hear(d.job, LOUD, here)
+    d.act(.Transcribe, here)
+    d.answer(d.job, words("second"), here)
+    assert d.recent.len() == 2 && d.recent[0].stamp > d.recent[1].stamp
 }

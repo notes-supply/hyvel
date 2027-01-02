@@ -180,6 +180,7 @@ test "recent dictations stay current without copying the list on every event" {
     for id in 1u64..=20 {
         saved.add(dictate.Transcript { id, original: "example".repeat(160), cleaned: .Some("Example.") })
     }
+    s.k.dictation.state = .Loading { asked: false }
     s.k.dictated(13, 0, 0, std.bytes.of_str(saved.list()), s.ms)
     s.obey()
     assert s.k.shelf.spoken.len() == 20
@@ -195,6 +196,7 @@ test "recent dictations stay current without copying the list on every event" {
     s.k.show(.Clips)
     saved.state = .Ready(saved.recent[0].id, "")
     saved.recent[0].tidy = true
+    s.k.dictation.state = .Loading { asked: false }
     s.k.dictated(13, 0, 0, std.bytes.of_str("\0${saved.draft()}"), s.ms)
     assert s.k.shelf.spoken[0].version == .Cleaned && s.k.shelf.spoken.len() == 19
 }

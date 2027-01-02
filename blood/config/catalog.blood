@@ -120,10 +120,14 @@ pub fn dollars(nanos: u64) -> str {
     "$$${cents / 100}.${if cents % 100 < 10 { "0" } else { "" }}${cents % 100}"
 }
 
+pub fn estimate(nanos: u64) -> str {
+    if nanos > 0 && nanos < 10_000_000 { "Under $$0.01" } else { "About ${dollars(nanos)}" }
+}
+
 pub fn Price.words(p: Price) -> str {
     match p {
         .Unknown => ""
         .Minute(n) => if n == 0 { "Free" } else { "${dollars(n * 60)} an hour" }
-        .Tokens { .. } => "About ${dollars(usual_use(p) * 1000)} for 1,000 dictations"
+        .Tokens { .. } => "${estimate(usual_use(p).saturating_mul(1000))} for 1,000 dictations"
     }
 }

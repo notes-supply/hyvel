@@ -29,7 +29,7 @@ $([ "$own" ] && [ -z "${people:-}" ] && echo 4600000 || echo 3625000) lib/arm64-
 386000 lib/arm64-v8a/libtiny.so
 850000 assets/typing/
 350000 assets/(emoji|licenses|release|vocabulary|giphy)
-150000 classes.dex
+151000 classes.dex
 END
 # Android maps libraries straight from the APK, also on phones with pages of 16 KB.
 "$tools/zipalign" -c -P 16 4 "$apk" || stop "not aligned"

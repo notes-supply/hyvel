@@ -1,0 +1,80 @@
+namespace edit
+
+@derive(std.Json, Eq, Show)
+pub struct Suggestion {
+    word: str
+    heard_as: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct Suggestions { suggestions: Vec<Suggestion> }
+
+pub const LIMIT: u64 = 65536
+
+priv fn name(word: str) -> bool {
+    if !Words.is_valid(word) { return false }
+    let letter = false
+    for c in word.chars() {
+        if std.text.is_alphabetic(c) { letter = true }
+        else if !std.text.is_alphanumeric(c) && !(c is '-' | '_' | '\'' | '’' | '.' | '+' | '#') { return false }
+    }
+    letter
+}
+
+priv fn aliases(all: Vec<str>, mut used: Set<str>) -> bool {
+    if all.len() > 8 { return false }
+    for phrase in all {
+        if phrase.len() > 128 || used.len() >= 4096 || !used.insert(typing.plain(phrase)) { return false }
+        let words = phrase.split(" ")
+        if words.len() > 6 { return false }
+        for word in words {
+            if !Words.is_valid(word) { return false }
+            for c in word.chars() {
+                if !std.text.is_alphanumeric(c) && !(c is '\'' | '’' | '-') { return false }
+            }
+            if !std.text.is_alphanumeric(std.text.decode_char(word, 0).c) { return false }
+        }
+    }
+    true
+}
+
+pub fn suggestions(text: str) -> Suggestions fails { NotWords } {
+    if text.len() > LIMIT { fail NotWords {} }
+    let value = std.json.decode_value_bytes(text, 5) catch { std.json.Bad { .. } => fail NotWords {} }
+    if stranger(value, ["suggestions"]).is_some() { fail NotWords {} }
+    let rows = value.get_view("suggestions") ?? fail NotWords {}
+    if rows.len() > 128 { fail NotWords {} }
+    let list = std.json.decode<Suggestions>(text) catch { std.json.Bad { .. } => fail NotWords {} }
+    let (keys, used) = (Set.new<str>(), Set.new<str>())
+    for i in 0..list.suggestions.len() {
+        let s: view Suggestion = list.suggestions[i]
+        if stranger(rows.at_view(i) ?? fail NotWords {}, ["word", "heard_as"]).is_some() ||
+            !name(s.word) || !keys.insert(typing.plain(s.word)) || !aliases(s.heard_as, mut used) { fail NotWords {} }
+    }
+    list
+}
+
+pub fn Words.suggested(w: Words, list: Suggestions, replace: bool = false) -> Words fails { NotWords } {
+    let next = w.clone()
+    for s in list.suggestions {
+        if next.entries.len() >= MOST && next.about(s.word).is_none() { fail NotWords {} }
+        let e = w.about(s.word) ?? Entry { form: s.word.clone() }
+        if e.hidden && !replace { fail NotWords {} }
+        let all: Vec<str> = if replace { [] } else { e.heard_as.clone() }
+        for heard in s.heard_as {
+            if !all.any({ a => std.text.eq_fold(a, heard) }) { all.push(heard.clone()) }
+        }
+        if !change(mut next, s.word, { mut entry =>
+            entry.form = s.word.clone()
+            entry.familiar = .Saved
+            entry.count = std.num.max<u64>(entry.count, 1)
+            entry.heard_as = all.clone()
+        }) { fail NotWords {} }
+    }
+    let used = Set.new<str>()
+    for e in next.entries.values_view() {
+        if !aliases(e.heard_as, mut used) { fail NotWords {} }
+    }
+    if next.entries.len() > MOST || next.entries.len() < w.entries.len() { fail NotWords {} }
+    next
+}

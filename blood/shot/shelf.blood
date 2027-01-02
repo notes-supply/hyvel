@@ -47,7 +47,6 @@ priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool
         "giphy" => {
             s.show(.Gifs)
             s.gifs.keyed = true
-            s.gifs.powered = true
             s.gifs.open(true, "")
             s.query = "party"
             s.gifs.search = .Shown
@@ -61,7 +60,7 @@ priv fn shelf_scene(full: str, k: keyboard.Keyboard, mut pen: paint.Pen) -> bool
     if name == "clip-choices" { tap(mut s, 380.0, 120.0); draw(mut s, theme, k, mut pen) }
     if name == "clip-slide" { s.touch(1, .Down, 300.0, 200.0, NOW); s.touch(1, .Move, 205.0, 203.0, NOW + 50); draw(mut s, theme, k, mut pen) }
     if name == "emoji-tones" {
-        let at = s.emoji.deck.at(s.emoji.cells.find_index({ c => c is .Emoji(i) && s.catalogue.variants(s.catalogue.base(i)) > 0 }) ?? 0)
+        let at = s.emoji.deck.at(s.emoji.cells.find_index({ i => s.catalogue.variants(s.catalogue.base(i)) > 0 }) ?? 0)
         s.touch(1, .Down, at.mid_x(), at.mid_y(), NOW)
         s.step(NOW + 500)
         draw(mut s, theme, k, mut pen, NOW + 900)

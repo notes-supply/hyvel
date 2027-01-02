@@ -1,6 +1,7 @@
 package supply.notes.hyvel;
 
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -50,7 +51,7 @@ public class KeyboardService extends InputMethodService {
     /** Small files, in the order they are asked for, also across two lives of this service. */
     static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     /** The one that runs now, for the settings app, which shares its thread. */
-    private static KeyboardService running;
+    private static volatile KeyboardService running;
 
     private EditorInfo info;
     private Clips clips;
@@ -62,7 +63,7 @@ public class KeyboardService extends InputMethodService {
     private Fills fills;
     private PopupMenu menu;
     private OnBackInvokedCallback back;
-    private boolean panel, searches, awake, droppedPictures;
+    private boolean panel, searches, awake;
     /** Keys of a real keyboard that a panel took: the app never saw them go down. */
     private final java.util.Set<Integer> taken = new java.util.HashSet<>();
     /** Counts the times models were asked for: only the last ones are wanted. */
@@ -108,6 +109,17 @@ public class KeyboardService extends InputMethodService {
         dictation.end();
         super.onDestroy();
         keys.end();
+    }
+
+    static void refresh(Context context) {
+        Dictation.disk.execute(() -> {
+            KeyboardService live = running;
+            History history = new History(context);
+            try {
+                if (live != null && live.dictation.loaded) live.keys.later(Dictation.FIRST + 17, 0, 0, history.recent());
+                else history.count(false);
+            } catch (IOException ignored) {}
+        });
     }
 
     /** Does something with the keyboard that runs, if one does. */
@@ -198,22 +210,14 @@ public class KeyboardService extends InputMethodService {
 
     @Override public boolean onEvaluateFullscreenMode() { return false; }
 
-    private final Insets covers = new Insets();
-    private final int[] stood = new int[4], stands = new int[4];
+    private final int[] place = new int[2];
+    private int stood;
 
     @Override public void onComputeInsets(Insets out) {
-        View all = getWindow().getWindow().getDecorView();
-        if (frame != null) frame.getLocationInWindow(stands);
-        stands[2] = all.getHeight();
-        stands[3] = isInputViewShown() ? 1 : 0;
-        if (!java.util.Arrays.equals(stands, stood) || frame == null) {
-            super.onComputeInsets(covers);
-            System.arraycopy(stands, 0, stood, 0, stands.length);
-        }
-        out.contentTopInsets = covers.contentTopInsets;
-        out.visibleTopInsets = covers.visibleTopInsets;
-        out.touchableInsets = covers.touchableInsets;
-        out.touchableRegion.set(covers.touchableRegion);
+        if (frame != null) frame.getLocationInWindow(place);
+        int stands = place[1] << 15 | getWindow().getWindow().getDecorView().getHeight() << 1 | (isInputViewShown() ? 1 : 0);
+        if (stands != stood || out.touchableInsets == 0) super.onComputeInsets(out);
+        stood = stands;
     }
 
     // The field.
@@ -333,7 +337,8 @@ public class KeyboardService extends InputMethodService {
             case 41 -> clips.wipe(n);
             case 42 -> gifs.ask(n, text);
             case 43 -> gifs.load(n >> 1, text, (n & 1) == 1);
-            case 44 -> droppedPictures |= gifs.drop(n);
+            case 44 -> gifs.drop(n);
+            case 53 -> gifs.paint(n >> 1, text, (n & 1) == 1);
             case 45 -> emojis().edit().putString("recent_emoji", text).apply();
             case 46 -> { if (fills != null && keys.surface != null) fills.place(text.split(" ")); }
             case 47 -> Core.convert(keys.core, dictionary(text), SystemClock.uptimeMillis());
@@ -352,11 +357,7 @@ public class KeyboardService extends InputMethodService {
 
     /** While a panel is open, back is the panel's; and speech outlasts most screens. */
     private void hold(boolean open, boolean awake, boolean types) {
-        if (panel && !open && droppedPictures) {
-            droppedPictures = false;
-            if (keys.surface != null && keys.surface.isHardwareAccelerated() && keys.surface.isShown()) keys.surface.getViewTreeObserver().registerFrameCommitCallback(KeyboardService::trim);
-            else trim();
-        }
+        if (panel && !open) keys.clock.postDelayed(() -> { if (!panel) gifs.rest(); }, 8000);
         panel = open;
         searches = types;
         this.awake = awake;
@@ -430,7 +431,7 @@ public class KeyboardService extends InputMethodService {
             for (int i = 0; i + 1 < all.length; i += 2) {
                 String code = all[i];
                 if (DICTIONARIES.contains(code)) continue;
-                ByteBuffer file = pressed(all[i + 1]);
+                var file = pressed(all[i + 1]);
                 File path = new File(getCodeCacheDir(), code + ".laid");
                 if (file == null || !Core.learn(box, file, Errands.bytes(path.getPath()))) Log.w("Hyvel", "no words yet for " + code);
             }
@@ -451,7 +452,7 @@ public class KeyboardService extends InputMethodService {
     }
 
     /** What the build made of a language: in the APK, or among the files that are fetched. Null while it isn't here. */
-    private ByteBuffer pressed(String place) {
+    private java.nio.MappedByteBuffer pressed(String place) {
         if (!place.contains("/")) return Fetch.open(this, place);
         try (var file = getAssets().openFd(place); var in = file.createInputStream()) {
             return in.getChannel().map(FileChannel.MapMode.READ_ONLY, file.getStartOffset(), file.getLength());

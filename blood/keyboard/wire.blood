@@ -17,7 +17,7 @@ priv fn fields(text: str) -> [str; 5] {
 
 priv fn entries(text: str) -> Vec<(str, str, str)> {
     let v = text.split(NEXT)
-    let count = std.num.max<u64>(1, v.len() / 3)
+    let count = v.len() / 3
     [(v.take(3 * i) ?? "", v.take(3 * i + 1) ?? "", v.take(3 * i + 2) ?? "") for i in 0..count]
 }
 
@@ -61,7 +61,7 @@ pub fn Keyboard.told(mut k: Keyboard, what: u32, a: i64, b: i64, ms: u64, bytes:
         13 => { let part = fields(text); k.shelf.clips.opened(if a == 1 { .Some(part[0].clone()) } else { .None }, part[1]); k.finish(ms) }
         15 => { k.shelf.strip.offer_manager(text); k.stale = true; k.finish(ms) }
         17 => { let part = fields(text); k.shelf.gifs.answered(n, part[0], part[1]); k.stale = true; k.finish(ms) }
-        18 => { k.shelf.gifs.loaded(a.to_u32()); k.stale = true; k.finish(ms) }
+        18 => { k.shelf.loaded(a.to_u32()); k.stale = true; k.finish(ms) }
         19 => k.shelf.gifs.keyed = a == 1
         20 => k.know(text, ms)
         21 => k.lookup(entries(text), ms)
@@ -85,12 +85,12 @@ pub fn Keyboard.told(mut k: Keyboard, what: u32, a: i64, b: i64, ms: u64, bytes:
 }
 
 /// `now`: a time outgrows 32 bits, so only the wait crosses.
-pub fn Order.sent(o: Order, now: u64) -> (u32, u64, str) {
+pub fn Order.sent(o: Order, now: u64, edits: u64 = 1) -> (u32, u64, str) {
     match o {
         .Edit(c) => match c {
-            .Commit(t) => (1, 0, t.clone())
-            .Compose(t) => (2, 0, t.clone())
-            .Settle => (3, 0, "")
+            .Commit(t) => (1, edits, t.clone())
+            .Compose(t) => (2, edits, t.clone())
+            .Settle => (3, edits, "")
             .Replace { gone, put } => (4, 0, "$gone$NEXT$put")
             .Adopt { start, text, next, .. } => (5, start, "$text$NEXT$next")
             .Select { start, end, text, before } => (6, start, "$end$NEXT$before$NEXT$text")
@@ -137,6 +137,7 @@ pub fn Order.sent(o: Order, now: u64) -> (u32, u64, str) {
             .Store(.Wipe(slot)) => (41, slot_number(slot), "")
             .Fetch(.Ask { ticket, address }) => (42, ticket, address.clone())
             .Fetch(.Load { number, source, small }) => (43, number.to_u64() << 1 | (if small { 1 } else { 0 }), source.clone())
+            .Fetch(.Paint { number, now: soon }) => (53, number.to_u64() << 1 | (if soon { 1 } else { 0 }), "")
             .Fetch(.Drop(number)) => (44, number.to_u64(), "")
             .Recents(list) => (45, 0, list.clone())
             .Mark(m) => (52, if m == .Used { 0 } else { 1 }, "")
